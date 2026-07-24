@@ -1,0 +1,78 @@
+package.path = "./?.lua;./spec/?.lua;" .. package.path
+-- Simple test runner for busted-style specs
+local passed = 0
+local failed = 0
+local current_describe = ""
+
+function _G.describe(name, fn)
+    current_describe = name
+    print("\n--- " .. name .. " ---")
+    fn()
+end
+
+function _G.it(name, fn)
+    local ok, err = pcall(fn)
+    if ok then
+        passed = passed + 1
+        print("  ✓ " .. name)
+    else
+        failed = failed + 1
+        print("  ✗ " .. name .. "\n    " .. tostring(err))
+    end
+end
+
+_G.assert = {
+    equal = function(expected, actual)
+        if expected ~= actual then
+            error("Expected " .. tostring(expected) .. ", got " .. tostring(actual), 2)
+        end
+    end,
+    not_equal = function(expected, actual)
+        if expected == actual then
+            error("Expected " .. tostring(expected) .. " to not equal " .. tostring(actual), 2)
+        end
+    end,
+    is_true = function(val)
+        if val ~= true then
+            error("Expected true, got " .. tostring(val), 2)
+        end
+    end,
+    is_false = function(val)
+        if val ~= false then
+            error("Expected false, got " .. tostring(val), 2)
+        end
+    end,
+    same = function(a, b)
+        if type(a) == "table" and type(b) == "table" then
+            for k, v in pairs(a) do if b[k] ~= v then error("Mismatch at " .. tostring(k) .. ": expected " .. tostring(v) .. ", got " .. tostring(b[k]), 2) end end
+            for k, v in pairs(b) do if a[k] ~= v then error("Mismatch at " .. tostring(k) .. ": expected " .. tostring(v) .. ", got " .. tostring(a[k]), 2) end end
+        elseif a ~= b then
+            error("Expected " .. tostring(a) .. " == " .. tostring(b), 2)
+        end
+    end,
+}
+
+local spec_files = {
+    "spec/aabb_spec.lua",
+    "spec/debounce_queue_spec.lua",
+    "spec/ring_buffer_spec.lua",
+    "spec/table_utils_spec.lua",
+    "spec/hitbox_spec.lua",
+}
+
+for _, file in ipairs(spec_files) do
+    local f, err = loadfile(file)
+    if not f then
+        print("Failed to load " .. file .. ": " .. tostring(err))
+        failed = failed + 1
+    else
+        local ok, exec_err = pcall(f)
+        if not ok then
+            print("Error running " .. file .. ": " .. tostring(exec_err))
+            failed = failed + 1
+        end
+    end
+end
+
+print(string.format("\n==============================\nPassed: %d, Failed: %d\n==============================", passed, failed))
+if failed > 0 then os.exit(1) end
