@@ -1,4 +1,5 @@
 package.path = "./?.lua;./spec/?.lua;" .. package.path
+io.stdout:setvbuf("no")
 -- Simple test runner for busted-style specs
 local passed = 0
 local failed = 0
