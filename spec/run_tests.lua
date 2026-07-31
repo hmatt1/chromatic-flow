@@ -21,7 +21,8 @@ function _G.it(name, fn)
     end
 end
 
-_G.assert = {
+local old_assert = assert
+local assert_table = setmetatable({
     equal = function(expected, actual)
         if expected ~= actual then
             error("Expected " .. tostring(expected) .. ", got " .. tostring(actual), 2)
@@ -45,12 +46,17 @@ _G.assert = {
     same = function(a, b)
         if type(a) == "table" and type(b) == "table" then
             for k, v in pairs(a) do if b[k] ~= v then error("Mismatch at " .. tostring(k) .. ": expected " .. tostring(v) .. ", got " .. tostring(b[k]), 2) end end
-            for k, v in pairs(b) do if a[k] ~= v then error("Mismatch at " .. tostring(k) .. ": expected " .. tostring(v) .. ", got " .. tostring(a[k]), 2) end end
+            for k, v in pairs(b) do if a[k] ~= v then error("Mismatch at " .. tostring(k) .. ": expected " .. tostring(v) .. ", got " .. tostring(b[k]), 2) end end
         elseif a ~= b then
             error("Expected " .. tostring(a) .. " == " .. tostring(b), 2)
         end
     end,
-}
+}, {
+    __call = function(_, cond, msg)
+        return old_assert(cond, msg)
+    end
+})
+_G.assert = assert_table
 
 local spec_files = {
     "spec/aabb_spec.lua",
