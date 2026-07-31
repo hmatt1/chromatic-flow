@@ -65,6 +65,7 @@ local spec_files = {
     "spec/table_utils_spec.lua",
     "spec/hitbox_spec.lua",
     "spec/agent_model_spec.lua",
+    "spec/agent_scene_spec.lua",
     "spec/clay_spec.lua",
 }
 
