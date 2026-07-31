@@ -5,9 +5,14 @@ local passed = 0
 local failed = 0
 local current_describe = ""
 
+local function out(msg)
+    io.write((msg or "") .. "\n")
+    io.flush()
+end
+
 function _G.describe(name, fn)
     current_describe = name
-    print("\n--- " .. name .. " ---")
+    out("\n--- " .. name .. " ---")
     fn()
 end
 
@@ -15,10 +20,10 @@ function _G.it(name, fn)
     local ok, err = pcall(fn)
     if ok then
         passed = passed + 1
-        print("  ✓ " .. name)
+        out("  ✓ " .. name)
     else
         failed = failed + 1
-        print("  ✗ " .. name .. "\n    " .. tostring(err))
+        out("  ✗ " .. name .. "\n    " .. tostring(err))
     end
 end
 
@@ -54,7 +59,10 @@ local assert_table = setmetatable({
     end,
 }, {
     __call = function(_, cond, msg)
-        return old_assert(cond, msg)
+        if not cond then
+            error(msg or "assertion failed!", 2)
+        end
+        return cond
     end
 })
 _G.assert = assert_table
@@ -71,18 +79,19 @@ local spec_files = {
 }
 
 for _, file in ipairs(spec_files) do
+    out("\n--- FILE: " .. file .. " ---")
     local f, err = loadfile(file)
     if not f then
-        print("Failed to load " .. file .. ": " .. tostring(err))
+        out("Failed to load " .. file .. ": " .. tostring(err))
         failed = failed + 1
     else
         local ok, exec_err = pcall(f)
         if not ok then
-            print("Error running " .. file .. ": " .. tostring(exec_err))
+            out("Error running " .. file .. ": " .. tostring(exec_err))
             failed = failed + 1
         end
     end
 end
 
-print(string.format("\n==============================\nPassed: %d, Failed: %d\n==============================", passed, failed))
+out(string.format("\n==============================\nPassed: %d, Failed: %d\n==============================", passed, failed))
 if failed > 0 then os.exit(1) end
