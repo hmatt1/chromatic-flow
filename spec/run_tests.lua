@@ -58,6 +58,7 @@ local spec_files = {
     "spec/ring_buffer_spec.lua",
     "spec/table_utils_spec.lua",
     "spec/hitbox_spec.lua",
+    "spec/agent_model_spec.lua",
 }
 
 for _, file in ipairs(spec_files) do
