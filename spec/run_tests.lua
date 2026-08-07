@@ -49,6 +49,16 @@ local assert_table = setmetatable({
             error("Expected false, got " .. tostring(val), 2)
         end
     end,
+    is_nil = function(val)
+        if val ~= nil then
+            error("Expected nil, got " .. tostring(val), 2)
+        end
+    end,
+    is_not_nil = function(val)
+        if val == nil then
+            error("Expected non-nil value", 2)
+        end
+    end,
     same = function(a, b)
         if type(a) == "table" and type(b) == "table" then
             for k, v in pairs(a) do if b[k] ~= v then error("Mismatch at " .. tostring(k) .. ": expected " .. tostring(v) .. ", got " .. tostring(b[k]), 2) end end
