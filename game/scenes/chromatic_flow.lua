@@ -450,22 +450,28 @@ function CF:draw()
 
     -- Ghost preview during tray drag
     if self.trayDragId and self.trayDragType and self.trayDragType ~= "ERASER" and self.trayDragCurX and self.trayDragCurY then
-        -- Highlight target grid cell
         local gx, gy = self:_screenToGrid(self.trayDragCurX, self.trayDragCurY)
-        if self:_isValidCell(gx, gy) and not self.grid:getHole(gx, gy) and not self.grid:get(gx, gy) then
+        local validDrop = self:_isValidCell(gx, gy) and not self.grid:getHole(gx, gy) and not self.grid:get(gx, gy)
+        local ghostR = cs * 0.38
+        if validDrop then
+            -- Highlight target cell
             love.graphics.push("all")
             love.graphics.setColor(0.4, 0.8, 0.4, 0.25)
-            local cellX = ox + (gx - 1) * cs
-            local cellY = oy + (gy - 1) * cs
-            love.graphics.rectangle("fill", cellX, cellY, cs, cs)
+            love.graphics.rectangle("fill", ox + (gx - 1) * cs, oy + (gy - 1) * cs, cs, cs)
+            love.graphics.pop()
+            -- Ghost snapped to cell center
+            love.graphics.push("all")
+            local snapCx = ox + (gx - 0.5) * cs
+            local snapCy = oy + (gy - 0.5) * cs
+            Renderer._drawTrayIcon(self.trayDragType, snapCx, snapCy, ghostR, false, self.defaultConfigs[self.trayDragType] or {})
+            love.graphics.pop()
+        else
+            -- Over invalid target: dim ghost at finger position
+            love.graphics.push("all")
+            love.graphics.setColor(1, 1, 1, 0.22)
+            Renderer._drawTrayIcon(self.trayDragType, self.trayDragCurX, self.trayDragCurY, ghostR, false, self.defaultConfigs[self.trayDragType] or {})
             love.graphics.pop()
         end
-        -- Draw ghost icon at finger position, semi-transparent
-        love.graphics.push("all")
-        love.graphics.setColor(1, 1, 1, 0.55)
-        local ghostR = cs * 0.38
-        Renderer._drawTrayIcon(self.trayDragType, self.trayDragCurX, self.trayDragCurY, ghostR, false, self.defaultConfigs[self.trayDragType] or {})
-        love.graphics.pop()
     end
 
     if self.gameOver then
@@ -957,9 +963,9 @@ function CF:onInput(action, pressed, meta)
                         if self.trayDragType == "SOURCE" then
                             self.pickerCell = { x = gx, y = gy }
                         end
-                        self.selectedCell = { x = gx, y = gy }
                     end
                 end
+                self.selectedCell = nil
                 self.trayDragId   = nil
                 self.trayDragType = nil
                 self.trayDragCurX = nil
@@ -1011,13 +1017,11 @@ function CF:onInput(action, pressed, meta)
                         end
                         self.grid:remove(self.moveDragSrc.x, self.moveDragSrc.y)
                         self:_placeObject(final_x, final_y, srcCell.type, srcCell.config)
-                        self.selectedCell = { x = final_x, y = final_y }
                         self.solverDirty = true
                     end
-                else
-                    -- cancel: self.selectedCell remains at moveDragSrc if it was set
                 end
 
+                self.selectedCell = nil
                 self.moveDragId   = nil
                 self.moveDragSrc  = nil
                 self.moveDragCur  = nil
