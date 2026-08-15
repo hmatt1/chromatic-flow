@@ -267,27 +267,53 @@ function Renderer._drawObjectShape(cell, cx, cy, cs, rho, key, ox, oy, gx, gy)
         end
 
     elseif cType == "SPLITTER" then
-        local r, g, b = applyRhoColor(1.0, 0.7, 0.2)
-        love.graphics.setColor(r, g, b, 1.0)
-        love.graphics.setLineWidth(cs * 0.06)
-
-        -- Central circle
-        love.graphics.circle("line", cx, cy, cs * 0.22)
-        love.graphics.setColor(r * 0.3, g * 0.3, b * 0.3, 0.6)
-        love.graphics.circle("fill", cx, cy, cs * 0.22)
-
-        -- Radiating lines to config.outputs
-        love.graphics.setColor(r, g, b, 1.0)
-        love.graphics.setLineWidth(cs * 0.08)
+        -- Fork/diverge: compute implied input face, draw thick stem + output arrows
+        -- Input face = any face not in outputs (use first such face as the visual stem)
+        local r2, g2, b2 = applyRhoColor(1.0, 0.7, 0.2)
         local outputs = config.outputs or {}
-        for _, outDir in ipairs(outputs) do
-            local dx, dy = 0, 0
-            if outDir == "N" then dy = -1
-            elseif outDir == "E" then dx = 1
-            elseif outDir == "S" then dy = 1
-            elseif outDir == "W" then dx = -1
+        local allFaces = {"N","E","S","W"}
+        local outputSet = {}
+        for _, d in ipairs(outputs) do outputSet[d] = true end
+        local inputFace = nil
+        for _, f in ipairs(allFaces) do
+            if not outputSet[f] then inputFace = f; break end
+        end
+
+        local function faceDir(f)
+            if f == "N" then return 0, -1
+            elseif f == "E" then return 1, 0
+            elseif f == "S" then return 0, 1
+            elseif f == "W" then return -1, 0
             end
-            love.graphics.line(cx, cy, cx + dx * cs * 0.45, cy + dy * cs * 0.45)
+            return 0, 0
+        end
+
+        -- Thick input stem from cell edge to center
+        love.graphics.setColor(r2, g2, b2, 1.0)
+        love.graphics.setLineWidth(cs * 0.14)
+        if inputFace then
+            local idx2, idy2 = faceDir(inputFace)
+            love.graphics.line(cx + idx2 * cs * 0.45, cy + idy2 * cs * 0.45, cx, cy)
+        end
+
+        -- Center node
+        love.graphics.setColor(r2, g2, b2, 1.0)
+        love.graphics.circle("fill", cx, cy, cs * 0.09)
+
+        -- Output arms: thinner, with arrowheads
+        love.graphics.setColor(r2, g2, b2, 1.0)
+        love.graphics.setLineWidth(cs * 0.07)
+        for _, outDir in ipairs(outputs) do
+            local dx, dy = faceDir(outDir)
+            local ex, ey = cx + dx * cs * 0.42, cy + dy * cs * 0.42
+            love.graphics.line(cx, cy, ex, ey)
+            -- Small arrowhead
+            local px2, py2 = -dy, dx
+            love.graphics.polygon("fill",
+                ex + dx * cs * 0.08,        ey + dy * cs * 0.08,
+                ex - dx * cs * 0.05 + px2 * cs * 0.05, ey - dy * cs * 0.05 + py2 * cs * 0.05,
+                ex - dx * cs * 0.05 - px2 * cs * 0.05, ey - dy * cs * 0.05 - py2 * cs * 0.05
+            )
         end
 
     elseif cType == "PRISM" then
@@ -306,39 +332,57 @@ function Renderer._drawObjectShape(cell, cx, cy, cs, rho, key, ox, oy, gx, gy)
         love.graphics.polygon("line", topX, topY, blX, blY, brX, brY)
 
     elseif cType == "COMBINER" then
-        local r, g, b = applyRhoColor(0.7, 0.3, 1.0)
+        -- Funnel/converge: thin inward lines from inputFaces, thick output arm
+        local r2, g2, b2 = applyRhoColor(0.7, 0.3, 1.0)
 
-        -- Central circle
-        love.graphics.setColor(r * 0.2, g * 0.2, b * 0.2, 0.7)
-        love.graphics.circle("fill", cx, cy, cs * 0.28)
-
-        love.graphics.setColor(r, g, b, 1.0)
-        love.graphics.setLineWidth(cs * 0.06)
-        love.graphics.circle("line", cx, cy, cs * 0.28)
-
-        -- Inward lines from inputFaces
-        local inputFaces = config.inputFaces or {}
-        for _, inFace in ipairs(inputFaces) do
-            local dx, dy = 0, 0
-            if inFace == "N" then dy = -1
-            elseif inFace == "E" then dx = 1
-            elseif inFace == "S" then dy = 1
-            elseif inFace == "W" then dx = -1
+        local function faceDir2(f)
+            if f == "N" then return 0, -1
+            elseif f == "E" then return 1, 0
+            elseif f == "S" then return 0, 1
+            elseif f == "W" then return -1, 0
             end
-            love.graphics.line(cx + dx * cs * 0.45, cy + dy * cs * 0.45, cx + dx * cs * 0.28, cy + dy * cs * 0.28)
+            return 0, 0
         end
 
-        -- Output face: thicker line radiating outward
+        -- Thin input lines with inward arrowheads (pointing toward center)
+        love.graphics.setColor(r2 * 0.75, g2 * 0.4, b2, 1.0)
+        love.graphics.setLineWidth(cs * 0.07)
+        local inputFaces = config.inputFaces or {}
+        for _, inFace in ipairs(inputFaces) do
+            local dx, dy = faceDir2(inFace)
+            local sx, sy = cx + dx * cs * 0.42, cy + dy * cs * 0.42
+            -- Line from edge toward center
+            love.graphics.line(sx, sy, cx + dx * cs * 0.10, cy + dy * cs * 0.10)
+            -- Arrowhead pointing inward (toward center)
+            local px2, py2 = -dy, dx
+            local tip_x = cx + dx * cs * 0.10
+            local tip_y = cy + dy * cs * 0.10
+            love.graphics.polygon("fill",
+                tip_x - dx * cs * 0.08,                          tip_y - dy * cs * 0.08,
+                tip_x + dx * cs * 0.04 + px2 * cs * 0.05,        tip_y + dy * cs * 0.04 + py2 * cs * 0.05,
+                tip_x + dx * cs * 0.04 - px2 * cs * 0.05,        tip_y + dy * cs * 0.04 - py2 * cs * 0.05
+            )
+        end
+
+        -- Center node
+        love.graphics.setColor(r2, g2, b2, 1.0)
+        love.graphics.circle("fill", cx, cy, cs * 0.09)
+
+        -- Thick output arm with arrowhead
+        love.graphics.setColor(r2, g2, b2, 1.0)
+        love.graphics.setLineWidth(cs * 0.14)
         if config.outputFace then
-            local dx, dy = 0, 0
-            local outFace = config.outputFace
-            if outFace == "N" then dy = -1
-            elseif outFace == "E" then dx = 1
-            elseif outFace == "S" then dy = 1
-            elseif outFace == "W" then dx = -1
-            end
-            love.graphics.setLineWidth(cs * 0.12)
-            love.graphics.line(cx, cy, cx + dx * cs * 0.45, cy + dy * cs * 0.45)
+            local odx, ody = faceDir2(config.outputFace)
+            local ex, ey = cx + odx * cs * 0.42, cy + ody * cs * 0.42
+            love.graphics.line(cx, cy, ex, ey)
+            -- Arrowhead
+            local px2, py2 = -ody, odx
+            love.graphics.setColor(r2, g2, b2, 1.0)
+            love.graphics.polygon("fill",
+                ex + odx * cs * 0.08,                          ey + ody * cs * 0.08,
+                ex - odx * cs * 0.05 + px2 * cs * 0.06,        ey - ody * cs * 0.05 + py2 * cs * 0.06,
+                ex - odx * cs * 0.05 - px2 * cs * 0.06,        ey - ody * cs * 0.05 - py2 * cs * 0.06
+            )
         end
 
     elseif cType == "BOOSTER" then
@@ -372,35 +416,66 @@ function Renderer._drawObjectShape(cell, cx, cy, cs, rho, key, ox, oy, gx, gy)
                 y = y + step
             end
         else
-            local r, g, b = applyRhoColor(0.2, 0.95, 0.7)
-            love.graphics.setColor(r * 0.3, g * 0.3, b * 0.3, 0.7)
-            love.graphics.rectangle("fill", cx - cs * 0.3, cy - cs * 0.2, cs * 0.6, cs * 0.4, cs * 0.08, cs * 0.08)
+            local r2, g2, b2 = applyRhoColor(0.2, 0.95, 0.7)
 
-            love.graphics.setColor(r, g, b, 1.0)
-            love.graphics.setLineWidth(cs * 0.06)
-            love.graphics.rectangle("line", cx - cs * 0.3, cy - cs * 0.2, cs * 0.6, cs * 0.4, cs * 0.08, cs * 0.08)
-        end
-
-        -- Exit direction arrow inside booster
-        local exitDir = config.exitFace or config.passFace
-        if exitDir then
-            local dx, dy = 0, 0
-            if exitDir == "N" then dy = -1
-            elseif exitDir == "E" then dx = 1
-            elseif exitDir == "S" then dy = 1
-            elseif exitDir == "W" then dx = -1
+            local function faceDir3(f)
+                if f == "N" then return 0, -1
+                elseif f == "E" then return 1, 0
+                elseif f == "S" then return 0, 1
+                elseif f == "W" then return -1, 0
+                end
+                return 0, 0
             end
 
-            local px, py = -dy, dx
-            local apexX, apexY = cx + dx * cs * 0.18, cy + dy * cs * 0.18
-            local baseCX, baseCY = cx - dx * cs * 0.10, cy - dy * cs * 0.10
-            local c1x = baseCX + px * cs * 0.08
-            local c1y = baseCY + py * cs * 0.08
-            local c2x = baseCX - px * cs * 0.08
-            local c2y = baseCY - py * cs * 0.08
+            -- Pass-through beam: bold line from passFace edge to exitFace edge
+            local pdx, pdy = faceDir3(config.passFace or "W")
+            local edx, edy = faceDir3(config.exitFace or "E")
+            love.graphics.setColor(r2, g2, b2, 1.0)
+            love.graphics.setLineWidth(cs * 0.16)
+            love.graphics.line(
+                cx + pdx * cs * 0.44, cy + pdy * cs * 0.44,
+                cx + edx * cs * 0.44, cy + edy * cs * 0.44
+            )
+            -- Double arrowhead on exit (shows amplification)
+            local px2, py2 = -edy, edx
+            local ex2, ey2 = cx + edx * cs * 0.44, cy + edy * cs * 0.44
+            love.graphics.setColor(r2, g2, b2, 1.0)
+            love.graphics.polygon("fill",
+                ex2 + edx * cs * 0.09, ey2 + edy * cs * 0.09,
+                ex2 - edx * cs * 0.05 + px2 * cs * 0.06, ey2 - edy * cs * 0.05 + py2 * cs * 0.06,
+                ex2 - edx * cs * 0.05 - px2 * cs * 0.06, ey2 - edy * cs * 0.05 - py2 * cs * 0.06
+            )
+            local ex2b, ey2b = cx + edx * cs * 0.30, cy + edy * cs * 0.30
+            love.graphics.polygon("fill",
+                ex2b + edx * cs * 0.07, ey2b + edy * cs * 0.07,
+                ex2b - edx * cs * 0.04 + px2 * cs * 0.05, ey2b - edy * cs * 0.04 + py2 * cs * 0.05,
+                ex2b - edx * cs * 0.04 - px2 * cs * 0.05, ey2b - edy * cs * 0.04 - py2 * cs * 0.05
+            )
 
-            love.graphics.setColor(1, 1, 1, 0.9)
-            love.graphics.polygon("fill", c1x, c1y, c2x, c2y, apexX, apexY)
+            -- Feed input: distinct lightning-bolt style indicator
+            -- Draw an amber/orange arrow pointing INWARD from the feedFace edge
+            local fdx, fdy = faceDir3(config.feedFace or "N")
+            local fx1, fy1 = cx + fdx * cs * 0.44, cy + fdy * cs * 0.44
+            local fx2, fy2 = cx + fdx * cs * 0.14, cy + fdy * cs * 0.14
+            local fpx, fpy = -fdy, fdx
+            -- Amber inward arrow (bold, different color = "this is the power input")
+            love.graphics.setColor(1.0, 0.75, 0.15, 1.0)
+            love.graphics.setLineWidth(cs * 0.10)
+            love.graphics.line(fx1, fy1, fx2, fy2)
+            -- Arrowhead pointing inward
+            love.graphics.polygon("fill",
+                fx2 - fdx * cs * 0.08,                            fy2 - fdy * cs * 0.08,
+                fx2 + fdx * cs * 0.04 + fpx * cs * 0.06,          fy2 + fdy * cs * 0.04 + fpy * cs * 0.06,
+                fx2 + fdx * cs * 0.04 - fpx * cs * 0.06,          fy2 + fdy * cs * 0.04 - fpy * cs * 0.06
+            )
+            -- Small lightning bolt symbol: two small diagonal lines forming a zigzag near the feed edge
+            love.graphics.setColor(1.0, 0.90, 0.3, 0.9)
+            love.graphics.setLineWidth(cs * 0.07)
+            local lbx = cx + fdx * cs * 0.30
+            local lby = cy + fdy * cs * 0.30
+            -- Zigzag: two short angled segments forming a ⚡ shape perpendicular to feedFace
+            love.graphics.line(lbx + fpx*cs*0.08, lby + fpy*cs*0.08, lbx - fpx*cs*0.02, lby - fpy*cs*0.02)
+            love.graphics.line(lbx - fpx*cs*0.02, lby - fpy*cs*0.02, lbx + fpx*cs*0.06, lby + fpy*cs*0.06)
         end
 
     elseif cType == "WALL" then
@@ -497,17 +572,20 @@ local function _drawTrayIcon(objType, cx, cy, r, selected, config)
         end
 
     elseif objType == "SPLITTER" then
-        -- Central node + arrows pointing to each active output
+        -- Fork/diverge shape: thick stem from center, multiple thin output arrows
+        -- Distinct from COMBINER: lines go OUTWARD (diverge), no inward arrows
         local outputs = config.outputs or {"N","E"}
         love.graphics.setColor(bright, bright*0.65, bright*0.1, 1)
-        love.graphics.circle("fill", cx, cy, r * 0.2)
-        love.graphics.setColor(bright, bright*0.65, bright*0.1, 0.9)
-        love.graphics.setLineWidth(2)
+        love.graphics.setLineWidth(math.max(3, r*0.18))
+        -- Thick center node
+        love.graphics.circle("fill", cx, cy, r * 0.18)
+        -- Thin output arms with arrowheads
+        love.graphics.setLineWidth(math.max(2, r*0.12))
         for _, d in ipairs(outputs) do
             local dx, dy = dirVec(d)
-            local ex, ey = cx + dx * r * 0.78, cy + dy * r * 0.78
+            local ex, ey = cx + dx * r * 0.82, cy + dy * r * 0.82
             love.graphics.line(cx, cy, ex, ey)
-            arrowHead(ex, ey, dx, dy, r * 0.2)
+            arrowHead(ex, ey, dx, dy, r * 0.22)
         end
 
     elseif objType == "PRISM" then
@@ -542,26 +620,30 @@ local function _drawTrayIcon(objType, cx, cy, r, selected, config)
         dot(outB, 0.2, 0.4, bright)
 
     elseif objType == "COMBINER" then
-        -- Two input arrows converging + one output arrow
-        local faces = config.inputFaces or {"N","W"}
+        -- Funnel/converge shape: multiple thin input arrows pointing INWARD, one thick output arrow
+        -- Distinct from SPLITTER: inward arrows (funnel) + one bold exit, no outward fan
+        local faces   = config.inputFaces or {"N","W"}
         local outFace = config.outputFace or "E"
-        love.graphics.setColor(bright*0.6, bright*0.2, bright, 0.9)
-        love.graphics.circle("fill", cx, cy, r * 0.22)
-        love.graphics.setColor(bright*0.6, bright*0.2, bright, 0.85)
-        love.graphics.setLineWidth(2)
-        -- Input arrows (pointing inward from each inputFace)
+        -- Thin inward arrows (from cell edges pointing toward center)
+        love.graphics.setColor(bright*0.55, bright*0.2, bright, 0.9)
+        love.graphics.setLineWidth(math.max(1.5, r*0.10))
         for _, d in ipairs(faces) do
             local dx, dy = dirVec(d)
-            local sx, sy = cx + dx * r * 0.75, cy + dy * r * 0.75
-            love.graphics.line(sx, sy, cx + dx*r*0.25, cy + dy*r*0.25)
-            arrowHead(cx + dx*r*0.28, cy + dy*r*0.28, -dx, -dy, r*0.18)
+            local sx, sy = cx + dx * r * 0.82, cy + dy * r * 0.82
+            -- Arrow tip points inward toward center
+            love.graphics.line(sx, sy, cx + dx*r*0.22, cy + dy*r*0.22)
+            arrowHead(cx + dx*r*0.22, cy + dy*r*0.22, -dx, -dy, r*0.18)
         end
-        -- Output arrow (pointing outward)
-        love.graphics.setColor(bright, bright*0.85, bright*0.2, 1)
+        -- Small center merge node
+        love.graphics.setColor(bright*0.6, bright*0.2, bright, 1)
+        love.graphics.circle("fill", cx, cy, r * 0.15)
+        -- Thick output arrow
+        love.graphics.setColor(bright, bright*0.85, bright*0.25, 1)
+        love.graphics.setLineWidth(math.max(3, r*0.20))
         local odx, ody = dirVec(outFace)
-        local ex, ey = cx + odx * r * 0.8, cy + ody * r * 0.8
-        love.graphics.line(cx + odx*r*0.22, cy + ody*r*0.22, ex, ey)
-        arrowHead(ex, ey, odx, ody, r*0.22)
+        local ex, ey = cx + odx * r * 0.82, cy + ody * r * 0.82
+        love.graphics.line(cx, cy, ex, ey)
+        arrowHead(ex, ey, odx, ody, r*0.26)
 
     elseif objType == "BOOSTER" then
         -- Bold pass-through arrow + small angled feed arrow
@@ -593,6 +675,17 @@ local function _drawTrayIcon(objType, cx, cy, r, selected, config)
         -- X symbol
         love.graphics.line(cx - r*0.4, cy - r*0.4, cx + r*0.4, cy + r*0.4)
         love.graphics.line(cx + r*0.4, cy - r*0.4, cx - r*0.4, cy + r*0.4)
+    elseif objType == "ERASER" then
+        -- Bold red X symbol — clear meaning, no text needed
+        local eraserBright = selected and 1.0 or 0.5
+        love.graphics.setColor(eraserBright, eraserBright*0.18, eraserBright*0.18, 1)
+        love.graphics.setLineWidth(math.max(3.5, r*0.28))
+        love.graphics.line(cx - r*0.58, cy - r*0.58, cx + r*0.58, cy + r*0.58)
+        love.graphics.line(cx + r*0.58, cy - r*0.58, cx - r*0.58, cy + r*0.58)
+        -- Outer circle border to frame the X
+        love.graphics.setColor(eraserBright*0.7, eraserBright*0.1, eraserBright*0.1, 0.55)
+        love.graphics.setLineWidth(math.max(1.5, r*0.10))
+        love.graphics.circle("line", cx, cy, r * 0.72)
     end
 
     love.graphics.pop()
@@ -608,8 +701,8 @@ function Renderer.drawTray(sw, sh, trayH, cs, selectedTrayType, defaultConfigs)
     love.graphics.setLineWidth(1)
     love.graphics.line(0, sh - trayH, sw, sh - trayH)
 
-    local types  = { "SOURCE", "MIRROR", "SPLITTER", "PRISM", "COMBINER", "BOOSTER", "WALL" }
-    local slotW  = sw / 7
+    local types  = { "SOURCE", "MIRROR", "SPLITTER", "PRISM", "COMBINER", "BOOSTER", "WALL", "ERASER" }
+    local slotW  = sw / 8
     local iconR  = math.min(slotW * 0.28, trayH * 0.30)
     local iconCY = sh - trayH / 2
 

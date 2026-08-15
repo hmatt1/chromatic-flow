@@ -92,10 +92,10 @@ end
 
 function CF:_traySlotAt(sx, sy)
     if not self:_isTrayCoord(sx, sy) then return nil end
-    local types = { "SOURCE", "MIRROR", "SPLITTER", "PRISM", "COMBINER", "BOOSTER", "WALL" }
-    local slotW = self.sw / 7
+    local types = { "SOURCE", "MIRROR", "SPLITTER", "PRISM", "COMBINER", "BOOSTER", "WALL", "ERASER" }
+    local slotW = self.sw / 8
     local slotIndex = math.floor(sx / slotW) + 1
-    if slotIndex >= 1 and slotIndex <= 7 then
+    if slotIndex >= 1 and slotIndex <= 8 then
         return types[slotIndex]
     end
     return nil
@@ -582,6 +582,20 @@ function CF:onInput(action, pressed, meta)
     if action == "TAP" then
         if not pressed then return end
 
+        -- Refresh collapsed object on tap
+        if meta.x and meta.y then
+            local gx, gy = self:_screenToGrid(meta.x, meta.y)
+            if self:_isValidCell(gx, gy) then
+                local cell = self.grid:get(gx, gy)
+                if cell and Session.isCollapsed(self.session, gx, gy) then
+                    Session.restoreVertex(self.session, gx, gy)
+                    self.solverDirty = true
+                    if Foley and Foley.play then Foley.play("confirm") end
+                    return
+                end
+            end
+        end
+
         -- Game-over panel button taps
         if self.gameOver and self.gameOverTime >= 0.5 then
             local panelW = math.min(self.sw * 0.82, 340)
@@ -663,30 +677,84 @@ function CF:onInput(action, pressed, meta)
         end
 
         local gx, gy = self:_screenToGrid(meta.x, meta.y)
-        if not self:_isValidCell(gx, gy) or self.grid:getHole(gx, gy) then
+        if not self:_isValidCell(gx, gy) then
             self.selectedCell = nil
             return
         end
 
         local cell = self.grid:get(gx, gy)
-        if cell then
-            -- Tap grid cell with placed object -> self.selectedCell = {x=gx,y=gy}, clear self.selectedTrayType
+        local isHole = self.grid:getHole(gx, gy)
+
+        -- If eraser selected, delete object at tap
+        if self.selectedTrayType == "ERASER" then
+            if cell and not isHole then
+                if Session.isCollapsed(self.session, gx, gy) then
+                    Session.restoreVertex(self.session, gx, gy)
+                end
+                self:_removeObject(gx, gy)
+                self.selectedCell = nil
+            end
+            return
+        end
+
+        -- Tap on occupied cell: move or select
+        if cell and not isHole then
+            if self.selectedCell and (self.selectedCell.x ~= gx or self.selectedCell.y ~= gy) then
+                -- Different selected object already → just select this one
+                self.selectedCell = { x = gx, y = gy }
+                self.selectedTrayType = nil
+                return
+            end
+            if self.selectedCell and self.selectedCell.x == gx and self.selectedCell.y == gy then
+                -- Tap same selected cell → cycle orientation
+                local newConfig = self:_cycleConfig(cell.type, cell.config, 1)
+                cell.config = newConfig
+                self.defaultConfigs[cell.type] = deepCopyConfig(newConfig)
+                self.solverDirty = true
+                if Foley and Foley.play then Foley.play("click") end
+                return
+            end
+            -- Not selected yet → select it
             self.selectedCell = { x = gx, y = gy }
             self.selectedTrayType = nil
-        else
-            -- Tap empty grid cell
-            if self.selectedTrayType then
+            return
+        end
+
+        -- Tap on empty cell
+        if not isHole then
+            if self.selectedCell then
+                -- Move selected object here
+                local selCell = self.grid:get(self.selectedCell.x, self.selectedCell.y)
+                if selCell then
+                    local prevType = selCell.type
+                    local prevConfig = selCell.config
+                    self.grid:remove(self.selectedCell.x, self.selectedCell.y)
+                    self:_placeObject(gx, gy, prevType, prevConfig)
+                    -- Restore vertex state if collapsed
+                    if Session.isCollapsed(self.session, self.selectedCell.x, self.selectedCell.y) then
+                        Session.restoreVertex(self.session, self.selectedCell.x, self.selectedCell.y)
+                    end
+                    self.selectedCell = { x = gx, y = gy }
+                    return
+                end
+            end
+            if self.selectedTrayType and self.selectedTrayType ~= "ERASER" then
+                -- Place from tray
                 local cfg = deepCopyConfig(self.defaultConfigs[self.selectedTrayType])
                 self:_placeObject(gx, gy, self.selectedTrayType, cfg)
                 if self.selectedTrayType == "SOURCE" then
                     self.pickerCell = { x = gx, y = gy }
                 end
                 self.selectedCell = { x = gx, y = gy }
-                self.selectedTrayType = nil
-            else
-                self.selectedCell = nil
+                return
             end
+            -- Tap empty with nothing selected → deselect
+            self.selectedCell = nil
+            return
         end
+
+        -- Tap on hole → deselect
+        self.selectedCell = nil
         return
     end
 
