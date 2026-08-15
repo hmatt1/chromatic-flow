@@ -424,143 +424,181 @@ function Renderer.drawSelectionRing(selectedCell, ox, oy, cs)
     love.graphics.pop()
 end
 
-function Renderer.drawGhost(dragState, ghostPos, ox, oy, cs)
-    if not dragState or not ghostPos then return end
+local function _drawTrayIcon(objType, cx, cy, r, selected, config)
+    config = config or {}
+    love.graphics.push("all")
 
-    -- Draw dim grid highlight if ghostPos is over a valid grid cell
-    local gx = math.floor((ghostPos.x - ox) / cs) + 1
-    local gy = math.floor((ghostPos.y - oy) / cs) + 1
-    if gx >= 1 and gx <= 12 and gy >= 1 and gy <= 16 then
-        local hx = ox + (gx - 1) * cs
-        local hy = oy + (gy - 1) * cs
-        love.graphics.push("all")
-        love.graphics.setColor(1, 1, 1, 0.15)
-        love.graphics.rectangle("fill", hx, hy, cs, cs)
-        love.graphics.pop()
+    -- Base color: dim when unselected, bright when selected
+    local bright = selected and 1.0 or 0.55
+
+    -- Helper: draw directional arrow tip at (ax,ay) pointing in direction (dx,dy), size=s
+    local function arrowHead(ax, ay, dx, dy, s)
+        local px, py = -dy, dx   -- perpendicular
+        love.graphics.polygon("fill",
+            ax + dx*s, ay + dy*s,
+            ax - dx*s*0.5 + px*s*0.5, ay - dy*s*0.5 + py*s*0.5,
+            ax - dx*s*0.5 - px*s*0.5, ay - dy*s*0.5 - py*s*0.5
+        )
     end
 
-    -- Draw semi-transparent object ghost at raw screen coordinates
-    love.graphics.push("all")
-    local cx, cy = ghostPos.x, ghostPos.y
-    local r = cs * 0.4
-    local objType = dragState.objType
-    local config  = dragState.config or {}
-
-    if objType == "SOURCE" then
-        local sR, sG, sB = 1, 1, 1
-        if config.color == "R" then sR, sG, sB = 1.0, 0.2, 0.2
-        elseif config.color == "G" then sR, sG, sB = 0.2, 1.0, 0.2
-        elseif config.color == "B" then sR, sG, sB = 0.3, 0.5, 1.0
+    -- Helper: direction vector
+    local function dirVec(d)
+        if d == "N" then return 0,-1
+        elseif d == "E" then return 1,0
+        elseif d == "S" then return 0,1
+        elseif d == "W" then return -1,0
         end
-        love.graphics.setColor(sR, sG, sB, 0.5)
-        love.graphics.circle("fill", cx, cy, r * 0.8)
-        love.graphics.setColor(1, 1, 1, 0.5)
-        love.graphics.setLineWidth(2)
-        love.graphics.line(cx - r, cy, cx + r, cy)
-        love.graphics.line(cx, cy - r, cx, cy + r)
-
-    elseif objType == "MIRROR" then
-        love.graphics.setColor(0.6, 0.7, 1.0, 0.5)
-        love.graphics.setLineWidth(4)
-        love.graphics.line(cx - r * 0.7, cy - r * 0.7, cx + r * 0.7, cy + r * 0.7)
-
-    elseif objType == "SPLITTER" then
-        love.graphics.setColor(1.0, 0.7, 0.2, 0.5)
-        love.graphics.setLineWidth(2)
-        love.graphics.circle("line", cx, cy, r * 0.7)
-
-    elseif objType == "PRISM" then
-        love.graphics.setColor(0.2, 0.9, 0.8, 0.5)
-        love.graphics.setLineWidth(2)
-        love.graphics.polygon("line",
-            cx, cy - r * 0.8,
-            cx - r * 0.7, cy + r * 0.6,
-            cx + r * 0.7, cy + r * 0.6
-        )
-
-    elseif objType == "COMBINER" then
-        love.graphics.setColor(0.7, 0.3, 1.0, 0.5)
-        love.graphics.setLineWidth(2)
-        love.graphics.circle("line", cx, cy, r * 0.7)
-        local h = r * 0.5
-        love.graphics.line(cx - h, cy - h, cx + h, cy + h)
-        love.graphics.line(cx + h, cy - h, cx - h, cy + h)
-
-    elseif objType == "BOOSTER" then
-        love.graphics.setColor(0.2, 0.95, 0.7, 0.5)
-        love.graphics.rectangle("fill", cx - r * 0.7, cy - r * 0.4, r * 1.4, r * 0.8, 4, 4)
-
-    elseif objType == "WALL" then
-        love.graphics.setColor(0.4, 0.4, 0.45, 0.5)
-        love.graphics.rectangle("fill", cx - r * 0.7, cy - r * 0.7, r * 1.4, r * 1.4, 4, 4)
-    end
-    love.graphics.pop()
-end
-
-local function _drawTrayIcon(objType, cx, cy, r, selected)
-    love.graphics.push("all")
-
-    if selected then
-        love.graphics.setColor(0.4, 0.9, 1.0, 1.0)
-    else
-        love.graphics.setColor(0.65, 0.65, 0.75, 0.85)
+        return 0,0
     end
 
     if objType == "SOURCE" then
-        love.graphics.circle("fill", cx, cy, r * 0.7)
-        love.graphics.setColor(1, 1, 1, 0.9)
-        local arrowLen = r * 0.4
+        -- Filled circle in beam color + bold outward arrow
+        local sR, sG, sB = bright, bright*0.6, bright*0.1
+        if config.color == "R" then sR,sG,sB = bright, bright*0.15, bright*0.1
+        elseif config.color == "G" then sR,sG,sB = bright*0.1, bright, bright*0.1
+        elseif config.color == "B" then sR,sG,sB = bright*0.2, bright*0.35, bright
+        end
+        love.graphics.setColor(sR, sG, sB, 1)
+        love.graphics.circle("fill", cx, cy, r * 0.55)
+        -- Glow ring
+        love.graphics.setColor(sR, sG, sB, 0.3)
         love.graphics.setLineWidth(2)
-        love.graphics.line(cx - arrowLen * 0.5, cy, cx + arrowLen * 0.5, cy)
-        love.graphics.polygon("fill",
-            cx + arrowLen * 0.5, cy - arrowLen * 0.4,
-            cx + arrowLen * 0.5, cy + arrowLen * 0.4,
-            cx + arrowLen * 0.9, cy
-        )
+        love.graphics.circle("line", cx, cy, r * 0.72)
+        -- Directional arrow
+        local dx, dy = dirVec(config.dir or "E")
+        local ax, ay = cx + dx * r * 0.82, cy + dy * r * 0.82
+        love.graphics.setColor(1, 1, 1, bright)
+        love.graphics.setLineWidth(2.5)
+        love.graphics.line(cx + dx*r*0.55, cy + dy*r*0.55, ax, ay)
+        arrowHead(ax, ay, dx, dy, r*0.2)
 
     elseif objType == "MIRROR" then
-        love.graphics.setLineWidth(math.max(2, r * 0.25))
-        love.graphics.line(cx - r * 0.6, cy - r * 0.6, cx + r * 0.6, cy + r * 0.6)
+        -- Diagonal line showing reflection surface + two small path arrows
+        local orient = config.orient or "NW"
+        -- NW/SE = "/" line; NE/SW = "\" line
+        local isSlash = (orient == "NW" or orient == "SE")
+        love.graphics.setColor(bright*0.6, bright*0.75, bright, 1)
+        love.graphics.setLineWidth(math.max(3, r*0.25))
+        if isSlash then
+            love.graphics.line(cx + r*0.65, cy - r*0.65, cx - r*0.65, cy + r*0.65)
+        else
+            love.graphics.line(cx - r*0.65, cy - r*0.65, cx + r*0.65, cy + r*0.65)
+        end
+        -- Two small arrows showing input → redirect path
+        love.graphics.setColor(1, 1, 1, bright * 0.7)
+        if isSlash then
+            -- NW: beam from W (→) redirected N (↑); beam from S (↑) redirected E
+            arrowHead(cx - r*0.5, cy, 1, 0, r*0.18)  -- input arrow → pointing right toward mirror
+            arrowHead(cx, cy - r*0.5, 0, -1, r*0.18) -- output ↑
+        else
+            -- NE: beam from W (→) redirected S; beam from N redirected E
+            arrowHead(cx - r*0.5, cy, 1, 0, r*0.18)
+            arrowHead(cx, cy + r*0.5, 0, 1, r*0.18)
+        end
 
     elseif objType == "SPLITTER" then
+        -- Central node + arrows pointing to each active output
+        local outputs = config.outputs or {"N","E"}
+        love.graphics.setColor(bright, bright*0.65, bright*0.1, 1)
+        love.graphics.circle("fill", cx, cy, r * 0.2)
+        love.graphics.setColor(bright, bright*0.65, bright*0.1, 0.9)
         love.graphics.setLineWidth(2)
-        love.graphics.circle("line", cx, cy, r * 0.5)
-        love.graphics.line(cx, cy, cx + r * 0.8, cy)
-        love.graphics.line(cx, cy, cx, cy - r * 0.8)
-        love.graphics.line(cx, cy, cx, cy + r * 0.8)
+        for _, d in ipairs(outputs) do
+            local dx, dy = dirVec(d)
+            local ex, ey = cx + dx * r * 0.78, cy + dy * r * 0.78
+            love.graphics.line(cx, cy, ex, ey)
+            arrowHead(ex, ey, dx, dy, r * 0.2)
+        end
 
     elseif objType == "PRISM" then
+        -- Triangle pointing toward inputFace, RGB-colored vertices at outputs
+        local inputFace = config.inputFace or "W"
+        -- The triangle apex points toward the input face direction
+        local idx, idy = dirVec(inputFace)
+        -- Three output directions
+        local outR = config.outputR or "N"
+        local outG = config.outputG or "E"
+        local outB = config.outputB or "S"
+
+        -- Triangle: apex at input side, base at opposite
+        local apex = { cx + idx * r * 0.7, cy + idy * r * 0.7 }
+        -- Base corners: 90° from (opposite of apex)
+        local ox2, oy2 = -idy, idx   -- perpendicular to input direction
+        local base1 = { cx - idx*r*0.5 + ox2*r*0.6, cy - idy*r*0.5 + oy2*r*0.6 }
+        local base2 = { cx - idx*r*0.5 - ox2*r*0.6, cy - idy*r*0.5 - oy2*r*0.6 }
+
+        love.graphics.setColor(bright*0.8, bright*0.8, bright*0.8, 0.7)
         love.graphics.setLineWidth(2)
-        local topX, topY = cx, cy - r * 0.75
-        local blX, blY   = cx - r * 0.65, cy + r * 0.55
-        local brX, brY   = cx + r * 0.65, cy + r * 0.55
-        love.graphics.polygon("line", topX, topY, blX, blY, brX, brY)
+        love.graphics.polygon("line", apex[1],apex[2], base1[1],base1[2], base2[1],base2[2])
+
+        -- RGB dots at output directions
+        local function dot(dir, cr, cg, cb)
+            local ddx, ddy = dirVec(dir)
+            love.graphics.setColor(cr, cg, cb, 1)
+            love.graphics.circle("fill", cx + ddx*r*0.6, cy + ddy*r*0.6, r*0.16)
+        end
+        dot(outR, bright, 0.1, 0.1)
+        dot(outG, 0.1, bright, 0.1)
+        dot(outB, 0.2, 0.4, bright)
 
     elseif objType == "COMBINER" then
+        -- Two input arrows converging + one output arrow
+        local faces = config.inputFaces or {"N","W"}
+        local outFace = config.outputFace or "E"
+        love.graphics.setColor(bright*0.6, bright*0.2, bright, 0.9)
+        love.graphics.circle("fill", cx, cy, r * 0.22)
+        love.graphics.setColor(bright*0.6, bright*0.2, bright, 0.85)
         love.graphics.setLineWidth(2)
-        love.graphics.circle("line", cx, cy, r * 0.65)
-        local h = r * 0.45
-        love.graphics.line(cx - h, cy, cx + h, cy)
-        love.graphics.line(cx, cy - h, cx, cy + h)
+        -- Input arrows (pointing inward from each inputFace)
+        for _, d in ipairs(faces) do
+            local dx, dy = dirVec(d)
+            local sx, sy = cx + dx * r * 0.75, cy + dy * r * 0.75
+            love.graphics.line(sx, sy, cx + dx*r*0.25, cy + dy*r*0.25)
+            arrowHead(cx + dx*r*0.28, cy + dy*r*0.28, -dx, -dy, r*0.18)
+        end
+        -- Output arrow (pointing outward)
+        love.graphics.setColor(bright, bright*0.85, bright*0.2, 1)
+        local odx, ody = dirVec(outFace)
+        local ex, ey = cx + odx * r * 0.8, cy + ody * r * 0.8
+        love.graphics.line(cx + odx*r*0.22, cy + ody*r*0.22, ex, ey)
+        arrowHead(ex, ey, odx, ody, r*0.22)
 
     elseif objType == "BOOSTER" then
-        love.graphics.setLineWidth(2)
-        love.graphics.rectangle("line", cx - r * 0.65, cy - r * 0.45, r * 1.3, r * 0.9, 3, 3)
-        local arrowLen = r * 0.35
-        love.graphics.polygon("fill",
-            cx - arrowLen * 0.3, cy - arrowLen * 0.4,
-            cx - arrowLen * 0.3, cy + arrowLen * 0.4,
-            cx + arrowLen * 0.6, cy
-        )
+        -- Bold pass-through arrow + small angled feed arrow
+        local passFace = config.passFace or "W"
+        local exitFace = config.exitFace or "E"
+        local feedFace = config.feedFace or "N"
+        love.graphics.setColor(bright*0.1, bright, bright*0.65, 0.9)
+        -- Main beam line (passFace → exitFace)
+        local px2, py2 = dirVec(passFace)
+        local ex2, ey2 = dirVec(exitFace)
+        love.graphics.setLineWidth(3)
+        love.graphics.line(cx + px2*r*0.72, cy + py2*r*0.72, cx + ex2*r*0.72, cy + ey2*r*0.72)
+        -- Double arrowhead on exit to indicate boost
+        arrowHead(cx + ex2*r*0.72, cy + ey2*r*0.72, ex2, ey2, r*0.22)
+        arrowHead(cx + ex2*r*0.48, cy + ey2*r*0.48, ex2, ey2, r*0.18)
+        -- Feed arrow (smaller, different color)
+        local fdx, fdy = dirVec(feedFace)
+        love.graphics.setColor(bright*0.9, bright*0.5, bright*0.1, 0.8)
+        love.graphics.setLineWidth(1.5)
+        love.graphics.line(cx + fdx*r*0.72, cy + fdy*r*0.72, cx + fdx*r*0.25, cy + fdy*r*0.25)
+        arrowHead(cx + fdx*r*0.28, cy + fdy*r*0.28, -fdx, -fdy, r*0.16)
 
     elseif objType == "WALL" then
-        love.graphics.rectangle("fill", cx - r * 0.6, cy - r * 0.6, r * 1.2, r * 1.2, 3, 3)
+        -- Solid dark square with cross-hatch lines (indicates absorption)
+        love.graphics.setColor(bright*0.35, bright*0.35, bright*0.40, 1)
+        love.graphics.rectangle("fill", cx - r*0.65, cy - r*0.65, r*1.3, r*1.3, r*0.1, r*0.1)
+        love.graphics.setColor(bright*0.55, bright*0.55, bright*0.60, 0.6)
+        love.graphics.setLineWidth(1.5)
+        -- X symbol
+        love.graphics.line(cx - r*0.4, cy - r*0.4, cx + r*0.4, cy + r*0.4)
+        love.graphics.line(cx + r*0.4, cy - r*0.4, cx - r*0.4, cy + r*0.4)
     end
 
     love.graphics.pop()
 end
 
-function Renderer.drawTray(sw, sh, trayH, cs, selectedTrayType)
+function Renderer.drawTray(sw, sh, trayH, cs, selectedTrayType, defaultConfigs)
     love.graphics.push("all")
     -- Background
     love.graphics.setColor(0.10, 0.10, 0.14, 0.97)
@@ -578,27 +616,15 @@ function Renderer.drawTray(sw, sh, trayH, cs, selectedTrayType)
     for i, t in ipairs(types) do
         local cx = (i - 0.5) * slotW
         local isSelected = (t == selectedTrayType)
-        -- Slot highlight if selected
         if isSelected then
             love.graphics.setColor(0.25, 0.25, 0.35, 1)
-            love.graphics.rectangle("fill", (i - 1) * slotW + 2, sh - trayH + 2, slotW - 4, trayH - 4, 6, 6)
-            love.graphics.setColor(0.6, 0.6, 0.8, 1)
+            love.graphics.rectangle("fill", (i-1)*slotW+2, sh-trayH+2, slotW-4, trayH-4, 6,6)
+            love.graphics.setColor(0.55, 0.55, 0.80, 1)
             love.graphics.setLineWidth(2)
-            love.graphics.rectangle("line", (i - 1) * slotW + 2, sh - trayH + 2, slotW - 4, trayH - 4, 6, 6)
+            love.graphics.rectangle("line", (i-1)*slotW+2, sh-trayH+2, slotW-4, trayH-4, 6,6)
         end
-        -- Draw icon at (cx, iconCY) with radius iconR
-        _drawTrayIcon(t, cx, iconCY, iconR, isSelected)
-
-        -- Object labels below icons
-        if FontManager and FontManager.get then
-            love.graphics.setFont(FontManager.get("caption") or love.graphics.getFont())
-            love.graphics.setColor(isSelected and 0.9 or 0.5, isSelected and 0.9 or 0.5, isSelected and 1.0 or 0.6, isSelected and 1 or 0.8)
-            local shortNames = {
-                SOURCE = "SRC", MIRROR = "MIR", SPLITTER = "SPL",
-                PRISM = "PRM", COMBINER = "CMB", BOOSTER = "BST", WALL = "WAL"
-            }
-            love.graphics.printf(shortNames[t] or t, cx - slotW * 0.5, iconCY + iconR + 2, slotW, "center")
-        end
+        local cfg = defaultConfigs and defaultConfigs[t] or {}
+        _drawTrayIcon(t, cx, iconCY, iconR, isSelected, cfg)
     end
     love.graphics.pop()
 end

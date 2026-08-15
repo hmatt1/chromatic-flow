@@ -10,6 +10,21 @@ local Particles = require "game.chromatic.particles"
 
 local CF = {}
 
+local function deepCopyConfig(c)
+    if not c then return {} end
+    local copy = {}
+    for k, v in pairs(c) do
+        if type(v) == "table" then
+            local sub = {}
+            for i, w in ipairs(v) do sub[i] = w end
+            copy[k] = sub
+        else
+            copy[k] = v
+        end
+    end
+    return copy
+end
+
 function CF:load(data)
     local sw = _G.windowWidth  or love.graphics.getWidth()
     local sh = _G.windowHeight or love.graphics.getHeight()
@@ -33,14 +48,26 @@ function CF:load(data)
     self.gameOverTime = 0       -- seconds since game over (for fade-in)
     self.bestScore    = (_G.Settings and _G.Settings.get and _G.Settings.get("cf_best_score")) or 0
 
+    -- Default object configurations
+    self.defaultConfigs = {
+        SOURCE   = { color = "R", dir = "E" },
+        MIRROR   = { orient = "NW" },
+        SPLITTER = { outputs = { "N", "E" } },
+        PRISM    = { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" },
+        COMBINER = { inputFaces = { "N", "W" }, outputFace = "E" },
+        BOOSTER  = { feedFace = "N", passFace = "W", exitFace = "E" },
+        WALL     = {},
+    }
+
     -- Interaction state
     self.selectedTrayType = nil   -- "SOURCE"/"MIRROR"/etc. currently selected in tray
     self.selectedCell     = nil   -- {x,y} of selected placed object, or nil
-    self.dragId           = nil   -- touch id currently dragging
-    self.dragOrigin       = nil   -- {x,y} screen where drag started
-    self.dragState        = nil   -- nil | { kind="tray"/"grid", objType, config, liftedCell }
-    self.ghostPos         = nil   -- {x,y} current finger screen pos for ghost
     self.pickerCell       = nil   -- {x,y} of source that needs color pick, or nil
+
+    -- Rotation drag state
+    self.rotDragId    = nil    -- touch id currently rotating
+    self.rotLastAngle = nil    -- atan2 of last drag position relative to screen center
+    self.rotCumAngle  = 0      -- accumulated signed angle delta (radians)
 
     Particles.clear()
 end
@@ -75,35 +102,51 @@ function CF:_traySlotAt(sx, sy)
 end
 
 function CF:_defaultConfig(objType)
-    if objType == "SOURCE" then
-        return { color = "R", dir = "E" }
-    elseif objType == "MIRROR" then
-        return { orient = "NW" }
-    elseif objType == "SPLITTER" then
-        return { outputs = { "N", "E" } }
-    elseif objType == "PRISM" then
-        return { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" }
-    elseif objType == "COMBINER" then
-        return { inputFaces = { "N", "W" }, outputFace = "E" }
-    elseif objType == "BOOSTER" then
-        return { feedFace = "N", passFace = "W", exitFace = "E" }
-    elseif objType == "WALL" then
-        return {}
+    if self.defaultConfigs and self.defaultConfigs[objType] then
+        return deepCopyConfig(self.defaultConfigs[objType])
     end
     return {}
 end
 
-function CF:_cycleConfig(objType, config)
+function CF:_cycleConfig(objType, config, dir)
     config = config or {}
+    dir = dir or 1
+
     if objType == "SOURCE" then
-        local dirs = { E = "S", S = "W", W = "N", N = "E" }
+        local dirs = { "E", "S", "W", "N" }
         local curDir = config.dir or "E"
-        return { color = config.color or "R", dir = dirs[curDir] or "E" }
+        local foundIdx = 1
+        for i, d in ipairs(dirs) do
+            if d == curDir then
+                foundIdx = i
+                break
+            end
+        end
+        local nextIdx
+        if dir > 0 then
+            nextIdx = (foundIdx % #dirs) + 1
+        else
+            nextIdx = ((foundIdx - 2) % #dirs) + 1
+        end
+        return { color = config.color or "R", dir = dirs[nextIdx] }
 
     elseif objType == "MIRROR" then
-        local orients = { NW = "NE", NE = "SE", SE = "SW", SW = "NW" }
+        local orients = { "NW", "NE", "SE", "SW" }
         local curOrient = config.orient or "NW"
-        return { orient = orients[curOrient] or "NW" }
+        local foundIdx = 1
+        for i, o in ipairs(orients) do
+            if o == curOrient then
+                foundIdx = i
+                break
+            end
+        end
+        local nextIdx
+        if dir > 0 then
+            nextIdx = (foundIdx % #orients) + 1
+        else
+            nextIdx = ((foundIdx - 2) % #orients) + 1
+        end
+        return { orient = orients[nextIdx] }
 
     elseif objType == "SPLITTER" then
         local presets = {
@@ -134,23 +177,41 @@ function CF:_cycleConfig(objType, config)
             end
         end
 
-        local nextIdx = foundIdx and ((foundIdx % #presets) + 1) or 1
+        local nextIdx
+        if dir > 0 then
+            nextIdx = foundIdx and ((foundIdx % #presets) + 1) or 1
+        else
+            nextIdx = foundIdx and (((foundIdx - 2) % #presets) + 1) or #presets
+        end
         local nextPreset = presets[nextIdx]
         local newOutputs = {}
         for i, v in ipairs(nextPreset) do newOutputs[i] = v end
         return { outputs = newOutputs }
 
     elseif objType == "PRISM" then
+        local presets = {
+            { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" },
+            { inputFace = "N", outputR = "E", outputG = "S", outputB = "W" },
+            { inputFace = "E", outputR = "S", outputG = "W", outputB = "N" },
+            { inputFace = "S", outputR = "W", outputG = "N", outputB = "E" }
+        }
         local curIn = config.inputFace or "W"
-        if curIn == "W" then
-            return { inputFace = "N", outputR = "E", outputG = "S", outputB = "W" }
-        elseif curIn == "N" then
-            return { inputFace = "E", outputR = "S", outputG = "W", outputB = "N" }
-        elseif curIn == "E" then
-            return { inputFace = "S", outputR = "W", outputG = "N", outputB = "E" }
-        else
-            return { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" }
+        local foundIdx = nil
+        for i, p in ipairs(presets) do
+            if p.inputFace == curIn then
+                foundIdx = i
+                break
+            end
         end
+
+        local nextIdx
+        if dir > 0 then
+            nextIdx = foundIdx and ((foundIdx % #presets) + 1) or 1
+        else
+            nextIdx = foundIdx and (((foundIdx - 2) % #presets) + 1) or #presets
+        end
+        local p = presets[nextIdx]
+        return { inputFace = p.inputFace, outputR = p.outputR, outputG = p.outputG, outputB = p.outputB }
 
     elseif objType == "COMBINER" then
         local presets = {
@@ -167,7 +228,13 @@ function CF:_cycleConfig(objType, config)
                 break
             end
         end
-        local nextIdx = foundIdx and ((foundIdx % #presets) + 1) or 1
+
+        local nextIdx
+        if dir > 0 then
+            nextIdx = foundIdx and ((foundIdx % #presets) + 1) or 1
+        else
+            nextIdx = foundIdx and (((foundIdx - 2) % #presets) + 1) or #presets
+        end
         local p = presets[nextIdx]
         return { inputFaces = { p.inputFaces[1], p.inputFaces[2] }, outputFace = p.outputFace }
 
@@ -186,7 +253,13 @@ function CF:_cycleConfig(objType, config)
                 break
             end
         end
-        local nextIdx = foundIdx and ((foundIdx % #presets) + 1) or 1
+
+        local nextIdx
+        if dir > 0 then
+            nextIdx = foundIdx and ((foundIdx % #presets) + 1) or 1
+        else
+            nextIdx = foundIdx and (((foundIdx - 2) % #presets) + 1) or #presets
+        end
         local p = presets[nextIdx]
         return { feedFace = p.feedFace, passFace = p.passFace, exitFace = p.exitFace }
 
@@ -195,6 +268,29 @@ function CF:_cycleConfig(objType, config)
     end
 
     return {}
+end
+
+function CF:_rotateCurrent(dir)
+    if self.selectedCell then
+        local cell = self.grid:get(self.selectedCell.x, self.selectedCell.y)
+        if cell then
+            local newConfig = self:_cycleConfig(cell.type, cell.config, dir)
+            cell.config = newConfig
+            self.defaultConfigs[cell.type] = deepCopyConfig(newConfig)
+            self.solverDirty = true
+            if Foley and Foley.play then
+                Foley.play("click")
+            end
+        end
+    elseif self.selectedTrayType then
+        local curConfig = self.defaultConfigs[self.selectedTrayType] or {}
+        local newConfig = self:_cycleConfig(self.selectedTrayType, curConfig, dir)
+        self.defaultConfigs[self.selectedTrayType] = deepCopyConfig(newConfig)
+        self.solverDirty = true
+        if Foley and Foley.play then
+            Foley.play("click")
+        end
+    end
 end
 
 function CF:_placeObject(gx, gy, objType, config)
@@ -344,15 +440,11 @@ function CF:draw()
         Renderer.drawSelectionRing(self.selectedCell, ox, oy, cs)
     end
 
-    if self.dragState and self.ghostPos then
-        Renderer.drawGhost(self.dragState, self.ghostPos, ox, oy, cs)
-    end
-
     if self.gameOver then
         self:_drawGameOver()
     end
 
-    Renderer.drawTray(sw, sh, self.trayH, cs, self.selectedTrayType)
+    Renderer.drawTray(sw, sh, self.trayH, cs, self.selectedTrayType, self.defaultConfigs)
 
     if self.pickerCell then
         self:_drawColorPicker()
@@ -544,6 +636,9 @@ function CF:onInput(action, pressed, meta)
                 local cellObj = self.grid:get(self.pickerCell.x, self.pickerCell.y)
                 if cellObj and cellObj.config then
                     cellObj.config.color = chosenColor
+                    if self.defaultConfigs and self.defaultConfigs.SOURCE then
+                        self.defaultConfigs.SOURCE.color = chosenColor
+                    end
                 end
                 self.solverDirty = true
                 if Foley and Foley.play then
@@ -575,18 +670,22 @@ function CF:onInput(action, pressed, meta)
 
         local cell = self.grid:get(gx, gy)
         if cell then
-            if self.selectedCell and self.selectedCell.x == gx and self.selectedCell.y == gy then
-                local newConfig = self:_cycleConfig(cell.type, cell.config)
-                cell.config = newConfig
-                self.solverDirty = true
-                if Foley and Foley.play then
-                    Foley.play("click")
-                end
-            else
-                self.selectedCell = { x = gx, y = gy }
-            end
+            -- Tap grid cell with placed object -> self.selectedCell = {x=gx,y=gy}, clear self.selectedTrayType
+            self.selectedCell = { x = gx, y = gy }
+            self.selectedTrayType = nil
         else
-            self.selectedCell = nil
+            -- Tap empty grid cell
+            if self.selectedTrayType then
+                local cfg = deepCopyConfig(self.defaultConfigs[self.selectedTrayType])
+                self:_placeObject(gx, gy, self.selectedTrayType, cfg)
+                if self.selectedTrayType == "SOURCE" then
+                    self.pickerCell = { x = gx, y = gy }
+                end
+                self.selectedCell = { x = gx, y = gy }
+                self.selectedTrayType = nil
+            else
+                self.selectedCell = nil
+            end
         end
         return
     end
@@ -603,78 +702,42 @@ function CF:onInput(action, pressed, meta)
     end
 
     if action == "DRAG" then
-        local currentTouchId = meta.id or 1
+        local ROTATE_STEP = math.pi / 3   -- 60° to trigger one rotation step
+        local cx0 = self.sw / 2           -- rotation is tracked relative to screen center
+        local cy0 = (self.sh - self.trayH) / 2
+
         if pressed then
-            if self.dragId == nil then
-                self.dragId = currentTouchId
-                local origin = {
-                    x = (meta.x or 0) - (meta.dx or 0),
-                    y = (meta.y or 0) - (meta.dy or 0)
-                }
-                self.dragOrigin = origin
-
-                if self:_isTrayCoord(origin.x, origin.y) then
-                    local slotType = self:_traySlotAt(origin.x, origin.y)
-                    if slotType then
-                        self.dragState = {
-                            kind = "tray",
-                            objType = slotType,
-                            config = self:_defaultConfig(slotType)
-                        }
-                        self.selectedTrayType = slotType
-                    else
-                        self.dragState = nil
-                    end
-                else
-                    local ogx, ogy = self:_screenToGrid(origin.x, origin.y)
-                    if self:_isValidCell(ogx, ogy) and not self.grid:getHole(ogx, ogy) then
-                        local cell = self.grid:get(ogx, ogy)
-                        if cell then
-                            local cellType = cell.type
-                            local cellConfig = cell.config
-                            self.grid:remove(ogx, ogy)
-                            self.solverDirty = true
-                            self.dragState = {
-                                kind = "grid",
-                                objType = cellType,
-                                config = cellConfig,
-                                liftedCell = { x = ogx, y = ogy }
-                            }
-                            self.selectedCell = nil
-                        else
-                            self.dragState = nil
-                        end
-                    else
-                        self.dragState = nil
-                    end
+            if self.selectedCell or self.selectedTrayType then
+                if not self.rotDragId then
+                    self.rotDragId = meta.id or 1
+                    self.rotLastAngle = nil
+                    self.rotCumAngle = 0
                 end
-            end
 
-            if self.dragId == currentTouchId and self.dragState then
-                self.ghostPos = { x = meta.x or 0, y = meta.y or 0 }
+                if self.rotDragId == (meta.id or 1) then
+                    local angle = math.atan2((meta.y or 0) - cy0, (meta.x or 0) - cx0)
+                    if self.rotLastAngle then
+                        local delta = angle - self.rotLastAngle
+                        while delta >  math.pi do delta = delta - 2*math.pi end
+                        while delta < -math.pi do delta = delta + 2*math.pi end
+                        self.rotCumAngle = self.rotCumAngle + delta
+                        while self.rotCumAngle >=  ROTATE_STEP do
+                            self.rotCumAngle = self.rotCumAngle - ROTATE_STEP
+                            self:_rotateCurrent(1)
+                        end
+                        while self.rotCumAngle <= -ROTATE_STEP do
+                            self.rotCumAngle = self.rotCumAngle + ROTATE_STEP
+                            self:_rotateCurrent(-1)
+                        end
+                    end
+                    self.rotLastAngle = angle
+                end
             end
         else
-            -- DRAG release (pressed == false)
-            if self.dragId == currentTouchId then
-                if self.dragState then
-                    local gx, gy = self:_screenToGrid(meta.x or 0, meta.y or 0)
-                    local isValid = self:_isValidCell(gx, gy) and not self.grid:getHole(gx, gy)
-                    local isLiftedSame = self.dragState.liftedCell and (self.dragState.liftedCell.x == gx and self.dragState.liftedCell.y == gy)
-                    local isOccupied = self.grid:get(gx, gy) ~= nil
-
-                    if isValid and (not isOccupied or isLiftedSame) then
-                        self:_placeObject(gx, gy, self.dragState.objType, self.dragState.config)
-                        if self.dragState.objType == "SOURCE" and self.dragState.kind == "tray" then
-                            self.pickerCell = { x = gx, y = gy }
-                        end
-                        self.selectedCell = { x = gx, y = gy }
-                    elseif self.dragState.kind == "grid" and self.dragState.liftedCell then
-                        self:_placeObject(self.dragState.liftedCell.x, self.dragState.liftedCell.y, self.dragState.objType, self.dragState.config)
-                    end
-                    self.dragState = nil
-                end
-                self.dragId = nil
-                self.ghostPos = nil
+            if self.rotDragId == (meta.id or 1) then
+                self.rotDragId = nil
+                self.rotLastAngle = nil
+                self.rotCumAngle = 0
             end
         end
         return
