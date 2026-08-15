@@ -521,27 +521,23 @@ local function _drawTrayIcon(objType, cx, cy, r, selected, config)
         arrowHead(ax, ay, dx, dy, r*0.2)
 
     elseif objType == "MIRROR" then
-        -- Diagonal line showing reflection surface + two small path arrows
         local orient = config.orient or "NW"
-        -- NW/SE = "/" line; NE/SW = "\" line
         local isSlash = (orient == "NW" or orient == "SE")
-        love.graphics.setColor(bright*0.6, bright*0.75, bright, 1)
-        love.graphics.setLineWidth(math.max(3, r*0.25))
+        -- Glow pass
+        love.graphics.setColor(bright*0.6, bright*0.75, bright, 0.25)
+        love.graphics.setLineWidth(math.max(6, r*0.45))
         if isSlash then
-            love.graphics.line(cx + r*0.65, cy - r*0.65, cx - r*0.65, cy + r*0.65)
+            love.graphics.line(cx + r*0.72, cy - r*0.72, cx - r*0.72, cy + r*0.72)
         else
-            love.graphics.line(cx - r*0.65, cy - r*0.65, cx + r*0.65, cy + r*0.65)
+            love.graphics.line(cx - r*0.72, cy - r*0.72, cx + r*0.72, cy + r*0.72)
         end
-        -- Two small arrows showing input → redirect path
-        love.graphics.setColor(1, 1, 1, bright * 0.7)
+        -- Main line
+        love.graphics.setColor(bright*0.6, bright*0.75, bright, 1)
+        love.graphics.setLineWidth(math.max(3, r*0.22))
         if isSlash then
-            -- NW: beam from W (→) redirected N (↑); beam from S (↑) redirected E
-            arrowHead(cx - r*0.5, cy, 1, 0, r*0.18)  -- input arrow → pointing right toward mirror
-            arrowHead(cx, cy - r*0.5, 0, -1, r*0.18) -- output ↑
+            love.graphics.line(cx + r*0.72, cy - r*0.72, cx - r*0.72, cy + r*0.72)
         else
-            -- NE: beam from W (→) redirected S; beam from N redirected E
-            arrowHead(cx - r*0.5, cy, 1, 0, r*0.18)
-            arrowHead(cx, cy + r*0.5, 0, 1, r*0.18)
+            love.graphics.line(cx - r*0.72, cy - r*0.72, cx + r*0.72, cy + r*0.72)
         end
 
     elseif objType == "SPLITTER" then
