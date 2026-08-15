@@ -934,14 +934,14 @@ function CF:onInput(action, pressed, meta)
                 end
             end
 
-            -- 2. Update active drag mode matching dragId
-            if self.trayDragId and dragId == self.trayDragId then
+            -- 2. Update active drag mode
+            if self.trayDragId then
                 if meta.x and meta.y then
                     self.trayDragCurX = meta.x
                     self.trayDragCurY = meta.y
                 end
                 return
-            elseif self.moveDragId and dragId == self.moveDragId then
+            elseif self.moveDragId then
                 local gx, gy = self:_screenToGrid(meta.x or 0, meta.y or 0)
                 self.moveDragCur = { x = gx, y = gy }
                 self.moveDragCurSY = meta.y
@@ -953,8 +953,8 @@ function CF:onInput(action, pressed, meta)
                 return
             end
         else
-            -- DRAG RELEASE (pressed = false)
-            if self.trayDragId and dragId == self.trayDragId then
+            -- DRAG RELEASE (pressed = false) — no dragId check; only one drag active at a time
+            if self.trayDragId then
                 if self.trayDragCurX and self.trayDragCurY and self.trayDragType then
                     local gx, gy = self:_screenToGrid(self.trayDragCurX, self.trayDragCurY)
                     if self:_isValidCell(gx, gy) and not self.grid:getHole(gx, gy) and not self.grid:get(gx, gy) then
@@ -971,7 +971,7 @@ function CF:onInput(action, pressed, meta)
                 self.trayDragCurX = nil
                 self.trayDragCurY = nil
                 return
-            elseif self.moveDragId and dragId == self.moveDragId then
+            elseif self.moveDragId then
                 if meta.y then
                     self.moveDragCurSY = meta.y
                 end
