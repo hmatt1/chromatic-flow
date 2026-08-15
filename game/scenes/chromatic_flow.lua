@@ -64,15 +64,17 @@ function CF:load(data)
     self.selectedCell     = nil   -- {x,y} of selected placed object, or nil
     self.pickerCell       = nil   -- {x,y} of source that needs color pick, or nil
 
-    -- Rotation drag state
-    self.rotDragId    = nil    -- touch id currently rotating
-    self.rotLastAngle = nil    -- atan2 of last drag position relative to screen center
-    self.rotCumAngle  = 0      -- accumulated signed angle delta (radians)
-
     -- Move drag state
     self.moveDragId   = nil
     self.moveDragSrc  = nil
     self.moveDragCur  = nil
+    self.moveDragCurSY = nil
+
+    -- Tray drag state
+    self.trayDragId   = nil   -- touch id of active tray drag
+    self.trayDragType = nil   -- object type being dragged from tray
+    self.trayDragCurX = nil   -- current screen x of drag finger
+    self.trayDragCurY = nil   -- current screen y of drag finger
 
     Particles.clear()
 end
@@ -441,8 +443,29 @@ function CF:draw()
     Particles.draw()
     Renderer.drawObjects(self.grid, self.rhoMap, ox, oy, cs, self.session)
 
-    if self.selectedCell then
+    if self.selectedCell and self.grid:get(self.selectedCell.x, self.selectedCell.y) then
         Renderer.drawSelectionRing(self.selectedCell, ox, oy, cs)
+        self:_drawRotateButtons()
+    end
+
+    -- Ghost preview during tray drag
+    if self.trayDragId and self.trayDragType and self.trayDragType ~= "ERASER" and self.trayDragCurX and self.trayDragCurY then
+        -- Highlight target grid cell
+        local gx, gy = self:_screenToGrid(self.trayDragCurX, self.trayDragCurY)
+        if self:_isValidCell(gx, gy) and not self.grid:getHole(gx, gy) and not self.grid:get(gx, gy) then
+            love.graphics.push("all")
+            love.graphics.setColor(0.4, 0.8, 0.4, 0.25)
+            local cellX = ox + (gx - 1) * cs
+            local cellY = oy + (gy - 1) * cs
+            love.graphics.rectangle("fill", cellX, cellY, cs, cs)
+            love.graphics.pop()
+        end
+        -- Draw ghost icon at finger position, semi-transparent
+        love.graphics.push("all")
+        love.graphics.setColor(1, 1, 1, 0.55)
+        local ghostR = cs * 0.38
+        Renderer._drawTrayIcon(self.trayDragType, self.trayDragCurX, self.trayDragCurY, ghostR, false, self.defaultConfigs[self.trayDragType] or {})
+        love.graphics.pop()
     end
 
     if self.gameOver then
@@ -451,9 +474,96 @@ function CF:draw()
 
     Renderer.drawTray(sw, sh, self.trayH, cs, self.selectedTrayType, self.defaultConfigs)
 
+    -- Show trash icon in tray when a grid object is being moved
+    if self.moveDragId then
+        self:_drawTrashZone()
+    end
+
     if self.pickerCell then
         self:_drawColorPicker()
     end
+end
+
+function CF:_drawRotateButtons()
+    if not self.selectedCell then return end
+
+    local gx0, gy0 = self.selectedCell.x, self.selectedCell.y
+    local scx = self.gridOffX + (gx0 - 0.5) * self.cellSize
+    local scy = self.gridOffY + (gy0 - 0.5) * self.cellSize
+    local btnR = self.cellSize * 0.34
+
+    local leftX  = math.max(btnR + 4, scx - self.cellSize * 0.9)
+    local rightX = math.min(self.sw - btnR - 4, scx + self.cellSize * 0.9)
+
+    love.graphics.push("all")
+
+    -- Helper to draw one button background and border
+    local function drawButtonBg(bx, by)
+        love.graphics.setColor(0.12, 0.12, 0.20, 0.88)
+        love.graphics.circle("fill", bx, by, btnR)
+        love.graphics.setColor(0.50, 0.50, 0.72, 0.85)
+        love.graphics.setLineWidth(1.5)
+        love.graphics.circle("line", bx, by, btnR)
+    end
+
+    drawButtonBg(leftX, scy)
+    drawButtonBg(rightX, scy)
+
+    local lineWidth = math.max(2.5, btnR * 0.20)
+    love.graphics.setLineWidth(lineWidth)
+    love.graphics.setColor(0.95, 0.95, 1.0, 0.95)
+
+    local arcR = btnR * 0.56
+    local size = btnR * 0.22
+
+    -- Left button (↺ CCW):
+    -- Arc from angle 0.25π to 1.85π (about 288°)
+    love.graphics.arc("line", "open", leftX, scy, arcR, 0.25 * math.pi, 1.85 * math.pi)
+
+    local a_start = 0.25 * math.pi
+    local tipX_l = leftX + arcR * math.cos(a_start)
+    local tipY_l = scy + arcR * math.sin(a_start)
+    local tangX_l = -math.sin(a_start)
+    local tangY_l =  math.cos(a_start)
+    local perpX_l = -tangY_l
+    local perpY_l =  tangX_l
+
+    local p1x_l = tipX_l
+    local p1y_l = tipY_l
+    local p2x_l = tipX_l + perpX_l * size - tangX_l * size
+    local p2y_l = tipY_l + perpY_l * size - tangY_l * size
+    local p3x_l = tipX_l - perpX_l * size - tangX_l * size
+    local p3y_l = tipY_l - perpY_l * size - tangY_l * size
+
+    love.graphics.polygon("fill", p1x_l, p1y_l, p2x_l, p2y_l, p3x_l, p3y_l)
+
+    -- Right button (↻ CW):
+    -- Arc from angle -0.85π to 0.85π (about 306°)
+    love.graphics.arc("line", "open", rightX, scy, arcR, -0.85 * math.pi, 0.85 * math.pi)
+
+    local a_end = 0.85 * math.pi
+    local tipX_r = rightX + arcR * math.cos(a_end)
+    local tipY_r = scy + arcR * math.sin(a_end)
+    local tangX_r =  math.sin(a_end)
+    local tangY_r = -math.cos(a_end)
+    local perpX_r = -tangY_r
+    local perpY_r =  tangX_r
+
+    local p1x_r = tipX_r
+    local p1y_r = tipY_r
+    local p2x_r = tipX_r + perpX_r * size - tangX_r * size
+    local p2y_r = tipY_r + perpY_r * size - tangY_r * size
+    local p3x_r = tipX_r - perpX_r * size - tangX_r * size
+    local p3y_r = tipY_r - perpY_r * size - tangY_r * size
+
+    love.graphics.polygon("fill", p1x_r, p1y_r, p2x_r, p2y_r, p3x_r, p3y_r)
+
+    love.graphics.pop()
+end
+
+function CF:_drawTrashZone()
+    local highlighted = self.moveDragCurSY ~= nil and self.moveDragCurSY >= (self.sh - self.trayH)
+    Renderer.drawTrashZone(self.sw, self.sh, self.trayH, highlighted, self.time)
 end
 
 function CF:_drawGameOver()
@@ -601,6 +711,26 @@ function CF:onInput(action, pressed, meta)
             end
         end
 
+        -- Arc rotation button tap check (only when object is selected)
+        if self.selectedCell and meta.x and meta.y then
+            local gx0, gy0 = self.selectedCell.x, self.selectedCell.y
+            local scx = self.gridOffX + (gx0 - 0.5) * self.cellSize
+            local scy = self.gridOffY + (gy0 - 0.5) * self.cellSize
+            local btnR = self.cellSize * 0.34
+            local leftX  = math.max(btnR + 4, scx - self.cellSize * 0.9)
+            local rightX = math.min(self.sw - btnR - 4, scx + self.cellSize * 0.9)
+            local function dsq(ax,ay,bx,by) return (ax-bx)^2+(ay-by)^2 end
+            local hitR = btnR * 1.4   -- generous hit target
+            if dsq(meta.x, meta.y, leftX, scy) <= hitR*hitR then
+                self:_rotateCurrent(-1)
+                return
+            end
+            if dsq(meta.x, meta.y, rightX, scy) <= hitR*hitR then
+                self:_rotateCurrent(1)
+                return
+            end
+        end
+
         -- Game-over panel button taps
         if self.gameOver and self.gameOverTime >= 0.5 then
             local panelW = math.min(self.sw * 0.82, 340)
@@ -668,10 +798,13 @@ function CF:onInput(action, pressed, meta)
             return
         end
 
-        -- Tray tap check
+        -- Tray tap: only handle ERASER selection; all other types use drag-to-place
         if meta.x and meta.y and self:_isTrayCoord(meta.x, meta.y) then
-            self.selectedTrayType = self:_traySlotAt(meta.x, meta.y)
-            self.selectedCell = nil
+            local tappedType = self:_traySlotAt(meta.x, meta.y)
+            if tappedType == "ERASER" then
+                self.selectedTrayType = "ERASER"
+                self.selectedCell = nil
+            end
             return
         end
 
@@ -711,12 +844,12 @@ function CF:onInput(action, pressed, meta)
                 return
             end
             if self.selectedCell and self.selectedCell.x == gx and self.selectedCell.y == gy then
-                -- Tap same selected cell → cycle orientation
-                local newConfig = self:_cycleConfig(cell.type, cell.config, 1)
-                cell.config = newConfig
-                self.defaultConfigs[cell.type] = deepCopyConfig(newConfig)
-                self.solverDirty = true
-                if Foley and Foley.play then Foley.play("click") end
+                -- Tap same selected cell → open color picker if SOURCE, else deselect
+                if cell.type == "SOURCE" then
+                    self.pickerCell = { x = gx, y = gy }
+                else
+                    self.selectedCell = nil
+                end
                 return
             end
             -- Not selected yet → select it
@@ -743,16 +876,6 @@ function CF:onInput(action, pressed, meta)
                     return
                 end
             end
-            if self.selectedTrayType and self.selectedTrayType ~= "ERASER" then
-                -- Place from tray
-                local cfg = deepCopyConfig(self.defaultConfigs[self.selectedTrayType])
-                self:_placeObject(gx, gy, self.selectedTrayType, cfg)
-                if self.selectedTrayType == "SOURCE" then
-                    self.pickerCell = { x = gx, y = gy }
-                end
-                self.selectedCell = { x = gx, y = gy }
-                return
-            end
             -- Tap empty with nothing selected → deselect
             self.selectedCell = nil
             return
@@ -776,66 +899,97 @@ function CF:onInput(action, pressed, meta)
 
     if action == "DRAG" then
         local dragId = meta.id or 1
-        local ROTATE_STEP = math.pi / 3   -- 60° to trigger one rotation step
-        local cx0 = self.sw / 2           -- rotation is tracked relative to screen center
-        local cy0 = (self.sh - self.trayH) / 2
 
         if pressed then
-            -- Disambiguation rule: when no active drag
-            if self.moveDragId == nil and self.rotDragId == nil then
-                local gx, gy = self:_screenToGrid(meta.x or 0, meta.y or 0)
-                if self:_isValidCell(gx, gy) and not self.grid:getHole(gx, gy) and self.grid:get(gx, gy) then
-                    -- MOVE MODE
-                    self.moveDragId = dragId
-                    self.moveDragSrc = { x = gx, y = gy }
-                    self.moveDragCur = { x = gx, y = gy }
-                    self.selectedCell = { x = gx, y = gy }
-                    return
+            -- 1. Disambiguation: initiate drag mode when no drag is currently active
+            if self.trayDragId == nil and self.moveDragId == nil then
+                if self:_isTrayCoord(meta.x or 0, meta.y or 0) then
+                    local objType = self:_traySlotAt(meta.x or 0, meta.y or 0)
+                    if objType and objType ~= "ERASER" then
+                        self.trayDragId   = dragId
+                        self.trayDragType = objType
+                        self.trayDragCurX = meta.x
+                        self.trayDragCurY = meta.y
+                        self.selectedTrayType = nil
+                        self.selectedCell = nil
+                        return
+                    end
                 else
-                    -- ROTATE MODE
-                    self.rotDragId = dragId
-                    self.rotLastAngle = nil
-                    self.rotCumAngle = 0
+                    local gx, gy = self:_screenToGrid(meta.x or 0, meta.y or 0)
+                    if self:_isValidCell(gx, gy) and not self.grid:getHole(gx, gy) and self.grid:get(gx, gy) then
+                        -- MOVE MODE
+                        self.moveDragId   = dragId
+                        self.moveDragSrc  = { x = gx, y = gy }
+                        self.moveDragCur  = { x = gx, y = gy }
+                        self.moveDragCurSY = meta.y
+                        self.selectedCell = { x = gx, y = gy }
+                        return
+                    end
                 end
             end
 
-            -- During move drag
-            if self.moveDragId and dragId == self.moveDragId then
+            -- 2. Update active drag mode matching dragId
+            if self.trayDragId and dragId == self.trayDragId then
+                if meta.x and meta.y then
+                    self.trayDragCurX = meta.x
+                    self.trayDragCurY = meta.y
+                end
+                return
+            elseif self.moveDragId and dragId == self.moveDragId then
                 local gx, gy = self:_screenToGrid(meta.x or 0, meta.y or 0)
                 self.moveDragCur = { x = gx, y = gy }
+                self.moveDragCurSY = meta.y
+                if self.moveDragCurSY and self.moveDragCurSY >= (self.sh - self.trayH) then
+                    self.selectedCell = nil
+                elseif self:_isValidCell(gx, gy) then
+                    self.selectedCell = { x = gx, y = gy }
+                end
                 return
-            end
-
-            -- During rotate drag (existing rotation logic)
-            if self.selectedCell or self.selectedTrayType then
-                if not self.rotDragId then
-                    self.rotDragId = dragId
-                    self.rotLastAngle = nil
-                    self.rotCumAngle = 0
-                end
-
-                if self.rotDragId == dragId then
-                    local angle = math.atan2((meta.y or 0) - cy0, (meta.x or 0) - cx0)
-                    if self.rotLastAngle then
-                        local delta = angle - self.rotLastAngle
-                        while delta >  math.pi do delta = delta - 2*math.pi end
-                        while delta < -math.pi do delta = delta + 2*math.pi end
-                        self.rotCumAngle = self.rotCumAngle + delta
-                        while self.rotCumAngle >=  ROTATE_STEP do
-                            self.rotCumAngle = self.rotCumAngle - ROTATE_STEP
-                            self:_rotateCurrent(1)
-                        end
-                        while self.rotCumAngle <= -ROTATE_STEP do
-                            self.rotCumAngle = self.rotCumAngle + ROTATE_STEP
-                            self:_rotateCurrent(-1)
-                        end
-                    end
-                    self.rotLastAngle = angle
-                end
             end
         else
             -- DRAG RELEASE (pressed = false)
-            if self.moveDragId and dragId == self.moveDragId then
+            if self.trayDragId and dragId == self.trayDragId then
+                if self.trayDragCurX and self.trayDragCurY and self.trayDragType then
+                    local gx, gy = self:_screenToGrid(self.trayDragCurX, self.trayDragCurY)
+                    if self:_isValidCell(gx, gy) and not self.grid:getHole(gx, gy) and not self.grid:get(gx, gy) then
+                        local cfg = self:_defaultConfig(self.trayDragType)
+                        self:_placeObject(gx, gy, self.trayDragType, cfg)
+                        if self.trayDragType == "SOURCE" then
+                            self.pickerCell = { x = gx, y = gy }
+                        end
+                        self.selectedCell = { x = gx, y = gy }
+                    end
+                end
+                self.trayDragId   = nil
+                self.trayDragType = nil
+                self.trayDragCurX = nil
+                self.trayDragCurY = nil
+                return
+            elseif self.moveDragId and dragId == self.moveDragId then
+                if meta.y then
+                    self.moveDragCurSY = meta.y
+                end
+                -- Check if released onto tray (delete)
+                local releaseInTray = self.moveDragCurSY ~= nil 
+                    and self.moveDragCurSY >= (self.sh - self.trayH)
+
+                if releaseInTray then
+                    -- Delete the source object
+                    local srcCell = self.moveDragSrc and self.grid:get(self.moveDragSrc.x, self.moveDragSrc.y)
+                    if srcCell then
+                        if Session.isCollapsed(self.session, self.moveDragSrc.x, self.moveDragSrc.y) then
+                            Session.restoreVertex(self.session, self.moveDragSrc.x, self.moveDragSrc.y)
+                        end
+                        self:_removeObject(self.moveDragSrc.x, self.moveDragSrc.y)
+                    end
+                    self.selectedCell = nil
+                    self.moveDragId   = nil
+                    self.moveDragSrc  = nil
+                    self.moveDragCur  = nil
+                    self.moveDragCurSY = nil
+                    return
+                end
+
                 local final_x, final_y
                 if self.moveDragCur then
                     final_x = self.moveDragCur.x
@@ -843,6 +997,7 @@ function CF:onInput(action, pressed, meta)
                 end
 
                 local valid_drop = final_x ~= nil
+                    and self.moveDragSrc ~= nil
                     and self:_isValidCell(final_x, final_y)
                     and not self.grid:getHole(final_x, final_y)
                     and self.grid:get(final_x, final_y) == nil
@@ -851,6 +1006,9 @@ function CF:onInput(action, pressed, meta)
                 if valid_drop then
                     local srcCell = self.grid:get(self.moveDragSrc.x, self.moveDragSrc.y)
                     if srcCell then
+                        if Session.isCollapsed(self.session, self.moveDragSrc.x, self.moveDragSrc.y) then
+                            Session.restoreVertex(self.session, self.moveDragSrc.x, self.moveDragSrc.y)
+                        end
                         self.grid:remove(self.moveDragSrc.x, self.moveDragSrc.y)
                         self:_placeObject(final_x, final_y, srcCell.type, srcCell.config)
                         self.selectedCell = { x = final_x, y = final_y }
@@ -860,14 +1018,11 @@ function CF:onInput(action, pressed, meta)
                     -- cancel: self.selectedCell remains at moveDragSrc if it was set
                 end
 
-                self.moveDragId = nil
-                self.moveDragSrc = nil
-                self.moveDragCur = nil
+                self.moveDragId   = nil
+                self.moveDragSrc  = nil
+                self.moveDragCur  = nil
+                self.moveDragCurSY = nil
                 return
-            elseif self.rotDragId and dragId == self.rotDragId then
-                self.rotDragId = nil
-                self.rotLastAngle = nil
-                self.rotCumAngle = 0
             end
         end
         return

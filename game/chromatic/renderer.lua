@@ -719,6 +719,67 @@ local function _drawTrayIcon(objType, cx, cy, r, selected, config)
     love.graphics.pop()
 end
 
+function Renderer.drawTrashZone(sw, sh, trayH, highlighted, time)
+    local cx = 28
+    local cy = sh - trayH / 2
+
+    love.graphics.push("all")
+
+    -- Dim bg pill when not highlighted / bright pill when highlighted
+    local bgAlpha = highlighted and (0.35 + 0.15 * math.sin((time or 0) * 8)) or 0.2
+    local bgR = highlighted and 0.9 or 0.3
+    local bgG = highlighted and 0.2 or 0.1
+    local bgB = highlighted and 0.15 or 0.1
+    love.graphics.setColor(bgR, bgG, bgB, bgAlpha)
+    love.graphics.rectangle("fill", 4, sh - trayH + 8, 48, trayH - 16, 10, 10)
+
+    if highlighted then
+        love.graphics.setColor(1.0, 0.4, 0.3, 0.8)
+        love.graphics.setLineWidth(2)
+        love.graphics.rectangle("line", 4, sh - trayH + 8, 48, trayH - 16, 10, 10)
+    end
+
+    -- Color for trash can: (0.9, 0.3, 0.2, alpha) when highlighted, (0.5, 0.2, 0.15, 0.6) when not
+    local alpha = highlighted and (0.85 + 0.15 * math.sin((time or 0) * 8)) or 0.6
+    local r, g, b = 0.5, 0.2, 0.15
+    if highlighted then
+        r, g, b = 0.9, 0.3, 0.2
+    end
+
+    -- Bin body: rectangle 20px wide, 22px tall, rounded
+    local bodyW, bodyH = 20, 22
+    local bodyX = cx - bodyW / 2
+    local bodyY = cy - 4
+
+    love.graphics.setColor(r, g, b, alpha)
+    love.graphics.rectangle("fill", bodyX, bodyY, bodyW, bodyH, 3, 3)
+
+    -- Bin lid: trapezoid (wide top, narrow base), 4px above body
+    -- Lid height: 5px, 4px gap above body (so lid bottom is at bodyY - 4)
+    local lidBottomY = bodyY - 4
+    local lidTopY = lidBottomY - 5
+    love.graphics.polygon("fill",
+        cx - 12, lidTopY,
+        cx + 12, lidTopY,
+        cx + 9,  lidBottomY,
+        cx - 9,  lidBottomY
+    )
+    -- Lid handle
+    love.graphics.rectangle("fill", cx - 3, lidTopY - 3, 6, 3, 1, 1)
+
+    -- 3 vertical lines inside body (detail)
+    local lineAlpha = highlighted and 0.9 or 0.7
+    love.graphics.setColor(0.12, 0.05, 0.04, alpha * lineAlpha)
+    love.graphics.setLineWidth(2)
+    local lineY1 = bodyY + 4
+    local lineY2 = bodyY + bodyH - 4
+    love.graphics.line(cx - 5, lineY1, cx - 5, lineY2)
+    love.graphics.line(cx,     lineY1, cx,     lineY2)
+    love.graphics.line(cx + 5, lineY1, cx + 5, lineY2)
+
+    love.graphics.pop()
+end
+
 function Renderer.drawTray(sw, sh, trayH, cs, selectedTrayType, defaultConfigs)
     love.graphics.push("all")
     -- Background
@@ -749,5 +810,7 @@ function Renderer.drawTray(sw, sh, trayH, cs, selectedTrayType, defaultConfigs)
     end
     love.graphics.pop()
 end
+
+Renderer._drawTrayIcon = _drawTrayIcon
 
 return Renderer
