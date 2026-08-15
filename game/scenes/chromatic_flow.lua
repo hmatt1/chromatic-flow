@@ -953,7 +953,8 @@ function CF:onInput(action, pressed, meta)
                 return
             end
         else
-            -- DRAG RELEASE (pressed = false) — no dragId check; only one drag active at a time
+            -- DRAG RELEASE — clear selection unconditionally on any finger lift
+            self.selectedCell = nil
             if self.trayDragId then
                 if self.trayDragCurX and self.trayDragCurY and self.trayDragType then
                     local gx, gy = self:_screenToGrid(self.trayDragCurX, self.trayDragCurY)
