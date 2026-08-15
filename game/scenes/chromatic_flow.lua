@@ -69,6 +69,11 @@ function CF:load(data)
     self.rotLastAngle = nil    -- atan2 of last drag position relative to screen center
     self.rotCumAngle  = 0      -- accumulated signed angle delta (radians)
 
+    -- Move drag state
+    self.moveDragId   = nil
+    self.moveDragSrc  = nil
+    self.moveDragCur  = nil
+
     Particles.clear()
 end
 
@@ -770,19 +775,46 @@ function CF:onInput(action, pressed, meta)
     end
 
     if action == "DRAG" then
+        local dragId = meta.id or 1
         local ROTATE_STEP = math.pi / 3   -- 60° to trigger one rotation step
         local cx0 = self.sw / 2           -- rotation is tracked relative to screen center
         local cy0 = (self.sh - self.trayH) / 2
 
         if pressed then
+            -- Disambiguation rule: when no active drag
+            if self.moveDragId == nil and self.rotDragId == nil then
+                local gx, gy = self:_screenToGrid(meta.x or 0, meta.y or 0)
+                if self:_isValidCell(gx, gy) and not self.grid:getHole(gx, gy) and self.grid:get(gx, gy) then
+                    -- MOVE MODE
+                    self.moveDragId = dragId
+                    self.moveDragSrc = { x = gx, y = gy }
+                    self.moveDragCur = { x = gx, y = gy }
+                    self.selectedCell = { x = gx, y = gy }
+                    return
+                else
+                    -- ROTATE MODE
+                    self.rotDragId = dragId
+                    self.rotLastAngle = nil
+                    self.rotCumAngle = 0
+                end
+            end
+
+            -- During move drag
+            if self.moveDragId and dragId == self.moveDragId then
+                local gx, gy = self:_screenToGrid(meta.x or 0, meta.y or 0)
+                self.moveDragCur = { x = gx, y = gy }
+                return
+            end
+
+            -- During rotate drag (existing rotation logic)
             if self.selectedCell or self.selectedTrayType then
                 if not self.rotDragId then
-                    self.rotDragId = meta.id or 1
+                    self.rotDragId = dragId
                     self.rotLastAngle = nil
                     self.rotCumAngle = 0
                 end
 
-                if self.rotDragId == (meta.id or 1) then
+                if self.rotDragId == dragId then
                     local angle = math.atan2((meta.y or 0) - cy0, (meta.x or 0) - cx0)
                     if self.rotLastAngle then
                         local delta = angle - self.rotLastAngle
@@ -802,7 +834,37 @@ function CF:onInput(action, pressed, meta)
                 end
             end
         else
-            if self.rotDragId == (meta.id or 1) then
+            -- DRAG RELEASE (pressed = false)
+            if self.moveDragId and dragId == self.moveDragId then
+                local final_x, final_y
+                if self.moveDragCur then
+                    final_x = self.moveDragCur.x
+                    final_y = self.moveDragCur.y
+                end
+
+                local valid_drop = final_x ~= nil
+                    and self:_isValidCell(final_x, final_y)
+                    and not self.grid:getHole(final_x, final_y)
+                    and self.grid:get(final_x, final_y) == nil
+                    and (final_x ~= self.moveDragSrc.x or final_y ~= self.moveDragSrc.y)
+
+                if valid_drop then
+                    local srcCell = self.grid:get(self.moveDragSrc.x, self.moveDragSrc.y)
+                    if srcCell then
+                        self.grid:remove(self.moveDragSrc.x, self.moveDragSrc.y)
+                        self:_placeObject(final_x, final_y, srcCell.type, srcCell.config)
+                        self.selectedCell = { x = final_x, y = final_y }
+                        self.solverDirty = true
+                    end
+                else
+                    -- cancel: self.selectedCell remains at moveDragSrc if it was set
+                end
+
+                self.moveDragId = nil
+                self.moveDragSrc = nil
+                self.moveDragCur = nil
+                return
+            elseif self.rotDragId and dragId == self.rotDragId then
                 self.rotDragId = nil
                 self.rotLastAngle = nil
                 self.rotCumAngle = 0

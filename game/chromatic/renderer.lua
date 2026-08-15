@@ -247,37 +247,32 @@ function Renderer._drawObjectShape(cell, cx, cy, cs, rho, key, ox, oy, gx, gy)
         end
 
     elseif cType == "MIRROR" then
-        local r, g, b = applyRhoColor(0.6, 0.7, 1.0)
+        local r, g, b = applyRhoColor(0.65, 0.78, 1.0)
+        local h = cs * 0.44
+        local orient = config.orient
+        local x1, y1, x2, y2
+        if orient == "NW" or orient == "SE" then
+            x1, y1 = cx - h, cy + h
+            x2, y2 = cx + h, cy - h
+        else
+            x1, y1 = cx - h, cy - h
+            x2, y2 = cx + h, cy + h
+        end
+
+        -- Outer glow pass
+        love.graphics.setColor(r, g, b, 0.25)
+        love.graphics.setLineWidth(cs * 0.22)
+        love.graphics.line(x1, y1, x2, y2)
+
+        -- Main line
         love.graphics.setColor(r, g, b, 1.0)
         love.graphics.setLineWidth(cs * 0.12)
-
-        local orient = config.orient
-        local half = cs * 0.5
-        if orient == "NE" then
-            love.graphics.line(cx, cy - half, cx + half, cy)
-        elseif orient == "NW" then
-            love.graphics.line(cx, cy - half, cx - half, cy)
-        elseif orient == "SE" then
-            love.graphics.line(cx, cy + half, cx + half, cy)
-        elseif orient == "SW" then
-            love.graphics.line(cx, cy + half, cx - half, cy)
-        else
-            -- Fallback diagonal
-            love.graphics.line(cx - half * 0.7, cy - half * 0.7, cx + half * 0.7, cy + half * 0.7)
-        end
+        love.graphics.line(x1, y1, x2, y2)
 
     elseif cType == "SPLITTER" then
-        -- Fork/diverge: compute implied input face, draw thick stem + output arrows
-        -- Input face = any face not in outputs (use first such face as the visual stem)
         local r2, g2, b2 = applyRhoColor(1.0, 0.7, 0.2)
-        local outputs = config.outputs or {}
-        local allFaces = {"N","E","S","W"}
-        local outputSet = {}
-        for _, d in ipairs(outputs) do outputSet[d] = true end
-        local inputFace = nil
-        for _, f in ipairs(allFaces) do
-            if not outputSet[f] then inputFace = f; break end
-        end
+        love.graphics.setColor(r2, g2, b2, 1.0)
+        love.graphics.circle("fill", cx, cy, cs * 0.10)
 
         local function faceDir(f)
             if f == "N" then return 0, -1
@@ -288,31 +283,19 @@ function Renderer._drawObjectShape(cell, cx, cy, cs, rho, key, ox, oy, gx, gy)
             return 0, 0
         end
 
-        -- Thick input stem from cell edge to center
-        love.graphics.setColor(r2, g2, b2, 1.0)
-        love.graphics.setLineWidth(cs * 0.14)
-        if inputFace then
-            local idx2, idy2 = faceDir(inputFace)
-            love.graphics.line(cx + idx2 * cs * 0.45, cy + idy2 * cs * 0.45, cx, cy)
-        end
-
-        -- Center node
-        love.graphics.setColor(r2, g2, b2, 1.0)
-        love.graphics.circle("fill", cx, cy, cs * 0.09)
-
-        -- Output arms: thinner, with arrowheads
-        love.graphics.setColor(r2, g2, b2, 1.0)
-        love.graphics.setLineWidth(cs * 0.07)
+        local outputs = config.outputs or {}
         for _, outDir in ipairs(outputs) do
             local dx, dy = faceDir(outDir)
-            local ex, ey = cx + dx * cs * 0.42, cy + dy * cs * 0.42
-            love.graphics.line(cx, cy, ex, ey)
-            -- Small arrowhead
-            local px2, py2 = -dy, dx
+            local px, py = -dy, dx
+            love.graphics.setLineWidth(cs * 0.08)
+            love.graphics.line(cx, cy, cx + dx * cs * 0.26, cy + dy * cs * 0.26)
+
+            local tipX, tipY = cx + dx * cs * 0.40, cy + dy * cs * 0.40
+            local baseX, baseY = cx + dx * cs * 0.26, cy + dy * cs * 0.26
             love.graphics.polygon("fill",
-                ex + dx * cs * 0.08,        ey + dy * cs * 0.08,
-                ex - dx * cs * 0.05 + px2 * cs * 0.05, ey - dy * cs * 0.05 + py2 * cs * 0.05,
-                ex - dx * cs * 0.05 - px2 * cs * 0.05, ey - dy * cs * 0.05 - py2 * cs * 0.05
+                tipX, tipY,
+                baseX + px * cs * 0.10, baseY + py * cs * 0.10,
+                baseX - px * cs * 0.10, baseY - py * cs * 0.10
             )
         end
 
