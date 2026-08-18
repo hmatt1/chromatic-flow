@@ -133,17 +133,21 @@ end)
 run_test("Successful move drag clears moveDragCurSY and restores vertex if collapsed", function()
     local scene = setmetatable({}, { __index = CF })
     scene:load(nil)
+    -- Pin camera to origin so screen coords match world coords 1:1
+    scene.camX = 0
+    scene.camY = 0
     scene.grid:place(2, 2, { type = "MIRROR", config = { orient = "NW" } })
 
-    -- Start drag at grid cell (2,2)
-    local cellX = scene.gridOffX + 1.5 * scene.cellSize
-    local cellY = scene.gridOffY + 1.5 * scene.cellSize
+    -- Start drag at grid cell (2,2): screen = (1.5*cs, 1.5*cs) with camX=camY=0
+    local cs = scene.cellSize
+    local cellX = 1.5 * cs
+    local cellY = 1.5 * cs
     scene:onInput("DRAG", true, { id = 1, x = cellX, y = cellY })
     assert_equal(scene.moveDragId, 1, "moveDragId started")
 
     -- Drag to empty grid cell (3,3)
-    local targetX = scene.gridOffX + 2.5 * scene.cellSize
-    local targetY = scene.gridOffY + 2.5 * scene.cellSize
+    local targetX = 2.5 * cs
+    local targetY = 2.5 * cs
     scene:onInput("DRAG", true, { id = 1, x = targetX, y = targetY })
     assert_equal(scene.moveDragCur.x, 3, "dragged to col 3")
     assert_equal(scene.moveDragCur.y, 3, "dragged to row 3")
@@ -161,11 +165,13 @@ end)
 run_test("Cancelled move drag clears moveDragCurSY", function()
     local scene = setmetatable({}, { __index = CF })
     scene:load(nil)
+    scene.camX = 0
+    scene.camY = 0
     scene.grid:place(2, 2, { type = "MIRROR", config = { orient = "NW" } })
 
-    -- Start drag
-    local cellX = scene.gridOffX + 1.5 * scene.cellSize
-    local cellY = scene.gridOffY + 1.5 * scene.cellSize
+    local cs = scene.cellSize
+    local cellX = 1.5 * cs
+    local cellY = 1.5 * cs
     scene:onInput("DRAG", true, { id = 1, x = cellX, y = cellY })
 
     -- Release at same cell (not valid_drop, so cancel)

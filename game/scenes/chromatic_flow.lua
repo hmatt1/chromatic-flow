@@ -30,9 +30,23 @@ function CF:load(data)
     local sh = _G.windowHeight or love.graphics.getHeight()
     self.sw, self.sh = sw, sh
     self.trayH = 120
-    self.cellSize = math.floor(math.min(sw / 12, (sh - self.trayH) / 16))
-    self.gridOffX = math.floor((sw - self.cellSize * 12) / 2)
-    self.gridOffY = math.floor(((sh - self.trayH) - self.cellSize * 16) / 2)
+    self.cellSize = 56
+    self.gridW = 16
+    self.gridH = 20
+
+    -- Camera (world-pixel offset of viewport top-left); grid origin is world (0,0)
+    local playH = sh - self.trayH
+    local worldW = self.gridW * self.cellSize
+    local worldH = self.gridH * self.cellSize
+    self.camX = math.max(0, math.floor((worldW - sw) / 2))
+    self.camY = math.max(0, math.floor((worldH - playH) / 2))
+
+    -- Pan drag state
+    self.panDragActive  = false
+    self.panStartX      = 0
+    self.panStartY      = 0
+    self.panCamStartX   = 0
+    self.panCamStartY   = 0
 
     self.grid = Grid.new()
     self.grid:generateHoles(4)
@@ -83,14 +97,22 @@ function CF:unload() end
 function CF:pause() end
 function CF:resume() end
 
+function CF:_clampCamera()
+    local playH = self.sh - self.trayH
+    local maxCamX = math.max(0, self.gridW * self.cellSize - self.sw)
+    local maxCamY = math.max(0, self.gridH * self.cellSize - playH)
+    self.camX = math.max(0, math.min(self.camX, maxCamX))
+    self.camY = math.max(0, math.min(self.camY, maxCamY))
+end
+
 function CF:_screenToGrid(sx, sy)
-    local gx = math.floor((sx - self.gridOffX) / self.cellSize) + 1
-    local gy = math.floor((sy - self.gridOffY) / self.cellSize) + 1
+    local gx = math.floor((sx + self.camX) / self.cellSize) + 1
+    local gy = math.floor((sy + self.camY) / self.cellSize) + 1
     return gx, gy
 end
 
 function CF:_isValidCell(gx, gy)
-    return gx >= 1 and gx <= 12 and gy >= 1 and gy <= 16
+    return gx >= 1 and gx <= self.gridW and gy >= 1 and gy <= self.gridH
 end
 
 function CF:_isTrayCoord(sx, sy)
@@ -427,7 +449,9 @@ end
 function CF:draw()
     local sw, sh = self.sw, self.sh
     local cs = self.cellSize
-    local ox, oy = self.gridOffX, self.gridOffY
+    local playH = sh - self.trayH
+    local ox = -self.camX
+    local oy = -self.camY
 
     -- Store gamma in a global accessible to renderer for source pulse
     _G._cf_gamma = self.session and self.session.gamma or 0.5
@@ -437,9 +461,13 @@ function CF:draw()
     love.graphics.rectangle("fill", 0, 0, sw, sh)
     love.graphics.pop()
 
-    Renderer.drawGrid(ox, oy, cs, 12, 16)
+    -- Scissor so world drawing doesn't bleed over the tray
+    love.graphics.setScissor(0, 0, sw, playH)
+
+    Renderer.drawGrid(ox, oy, cs, self.gridW, self.gridH)
     Renderer.drawHoles(self.grid:getHoles(), ox, oy, cs, self.deliveredBeams)
     Renderer.drawBeams(self.beams, ox, oy, cs)
+    Renderer.drawBeamJunctions(self.beams, ox, oy, cs)
     Particles.draw()
     Renderer.drawObjects(self.grid, self.rhoMap, ox, oy, cs, self.session)
 
@@ -454,19 +482,16 @@ function CF:draw()
         local validDrop = self:_isValidCell(gx, gy) and not self.grid:getHole(gx, gy) and not self.grid:get(gx, gy)
         local ghostR = cs * 0.38
         if validDrop then
-            -- Highlight target cell
             love.graphics.push("all")
             love.graphics.setColor(0.4, 0.8, 0.4, 0.25)
             love.graphics.rectangle("fill", ox + (gx - 1) * cs, oy + (gy - 1) * cs, cs, cs)
             love.graphics.pop()
-            -- Ghost snapped to cell center
             love.graphics.push("all")
             local snapCx = ox + (gx - 0.5) * cs
             local snapCy = oy + (gy - 0.5) * cs
             Renderer._drawTrayIcon(self.trayDragType, snapCx, snapCy, ghostR, false, self.defaultConfigs[self.trayDragType] or {})
             love.graphics.pop()
         else
-            -- Over invalid target: dim ghost at finger position
             love.graphics.push("all")
             love.graphics.setColor(1, 1, 1, 0.22)
             Renderer._drawTrayIcon(self.trayDragType, self.trayDragCurX, self.trayDragCurY, ghostR, false, self.defaultConfigs[self.trayDragType] or {})
@@ -474,13 +499,17 @@ function CF:draw()
         end
     end
 
+    -- Scroll edge indicators
+    self:_drawScrollIndicators(playH)
+
+    love.graphics.setScissor()  -- reset before drawing HUD/tray
+
     if self.gameOver then
         self:_drawGameOver()
     end
 
     Renderer.drawTray(sw, sh, self.trayH, cs, self.selectedTrayType, self.defaultConfigs)
 
-    -- Show trash icon in tray when a grid object is being moved
     if self.moveDragId then
         self:_drawTrashZone()
     end
@@ -496,74 +525,69 @@ function CF:_drawRotateButtons()
     local gx0, gy0 = self.selectedCell.x, self.selectedCell.y
     local scx = self.gridOffX + (gx0 - 0.5) * self.cellSize
     local scy = self.gridOffY + (gy0 - 0.5) * self.cellSize
-    local btnR = self.cellSize * 0.34
+    local btnR = self.cellSize * 0.40
 
     local leftX  = math.max(btnR + 4, scx - self.cellSize * 0.9)
     local rightX = math.min(self.sw - btnR - 4, scx + self.cellSize * 0.9)
 
     love.graphics.push("all")
 
-    -- Helper to draw one button background and border
-    local function drawButtonBg(bx, by)
-        love.graphics.setColor(0.12, 0.12, 0.20, 0.88)
-        love.graphics.circle("fill", bx, by, btnR)
-        love.graphics.setColor(0.50, 0.50, 0.72, 0.85)
-        love.graphics.setLineWidth(1.5)
-        love.graphics.circle("line", bx, by, btnR)
+    local chev = btnR * 0.35
+
+    -- Left button (CCW — < chevron)
+    love.graphics.setColor(0.12, 0.15, 0.22, 0.90)
+    love.graphics.circle("fill", leftX, scy, btnR)
+    love.graphics.setColor(0.70, 0.80, 1.00, 0.85)
+    love.graphics.setLineWidth(2)
+    love.graphics.circle("line", leftX, scy, btnR)
+
+    love.graphics.setColor(1, 1, 1, 0.95)
+    love.graphics.setLineWidth(3.5)
+    love.graphics.setLineJoin("miter")
+    love.graphics.line(
+        leftX + chev * 0.5, scy - chev,
+        leftX - chev * 0.5, scy,
+        leftX + chev * 0.5, scy + chev
+    )
+
+    -- Right button (CW — > chevron)
+    love.graphics.setColor(0.12, 0.15, 0.22, 0.90)
+    love.graphics.circle("fill", rightX, scy, btnR)
+    love.graphics.setColor(0.70, 0.80, 1.00, 0.85)
+    love.graphics.setLineWidth(2)
+    love.graphics.circle("line", rightX, scy, btnR)
+
+    love.graphics.setColor(1, 1, 1, 0.95)
+    love.graphics.setLineWidth(3.5)
+    love.graphics.setLineJoin("miter")
+    love.graphics.line(
+        rightX - chev * 0.5, scy - chev,
+        rightX + chev * 0.5, scy,
+        rightX - chev * 0.5, scy + chev
+    )
+
+    love.graphics.pop()
+end
+
+function CF:_drawScrollIndicators(playH)
+    local maxCamX = math.max(0, self.gridW * self.cellSize - self.sw)
+    local maxCamY = math.max(0, self.gridH * self.cellSize - playH)
+    local barW, barH = 36, 4
+
+    love.graphics.push("all")
+    love.graphics.setColor(1, 1, 1, 0.18)
+    if self.camY > 0 then
+        love.graphics.rectangle("fill", (self.sw - barW) / 2, 6, barW, barH, 2, 2)
     end
-
-    drawButtonBg(leftX, scy)
-    drawButtonBg(rightX, scy)
-
-    local lineWidth = math.max(2.5, btnR * 0.20)
-    love.graphics.setLineWidth(lineWidth)
-    love.graphics.setColor(0.95, 0.95, 1.0, 0.95)
-
-    local arcR = btnR * 0.56
-    local size = btnR * 0.22
-
-    -- Left button (↺ CCW):
-    -- Arc from angle 0.25π to 1.85π (about 288°)
-    love.graphics.arc("line", "open", leftX, scy, arcR, 0.25 * math.pi, 1.85 * math.pi)
-
-    local a_start = 0.25 * math.pi
-    local tipX_l = leftX + arcR * math.cos(a_start)
-    local tipY_l = scy + arcR * math.sin(a_start)
-    local tangX_l = -math.sin(a_start)
-    local tangY_l =  math.cos(a_start)
-    local perpX_l = -tangY_l
-    local perpY_l =  tangX_l
-
-    local p1x_l = tipX_l
-    local p1y_l = tipY_l
-    local p2x_l = tipX_l + perpX_l * size - tangX_l * size
-    local p2y_l = tipY_l + perpY_l * size - tangY_l * size
-    local p3x_l = tipX_l - perpX_l * size - tangX_l * size
-    local p3y_l = tipY_l - perpY_l * size - tangY_l * size
-
-    love.graphics.polygon("fill", p1x_l, p1y_l, p2x_l, p2y_l, p3x_l, p3y_l)
-
-    -- Right button (↻ CW):
-    -- Arc from angle -0.85π to 0.85π (about 306°)
-    love.graphics.arc("line", "open", rightX, scy, arcR, -0.85 * math.pi, 0.85 * math.pi)
-
-    local a_end = 0.85 * math.pi
-    local tipX_r = rightX + arcR * math.cos(a_end)
-    local tipY_r = scy + arcR * math.sin(a_end)
-    local tangX_r =  math.sin(a_end)
-    local tangY_r = -math.cos(a_end)
-    local perpX_r = -tangY_r
-    local perpY_r =  tangX_r
-
-    local p1x_r = tipX_r
-    local p1y_r = tipY_r
-    local p2x_r = tipX_r + perpX_r * size - tangX_r * size
-    local p2y_r = tipY_r + perpY_r * size - tangY_r * size
-    local p3x_r = tipX_r - perpX_r * size - tangX_r * size
-    local p3y_r = tipY_r - perpY_r * size - tangY_r * size
-
-    love.graphics.polygon("fill", p1x_r, p1y_r, p2x_r, p2y_r, p3x_r, p3y_r)
-
+    if self.camY < maxCamY then
+        love.graphics.rectangle("fill", (self.sw - barW) / 2, playH - 10, barW, barH, 2, 2)
+    end
+    if self.camX > 0 then
+        love.graphics.rectangle("fill", 6, (playH - barW) / 2, barH, barW, 2, 2)
+    end
+    if self.camX < maxCamX then
+        love.graphics.rectangle("fill", self.sw - 10, (playH - barW) / 2, barH, barW, 2, 2)
+    end
     love.graphics.pop()
 end
 
@@ -722,7 +746,7 @@ function CF:onInput(action, pressed, meta)
             local gx0, gy0 = self.selectedCell.x, self.selectedCell.y
             local scx = self.gridOffX + (gx0 - 0.5) * self.cellSize
             local scy = self.gridOffY + (gy0 - 0.5) * self.cellSize
-            local btnR = self.cellSize * 0.34
+            local btnR = self.cellSize * 0.40
             local leftX  = math.max(btnR + 4, scx - self.cellSize * 0.9)
             local rightX = math.min(self.sw - btnR - 4, scx + self.cellSize * 0.9)
             local function dsq(ax,ay,bx,by) return (ax-bx)^2+(ay-by)^2 end
@@ -908,7 +932,7 @@ function CF:onInput(action, pressed, meta)
 
         if pressed then
             -- 1. Disambiguation: initiate drag mode when no drag is currently active
-            if self.trayDragId == nil and self.moveDragId == nil then
+            if self.trayDragId == nil and self.moveDragId == nil and not self.panDragActive then
                 if self:_isTrayCoord(meta.x or 0, meta.y or 0) then
                     local objType = self:_traySlotAt(meta.x or 0, meta.y or 0)
                     if objType and objType ~= "ERASER" then
@@ -930,6 +954,14 @@ function CF:onInput(action, pressed, meta)
                         self.moveDragCurSY = meta.y
                         self.selectedCell = { x = gx, y = gy }
                         return
+                    else
+                        -- PAN MODE — empty cell, hole, or off-grid
+                        self.panDragActive  = true
+                        self.panStartX      = meta.x or 0
+                        self.panStartY      = meta.y or 0
+                        self.panCamStartX   = self.camX
+                        self.panCamStartY   = self.camY
+                        return
                     end
                 end
             end
@@ -950,6 +982,11 @@ function CF:onInput(action, pressed, meta)
                 elseif self:_isValidCell(gx, gy) then
                     self.selectedCell = { x = gx, y = gy }
                 end
+                return
+            elseif self.panDragActive then
+                self.camX = self.panCamStartX - ((meta.x or 0) - self.panStartX)
+                self.camY = self.panCamStartY - ((meta.y or 0) - self.panStartY)
+                self:_clampCamera()
                 return
             end
         else
@@ -1027,6 +1064,9 @@ function CF:onInput(action, pressed, meta)
                 self.moveDragSrc  = nil
                 self.moveDragCur  = nil
                 self.moveDragCurSY = nil
+                return
+            elseif self.panDragActive then
+                self.panDragActive = false
                 return
             end
         end

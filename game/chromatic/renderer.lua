@@ -54,7 +54,6 @@ function Renderer.drawBeams(beams, ox, oy, cs)
             local bb = beam.b or 0
             local I  = br + bg + bb
             if I > 0.001 then
-                -- Normalize color if I > 1 (from boosters)
                 local scale = (I > 1) and (1.0 / math.max(I * 0.8, 1)) or 1.0
                 local r = math.min(br * scale, 1)
                 local g = math.min(bg * scale, 1)
@@ -69,21 +68,82 @@ function Renderer.drawBeams(beams, ox, oy, cs)
                     x1, y1, x2, y2 = cx, cy - half, cx, cy + half
                 end
 
-                local alpha = math.min(1, I * 0.6 + 0.4)
-                local lineW = math.max(2, math.min(I * 3, cs * 0.3))
+                local alpha = math.min(1, I * 0.5 + 0.5)
+                local lineW = math.max(cs * 0.18, math.min(I * cs * 0.22, cs * 0.35))
 
-                -- Glow pass
-                love.graphics.setColor(r, g, b, alpha * 0.25)
-                love.graphics.setLineWidth(lineW + 6)
+                -- Wide outer glow
+                love.graphics.setColor(r, g, b, alpha * 0.30)
+                love.graphics.setLineWidth(lineW + cs * 0.28)
                 love.graphics.line(x1, y1, x2, y2)
 
-                -- Core pass
+                -- Medium glow pass
+                love.graphics.setColor(r, g, b, alpha * 0.55)
+                love.graphics.setLineWidth(lineW + cs * 0.12)
+                love.graphics.line(x1, y1, x2, y2)
+
+                -- Solid core
                 love.graphics.setColor(r, g, b, alpha)
                 love.graphics.setLineWidth(lineW)
+                love.graphics.line(x1, y1, x2, y2)
+
+                -- Inner white highlight
+                love.graphics.setColor(1, 1, 1, alpha * 0.75)
+                love.graphics.setLineWidth(lineW * 0.35)
                 love.graphics.line(x1, y1, x2, y2)
             end
         end
     end
+    love.graphics.pop()
+end
+
+function Renderer.drawBeamJunctions(beams, ox, oy, cs)
+    if not beams then return end
+    love.graphics.push("all")
+
+    local cells = {}
+    for key, beam in pairs(beams) do
+        local gx, gy = key:match("^(-?%d+),(-?%d+),[NESW]$")
+        if gx and gy then
+            gx, gy = tonumber(gx), tonumber(gy)
+            local cellKey = gx .. "," .. gy
+            if not cells[cellKey] then
+                cells[cellKey] = { gx = gx, gy = gy, r = 0, g = 0, b = 0, count = 0 }
+            end
+            local c = cells[cellKey]
+            c.r = c.r + (beam.r or 0)
+            c.g = c.g + (beam.g or 0)
+            c.b = c.b + (beam.b or 0)
+            c.count = c.count + 1
+        end
+    end
+
+    for _, c in pairs(cells) do
+        -- Only draw junction dots where beams cross or turn (multiple directions)
+        if c.count >= 2 then
+            local I = c.r + c.g + c.b
+            if I > 0.001 then
+                local scale = (I > 1) and (1.0 / math.max(I * 0.8, 1)) or 1.0
+                local r = math.min(c.r * scale, 1)
+                local g = math.min(c.g * scale, 1)
+                local b = math.min(c.b * scale, 1)
+
+                local cx, cy = cellCenter(c.gx, c.gy, ox, oy, cs)
+                local alpha = math.min(1, I * 0.5 + 0.5)
+                local lineW = math.max(cs * 0.18, math.min(I * cs * 0.22, cs * 0.35))
+                local dotR = lineW * 0.5
+
+                love.graphics.setColor(r, g, b, alpha * 0.35)
+                love.graphics.circle("fill", cx, cy, dotR + cs * 0.08)
+
+                love.graphics.setColor(r, g, b, alpha)
+                love.graphics.circle("fill", cx, cy, dotR)
+
+                love.graphics.setColor(1, 1, 1, alpha * 0.75)
+                love.graphics.circle("fill", cx, cy, dotR * 0.4)
+            end
+        end
+    end
+
     love.graphics.pop()
 end
 
@@ -471,11 +531,20 @@ function Renderer.drawSelectionRing(selectedCell, ox, oy, cs)
     if not selectedCell then return end
     local cx = ox + (selectedCell.x - 0.5) * cs
     local cy = oy + (selectedCell.y - 0.5) * cs
-    local r  = cs * 0.45
+    local r  = cs * 0.60
+
     love.graphics.push("all")
-    love.graphics.setColor(1, 1, 1, 0.9)
-    love.graphics.setLineWidth(3)
+
+    -- Faint outer glow ring
+    love.graphics.setColor(1, 1, 1, 0.25)
+    love.graphics.setLineWidth(7.0)
     love.graphics.circle("line", cx, cy, r)
+
+    -- Main sharp selection ring
+    love.graphics.setColor(1, 1, 1, 0.95)
+    love.graphics.setLineWidth(3.5)
+    love.graphics.circle("line", cx, cy, r)
+
     love.graphics.pop()
 end
 

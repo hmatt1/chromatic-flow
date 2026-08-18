@@ -16,8 +16,8 @@ function Grid.new()
     local self = setmetatable({}, Grid)
     self.cells  = {}     -- "x,y" -> { type, config, boosterInCycle=false }
     self.holes  = {}     -- list of hole tables
-    self.gridW  = 12
-    self.gridH  = 16
+    self.gridW  = 16
+    self.gridH  = 20
     self.minX   = 1
     self.minY   = 1
     return self
@@ -110,8 +110,8 @@ function Grid:generateHoles(n)
 
         -- Retry loop (up to 100 attempts) for Manhattan distance >= 3
         for attempt = 1, 100 do
-            local rx = math.random(1, 12)
-            local ry = math.random(1, 13)
+            local rx = math.random(1, self.gridW)
+            local ry = math.random(1, self.gridH - 1)
             local valid = true
             for _, h in ipairs(self.holes) do
                 local dist = math.abs(rx - h.x) + math.abs(ry - h.y)
@@ -131,8 +131,8 @@ function Grid:generateHoles(n)
         -- Fallback: 100 random attempts for any non-overlapping position
         if not found then
             for attempt = 1, 100 do
-                local rx = math.random(1, 12)
-                local ry = math.random(1, 13)
+                local rx = math.random(1, self.gridW)
+                local ry = math.random(1, self.gridH - 1)
                 local overlap = false
                 for _, h in ipairs(self.holes) do
                     if rx == h.x and ry == h.y then
@@ -149,10 +149,10 @@ function Grid:generateHoles(n)
             end
         end
 
-        -- Final fallback: deterministic scan for any unoccupied cell in 1..12, 1..13
+        -- Final fallback: deterministic scan
         if not found then
-            for ry = 1, 13 do
-                for rx = 1, 12 do
+            for ry = 1, self.gridH - 1 do
+                for rx = 1, self.gridW do
                     local overlap = false
                     for _, h in ipairs(self.holes) do
                         if rx == h.x and ry == h.y then
@@ -174,8 +174,8 @@ function Grid:generateHoles(n)
         -- Determine valid entry directions according to edge/boundary constraints
         local validDirs = {}
         if candidateY > 1 then table.insert(validDirs, "N") end
-        if candidateX < 12 then table.insert(validDirs, "E") end
-        if candidateY < 13 then table.insert(validDirs, "S") end
+        if candidateX < self.gridW then table.insert(validDirs, "E") end
+        if candidateY < self.gridH - 1 then table.insert(validDirs, "S") end
         if candidateX > 1 then table.insert(validDirs, "W") end
 
         local entryDir = validDirs[math.random(1, #validDirs)]
