@@ -10,13 +10,21 @@ local function out(msg)
     io.flush()
 end
 
+local current_before_each = nil
+
 function _G.describe(name, fn)
     current_describe = name
+    current_before_each = nil
     out("\n--- " .. name .. " ---")
     fn()
 end
 
+function _G.before_each(fn)
+    current_before_each = fn
+end
+
 function _G.it(name, fn)
+    if current_before_each then pcall(current_before_each) end
     local ok, err = pcall(fn)
     if ok then
         passed = passed + 1
@@ -57,6 +65,16 @@ local assert_table = setmetatable({
     is_not_nil = function(val)
         if val == nil then
             error("Expected non-nil value", 2)
+        end
+    end,
+    truthy = function(val)
+        if not val then
+            error("Expected truthy, got " .. tostring(val), 2)
+        end
+    end,
+    falsy = function(val)
+        if val then
+            error("Expected falsy, got " .. tostring(val), 2)
         end
     end,
     same = function(a, b)
