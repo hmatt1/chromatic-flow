@@ -104,6 +104,7 @@ local spec_files = {
     "spec/agent_model_spec.lua",
     "spec/agent_scene_spec.lua",
     "spec/template_manager_spec.lua",
+    "spec/template_editor_spec.lua",
     "spec/clay_spec.lua",
 }
 
