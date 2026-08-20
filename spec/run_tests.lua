@@ -106,6 +106,7 @@ local spec_files = _G.SPEC_FILE and { _G.SPEC_FILE } or {
     "spec/template_manager_spec.lua",
     "spec/template_editor_spec.lua",
     "spec/clay_spec.lua",
+    "spec/demo_shader_star_spec.lua",
 }
 
 for _, file in ipairs(spec_files) do
