@@ -6,8 +6,8 @@ local failed = 0
 local current_describe = ""
 
 local function out(msg)
-    io.write((msg or "") .. "\n")
-    io.flush()
+    print(msg or "")
+    io.stdout:flush()
 end
 
 local current_before_each = nil
@@ -95,7 +95,7 @@ local assert_table = setmetatable({
 })
 _G.assert = assert_table
 
-local spec_files = {
+local spec_files = _G.SPEC_FILE and { _G.SPEC_FILE } or {
     "spec/aabb_spec.lua",
     "spec/debounce_queue_spec.lua",
     "spec/ring_buffer_spec.lua",
