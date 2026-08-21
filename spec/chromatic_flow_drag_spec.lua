@@ -23,6 +23,8 @@ local CF       = require "game.scenes.chromatic_flow"
 local Renderer = require "game.chromatic.renderer"
 
 local function new_scene()
+    _G.windowWidth = nil
+    _G.windowHeight = nil
     local s = setmetatable({}, { __index = CF })
     s:load(nil)
     return s
