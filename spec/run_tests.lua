@@ -10,21 +10,26 @@ local function out(msg)
     io.stdout:flush()
 end
 
-local current_before_each = nil
+local describe_stack = {}
 
 function _G.describe(name, fn)
     current_describe = name
-    current_before_each = nil
+    local parent_before_each = #describe_stack > 0 and describe_stack[#describe_stack].before_each or nil
+    table.insert(describe_stack, { name = name, before_each = parent_before_each })
     out("\n--- " .. name .. " ---")
     fn()
+    table.remove(describe_stack)
 end
 
 function _G.before_each(fn)
-    current_before_each = fn
+    if #describe_stack > 0 then
+        describe_stack[#describe_stack].before_each = fn
+    end
 end
 
 function _G.it(name, fn)
-    if current_before_each then pcall(current_before_each) end
+    local active_before_each = #describe_stack > 0 and describe_stack[#describe_stack].before_each or nil
+    if active_before_each then pcall(active_before_each) end
     local ok, err = pcall(fn)
     if ok then
         passed = passed + 1
