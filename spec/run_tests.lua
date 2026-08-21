@@ -114,6 +114,10 @@ local spec_files = _G.SPEC_FILE and { _G.SPEC_FILE } or {
     "spec/loop_detail_keyboard_spec.lua",
     "spec/loop_scene_keyboard_spec.lua",
     "spec/create_loop_scene_spec.lua",
+    "spec/text_spec.lua",
+    "spec/surface_spec.lua",
+    "spec/button_spec.lua",
+    "spec/gesture_hint_strip_spec.lua",
 }
 
 for _, file in ipairs(spec_files) do
