@@ -457,7 +457,7 @@ function CF:draw()
     _G._cf_gamma = self.session and self.session.gamma or 0.5
 
     love.graphics.push("all")
-    love.graphics.setColor(0.06, 0.06, 0.10, 1)
+    love.graphics.setColor(0, 0, 0, 1)
     love.graphics.rectangle("fill", 0, 0, sw, sh)
     love.graphics.pop()
 
@@ -465,11 +465,10 @@ function CF:draw()
     love.graphics.setScissor(0, 0, sw, playH)
 
     Renderer.drawGrid(ox, oy, cs, self.gridW, self.gridH)
-    Renderer.drawHoles(self.grid:getHoles(), ox, oy, cs, self.deliveredBeams)
     Renderer.drawBeams(self.beams, ox, oy, cs)
-    Renderer.drawBeamJunctions(self.beams, ox, oy, cs)
-    Particles.draw()
+    Renderer.drawHoles(self.grid:getHoles(), ox, oy, cs, self.deliveredBeams)
     Renderer.drawObjects(self.grid, self.rhoMap, ox, oy, cs, self.session)
+    Particles.draw()
 
     if self.selectedCell and self.grid:get(self.selectedCell.x, self.selectedCell.y) then
         Renderer.drawSelectionRing(self.selectedCell, ox, oy, cs)
