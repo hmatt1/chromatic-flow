@@ -3,6 +3,8 @@
 local Session = require "game.chromatic.session"
 local Scoring = require "game.chromatic.scoring"
 
+local unpack = unpack or unpack  -- Lua 5.1 / 5.2+ compat
+
 local Renderer = {}
 
 -- ─── Palette ────────────────────────────────────────────────────────────────
@@ -291,9 +293,9 @@ function Renderer._drawObjectShape(cell, cx, cy, cs, key)
     local config = cell.config or {}
 
     if cType == "SOURCE" then
-        local br, bg, bb = table.unpack(P.src_R)
-        if config.color == "G" then br, bg, bb = table.unpack(P.src_G)
-        elseif config.color == "B" then br, bg, bb = table.unpack(P.src_B)
+        local br, bg, bb = unpack(P.src_R)
+        if config.color == "G" then br, bg, bb = unpack(P.src_G)
+        elseif config.color == "B" then br, bg, bb = unpack(P.src_B)
         end
         drawTile(cx, cy, cs, br, bg, bb)
         love.graphics.setBlendMode("alpha")
@@ -355,7 +357,7 @@ function Renderer._drawObjectShape(cell, cx, cy, cs, key)
         love.graphics.setBlendMode("alpha")
 
     elseif cType == "SPLITTER" then
-        local br, bg, bb = table.unpack(P.split_col)
+        local br, bg, bb = unpack(P.split_col)
         drawTile(cx, cy, cs, br, bg, bb)
         love.graphics.setBlendMode("alpha")
 
@@ -370,7 +372,7 @@ function Renderer._drawObjectShape(cell, cx, cy, cs, key)
         end
 
     elseif cType == "PRISM" then
-        local br, bg, bb = table.unpack(P.prism_col)
+        local br, bg, bb = unpack(P.prism_col)
         drawTile(cx, cy, cs, br, bg, bb)
         love.graphics.setBlendMode("alpha")
 
@@ -407,7 +409,7 @@ function Renderer._drawObjectShape(cell, cx, cy, cs, key)
         dot(config.outputB, P.src_B[1], P.src_B[2], P.src_B[3])
 
     elseif cType == "COMBINER" then
-        local br, bg, bb = table.unpack(P.comb_col)
+        local br, bg, bb = unpack(P.comb_col)
         drawTile(cx, cy, cs, br, bg, bb)
         love.graphics.setBlendMode("alpha")
 
@@ -434,7 +436,7 @@ function Renderer._drawObjectShape(cell, cx, cy, cs, key)
         end
 
     elseif cType == "BOOSTER" then
-        local br, bg, bb = table.unpack(P.boost_col)
+        local br, bg, bb = unpack(P.boost_col)
         drawTile(cx, cy, cs, br, bg, bb)
         love.graphics.setBlendMode("alpha")
 
@@ -535,9 +537,9 @@ local function _drawTrayIcon(objType, cx, cy, r, selected, config)
     end
 
     if objType == "SOURCE" then
-        local br, bg, bb = table.unpack(P.src_R)
-        if config.color == "G" then br, bg, bb = table.unpack(P.src_G)
-        elseif config.color == "B" then br, bg, bb = table.unpack(P.src_B)
+        local br, bg, bb = unpack(P.src_R)
+        if config.color == "G" then br, bg, bb = unpack(P.src_G)
+        elseif config.color == "B" then br, bg, bb = unpack(P.src_B)
         end
         trayTile(br, bg, bb)
         love.graphics.setBlendMode("alpha")
