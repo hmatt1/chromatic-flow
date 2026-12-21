@@ -171,3 +171,81 @@ describe("ChromaticFlow: cancelled move drag", function()
     end)
 
 end)
+
+-- Needs more love.graphics stubs for full update/draw pipeline
+_G.love.graphics.setLineStyle = _G.love.graphics.setLineStyle or function() end
+_G.love.graphics.setScissor   = _G.love.graphics.setScissor   or function() end
+_G.love.graphics.setBlendMode = _G.love.graphics.setBlendMode or function() end
+_G.love.graphics.setLineJoin  = _G.love.graphics.setLineJoin  or function() end
+_G.love.graphics.getFont      = _G.love.graphics.getFont      or function() return nil end
+_G.love.graphics.setFont      = _G.love.graphics.setFont      or function() end
+_G.love.graphics.printf       = _G.love.graphics.printf       or function() end
+
+describe("ChromaticFlow: update/draw do not crash after placing objects", function()
+
+    it("update does not crash after placing a SOURCE (gridOffX regression)", function()
+        local s = new_scene()
+        s.grid:place(5, 5, { type = "SOURCE", config = { color = "R", dir = "E" } })
+        local ok, err = pcall(function() s:update(0.016) end)
+        assert(ok, err)
+    end)
+
+    it("draws rotate buttons without error when a cell is selected", function()
+        local s = new_scene()
+        s.grid:place(5, 5, { type = "MIRROR", config = { orient = "NW" } })
+        s.selectedCell = { x = 5, y = 5 }
+        local ok, err = pcall(function() s:_drawRotateButtons() end)
+        assert(ok, err)
+    end)
+
+    it("handles TAP with a selected cell without error", function()
+        local s = new_scene()
+        s.grid:place(5, 5, { type = "MIRROR", config = { orient = "NW" } })
+        s.selectedCell = { x = 5, y = 5 }
+        local ok, err = pcall(function() s:onInput("TAP", true, { x = 100, y = 100 }) end)
+        assert(ok, err)
+    end)
+
+    it("runs 60 update+draw frames with each object type without error", function()
+        local s = new_scene()
+        s.grid:place(2, 2,  { type = "SOURCE",   config = { color = "R", dir = "E" } })
+        s.grid:place(5, 2,  { type = "MIRROR",   config = { orient = "NE" } })
+        s.grid:place(8, 2,  { type = "SPLITTER", config = { outputs = { "N", "S" } } })
+        s.grid:place(8, 5,  { type = "PRISM",    config = { inputFace = "N", outputR = "E", outputG = "S", outputB = "W" } })
+        s.grid:place(11, 5, { type = "COMBINER", config = { inputFaces = { "W", "N" }, outputFace = "E" } })
+        s.grid:place(14, 5, { type = "BOOSTER",  config = { feedFace = "N", passFace = "W", exitFace = "E" } })
+        s.grid:place(14, 10,{ type = "WALL",     config = {} })
+        for i = 1, 60 do
+            local ok, err = pcall(function() s:update(0.016); s:draw() end)
+            assert(ok, "frame " .. i .. ": " .. tostring(err))
+        end
+    end)
+
+end)
+
+describe("ChromaticFlow: rotation cycles each object type without error", function()
+
+    local cases = {
+        { "MIRROR",   { orient = "NW" } },
+        { "SOURCE",   { color = "R", dir = "E" } },
+        { "PRISM",    { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" } },
+        { "COMBINER", { inputFaces = { "N", "W" }, outputFace = "E" } },
+        { "BOOSTER",  { feedFace = "N", passFace = "W", exitFace = "E" } },
+        { "SPLITTER", { outputs = { "N", "E" } } },
+        { "SPLITTER", { outputs = {} } },
+        { "WALL",     {} },
+    }
+    for _, case in ipairs(cases) do
+        local objType, cfg = case[1], case[2]
+        it("rotates " .. objType .. " both directions", function()
+            local s = new_scene()
+            s.grid:place(4, 4, { type = objType, config = cfg })
+            s.selectedCell = { x = 4, y = 4 }
+            local ok1, err1 = pcall(function() s:_rotateCurrent(1) end)
+            assert(ok1, err1)
+            local ok2, err2 = pcall(function() s:_rotateCurrent(-1) end)
+            assert(ok2, err2)
+        end)
+    end
+
+end)

@@ -370,7 +370,7 @@ function CF:update(dt)
 
         -- Spawn particles for visual feedback
         Particles.update(dt)
-        local ox, oy, cs = self.gridOffX, self.gridOffY, self.cellSize
+        local ox, oy, cs = -self.camX, -self.camY, self.cellSize
 
         -- Overload and starvation particles
         for key, data in pairs(self.rhoMap) do
@@ -522,8 +522,8 @@ function CF:_drawRotateButtons()
     if not self.selectedCell then return end
 
     local gx0, gy0 = self.selectedCell.x, self.selectedCell.y
-    local scx = self.gridOffX + (gx0 - 0.5) * self.cellSize
-    local scy = self.gridOffY + (gy0 - 0.5) * self.cellSize
+    local scx = -self.camX + (gx0 - 0.5) * self.cellSize
+    local scy = -self.camY + (gy0 - 0.5) * self.cellSize
     local btnR = self.cellSize * 0.40
 
     local leftX  = math.max(btnR + 4, scx - self.cellSize * 0.9)
@@ -743,8 +743,8 @@ function CF:onInput(action, pressed, meta)
         -- Arc rotation button tap check (only when object is selected)
         if self.selectedCell and meta.x and meta.y then
             local gx0, gy0 = self.selectedCell.x, self.selectedCell.y
-            local scx = self.gridOffX + (gx0 - 0.5) * self.cellSize
-            local scy = self.gridOffY + (gy0 - 0.5) * self.cellSize
+            local scx = -self.camX + (gx0 - 0.5) * self.cellSize
+            local scy = -self.camY + (gy0 - 0.5) * self.cellSize
             local btnR = self.cellSize * 0.40
             local leftX  = math.max(btnR + 4, scx - self.cellSize * 0.9)
             local rightX = math.min(self.sw - btnR - 4, scx + self.cellSize * 0.9)
