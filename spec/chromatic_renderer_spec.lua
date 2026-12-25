@@ -823,6 +823,98 @@ describe("Pieces: drawing", function()
 
 end)
 
+describe("Pieces carry the light that is really in them", function()
+
+    -- Solves a small board and returns every colour used to draw it
+    local function drawn(cells, gamma)
+        local view = newView()
+        view.grid.holes = {}
+        for _, c in ipairs(cells) do view.grid:place(c[1], c[2], { type = c[3], config = c[4] or CONFIGS[c[3]] }) end
+        solve(view, gamma or 2)
+        record()
+        Renderer.drawPieces(view)
+        assert.equal(log.push, log.pop)
+        return view
+    end
+    -- Was this colour drawn, at or above this alpha?
+    local function used(c, alpha)
+        for _, d in ipairs(log.colors) do
+            if math.abs(d[1] - c[1]) + math.abs(d[2] - c[2]) + math.abs(d[3] - c[3]) < 0.02
+                and (d[4] or 1) >= (alpha or 0.3) then return true end
+        end
+        return false
+    end
+    local RED, GREEN, BLUE = Style.light(1, 0, 0), Style.light(0, 1, 0), Style.light(0, 0, 1)
+    local YELLOW = Style.light(1, 1, 0)
+
+    it("unlit pieces are grey: no colour and no white", function()
+        for _, objType in ipairs({ "MIRROR", "SPLITTER", "COMBINER", "BOOSTER" }) do
+            drawn({ { 5, 5, objType } })
+            assert(used(Style.asleep), objType .. " should look asleep")
+            assert(not used(Style.glyph, 0.9), objType .. " should not be white")
+            for _, c in ipairs(log.colors) do
+                assert(math.max(c[1], c[2], c[3]) - math.min(c[1], c[2], c[3]) < 0.25, objType .. " shows a colour without light")
+            end
+        end
+    end)
+
+    it("a mixer shows both colours going in and the blend coming out", function()
+        drawn({ { 5, 5, "COMBINER" }, { 4, 5, "SOURCE", { color = "G", dir = "E" } }, { 5, 4, "SOURCE", { color = "R", dir = "S" } } })
+        assert(used(RED) and used(GREEN), "inputs")
+        assert(used(YELLOW), "blend")
+        drawn({ { 5, 5, "COMBINER" }, { 4, 5, "SOURCE", { color = "G", dir = "E" } } })
+        assert(used(GREEN) and not used(YELLOW), "half fed: no blend yet")
+    end)
+
+    it("a prism lights only the colours that are there", function()
+        drawn({ { 5, 5, "PRISM" }, { 4, 5, "SOURCE", { color = "R", dir = "E" } } })
+        assert(used(Style.R, 0.99), "red is lit")
+        assert(used(Style.G) and not used(Style.G, 0.99), "green is dimmed")
+        assert(used(Style.B) and not used(Style.B, 0.99), "blue is dimmed")
+    end)
+
+    it("splitters, boosters and mirrors take the colour of their beam", function()
+        for _, objType in ipairs({ "SPLITTER", "BOOSTER", "MIRROR" }) do
+            drawn({ { 5, 5, objType }, { 4, 5, "SOURCE", { color = "B", dir = "E" } } })
+            assert(used(BLUE), objType)
+        end
+    end)
+
+    it("a broken piece goes dark", function()
+        local view = drawn({ { 5, 5, "SPLITTER" }, { 4, 5, "SOURCE", { color = "B", dir = "E" } } })
+        view.grid:remove(4, 5)
+        view.session.vertexStates["5,5"] = { overloadTime = 5, collapsed = true }
+        record()
+        Renderer.drawPieces(view)
+        assert(not used(BLUE), "no light inside")
+    end)
+
+    it("light runs up to a mirror's blade, but not through its back", function()
+        local function reach(orient)
+            local view = newView()
+            view.grid.holes = {}
+            view.grid:place(4, 5, { type = "SOURCE", config = { color = "R", dir = "E" } })
+            view.grid:place(8, 5, { type = "MIRROR", config = { orient = orient } })
+            solve(view, 2)
+            local furthest = 0
+            record()
+            love.graphics.line = function(x0, y0, x1, y1)
+                if y0 == y1 then furthest = math.max(furthest, x0, x1) end
+            end
+            Renderer.drawBeams(view)
+            return (furthest - view.cam.x) / view.cam.cs     -- in cells; the mirror's centre is 7.5
+        end
+        assert(math.abs(reach("NW") - 7.5) < 0.01, "should reach the blade")
+        assert(reach("NE") < 7.2, "should stop at the back")
+    end)
+
+    it("the tray has no light in it, so pieces there are plain white", function()
+        record()
+        Pieces.draw("SPLITTER", CONFIGS.SPLITTER, 0, 0, 52)
+        assert(used(Style.glyph, 0.99) and not used(Style.asleep))
+    end)
+
+end)
 describe("Pieces.ports matches the rules", function()
 
     it("light leaves through exactly the listed outputs", function()
@@ -1058,9 +1150,11 @@ describe("Accessibility", function()
     end)
 
     it("shapes and outlines have at least 3:1 contrast", function()
-        atLeast(3, "piece outline", Style.tile_edge, Style.board)
+        atLeast(3, "unlit piece", Style.asleep, Style.glass)
+        atLeast(3, "open arrow", Style.silver, Style.glass)
+        atLeast(3, "bricks", Style.backing, Style.board)
         atLeast(3, "button outline", Style.button_edge, Style.dock)
-        atLeast(3, "input bar", Style.mute, Style.tile)
+        atLeast(3, "piece in the tray", Style.glyph, Style.glass)
         atLeast(3, "mirror backing", Style.backing, Style.tile)
         for _, ch in ipairs({ "R", "G", "B" }) do
             atLeast(3, ch .. " unlit ring", Style[ch], Style.board, 0.85)

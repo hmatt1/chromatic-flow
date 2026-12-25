@@ -17,6 +17,9 @@ Style.tile      = { 0.150, 0.172, 0.235 }
 Style.tile_hi   = { 0.205, 0.232, 0.310 }
 Style.tile_edge = { 0.390, 0.435, 0.550 }
 Style.glyph     = { 0.94,  0.96,  1.00 }
+Style.silver    = { 0.67,  0.73,  0.83 }
+Style.glass     = { 0.105, 0.124, 0.180 }
+Style.asleep    = { 0.570, 0.625, 0.740 }    -- a piece on the board with no light in it
 Style.mute      = { 0.55,  0.60,  0.72 }
 Style.backing   = { 0.460, 0.510, 0.630 }
 Style.dock      = { 0.066, 0.075, 0.114 }
@@ -53,6 +56,15 @@ function Style.color(c, a)
     love.graphics.setColor(c[1], c[2], c[3], (a or c[4] or 1) * alphaMul)
 end
 
+-- c, moved towards white by k
+function Style.tint(c, k, a)
+    love.graphics.setColor(c[1] + (1 - c[1]) * k, c[2] + (1 - c[2]) * k, c[3] + (1 - c[3]) * k, (a or 1) * alphaMul)
+end
+
+-- How wide and how solid a beam is drawn, on the board and inside pieces alike
+function Style.beamWidth(intensity) return 0.085 + 0.04 * math.min(intensity, 3) end
+function Style.beamAlpha(intensity) return math.min(1, 0.22 + 0.95 * intensity) end
+
 -- Displayed colour of a beam: hue from the channel ratio, lifted a little so
 -- pure blue stays readable on the dark board.
 -- Cached per hue step, since this runs for every beam cell on every frame.
@@ -67,7 +79,7 @@ function Style.light(r, g, b)
         r, g, b = qr / 31, qg / 31, qb / 31
         c = {
             0.14 + 0.86 * r,
-            math.min(1, 0.14 + 0.78 * g + 0.28 * b * (1 - g)),
+            math.min(1, 0.14 + 0.78 * g + 0.28 * b * (1 - g) + 0.08 * r * g * b),
             0.18 + 0.82 * b,
         }
         lights[key] = c
@@ -75,9 +87,11 @@ function Style.light(r, g, b)
     return c
 end
 
-Style.R = Style.light(1, 0, 0)
-Style.G = Style.light(0, 1, 0)
-Style.B = Style.light(0, 0, 1)
+-- The colour stamps on pieces and targets are a little brighter than the beams,
+-- blue most of all, so they hold up at small sizes.
+Style.R = { 1.00, 0.25, 0.28 }
+Style.G = { 0.20, 0.96, 0.38 }
+Style.B = { 0.24, 0.54, 1.00 }
 
 -- Follows the app's text-size setting, within what the fixed layout can hold
 Style.textScale = 1

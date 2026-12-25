@@ -384,7 +384,7 @@ local HELP = {
           Style.symbol("R", x + 4, y, 5.5, "line")
           Style.arrow(x - 14, y, 1, 0, 8, 6)
       end },
-    { "Arrows show where light leaves a piece. Bars show where it goes in.",
+    { "Solid arrows show where light leaves a piece. Open arrows show where it goes in.",
       function(x, y) Pieces.draw("COMBINER", { inputFaces = { "N", "W" }, outputFace = "E" }, x, y, 42) end },
     { "Tap a piece to select it. Tap again to rotate.",
       function(x, y) Pieces.draw("MIRROR", { orient = "NW" }, x, y, 42) end },

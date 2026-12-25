@@ -34,9 +34,10 @@ local function parseKey(key)
             p.ahead = (p.x + dx) .. "," .. (p.y + dy)
         else
             -- Where light arriving at each face of this cell comes from
-            p.from = {}
+            p.from, p.out = {}, {}
             for _, f in ipairs(FACES) do
                 local dx, dy = Style.dir(f)
+                p.out[f] = p.x .. "," .. p.y .. "," .. f
                 p.from[f] = (p.x + dx) .. "," .. (p.y + dy) .. "," .. Style.opposite(f)
             end
         end
@@ -73,6 +74,15 @@ local function waitingPorts(cell, beams, p, pulse)
     for _, f in ipairs(FACES) do waiting[f] = nil end
     waiting[dark] = pulse
     return waiting
+end
+
+-- Viewfinder corners. They frame a cell without boxing in the piece's own outline.
+local function corners(cx, cy, half, len, width)
+    love.graphics.setLineWidth(width)
+    love.graphics.line(cx - half, cy - half + len, cx - half, cy - half, cx - half + len, cy - half)
+    love.graphics.line(cx + half - len, cy - half, cx + half, cy - half, cx + half, cy - half + len)
+    love.graphics.line(cx + half, cy + half - len, cx + half, cy + half, cx + half - len, cy + half)
+    love.graphics.line(cx - half + len, cy + half, cx - half, cy + half, cx - half, cy + half - len)
 end
 
 -- ── Board ────────────────────────────────────────────────────────────────────
@@ -118,14 +128,19 @@ function Renderer.drawBeams(view)
                 local t0, t1 = -0.5, 0.5
                 if cells[p.cell] then t0 = 0 end
                 if grid:getHole(p.x, p.y) then t1 = -0.36
-                elseif cells[p.ahead] then t1 = 0.62 end
+                elseif cells[p.ahead] then
+                    -- Light runs right up to a mirror's blade, so you see it bounce
+                    local hit = cells[p.ahead]
+                    local bounces = hit.type == "MIRROR" and hit.config.orient:find(Style.opposite(p.d), 1, true)
+                    t1 = bounces and 1 or 0.62
+                end
 
                 local cx, cy = center(cam, p.x, p.y)
                 local x0, y0 = cx + dx * t0 * cs, cy + dy * t0 * cs
                 local x1, y1 = cx + dx * t1 * cs, cy + dy * t1 * cs
                 local c = Style.light(beam.r or 0, beam.g or 0, beam.b or 0)
                 -- Faint beams look faint, so fading over distance is visible
-                local a = math.min(1, 0.22 + 0.95 * I)
+                local a = Style.beamAlpha(I)
                 local s = math.min(I, 3)
 
                 if pass == 1 then
@@ -133,7 +148,7 @@ function Renderer.drawBeams(view)
                     -- Rounds off the hard edge where a glow starts or stops
                     if t0 == 0 then Style.glowDot(x0, y0, cs * (0.6 + 0.2 * s), c, 0.22 * a) end
                 else
-                    local w = cs * (0.085 + 0.04 * s)
+                    local w = cs * Style.beamWidth(I)
                     Style.color(c, a)
                     love.graphics.setLineWidth(w)
                     love.graphics.line(x0, y0, x1, y1)
@@ -206,6 +221,8 @@ end
 
 -- ── Targets ──────────────────────────────────────────────────────────────────
 
+local GATE = { E = math.pi, S = -math.pi / 2, W = 0, N = math.pi / 2 }
+
 function Renderer.drawHoles(view)
     local cam, cs = view.cam, view.cam.cs
     local calm = view.prefs and view.prefs.calm
@@ -229,20 +246,17 @@ function Renderer.drawHoles(view)
         love.graphics.circle("fill", cx, cy, rad)
         Style.color(c, lit and 0.30 or 0.10)
         love.graphics.circle("fill", cx, cy, rad)
-        Style.color(c, 0.85)
-        love.graphics.setLineWidth(math.max(1, cs * 0.045))
-        love.graphics.circle("line", cx, cy, rad)
+        -- The ring is open where light must come in; scoring fills the rest of it
+        local start, span = GATE[hole.entryDir] + 0.46, math.pi * 2 - 0.92
+        Style.color(c, 0.9)
+        love.graphics.setLineWidth(math.max(1.2, cs * 0.052))
+        love.graphics.arc("line", "open", cx, cy, rad, start, start + span, 36)
 
         -- The ring fills with how fast this target is scoring; full is the maximum
         if lit then
             Style.color(c)
             love.graphics.setLineWidth(cs * 0.13)
-            local frac = math.min(1, info.rate / 3)
-            if frac >= 0.995 then
-                love.graphics.circle("line", cx, cy, rad)
-            else
-                love.graphics.arc("line", "open", cx, cy, rad, -math.pi / 2, -math.pi / 2 + frac * math.pi * 2, 40)
-            end
+            love.graphics.arc("line", "open", cx, cy, rad, start, start + span * math.min(1, info.rate / 3), 36)
         end
 
         -- Recipe: one shape per colour of light this target needs
@@ -250,7 +264,7 @@ function Renderer.drawHoles(view)
         if t.r > 0 then need[#need + 1] = "R" end
         if t.g > 0 then need[#need + 1] = "G" end
         if t.b > 0 then need[#need + 1] = "B" end
-        local dotR = cs * (#need > 1 and 0.10 or 0.135)
+        local dotR = cs * (#need > 1 and 0.112 or 0.165)
         for i, ch in ipairs(need) do
             local ox = (i - (#need + 1) / 2) * cs * 0.27
             local got = beam and beam[ch:lower()] > 0.02
@@ -259,7 +273,7 @@ function Renderer.drawHoles(view)
                 Style.symbol(ch, cx + ox, cy, dotR, "fill")
             else
                 Style.color(Style[ch])
-                love.graphics.setLineWidth(math.max(1, cs * 0.04))
+                love.graphics.setLineWidth(math.max(1, cs * 0.05))
                 Style.symbol(ch, cx + ox, cy, dotR, "line")
             end
         end
@@ -279,10 +293,10 @@ function Renderer.drawHoles(view)
         -- Arrow on the side the light must come in from, pointing inwards
         local dx, dy = Style.dir(hole.entryDir)
         local bob = lit and 0 or math.max(0, math.sin(time * 3.2)) * cs * 0.05
-        local tip = rad + cs * 0.06 + bob
+        local tip = rad - cs * 0.02 + bob
         if state ~= "wrong_color" then
             Style.color(c, lit and 0.55 or 1)
-            Style.arrow(cx - dx * tip, cy - dy * tip, dx, dy, cs * 0.17, cs * 0.14)
+            Style.arrow(cx - dx * tip, cy - dy * tip, dx, dy, cs * 0.19, cs * 0.16)
         end
     end
 end
@@ -295,11 +309,10 @@ local function drawLoad(view, cx, cy, cs, rho, progress)
     local k = math.min(1, (rho - OVERLOAD_WARN) / (1 - OVERLOAD_WARN))
     local calm = view.prefs and view.prefs.calm
     local pulse = (over and not calm) and (0.75 + 0.25 * math.sin((view.time or 0) * 12)) or 1
-    local w = cs * 0.88
     Style.glowSpot(cx, cy, cs * 0.95, Style.warn, (0.10 + 0.35 * k) * pulse)
     Style.color(Style.warn, (0.35 + 0.65 * k) * pulse)
     love.graphics.setLineWidth(cs * (0.03 + 0.05 * k))
-    love.graphics.rectangle("line", cx - w / 2, cy - w / 2, w, w, w * 0.25, w * 0.25)
+    love.graphics.circle("line", cx, cy, cs * 0.47, 32)
 
     -- Time left before it breaks
     if over then
@@ -312,12 +325,27 @@ local function drawLoad(view, cx, cy, cs, rho, progress)
 end
 
 local pieceOpts = {}      -- reused for every piece drawn
+local pieceLight = { into = {}, out = {}, flow = 0 }
+
+-- The light in one piece, taken straight from the solver's beams. Returns the
+-- shared table and the strongest beam leaving it, for its glow.
+local function lightIn(p, beams)
+    local strongest, most
+    for _, f in ipairs(FACES) do
+        local a, b = beams[p.from[f]], beams[p.out[f]]
+        pieceLight.into[f] = intensity(a) > 0.012 and a or nil
+        pieceLight.out[f] = intensity(b) > 0.012 and b or nil
+        if pieceLight.out[f] and (not most or intensity(b) > most) then strongest, most = b, intensity(b) end
+    end
+    return pieceLight, strongest
+end
 
 function Renderer.drawPieces(view)
     local grid, cam, cs = view.grid, view.cam, view.cam.cs
     local calm = view.prefs and view.prefs.calm
     local time = view.time or 0
     local pulse = calm and 1 or 0.5 + 0.5 * math.sin(time * 5)
+    pieceLight.flow = calm and 0.5 or time * FLOW_SPEED % 1
     local from = view.drag and view.drag.from
 
     for key, cell in pairs(grid.cells) do
@@ -335,15 +363,22 @@ function Renderer.drawPieces(view)
         local broken = vs and vs.collapsed
         local o = pieceOpts
         o.scale, o.alpha, o.broken = scale, lifted and 0.25 or 1, broken
-        o.angle, o.need, o.feed = nil, nil, nil
+        o.angle, o.need, o.feed, o.light = nil, nil, nil, nil
+        if view.beams and not broken and not lifted then
+            local strongest
+            o.light, strongest = lightIn(p, view.beams)
+            if strongest and cell.type ~= "MIRROR" then
+                Style.glowSpot(cx, cy, cs * 0.85, Style.light(strongest.r, strongest.g, strongest.b),
+                    0.16 + 0.10 * math.min(3, intensity(strongest)))
+            end
+        end
         local selected = view.selected and view.selected.x == p.x and view.selected.y == p.y and not view.drag
 
         if broken then
             Pieces.draw(cell.type, cell.config, cx, cy, cs, o)
             Style.color(Style.warn, 0.35 + 0.4 * pulse)
-            love.graphics.setLineWidth(math.max(1, cs * 0.04))
-            local w = cs * 0.82
-            love.graphics.rectangle("line", cx - w / 2, cy - w / 2, w, w, w * 0.24, w * 0.24)
+            love.graphics.setLineWidth(math.max(1, cs * 0.045))
+            love.graphics.circle("line", cx, cy, cs * 0.44, 32)
             Style.color(Style.warn)
             Style.icon("fix", cx, cy, cs * 0.5, 32)
         else
@@ -361,10 +396,8 @@ function Renderer.drawPieces(view)
         end
 
         if selected then
-            local w = cs * (0.98 + 0.02 * pulse) * scale
             Style.color(Style.white, 0.95)
-            love.graphics.setLineWidth(math.max(1.5, cs * 0.05))
-            love.graphics.rectangle("line", cx - w / 2, cy - w / 2, w, w, w * 0.27, w * 0.27)
+            corners(cx, cy, cs * (0.51 + 0.015 * pulse) * scale, cs * 0.19, math.max(1.8, cs * 0.052))
         end
     end
 end
@@ -379,8 +412,7 @@ function Renderer.drawDrag(view)
         Style.color(c, 0.14)
         love.graphics.rectangle("fill", cx - cs / 2, cy - cs / 2, cs, cs, cs * 0.24, cs * 0.24)
         Style.color(c, 0.9)
-        love.graphics.setLineWidth(math.max(1.5, cs * 0.05))
-        love.graphics.rectangle("line", cx - cs / 2, cy - cs / 2, cs, cs, cs * 0.24, cs * 0.24)
+        corners(cx, cy, cs * 0.5, cs * 0.19, math.max(1.5, cs * 0.05))
         if d.valid then Pieces.draw(d.type, d.config, cx, cy, cs, { alpha = 0.45 }) end
     end
 end
