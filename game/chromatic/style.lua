@@ -19,6 +19,9 @@ Style.tile_edge = { 0.390, 0.435, 0.550 }
 Style.glyph     = { 0.94,  0.96,  1.00 }
 Style.silver    = { 0.67,  0.73,  0.83 }
 Style.glass     = { 0.105, 0.124, 0.180 }
+Style.crystal   = { 0.77,  0.88,  1.00 }     -- the glass pieces are made of, before shading
+Style.crystal_off = { 0.54,  0.63,  0.76 }
+Style.crystal_lit = { 0.38,  0.43,  0.55 }    -- darker, so a rainbow inside stays rich
 Style.asleep    = { 0.570, 0.625, 0.740 }    -- a piece on the board with no light in it
 Style.mute      = { 0.55,  0.60,  0.72 }
 Style.backing   = { 0.460, 0.510, 0.630 }
@@ -282,6 +285,9 @@ function Style.dir(d)
 end
 
 function Style.opposite(d) return OPP[d] end
+
+local LEFT = { N = "W", W = "S", S = "E", E = "N" }
+function Style.left(d) return LEFT[d] end
 
 -- The shape that stands for a colour of light. mode is "fill" or "line".
 function Style.symbol(ch, x, y, r, mode)

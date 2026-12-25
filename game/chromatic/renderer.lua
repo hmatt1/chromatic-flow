@@ -149,8 +149,13 @@ function Renderer.drawBeams(view)
                 local s = math.min(I, 3)
 
                 if pass == 1 then
+                    -- Glows run to the middle of a piece, where a round one hides the
+                    -- hard edge they start and stop with
+                    if cells[p.ahead] and t1 > 0 then
+                        x1, y1 = cx + dx * cs, cy + dy * cs
+                        Style.glowDot(x1, y1, cs * (0.6 + 0.2 * s), c, 0.22 * a)
+                    end
                     Style.glowLine(x0, y0, x1, y1, cs * (0.75 + 0.35 * s), c, 0.30 * a)
-                    -- Rounds off the hard edge where a glow starts or stops
                     if t0 == 0 then Style.glowDot(x0, y0, cs * (0.6 + 0.2 * s), c, 0.22 * a) end
                 elseif pass == 2 then
                     -- Swells travelling along the beam show which way the light goes;
@@ -468,6 +473,7 @@ end
 function Renderer.draw(view)
     local L = view.layout
     Style.textScale = view.prefs and view.prefs.textScale or 1
+    Pieces.shapes = view.prefs and view.prefs.shapes or false
     love.graphics.push("all")
     love.graphics.setLineStyle("smooth")
     love.graphics.setBlendMode("alpha")

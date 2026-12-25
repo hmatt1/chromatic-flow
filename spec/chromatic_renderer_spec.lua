@@ -799,6 +799,7 @@ end)
 local Layout    = require "game.chromatic.layout"
 local Pieces    = require "game.chromatic.pieces"
 local Style     = require "game.chromatic.style"
+local Glass     = require "game.chromatic.glass"
 local Particles = require "game.chromatic.particles"
 
 -- Records what the visuals draw. Installed per test because other specs replace
@@ -1020,6 +1021,74 @@ describe("Pieces carry the light that is really in them", function()
         record()
         Pieces.draw("SPLITTER", CONFIGS.SPLITTER, 0, 0, 52)
         assert(used(Style.glyph, 0.99) and not used(Style.asleep))
+    end)
+
+end)
+describe("Glass pieces", function()
+
+    local GLASS = { "SPLITTER", "PRISM", "COMBINER", "BOOSTER" }
+
+    -- The outline a piece is drawn with
+    local function outline(objType, config)
+        local shape
+        local real = Glass.drawBody
+        Glass.drawBody = function(sh, ...) shape = sh; return real(sh, ...) end
+        record(); Pieces.draw(objType, config, 0, 0, 50)
+        Glass.drawBody = real
+        return shape.pts
+    end
+    -- How much of the outline lies along its furthest edge towards a face: long if flat
+    local function flatness(pts, face)
+        local dx, dy = Style.dir(face)
+        local far = 0
+        for i = 1, #pts, 2 do far = math.max(far, pts[i] * dx + pts[i + 1] * dy) end
+        local lo, hi = 1, -1
+        for i = 1, #pts, 2 do
+            if pts[i] * dx + pts[i + 1] * dy > far - 0.006 then
+                local across = pts[i] * dy - pts[i + 1] * dx
+                lo, hi = math.min(lo, across), math.max(hi, across)
+            end
+        end
+        return hi - lo
+    end
+
+    it("are flat exactly where light goes in, whichever way they are turned", function()
+        local TURN = { N = "E", E = "S", S = "W", W = "N" }
+        for _, objType in ipairs(GLASS) do
+            local config = CONFIGS[objType]
+            for _ = 1, 4 do
+                local ins, outs = Pieces.ports(objType, config)
+                local pts, isIn = outline(objType, config), {}
+                for _, f in ipairs(ins) do
+                    isIn[f] = true
+                    assert(flatness(pts, f) > 0.25, objType .. " is not flat on its input " .. f)
+                end
+                for _, f in ipairs({ "N", "E", "S", "W" }) do
+                    -- A half disc has points, not sides, left and right of its input
+                    if not isIn[f] then assert(flatness(pts, f) < 0.2, objType .. " looks open on " .. f) end
+                end
+                assert(#outs > 0)
+                local turned = {}
+                for k, v in pairs(config) do
+                    if type(v) == "table" then
+                        turned[k] = {}
+                        for i, f in ipairs(v) do turned[k][i] = TURN[f] end
+                    else turned[k] = TURN[v] end
+                end
+                config = turned
+            end
+        end
+    end)
+
+    it("have shapes that are built once, not every frame", function()
+        local built, real = 0, Glass.new
+        for _, objType in ipairs(GLASS) do record(); Pieces.draw(objType, CONFIGS[objType], 0, 0, 50) end
+        Glass.new = function(...) built = built + 1; return real(...) end
+        for _ = 1, 3 do
+            for _, objType in ipairs(GLASS) do Pieces.draw(objType, CONFIGS[objType], 0, 0, 50) end
+        end
+        Glass.new = real
+        assert.equal(0, built)
     end)
 
 end)
@@ -1261,6 +1330,9 @@ describe("Accessibility", function()
         atLeast(3, "unlit piece", Style.asleep, Style.glass)
         atLeast(3, "open arrow", Style.silver, Style.glass)
         atLeast(3, "bricks", Style.backing, Style.board)
+        local function middle(c) return { c[1] * Glass.TONE, c[2] * Glass.TONE, c[3] * Glass.TONE } end
+        atLeast(3, "marks in unlit glass", Style.asleep, middle(Style.crystal_off))
+        atLeast(3, "marks in tray glass", Style.glyph, middle(Style.crystal))
         atLeast(3, "button outline", Style.button_edge, Style.dock)
         atLeast(3, "piece in the tray", Style.glyph, Style.glass)
         atLeast(3, "mirror backing", Style.backing, Style.tile)
@@ -1280,9 +1352,14 @@ describe("Accessibility", function()
             Pieces.draw("SOURCE", { color = ch, dir = "E" }, 0, 0, 56)
             assert(calls[ch], "light " .. ch)
         end
-        calls = {}; Pieces.draw("PRISM", CONFIGS.PRISM, 0, 0, 56)
-        assert(calls.R and calls.G and calls.B, "prism")
         local view = newView()
+        view.grid:place(5, 5, { type = "PRISM", config = CONFIGS.PRISM })
+        calls = {}; Renderer.draw(view)
+        assert(not calls.B, "a prism is plain glass until shapes are switched on")
+        view.prefs = { shapes = true }
+        calls = {}; Renderer.draw(view)
+        assert(calls.R and calls.G and calls.B, "prism")
+        view = newView()
         view.grid.holes[1].target = { r = 0, g = 1, b = 1 }
         calls = {}; Renderer.drawHoles(view)
         assert(calls.G and calls.B and not calls.R, "target")
