@@ -54,10 +54,20 @@ local function center(cam, gx, gy)
     return cam.x + (gx - 0.5) * cam.cs, cam.y + (gy - 0.5) * cam.cs
 end
 
+-- The beam arriving at a face of the piece in cell p. A target next door absorbs
+-- its light, though the solver still lists that beam in the target's cell.
+local function arriving(p, f, view)
+    local beam = view.beams[p.from[f]]
+    if intensity(beam) <= 0.012 then return nil end
+    local dx, dy = Style.dir(f)
+    if view.grid:getHole(p.x + dx, p.y + dy) then return nil end
+    return beam
+end
+
 -- Which input faces are waiting for light. Only pieces that need two inputs can
 -- be half-connected, and only flagged once the other input is lit.
 local waiting = {}
-local function waitingPorts(cell, beams, p, pulse)
+local function waitingPorts(cell, view, p, pulse)
     local a, b
     if cell.type == "COMBINER" then
         local f = cell.config.inputFaces or {}
@@ -65,8 +75,8 @@ local function waitingPorts(cell, beams, p, pulse)
     elseif cell.type == "BOOSTER" then
         a, b = cell.config.passFace, cell.config.feedFace
     end
-    if not (a and b and beams) then return nil end
-    local ia, ib = intensity(beams[p.from[a]]), intensity(beams[p.from[b]])
+    if not (a and b and view.beams) then return nil end
+    local ia, ib = intensity(arriving(p, a, view)), intensity(arriving(p, b, view))
     local dark
     if ia > 0.02 and ib <= 0.02 then dark = b
     elseif ib > 0.02 and ia <= 0.02 then dark = a
@@ -329,11 +339,11 @@ local pieceLight = { into = {}, out = {}, flow = 0 }
 
 -- The light in one piece, taken straight from the solver's beams. Returns the
 -- shared table and the strongest beam leaving it, for its glow.
-local function lightIn(p, beams)
+local function lightIn(p, view)
     local strongest, most
     for _, f in ipairs(FACES) do
-        local a, b = beams[p.from[f]], beams[p.out[f]]
-        pieceLight.into[f] = intensity(a) > 0.012 and a or nil
+        local b = view.beams[p.out[f]]
+        pieceLight.into[f] = arriving(p, f, view)
         pieceLight.out[f] = intensity(b) > 0.012 and b or nil
         if pieceLight.out[f] and (not most or intensity(b) > most) then strongest, most = b, intensity(b) end
     end
@@ -366,7 +376,7 @@ function Renderer.drawPieces(view)
         o.angle, o.need, o.feed, o.light = nil, nil, nil, nil
         if view.beams and not broken and not lifted then
             local strongest
-            o.light, strongest = lightIn(p, view.beams)
+            o.light, strongest = lightIn(p, view)
             if strongest and cell.type ~= "MIRROR" then
                 Style.glowSpot(cx, cy, cs * 0.85, Style.light(strongest.r, strongest.g, strongest.b),
                     0.16 + 0.10 * math.min(3, intensity(strongest)))
@@ -387,7 +397,7 @@ function Renderer.drawPieces(view)
                 cx, cy = cx + math.sin(time * 61 + p.x) * jitter, cy + math.cos(time * 53 + p.y) * jitter
             end
             o.angle = a and a.angle
-            o.need  = not lifted and waitingPorts(cell, view.beams, p, pulse) or nil
+            o.need  = not lifted and waitingPorts(cell, view, p, pulse) or nil
             o.feed  = data and data.rho_feed
             Pieces.draw(cell.type, cell.config, cx, cy, cs, o)
             if data and (data.rho or 0) >= OVERLOAD_WARN and not lifted then

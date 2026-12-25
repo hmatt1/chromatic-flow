@@ -680,6 +680,24 @@ describe("Solver.solve basic layouts", function()
         assert(type(rhoMap) == "table")
     end)
 
+    it("a target absorbs its light: nothing reaches a piece right behind it", function()
+        for _, d in ipairs({ { "E", 1, 0 }, { "W", -1, 0 }, { "S", 0, 1 }, { "N", 0, -1 } }) do
+            local dir, dx, dy = d[1], d[2], d[3]
+            local hole = { x = 8, y = 10, entryDir = dir, target = { r = 1, g = 0, b = 0 } }
+            local side = dx ~= 0 and "N" or "E"
+            local behind = (8 + dx) .. "," .. (10 + dy)
+            local beams, _, delivered = Solver.solve({
+                cells = {
+                    [(8 - dx) .. "," .. (10 - dy)] = { type = "SOURCE", config = { color = "R", dir = dir } },
+                    [behind] = { type = "SPLITTER", config = { outputs = { side } } },
+                },
+                holes = { hole }, gridW = 16, gridH = 20, minX = 1, minY = 1,
+            }, 2.0)
+            assert(delivered[hole] and delivered[hole].r > 1, dir .. ": the target still gets its light")
+            assert(not beams[behind .. "," .. side], dir .. ": light leaked through the target")
+        end
+    end)
+
     it("wall blocks beam propagation", function()
         local layout = {
             cells = {
@@ -878,6 +896,19 @@ describe("Pieces carry the light that is really in them", function()
             drawn({ { 5, 5, objType }, { 4, 5, "SOURCE", { color = "B", dir = "E" } } })
             assert(used(BLUE), objType)
         end
+    end)
+
+    it("a piece right behind a lit target stays dark and doesn't wait for more light", function()
+        local view = newView()
+        view.grid.holes = { { x = 5, y = 5, entryDir = "E", target = { r = 1, g = 0, b = 0 }, cos_min = 0.85, I_threshold = 1 } }
+        view.grid:place(4, 5, { type = "SOURCE", config = { color = "R", dir = "E" } })
+        view.grid:place(6, 5, { type = "COMBINER", config = CONFIGS.COMBINER })
+        solve(view, 2)
+        view.grid:remove(4, 5)          -- leaves only the mixer to look at
+        record()
+        Renderer.drawPieces(view)
+        assert(not used(RED), "lit by light the target absorbed")
+        assert(not used(Style.warn, 0.3), "asking for a second beam")
     end)
 
     it("a broken piece goes dark", function()

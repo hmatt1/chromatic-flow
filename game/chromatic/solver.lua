@@ -377,6 +377,10 @@ function Solver.propagate(layout, gamma, prevBeams)
 
     local objectOutputs = {}
 
+    -- Beams are recorded in the cell of the hole they end in, but go no further
+    local holeAt = {}
+    for _, h in ipairs(layout.holes or {}) do holeAt[h.x .. "," .. h.y] = true end
+
     if layout.cells then
         for cellKey, cell in pairs(layout.cells) do
             local ox, oy = cellKey:match("^(-?%d+),(-?%d+)$")
@@ -389,7 +393,7 @@ function Solver.propagate(layout, gamma, prevBeams)
                 local prevX, prevY = ox - dx, oy - dy
                 local prevKey = beamKey(prevX, prevY, travelDir)
                 local prevBeam = prevBeams and prevBeams[prevKey]
-                if prevBeam then
+                if prevBeam and not holeAt[prevX .. "," .. prevY] then
                     local arr = decayBeam(prevBeam, 1)
                     if arr then
                         inputs[face] = arr
