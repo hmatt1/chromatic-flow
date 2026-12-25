@@ -1080,6 +1080,20 @@ describe("Glass pieces", function()
         end
     end)
 
+    it("a light narrows towards the one way it shines", function()
+        for _, face in ipairs({ "N", "E", "S", "W" }) do
+            local pts = outline("SOURCE", { color = "R", dir = face })
+            local dx, dy = Style.dir(face)
+            local ahead, behind = 0, 0          -- widest point in the front and back thirds
+            for i = 1, #pts, 2 do
+                local along, across = pts[i] * dx + pts[i + 1] * dy, math.abs(pts[i] * dy - pts[i + 1] * dx)
+                if along > 0.18 then ahead = math.max(ahead, across)
+                elseif along < -0.10 then behind = math.max(behind, across) end
+            end
+            assert(ahead > 0 and behind > ahead * 1.6, face .. " doesn't point: " .. ahead .. " to " .. behind)
+        end
+    end)
+
     it("have shapes that are built once, not every frame", function()
         local built, real = 0, Glass.new
         for _, objType in ipairs(GLASS) do record(); Pieces.draw(objType, CONFIGS[objType], 0, 0, 50) end

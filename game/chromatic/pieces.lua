@@ -208,31 +208,50 @@ end
 
 local DRAW = {}
 local ONE, TWO = {}, {}
+local ANGLE = { E = 0, S = math.pi / 2, W = math.pi, N = -math.pi / 2 }
 
--- A little sun: its colour shape in the middle, and one ray that is the beam
-local RAYS = { 0.5, 0.866, -0.5, 0.866, -1, 0, -0.5, -0.866, 0.5, -0.866 }
+-- The outline around two circles on the line of travel: r1 at x1 behind, r2 at x2 ahead
+local function hull(face, x1, r1, x2, r2)
+    local dx, dy = Style.dir(face)
+    local pts = {}
+    local function add(x, y)
+        pts[#pts + 1] = dx * x - dy * y
+        pts[#pts + 1] = dy * x + dx * y
+    end
+    local turn = math.acos((r1 - r2) / (x2 - x1))       -- where the straight sides touch
+    for i = 0, 48 do
+        local a = turn + (2 * math.pi - 2 * turn) * i / 48
+        add(x1 + math.cos(a) * r1, math.sin(a) * r1)
+    end
+    local ax, ay, bx, by = x1 + math.cos(turn) * r1, -math.sin(turn) * r1, x2 + math.cos(turn) * r2, -math.sin(turn) * r2
+    for i = 1, 11 do add(ax + (bx - ax) * i / 12, ay + (by - ay) * i / 12) end
+    for i = 0, 16 do
+        local a = -turn + 2 * turn * i / 16
+        add(x2 + math.cos(a) * r2, math.sin(a) * r2)
+    end
+    for i = 11, 1, -1 do add(ax + (bx - ax) * i / 12, -ay - (by - ay) * i / 12) end
+    return Glass.new(pts, dx * x1, dy * x1)
+end
 
-local BEAD = 0.29
+-- A drop of coloured glass that narrows to the one place its light leaves. Its triangle
+-- faces the same way, so nothing on it points anywhere else.
+local emitters = {}
 function DRAW.SOURCE(config, s, o)
     local ch, face = config.color or "R", config.dir or "E"
     local dx, dy = Style.dir(face)
-    local x, y, k = -dx * s * 0.045, -dy * s * 0.045, s * BEAD / ROUND
-    local shape = pebble(NONE)
+    local c = Style[ch]
+    emitters[face] = emitters[face] or hull(face, -0.13, 0.30, 0.30, 0.09)
     beamOut(face, s, 0.20, o.light)
+    Glass.drawBody(emitters[face], s, c, 0.75)
+    Style.glowSpot(dx * s * 0.27, dy * s * 0.27, s * 0.26, Style.white, 0.5)
+    Style.color(c)
     love.graphics.push()
-    love.graphics.translate(x, y)
-    Glass.drawBody(shape, k, Style[ch], o.light and 0.75 or 0.40)
-    Style.color(Style[ch])
+    love.graphics.translate(-dx * s * 0.13, -dy * s * 0.13)
+    love.graphics.rotate(ANGLE[face] + math.pi / 2)
     Style.symbol(ch, 0, 0, s * 0.155)
-    Glass.drawShine(shape, k, Style[ch], 0.95)
-    Style.color(Style[ch])
-    love.graphics.setLineWidth(s * 0.072)
-    for i = 1, #RAYS, 2 do
-        local u, v = (dx * RAYS[i] - dy * RAYS[i + 1]) * s, (dy * RAYS[i] + dx * RAYS[i + 1]) * s
-        love.graphics.line(u * 0.335, v * 0.335, u * 0.42, v * 0.42)
-    end
     love.graphics.pop()
-    dart(face, s, o.light)
+    Glass.drawShine(emitters[face], s, c, 0.95)
+    dart(face, s, o.light, c)
 end
 
 -- Just a diagonal line that reflects on both sides. No disc, so the light can be
@@ -298,7 +317,6 @@ local function lobe(centre)
         return (0.5 + 0.5 * math.cos(d * math.pi)) * fade
     end
 end
-local ANGLE = { E = 0, S = math.pi / 2, W = math.pi, N = -math.pi / 2 }
 
 function DRAW.PRISM(config, s, o)
     local face, light = config.inputFace or "W", o.light
