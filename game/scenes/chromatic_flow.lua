@@ -12,6 +12,7 @@ local Camera   = require "game.chromatic.camera"
 local Gestures = require "game.chromatic.gestures"
 local Objects  = require "game.chromatic.objects"
 local Renderer = require "game.chromatic.renderer"
+local UI       = require "game.chromatic.ui"
 
 local CF = {}
 
@@ -47,7 +48,7 @@ local AWAY_GAP         = 1      -- seconds between frames that mean the app was 
 local SOUNDS = {
     pickup = "hover", snap = "tick", drop = "release", rotate = "tap", reject = "denied",
     delete = "drop", undo = "glide", select = "tick", repair = "on", button = "tap",
-    lit = "chime", allLit = "complete", overload = "warning", broken = "error",
+    fading = "warning", lit = "chime", allLit = "complete", overload = "warning", broken = "error",
 }
 
 local soundOn = true
@@ -116,6 +117,7 @@ function CF:load()
     self.started        = false  -- the clock waits for the first piece
     self.litHoles       = {}
     self.overloaded     = 0
+    self.fading         = false
     self.leaving        = nil
     self.lastClock      = os.time()
     self:_hookFocus()
@@ -881,6 +883,11 @@ function CF:_announce()
     if self:_countCollapsed() > self.collapsedCount then play("broken")
     elseif over > self.overloaded then play("overload") end
     self.overloaded = over
+
+    local left = Session.timeLeft(self.session)
+    local fading = left ~= nil and left <= UI.WARN_LEFT
+    if fading and not self.fading then play("fading") end
+    self.fading = fading
 end
 
 function CF:_simulate(dt)

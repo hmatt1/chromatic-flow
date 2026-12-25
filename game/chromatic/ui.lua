@@ -5,10 +5,14 @@ local Style   = require "game.chromatic.style"
 local Pieces  = require "game.chromatic.pieces"
 local Layout  = require "game.chromatic.layout"
 local Status  = require "game.chromatic.status"
+local Session = require "game.chromatic.session"
 
 local UI = {}
 
 local HINT_DELAY, HINT_TIME = 1.2, 8     -- wait before a "why isn't this working" hint, and its total time
+
+-- A short dip while rearranging pieces is normal, so the countdown shows from here
+UI.WARN_LEFT = 8
 
 local dockMode, dockT = "tray", 1     -- dockT eases 0 -> 1 after the dock changes
 local pressT = {}                     -- button id -> 0..1 press amount
@@ -105,6 +109,10 @@ end
 
 -- The most urgent thing the player should know, or nil
 local function alert(view)
+    local left = Session.timeLeft(view.session)
+    if left and left <= UI.WARN_LEFT then
+        return string.format("Going dark! %d seconds left", math.ceil(left))
+    end
     local broken, over = false, false
     for _, vs in pairs(view.session.vertexStates or {}) do
         if vs.collapsed then broken = true

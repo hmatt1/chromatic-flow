@@ -171,12 +171,14 @@ function Grid:generateHoles(n)
             end
         end
 
-        -- Determine valid entry directions according to edge/boundary constraints
+        -- entryDir is the direction light travels as it arrives, so it needs room on
+        -- the opposite side of the hole: two cells, enough to mix a colour and aim it.
+        -- At least one of each opposing pair always has that room.
         local validDirs = {}
-        if candidateY > 1 then table.insert(validDirs, "N") end
-        if candidateX < self.gridW then table.insert(validDirs, "E") end
-        if candidateY < self.gridH - 1 then table.insert(validDirs, "S") end
-        if candidateX > 1 then table.insert(validDirs, "W") end
+        if candidateY <= self.gridH - 2 then table.insert(validDirs, "N") end
+        if candidateX > 2 then table.insert(validDirs, "E") end
+        if candidateY > 2 then table.insert(validDirs, "S") end
+        if candidateX <= self.gridW - 2 then table.insert(validDirs, "W") end
 
         local entryDir = validDirs[math.random(1, #validDirs)]
 

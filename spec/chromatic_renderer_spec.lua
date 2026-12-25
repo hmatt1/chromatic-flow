@@ -420,6 +420,60 @@ describe("Session end detection", function()
 
 end)
 
+describe("Session: runs really end", function()
+
+    -- Scores for a while, drops to `after`, and reports how long the run then lasts
+    local function lastsAfterDrop(goodFor, after, step)
+        local s = Session.new()
+        while s.elapsed < goodFor do Session.update(s, step(), 2, {}) end
+        local dropped = s.elapsed
+        while not s.isOver and s.elapsed < dropped + 60 do Session.update(s, step(), after, {}) end
+        return s.isOver and s.elapsed - dropped or nil
+    end
+
+    it("ten seconds after the light goes, at any frame rate", function()
+        math.randomseed(5)
+        local steps = {
+            function() return 1 / 60 end,
+            function() return 1 / 120 end,
+            function() return 1 / 60 + (math.random() - 0.5) * 0.006 end,
+            function() return 0.05 end,
+        }
+        for i, step in ipairs(steps) do
+            local t = lastsAfterDrop(40, 0, step)
+            assert(t and math.abs(t - 10) < 0.2, "frame pattern " .. i .. ": " .. tostring(t))
+        end
+    end)
+
+    it("also when a trickle of score is left", function()
+        assert(lastsAfterDrop(40, 0.1, function() return 1 / 60 end))
+        assert.is_nil(lastsAfterDrop(40, 0.5, function() return 1 / 60 end))
+    end)
+
+    it("also when the light went out during the first 30 seconds", function()
+        local t = lastsAfterDrop(12, 0, function() return 1 / 60 end)
+        assert(t and math.abs(t - 28) < 0.2, tostring(t))   -- 18s of grace left, then 10
+    end)
+
+    it("scoring again calls off the countdown", function()
+        local s = Session.new()
+        for _ = 1, 40 do Session.update(s, 1, 2, {}) end
+        assert.is_nil(Session.timeLeft(s))
+        for _ = 1, 9 do Session.update(s, 1, 0, {}) end
+        assert(approx(Session.timeLeft(s), 1, 1e-6))
+        Session.update(s, 1, 2, {})
+        assert.is_nil(Session.timeLeft(s))
+        assert(not s.isOver)
+    end)
+
+    it("never before anything has scored", function()
+        local s = Session.new()
+        for _ = 1, 300 do Session.update(s, 1, 0, {}) end
+        assert(not s.isOver)
+    end)
+
+end)
+
 describe("Session.isCollapsed", function()
 
     it("returns false for vertex with no overload data", function()
@@ -489,6 +543,75 @@ describe("Grid.generateHoles", function()
         assert(h.x and h.y, "hole has coords")
         assert(h.target, "hole has target color")
         assert(h.entryDir, "hole has entry direction")
+    end)
+
+end)
+
+describe("Grid.generateHoles: every target can be scored", function()
+
+    local V   = { N = { 0, -1 }, E = { 1, 0 }, S = { 0, 1 }, W = { -1, 0 } }
+    local OPP = { N = "S", S = "N", E = "W", W = "E" }
+    local MIX = { E = { "N", "W" }, N = { "W", "S" }, W = { "S", "E" }, S = { "E", "N" } }   -- as the game rotates them
+    local ORIENT = { NE = "NE", EN = "NE", NW = "NW", WN = "NW", SE = "SE", ES = "SE", SW = "SW", WS = "SW" }
+
+    local function free(g, x, y) return g:isInBounds(x, y) and not g:getHole(x, y) end
+
+    local function scores(g, hole, cells)
+        local _, _, delivered = Solver.solve({ cells = cells, holes = g.holes, gridW = 16, gridH = 20, minX = 1, minY = 1 }, 2)
+        return Scoring.scoreRate(delivered[hole], hole) > 0
+    end
+
+    -- Lights feeding a piece that sends the target's colour out of (x, y) towards dir
+    local function emitter(g, x, y, dir, need)
+        if not free(g, x, y) then return nil end
+        if #need == 1 then return { [x .. "," .. y] = { type = "SOURCE", config = { color = need[1], dir = dir } } } end
+        local cells = { [x .. "," .. y] = { type = "COMBINER", config = { inputFaces = MIX[dir], outputFace = dir } } }
+        for i, face in ipairs(MIX[dir]) do
+            local sx, sy = x + V[face][1], y + V[face][2]
+            if not free(g, sx, sy) then return nil end
+            cells[sx .. "," .. sy] = { type = "SOURCE", config = { color = need[i], dir = OPP[face] } }
+        end
+        return cells
+    end
+
+    local function solvable(g, hole)
+        local need = {}
+        for _, c in ipairs({ { "r", "R" }, { "g", "G" }, { "b", "B" } }) do
+            if hole.target[c[1]] > 0 then need[#need + 1] = c[2] end
+        end
+        local d = hole.entryDir
+        local bx, by = hole.x - V[d][1], hole.y - V[d][2]
+        if not free(g, bx, by) then return false end
+        local cells = emitter(g, bx, by, d, need)
+        if cells and scores(g, hole, cells) then return true end
+        -- Otherwise bring it round a corner with a mirror
+        for face, v in pairs(V) do
+            if face ~= d and face ~= OPP[d] then
+                for dist = 1, 4 do
+                    cells = emitter(g, bx + v[1] * dist, by + v[2] * dist, OPP[face], need)
+                    if cells and not cells[bx .. "," .. by] then
+                        cells[bx .. "," .. by] = { type = "MIRROR", config = { orient = ORIENT[face .. d] } }
+                        if scores(g, hole, cells) then return true end
+                    end
+                end
+            end
+        end
+        return false
+    end
+
+    it("on 500 random boards, by building a working solution for each", function()
+        math.randomseed(2024)
+        local dirs = {}
+        for board = 1, 500 do
+            local g = Grid.new()
+            g:generateHoles(4)
+            for _, hole in ipairs(g.holes) do
+                dirs[hole.entryDir] = true
+                assert(solvable(g, hole), string.format("board %d: target at %d,%d entered going %s",
+                    board, hole.x, hole.y, hole.entryDir))
+            end
+        end
+        assert(dirs.N and dirs.E and dirs.S and dirs.W, "all four directions should still appear")
     end)
 
 end)
@@ -820,6 +943,16 @@ describe("Renderer.draw states", function()
         view.session.vertexStates["5,5"].collapsed = true
         drawChecked(view)
         assert(hasText("fix it"))
+    end)
+
+    it("warns with a countdown before the run ends", function()
+        local view = newView()
+        view.session.belowThresholdTime = 1
+        drawChecked(view)
+        assert(not hasText("Going dark"))
+        view.session.belowThresholdTime = 6.5
+        drawChecked(view)
+        assert(hasText("Going dark! 4 seconds left"))
     end)
 
     it("game over", function()

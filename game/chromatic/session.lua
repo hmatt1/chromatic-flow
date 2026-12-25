@@ -21,6 +21,7 @@ function Session.new()
 
         -- Session end detection
         belowThresholdTime = 0,            -- seconds spent below SESSION_END_FRAC * peakScore
+        heldPeak           = nil,          -- peak being compared against while below
         isOver             = false,
 
         -- Vertex collapse tracking
@@ -56,14 +57,20 @@ function Session.update(state, dt, totalScoreRate, rhoMap)
     -- 4. Session end detection
     --    End condition: score_rate < SESSION_END_FRAC * peakScore sustained for SESSION_END_HOLD seconds
     --    Only start counting after elapsed > 30 seconds (grace period to let player build network)
+    --    The peak is held from the moment the score drops. Otherwise it would leave the
+    --    window just as the countdown finished, and the session would never end.
     if not state.isOver then
-        local threshold = SESSION_END_FRAC * state.peakScore
-        if state.elapsed > 30 and state.peakScore > 0 and totalScoreRate < threshold then
-            state.belowThresholdTime = state.belowThresholdTime + dt
-            if state.belowThresholdTime >= SESSION_END_HOLD then
-                state.isOver = true
+        local peak = state.heldPeak or state.peakScore
+        if peak > 0 and totalScoreRate < SESSION_END_FRAC * peak then
+            state.heldPeak = peak
+            if state.elapsed > 30 then
+                state.belowThresholdTime = state.belowThresholdTime + dt
+                if state.belowThresholdTime >= SESSION_END_HOLD then
+                    state.isOver = true
+                end
             end
         else
+            state.heldPeak = nil
             state.belowThresholdTime = 0
         end
     end
@@ -94,6 +101,13 @@ function Session.update(state, dt, totalScoreRate, rhoMap)
             end
         end
     end
+end
+
+-- Seconds until the session ends unless light scores again, or nil if it isn't
+-- counting down.
+function Session.timeLeft(state)
+    if state.belowThresholdTime <= 0 then return nil end
+    return math.max(0, SESSION_END_HOLD - state.belowThresholdTime)
 end
 
 function Session.getGamma(state)
