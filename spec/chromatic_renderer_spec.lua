@@ -572,349 +572,612 @@ describe("Solver.solve basic layouts", function()
 
 end)
 
--- ── Renderer: no-crash with stubs ─────────────────────────────────────────────
+-- ── Visuals ──────────────────────────────────────────────────────────────────
 
-describe("Renderer.drawGrid no-crash", function()
+local Layout    = require "game.chromatic.layout"
+local Pieces    = require "game.chromatic.pieces"
+local Style     = require "game.chromatic.style"
+local Particles = require "game.chromatic.particles"
 
-    it("draws without error for standard 16x20 grid", function()
-        resetDraws()
-        local ok, err = pcall(Renderer.drawGrid, 0, 0, 56, 16, 20)
-        assert(ok, tostring(err))
-    end)
+-- Records what the visuals draw. Installed per test because other specs replace
+-- the love.graphics stubs with their own.
+local log
+local function record()
+    log = { push = 0, pop = 0, polys = {}, colors = {}, texts = {}, scissor = false }
+    local g = love.graphics
+    local color = { 1, 1, 1, 1 }
+    local font = {
+        getWidth = function(_, s) return #s * 7 end, getHeight = function() return 14 end,
+        getWrap = function(_, s, w)
+            local lines = {}
+            for i = 1, math.ceil(#s * 7 / w) do lines[i] = "" end
+            return w, lines
+        end,
+    }
+    g.push = function() log.push = log.push + 1 end
+    g.pop  = function() log.pop = log.pop + 1 end
+    for _, name in ipairs({ "translate", "scale", "rotate", "line", "circle", "rectangle", "arc", "draw",
+                            "setLineWidth", "setLineStyle", "setBlendMode", "setFont" }) do
+        g[name] = function() end
+    end
+    g.setColor = function(r, gr, b, a)
+        color = { r, gr, b, a }
+        log.colors[#log.colors + 1] = color
+    end
+    g.polygon = function(_, first, ...)
+        local pts = type(first) == "table" and first or { first, ... }
+        log.polys[#log.polys + 1] = { pts = pts, color = color }
+    end
+    g.print = function(s) log.texts[#log.texts + 1] = s end
+    g.printf = function(s) log.texts[#log.texts + 1] = s end
+    g.newFont = function() return font end
+    g.setScissor = function(x) log.scissor = x ~= nil end
+    g.transformPoint = function(x, y) return x, y end
+end
 
-    it("draws cell fill rectangles for each cell (16×20 = 320)", function()
-        resetDraws()
-        Renderer.drawGrid(0, 0, 56, 16, 20)
-        -- Each cell draws 1 fill rect (at minimum)
-        assert(recorded("rect_fill") >= 320,
-            "expected >=320 fill rects, got " .. recorded("rect_fill"))
-    end)
+local CONFIGS = {
+    SOURCE   = { color = "R", dir = "E" },
+    MIRROR   = { orient = "NW" },
+    SPLITTER = { outputs = { "N", "E" } },
+    PRISM    = { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" },
+    COMBINER = { inputFaces = { "N", "W" }, outputFace = "E" },
+    BOOSTER  = { feedFace = "N", passFace = "W", exitFace = "E" },
+    WALL     = {},
+}
 
-    it("draws bevel lines for each cell", function()
-        resetDraws()
-        Renderer.drawGrid(0, 0, 56, 16, 20)
-        -- 4 bevel lines per cell = 1280 minimum
-        assert(recorded("line") >= 1280,
-            "expected >=1280 bevel lines, got " .. recorded("line"))
-    end)
+local function newView()
+    local layout = Layout.compute(390, 766, 16, 20)
+    local grid = Grid.new()
+    grid.holes = { { x = 9, y = 5, entryDir = "E", target = { r = 1, g = 0, b = 0 }, cos_min = 0.85, I_threshold = 1 } }
+    return {
+        layout = layout, grid = grid, session = Session.new(), time = 1, configs = CONFIGS, anims = {},
+        cam = { x = 0, y = layout.play.y, cs = 24 }, beams = {}, rhoMap = {}, delivered = {},
+        rate = 0, best = 10, canUndo = false, gameOver = false, gameOverTime = 0,
+    }
+end
 
-end)
+local function solve(view, gamma)
+    view.beams, view.rhoMap, view.delivered = Solver.solve(view.grid:toLayout(), gamma or 1)
+end
 
-describe("Renderer.drawBeams no-crash", function()
+local function hasText(pattern)
+    for _, s in ipairs(log.texts) do if s:find(pattern, 1, true) then return true end end
+    return false
+end
 
-    it("handles nil beams gracefully", function()
-        local ok, err = pcall(Renderer.drawBeams, nil, 0, 0, 56)
-        assert(ok, tostring(err))
-    end)
+local function drawChecked(view)
+    record()
+    Renderer.update(view, 0.016)
+    Renderer.draw(view)
+    assert.equal(log.push, log.pop)
+    assert(not log.scissor, "scissor must be cleared after drawing")
+end
 
-    it("handles empty beams table gracefully", function()
-        local ok, err = pcall(Renderer.drawBeams, {}, 0, 0, 56)
-        assert(ok, tostring(err))
-    end)
+describe("Pieces: drawing", function()
 
-    it("draws a red beam without error", function()
-        local beams = { ["5,5,E"] = { r=1, g=0, b=0 } }
-        local ok, err = pcall(Renderer.drawBeams, beams, 0, 0, 56)
-        assert(ok, tostring(err))
-    end)
+    for _, objType in ipairs(Layout.TRAY_TYPES) do
+        it(objType .. " draws and has a name and description", function()
+            record()
+            Pieces.draw(objType, CONFIGS[objType], 0, 0, 56)
+            Pieces.draw(objType, CONFIGS[objType], 0, 0, 24, { broken = true, alpha = 0.5, scale = 0.9, angle = 0.3 })
+            assert.equal(log.push, log.pop)
+            local info = Pieces.INFO[objType]
+            assert(info.label and info.name and info.text)
+        end)
+    end
 
-    it("draws all four cardinal directions without error", function()
-        local beams = {
-            ["3,3,E"] = { r=1, g=0, b=0 },
-            ["3,3,W"] = { r=0, g=1, b=0 },
-            ["4,4,N"] = { r=0, g=0, b=1 },
-            ["4,4,S"] = { r=1, g=1, b=0 },
-        }
-        local ok, err = pcall(Renderer.drawBeams, beams, 0, 0, 56)
-        assert(ok, tostring(err))
-    end)
-
-    it("skips beams with intensity below threshold", function()
-        resetDraws()
-        local beams = { ["2,2,E"] = { r=0.0005, g=0, b=0 } }
-        Renderer.drawBeams(beams, 0, 0, 56)
-        -- No body/bloom rectangles should be drawn for sub-threshold beam
-        assert(recorded("rect_fill") == 0,
-            "no rects should be drawn for I < 0.001")
-    end)
-
-    it("uses additive blend mode for bloom layers", function()
-        resetDraws()
-        local beams = { ["5,5,E"] = { r=1, g=0, b=0 } }
-        Renderer.drawBeams(beams, 0, 0, 56)
-        assert(recorded("blend_add") > 0,
-            "bloom should use additive blend mode")
-    end)
-
-    it("switches back to alpha blend for body layer", function()
-        resetDraws()
-        local beams = { ["5,5,E"] = { r=1, g=0, b=0 } }
-        Renderer.drawBeams(beams, 0, 0, 56)
-        assert(recorded("blend_alpha") > 0,
-            "body/core should use alpha blend mode")
-    end)
-
-    it("white beam (near-white RGB) does not error", function()
-        local beams = { ["6,6,E"] = { r=1, g=0.95, b=0.92 } }
-        local ok, err = pcall(Renderer.drawBeams, beams, 0, 0, 56)
-        assert(ok, tostring(err))
-    end)
-
-    it("high-intensity beam (boosted) does not error", function()
-        local beams = { ["7,7,N"] = { r=4.5, g=0, b=0 } }
-        local ok, err = pcall(Renderer.drawBeams, beams, 0, 0, 56)
-        assert(ok, tostring(err))
-    end)
-
-end)
-
-describe("Renderer.drawBeamJunctions is a no-op", function()
-
-    it("exists and does not error", function()
-        local ok, err = pcall(Renderer.drawBeamJunctions, {}, 0, 0, 56)
-        assert(ok, tostring(err))
-    end)
-
-    it("makes no draw calls at all", function()
-        resetDraws()
-        Renderer.drawBeamJunctions({ ["3,3,E"]={r=1,g=0,b=0}, ["3,3,N"]={r=0,g=1,b=0} }, 0, 0, 56)
-        local total = 0
-        for k, v in pairs(_draws) do total = total + v end
-        assert.equal(0, total, "junction function should make zero draw calls")
-    end)
-
-end)
-
-describe("Renderer.drawObjects no-crash", function()
-
-    local function makeGrid(cells)
-        local g = Grid.new()
-        for key, cell in pairs(cells) do
-            local x, y = key:match("^(%d+),(%d+)$")
-            g:place(tonumber(x), tonumber(y), cell)
+    it("the four mirror orientations all look different", function()
+        local seen = {}
+        for _, o in ipairs({ "NW", "NE", "SE", "SW" }) do
+            record()
+            Pieces.draw("MIRROR", { orient = o }, 0, 0, 56)
+            local pts = {}
+            for i, v in ipairs(log.polys[1].pts) do pts[i] = string.format("%.0f", v) end
+            local key = table.concat(pts, ",")
+            assert(not seen[key], o .. " looks the same as " .. tostring(seen[key]))
+            seen[key] = o
         end
-        return g
+    end)
+
+    it("a mirror's solid backing is on the side that does not reflect", function()
+        record()
+        Pieces.draw("MIRROR", { orient = "NW" }, 0, 0, 56)
+        local p, sx, sy = log.polys[1].pts, 0, 0
+        for i = 1, #p, 2 do sx, sy = sx + p[i], sy + p[i + 1] end
+        assert(sx > 0 and sy > 0, "NW reflects at the top left, so the backing belongs bottom right")
+    end)
+
+    it("pieces that carry no colour of their own are drawn without one", function()
+        for _, objType in ipairs({ "MIRROR", "SPLITTER", "COMBINER", "BOOSTER", "WALL" }) do
+            record()
+            Pieces.draw(objType, CONFIGS[objType], 0, 0, 56)
+            for _, c in ipairs(log.colors) do
+                assert(math.max(c[1], c[2], c[3]) - math.min(c[1], c[2], c[3]) < 0.25,
+                    objType .. " uses a saturated colour, which should mean light")
+            end
+        end
+    end)
+
+end)
+
+describe("Pieces.ports matches the rules", function()
+
+    it("light leaves through exactly the listed outputs", function()
+        local lit = { r = 1, g = 1, b = 1 }
+        for objType, apply in pairs({ MIRROR = Objects.applyMirror, SPLITTER = Objects.applySplitter,
+                PRISM = Objects.applyPrism, COMBINER = Objects.applyCombiner, BOOSTER = Objects.applyBooster }) do
+            local ins, outs = Pieces.ports(objType, CONFIGS[objType])
+            local inputs = {}
+            for _, f in ipairs(ins) do inputs[f] = lit end
+            local expected = apply(CONFIGS[objType], inputs)
+            local n = 0
+            for face in pairs(expected) do
+                n = n + 1
+                local listed = false
+                for _, f in ipairs(outs) do if f == face then listed = true end end
+                assert(listed, objType .. " emits from " .. face .. " but does not show it")
+            end
+            assert.equal(#outs, n)
+        end
+    end)
+
+end)
+
+describe("Targets", function()
+
+    it("the arrow sits on the side light must come from, pointing in", function()
+        for dir, v in pairs({ N = { 0, -1 }, E = { 1, 0 }, S = { 0, 1 }, W = { -1, 0 } }) do
+            local view = newView()
+            view.grid.holes[1].entryDir = dir
+            record()
+            Renderer.drawHoles(view)
+            local tip = log.polys[#log.polys].pts   -- drawn last, after the recipe shapes
+            local cx = view.cam.x + 8.5 * view.cam.cs
+            local cy = view.cam.y + 4.5 * view.cam.cs
+            local along = (tip[1] - cx) * v[1] + (tip[2] - cy) * v[2]
+            local base = (tip[3] - cx) * v[1] + (tip[4] - cy) * v[2]
+            assert(along < 0, dir .. ": arrow should be upstream of the target")
+            assert(base < along, dir .. ": arrow should point at the target")
+        end
+    end)
+
+end)
+
+describe("Renderer.draw states", function()
+
+    it("empty board shows the first hint", function()
+        drawChecked(newView())
+        assert(hasText("Drag a Light"))
+    end)
+
+    it("every piece on a solved board", function()
+        local view = newView()
+        local x = 1
+        for _, objType in ipairs(Layout.TRAY_TYPES) do
+            view.grid:place(x, 10, { type = objType, config = CONFIGS[objType] })
+            x = x + 2
+        end
+        solve(view, 2)
+        drawChecked(view)
+    end)
+
+    it("a lit target, then a second frame", function()
+        local view = newView()
+        view.grid:place(7, 5, { type = "SOURCE", config = { color = "R", dir = "E" } })
+        solve(view, 2)
+        Particles.clear()
+        drawChecked(view)
+        assert(Particles.count() > 0, "lighting a target throws sparks")
+        drawChecked(view)
+    end)
+
+    it("selected piece shows its inspector", function()
+        for _, objType in ipairs(Layout.TRAY_TYPES) do
+            local view = newView()
+            view.grid:place(3, 3, { type = objType, config = CONFIGS[objType] })
+            view.selected = { x = 3, y = 3 }
+            view.pressed = "delete"
+            drawChecked(view)
+            drawChecked(view)
+            assert(hasText(Pieces.INFO[objType].text), objType .. " description missing")
+        end
+    end)
+
+    it("a stale selection falls back to the tray", function()
+        local view = newView()
+        view.selected = { x = 3, y = 3 }
+        drawChecked(view)
+        assert(hasText("Mirror"))
+    end)
+
+    it("dragging: valid, invalid, over the dock, from the tray and from the board", function()
+        for _, d in ipairs({
+            { valid = true,  overTrash = false, from = { x = 3, y = 3 } },
+            { valid = false, overTrash = false, from = { x = 3, y = 3 } },
+            { valid = false, overTrash = true,  from = { x = 3, y = 3 } },
+            { valid = true,  overTrash = false },
+            { valid = false, overTrash = true },
+        }) do
+            local view = newView()
+            view.grid:place(3, 3, { type = "MIRROR", config = CONFIGS.MIRROR })
+            view.selected = { x = 3, y = 3 }
+            d.type, d.config, d.x, d.y = "MIRROR", CONFIGS.MIRROR, 100, 200
+            if not d.overTrash then d.cell = { x = 4, y = 6 } end
+            view.drag = d
+            drawChecked(view)
+            drawChecked(view)
+            assert(hasText(d.from and "delete" or "cancel"))
+        end
+    end)
+
+    it("overload and broken pieces tell the player what to do", function()
+        local view = newView()
+        view.grid:place(5, 5, { type = "SPLITTER", config = CONFIGS.SPLITTER })
+        view.rhoMap = { ["5,5"] = { rho = 1.2, S = 10 } }
+        view.session.vertexStates["5,5"] = { overloadTime = 2, collapsed = false }
+        drawChecked(view)
+        assert(hasText("Overload"))
+        view.session.vertexStates["5,5"].collapsed = true
+        drawChecked(view)
+        assert(hasText("fix it"))
+    end)
+
+    it("game over", function()
+        local view = newView()
+        view.gameOver, view.gameOverTime = true, 2
+        drawChecked(view)
+        assert(hasText("Play again"))
+    end)
+
+    it("still draws when fonts and images are unavailable", function()
+        -- Fonts are cached per module, so load a fresh copy of the visuals
+        local names = { "style", "pieces", "ui", "renderer" }
+        local saved = {}
+        for _, n in ipairs(names) do
+            saved[n] = package.loaded["game.chromatic." .. n]
+            package.loaded["game.chromatic." .. n] = nil
+        end
+        record()
+        love.graphics.newFont = function() error("no fonts") end
+        local ok, err = pcall(function() require("game.chromatic.renderer").draw(newView()) end)
+        for _, n in ipairs(names) do package.loaded["game.chromatic." .. n] = saved[n] end
+        assert(ok, err)
+        assert.equal(log.push, log.pop)
+    end)
+
+end)
+
+describe("Renderer: cost and repeat effects", function()
+
+    it("zooming over a broken piece doesn't load a font per size", function()
+        local view = newView()
+        view.grid:place(5, 5, { type = "SPLITTER", config = CONFIGS.SPLITTER })
+        view.session.vertexStates["5,5"] = { overloadTime = 5, collapsed = true }
+        drawChecked(view)
+        local loads = 0
+        local font = love.graphics.newFont()
+        love.graphics.newFont = function() loads = loads + 1; return font end
+        for cs = 24, 90 do view.cam.cs = cs; Renderer.draw(view) end
+        assert.equal(0, loads)
+    end)
+
+    it("beam glows share one blend mode change", function()
+        local function switches(beams)
+            local view = newView()
+            view.beams = beams
+            record()
+            local n = 0
+            love.graphics.setBlendMode = function() n = n + 1 end
+            Renderer.drawBeams(view)
+            return n
+        end
+        local many = {}
+        for x = 1, 16 do many[x .. ",3,E"] = { r = 1, g = 0, b = 0 } end
+        assert.equal(switches({ ["1,3,E"] = { r = 1, g = 0, b = 0 } }), switches(many))
+    end)
+
+    it("a repaired piece throws sparks again if it breaks again", function()
+        local view = newView()
+        view.grid:place(5, 5, { type = "SPLITTER", config = CONFIGS.SPLITTER })
+        Renderer.update(view, 0.016)
+        for _ = 1, 2 do
+            Particles.clear()
+            view.session.vertexStates["5,5"] = { overloadTime = 5, collapsed = true }
+            Renderer.update(view, 0.016)
+            assert(Particles.count() > 0)
+            view.session.vertexStates["5,5"] = nil
+            Renderer.update(view, 0.016)
+        end
+        Particles.clear()
+    end)
+
+    it("a tiny window still has a usable play area", function()
+        local L = Layout.compute(200, 100, 16, 20)
+        assert(L.play.h > 0 and L.fitCell > 0)
+    end)
+
+end)
+describe("Accessibility", function()
+
+    local function lin(c) return c <= 0.03928 and c / 12.92 or ((c + 0.055) / 1.055) ^ 2.4 end
+    local function lum(c) return 0.2126 * lin(c[1]) + 0.7152 * lin(c[2]) + 0.0722 * lin(c[3]) end
+    local function over(f, b, a)
+        local o = {}
+        for i = 1, 3 do o[i] = f[i] * a + b[i] * (1 - a) end
+        return o
+    end
+    local function contrast(f, b, a)
+        local x, y = lum(over(f, b, a or 1)), lum(b)
+        if x < y then x, y = y, x end
+        return (x + 0.05) / (y + 0.05)
+    end
+    local function atLeast(ratio, name, f, b, a)
+        local c = contrast(f, b, a)
+        assert(c >= ratio, string.format("%s is %.2f:1, needs %.1f:1", name, c, ratio))
     end
 
-    local function drawObjects(cells)
-        local g = makeGrid(cells)
-        local session = Session.new()
-        return pcall(Renderer.drawObjects, g, {}, 0, 0, 56, session)
+    it("text has at least 4.5:1 contrast", function()
+        atLeast(4.5, "HUD text", Style.mute, Style.bg)
+        atLeast(4.5, "dock text", Style.mute, Style.dock)
+        atLeast(4.5, "warning text", Style.warn, Style.bg)
+        atLeast(4.5, "button text", Style.glyph, Style.button)
+        atLeast(4.5, "delete text", Style.danger, over(Style.danger, Style.dock, 0.22))
+    end)
+
+    it("shapes and outlines have at least 3:1 contrast", function()
+        atLeast(3, "piece outline", Style.tile_edge, Style.board)
+        atLeast(3, "button outline", Style.button_edge, Style.dock)
+        atLeast(3, "input bar", Style.mute, Style.tile)
+        atLeast(3, "mirror backing", Style.backing, Style.tile)
+        for _, ch in ipairs({ "R", "G", "B" }) do
+            atLeast(3, ch .. " unlit ring", Style[ch], Style.board, 0.85)
+            atLeast(3, ch .. " shape on its light", Style.bg, Style[ch])
+            atLeast(3, ch .. " swatch", Style[ch], Style.button)
+        end
+    end)
+
+    it("each colour of light has its own shape, on lights, prisms and targets", function()
+        local calls
+        local real = Style.symbol
+        Style.symbol = function(ch, ...) calls[ch] = true; return real(ch, ...) end
+        for _, ch in ipairs({ "R", "G", "B" }) do
+            calls = {}; record()
+            Pieces.draw("SOURCE", { color = ch, dir = "E" }, 0, 0, 56)
+            assert(calls[ch], "light " .. ch)
+        end
+        calls = {}; Pieces.draw("PRISM", CONFIGS.PRISM, 0, 0, 56)
+        assert(calls.R and calls.G and calls.B, "prism")
+        local view = newView()
+        view.grid.holes[1].target = { r = 0, g = 1, b = 1 }
+        calls = {}; Renderer.drawHoles(view)
+        assert(calls.G and calls.B and not calls.R, "target")
+        view.prefs = { shapes = true }
+        view.beams = {}
+        for x = 1, 8 do view.beams[x .. ",3,E"] = { r = 1, g = 1, b = 0 } end
+        calls = {}; Renderer.drawBeams(view)
+        assert(calls.R and calls.G and not calls.B, "beam")
+        Style.symbol = real
+    end)
+
+    it("text never goes below 11pt, however little room there is", function()
+        record()
+        assert(Style.fitSize(string.rep("w", 200), 17, 50) >= 11)
+    end)
+
+    it("reduced motion draws the same picture at any moment", function()
+        local function trace(time)
+            local view = newView()
+            view.prefs = { calm = true }
+            -- One of everything that can move: a settling piece, a selection, an
+            -- overload, a broken piece, a waiting port, an unlit and a shaken target
+            view.grid:place(5, 5, { type = "SOURCE", config = CONFIGS.SOURCE })
+            view.grid:place(3, 8, { type = "SPLITTER", config = CONFIGS.SPLITTER })
+            view.grid:place(5, 8, { type = "SPLITTER", config = CONFIGS.SPLITTER })
+            view.grid:place(3, 11, { type = "SOURCE", config = CONFIGS.SOURCE })
+            view.grid:place(5, 11, { type = "BOOSTER", config = CONFIGS.BOOSTER })
+            view.grid.holes[1].entryDir = "N"
+            view.anims["5,5"] = { dx = 0.4, dy = 0, scale = 1.3, angle = 1 }
+            view.anims["9,5"] = { dx = time / 10, dy = 0, scale = 1, angle = 0 }
+            solve(view, 2)
+            view.rhoMap["3,8"] = { rho = 1.3 }
+            view.session.vertexStates["3,8"] = { overloadTime = 2, collapsed = false }
+            view.session.vertexStates["5,8"] = { overloadTime = 5, collapsed = true }
+            view.selected = { x = 5, y = 5 }
+            view.time = time
+            record()
+            local out = {}
+            for _, n in ipairs({ "line", "translate", "circle", "rotate", "polygon", "rectangle", "arc", "setColor", "print" }) do
+                love.graphics[n] = function(...)
+                    for _, v in ipairs({ ... }) do out[#out + 1] = tostring(v) end
+                end
+            end
+            Renderer.draw(view)
+            return table.concat(out, " "), #out
+        end
+        local a, n = trace(0.4)
+        assert(n > 500, "traced too little to mean anything")
+        assert(a == trace(1.37), "something still moves")
+    end)
+
+end)
+
+describe("Status: why a target isn't scoring", function()
+
+    local Status = require "game.chromatic.status"
+    local hole = { x = 5, y = 5, entryDir = "E", target = { r = 1, g = 1, b = 0 }, cos_min = 0.85, I_threshold = 1 }
+
+    it("tells lit, wrong colour, wrong side and idle apart", function()
+        assert.equal("lit", (Status.target(hole, { ["5,5,E"] = { r = 1, g = 1, b = 0 } })))
+        assert.equal("wrong_color", (Status.target(hole, { ["5,5,E"] = { r = 1, g = 0, b = 0 } })))
+        local state, dir = Status.target(hole, { ["5,5,N"] = { r = 1, g = 1, b = 0 } })
+        assert.equal("wrong_side", state); assert.equal("N", dir)
+        assert.equal("idle", (Status.target(hole, {})))
+        assert.equal("idle", (Status.target(hole, nil)))
+        assert.equal("red + green", Status.recipe(hole.target))
+    end)
+
+    it("explains it after a moment, then stops repeating itself", function()
+        local view = newView()
+        view.grid:place(7, 5, { type = "SOURCE", config = { color = "G", dir = "E" } })
+        solve(view, 2)
+        local function shows()
+            record(); Renderer.draw(view)
+            return hasText("needs red")
+        end
+        Renderer.update(view, 0.05)
+        assert(not shows(), "too early")
+        for _ = 1, 30 do Renderer.update(view, 0.05) end
+        assert(shows())
+        for _ = 1, 200 do Renderer.update(view, 0.05) end
+        assert(not shows(), "should stop after a while")
+    end)
+
+end)
+
+describe("Overlays", function()
+
+    it("pause, help and turn-your-phone draw cleanly", function()
+        local view = newView()
+        view.prefs = { sound = true, shapes = false, calm = false, textScale = 1 }
+        view.paused = "menu"
+        for _ = 1, 12 do drawChecked(view) end
+        assert(hasText("Paused") and hasText("Reduce motion") and hasText("Resume"))
+        view.paused = "help"
+        drawChecked(view)
+        assert(hasText("How to play") and hasText("arrow side") and hasText("Pinch"))
+        view.paused, view.layout = nil, Layout.compute(844, 370, 16, 20)
+        drawChecked(view)
+        assert(hasText("Turn your phone"))
+    end)
+
+    it("the opening demo plays until the first move", function()
+        local real, demos = Pieces.draw, 0
+        Pieces.draw = function(objType, config, x, y, size, opts)
+            if size == 46 then demos = demos + 1 end
+            return real(objType, config, x, y, size, opts)
+        end
+        local function plays(view)
+            demos = 0
+            record()
+            for _ = 1, 40 do Renderer.update(view, 0.05); Renderer.draw(view) end
+            return demos > 0
+        end
+        local view = newView()
+        local first = plays(view)
+        view.grid:place(3, 3, { type = "WALL", config = {} })
+        local afterMove = plays(view)
+        view.grid:remove(3, 3); view.session.elapsed = 100
+        local emptiedLater = plays(view)
+        Pieces.draw = real
+        assert(first, "never played")
+        assert(not afterMove and not emptiedLater, "played again")
+    end)
+
+    it("time behind the turn-your-phone screen doesn't use up hints", function()
+        local view = newView()
+        view.grid:place(7, 5, { type = "SOURCE", config = { color = "G", dir = "E" } })
+        solve(view, 2)
+        local upright = view.layout
+        view.layout = Layout.compute(844, 370, 16, 20)
+        for _ = 1, 400 do Renderer.update(view, 0.05) end
+        view.layout = upright
+        for _ = 1, 30 do Renderer.update(view, 0.05) end
+        record(); Renderer.draw(view)
+        assert(hasText("needs red"))
+    end)
+
+    it("turning reduced motion off doesn't replay old sparks", function()
+        local view = newView()
+        view.prefs = { calm = true }
+        view.grid:place(5, 5, { type = "SPLITTER", config = CONFIGS.SPLITTER })
+        view.session.vertexStates["5,5"] = { overloadTime = 5, collapsed = true }
+        Renderer.update(view, 0.016)
+        Particles.clear()
+        view.prefs.calm = false
+        Renderer.update(view, 0.016)
+        assert.equal(0, Particles.count())
+    end)
+
+end)
+
+describe("Beams", function()
+
+    it("handles nil and faint beams", function()
+        local view = newView()
+        view.beams = nil
+        record()
+        Renderer.drawBeams(view)
+        view.beams = { ["2,2,E"] = { r = 0.0005, g = 0, b = 0 } }
+        Renderer.drawBeams(view)
+        assert.equal(0, #log.colors)
+    end)
+
+    it("beam colours stay distinguishable", function()
+        local set = { Style.light(1,0,0), Style.light(0,1,0), Style.light(0,0,1),
+                      Style.light(1,1,0), Style.light(1,0,1), Style.light(0,1,1) }
+        for i = 1, #set do
+            for j = i + 1, #set do
+                local d = 0
+                for k = 1, 3 do d = d + math.abs(set[i][k] - set[j][k]) end
+                assert(d > 0.45, "colours " .. i .. " and " .. j .. " are too close")
+            end
+        end
+    end)
+
+end)
+
+describe("Particles", function()
+
+    it("never exceed the pool and all expire", function()
+        Particles.clear()
+        for _ = 1, 100 do Particles.burst(1, 1, { 1, 1, 1 }, 20) end
+        assert(Particles.count() <= 240)
+        for _ = 1, 60 do Particles.update(0.05) end
+        assert.equal(0, Particles.count())
+        Particles.burst(1, 1, { 1, 1, 1 }, 5)
+        assert.equal(5, Particles.count())
+        Particles.clear()
+    end)
+
+end)
+
+describe("Layout", function()
+
+    local function inside(a, b)
+        return a.x >= b.x - 0.01 and a.y >= b.y - 0.01
+           and a.x + a.w <= b.x + b.w + 0.01 and a.y + a.h <= b.y + b.h + 0.01
     end
 
-    it("SOURCE R draws without error", function()
-        local ok, e = drawObjects({ ["2,2"]={ type="SOURCE", config={ color="R", dir="E" } } })
-        assert(ok, tostring(e))
+    it("controls fit, are at least 44pt and don't overlap, from small phones to iPads", function()
+        for _, size in ipairs({ { 320, 568 }, { 375, 667 }, { 390, 766 }, { 430, 850 }, { 768, 1024 }, { 1024, 1366 } }) do
+            local w, h = size[1], size[2]
+            local L = Layout.compute(w, h, 16, 20)
+            local groups = { L.tray, { L.pause, L.undo }, { L.again, L.exit }, { L.helpClose }, L.pauseMenu }
+            for _, objType in ipairs(Layout.TRAY_TYPES) do
+                groups[#groups + 1] = Layout.inspectorButtons(L, objType)
+            end
+            local screen = { x = 0, y = 0, w = w, h = h }
+            for _, r in ipairs(L.pauseMenu) do assert(inside(r, L.pausePanel), r.id .. " leaves its panel") end
+            assert(inside(L.pausePanel, screen) and inside(L.helpPanel, screen) and inside(L.panel, screen))
+            assert(inside(L.helpClose, L.helpPanel))
+            for _, group in ipairs(groups) do
+                for i, r in ipairs(group) do
+                    assert(inside(r, screen), r.id .. " is off screen at width " .. w)
+                    assert(r.w >= 43.9 and r.h >= 43.9, r.id .. " is too small at width " .. w)
+                    for j = i + 1, #group do
+                        local o = group[j]
+                        assert(o.x >= r.x + r.w - 0.01 or r.x >= o.x + o.w - 0.01
+                            or o.y >= r.y + r.h - 0.01 or r.y >= o.y + o.h - 0.01, r.id .. " overlaps " .. o.id)
+                    end
+                end
+            end
+        end
     end)
 
-    it("SOURCE G draws without error", function()
-        local ok, e = drawObjects({ ["2,2"]={ type="SOURCE", config={ color="G", dir="N" } } })
-        assert(ok, tostring(e))
-    end)
-
-    it("SOURCE B draws without error", function()
-        local ok, e = drawObjects({ ["2,2"]={ type="SOURCE", config={ color="B", dir="W" } } })
-        assert(ok, tostring(e))
-    end)
-
-    it("MIRROR NW draws without error", function()
-        local ok, e = drawObjects({ ["3,3"]={ type="MIRROR", config={ orient="NW" } } })
-        assert(ok, tostring(e))
-    end)
-
-    it("MIRROR NE draws without error", function()
-        local ok, e = drawObjects({ ["3,3"]={ type="MIRROR", config={ orient="NE" } } })
-        assert(ok, tostring(e))
-    end)
-
-    it("MIRROR SE draws without error", function()
-        local ok, e = drawObjects({ ["3,3"]={ type="MIRROR", config={ orient="SE" } } })
-        assert(ok, tostring(e))
-    end)
-
-    it("MIRROR SW draws without error", function()
-        local ok, e = drawObjects({ ["3,3"]={ type="MIRROR", config={ orient="SW" } } })
-        assert(ok, tostring(e))
-    end)
-
-    it("SPLITTER draws without error", function()
-        local ok, e = drawObjects({ ["4,4"]={ type="SPLITTER", config={ outputs={"N","E"} } } })
-        assert(ok, tostring(e))
-    end)
-
-    it("PRISM draws without error", function()
-        local ok, e = drawObjects({ ["5,5"]={ type="PRISM",
-            config={ inputFace="W", outputR="N", outputG="E", outputB="S" } } })
-        assert(ok, tostring(e))
-    end)
-
-    it("COMBINER draws without error", function()
-        local ok, e = drawObjects({ ["6,6"]={ type="COMBINER",
-            config={ inputFaces={"N","W"}, outputFace="E" } } })
-        assert(ok, tostring(e))
-    end)
-
-    it("BOOSTER draws without error", function()
-        local ok, e = drawObjects({ ["7,7"]={ type="BOOSTER",
-            config={ passFace="W", exitFace="E", feedFace="N" } } })
-        assert(ok, tostring(e))
-    end)
-
-    it("WALL draws without error", function()
-        local ok, e = drawObjects({ ["8,8"]={ type="WALL", config={} } })
-        assert(ok, tostring(e))
-    end)
-
-    it("collapsed cell draws without error", function()
-        local g = makeGrid({ ["2,2"]={ type="SOURCE", config={ color="R", dir="E" } } })
-        local session = Session.new()
-        -- Force-collapse vertex 2,2
-        session.vertexStates["2,2"] = { overloadTime = 999, collapsed = true }
-        local ok, e = pcall(Renderer.drawObjects, g, {}, 0, 0, 56, session)
-        assert(ok, tostring(e))
-    end)
-
-    it("nil grid does not error", function()
-        local ok, e = pcall(Renderer.drawObjects, nil, {}, 0, 0, 56, Session.new())
-        assert(ok, tostring(e))
-    end)
-
-end)
-
-describe("Renderer.drawHoles no-crash", function()
-
-    it("nil holes does not error", function()
-        local ok, e = pcall(Renderer.drawHoles, nil, 0, 0, 56, {})
-        assert(ok, tostring(e))
-    end)
-
-    it("R target hole draws without error", function()
-        local holes = {{ x=5, y=5, target={r=1,g=0,b=0}, entryDir="W" }}
-        local ok, e = pcall(Renderer.drawHoles, holes, 0, 0, 56, {})
-        assert(ok, tostring(e))
-    end)
-
-    it("matched hole (deliveredBeams) draws without error", function()
-        local hole = { x=5, y=5, target={r=1,g=0,b=0}, entryDir="E",
-                       cos_min=0.85, I_threshold=1.0 }
-        local delivered = { [hole] = { r=1, g=0, b=0 } }
-        local ok, e = pcall(Renderer.drawHoles, {hole}, 0, 0, 56, delivered)
-        assert(ok, tostring(e))
-    end)
-
-    it("matched hole uses additive blend for glow", function()
-        resetDraws()
-        local hole = { x=3, y=3, target={r=1,g=0,b=0}, entryDir="E",
-                       cos_min=0.85, I_threshold=1.0 }
-        local delivered = { [hole] = { r=1, g=0, b=0 } }
-        Renderer.drawHoles({hole}, 0, 0, 56, delivered)
-        assert(recorded("blend_add") > 0,
-            "matched hole glow should use additive blend")
-    end)
-
-end)
-
-describe("Renderer.drawTray no-crash", function()
-
-    it("draws without error with all 8 slot types", function()
-        local configs = {
-            SOURCE   = { color="R", dir="E" },
-            MIRROR   = { orient="NW" },
-            SPLITTER = { outputs={"N","E"} },
-            PRISM    = { inputFace="W", outputR="N", outputG="E", outputB="S" },
-            COMBINER = { inputFaces={"N","W"}, outputFace="E" },
-            BOOSTER  = { passFace="W", exitFace="E", feedFace="N" },
-            WALL     = {},
-            ERASER   = {},
-        }
-        local ok, e = pcall(Renderer.drawTray, 390, 844, 120, 56, "SOURCE", configs)
-        assert(ok, tostring(e))
-    end)
-
-    it("selected tray slot does not error", function()
-        local ok, e = pcall(Renderer.drawTray, 390, 844, 120, 56, "MIRROR", {
-            MIRROR = { orient="NE" }
-        })
-        assert(ok, tostring(e))
-    end)
-
-end)
-
-describe("Renderer.drawSelectionRing no-crash", function()
-
-    it("draws ring without error", function()
-        local ok, e = pcall(Renderer.drawSelectionRing, {x=3,y=3}, 0, 0, 56)
-        assert(ok, tostring(e))
-    end)
-
-    it("nil selectedCell does not error", function()
-        local ok, e = pcall(Renderer.drawSelectionRing, nil, 0, 0, 56)
-        assert(ok, tostring(e))
-    end)
-
-end)
-
--- ── Renderer: MIRROR triangle geometry ───────────────────────────────────────
--- The mirror is now a right triangle. We verify the correct vertex set
--- is chosen per orientation by watching polygon fill calls.
-
-describe("Renderer mirror triangle orientation", function()
-
-    local function mirrorPolyCount(orient)
-        resetDraws()
-        local g = Grid.new()
-        g:place(5, 5, { type="MIRROR", config={ orient=orient } })
-        Renderer.drawObjects(g, {}, 0, 0, 56, Session.new())
-        return recorded("poly_fill")
-    end
-
-    it("NW mirror draws a filled polygon (triangle)", function()
-        assert(mirrorPolyCount("NW") > 0, "NW should draw polygon fill")
-    end)
-
-    it("NE mirror draws a filled polygon (triangle)", function()
-        assert(mirrorPolyCount("NE") > 0)
-    end)
-
-    it("SE mirror draws a filled polygon (triangle)", function()
-        assert(mirrorPolyCount("SE") > 0)
-    end)
-
-    it("SW mirror draws a filled polygon (triangle)", function()
-        assert(mirrorPolyCount("SW") > 0)
-    end)
-
-    it("WALL draws no polygon fill (flat rect only)", function()
-        resetDraws()
-        local g = Grid.new()
-        g:place(5, 5, { type="WALL", config={} })
-        Renderer.drawObjects(g, {}, 0, 0, 56, Session.new())
-        assert.equal(0, recorded("poly_fill"),
-            "wall should draw no polygons, only rectangles")
-    end)
-
-end)
-
--- ── Renderer: WALL emits no glow ─────────────────────────────────────────────
-
-describe("Renderer WALL has no glow", function()
-
-    it("drawing a wall makes zero additive blend calls", function()
-        resetDraws()
-        local g = Grid.new()
-        g:place(4, 4, { type="WALL", config={} })
-        Renderer.drawObjects(g, {}, 0, 0, 56, Session.new())
-        assert.equal(0, recorded("blend_add"),
-            "wall should not use additive blend (no glow)")
-    end)
-
-    it("non-wall object uses additive blend for glow", function()
-        resetDraws()
-        local g = Grid.new()
-        g:place(4, 4, { type="SOURCE", config={ color="R", dir="E" } })
-        Renderer.drawObjects(g, {}, 0, 0, 56, Session.new())
-        assert(recorded("blend_add") > 0,
-            "source should emit glow via additive blend")
+    it("the whole board fits the play area", function()
+        local L = Layout.compute(390, 766, 16, 20)
+        assert(L.fitCell * 16 <= L.play.w + 0.01)
+        assert(L.fitCell * 20 <= L.play.h + 0.01)
     end)
 
 end)

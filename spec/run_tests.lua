@@ -115,6 +115,8 @@ local spec_files = _G.SPEC_FILE and { _G.SPEC_FILE } or {
     "spec/loop_model_spec.lua",
     "spec/server_agent_spec.lua",
     "spec/server_loops_spec.lua",
+    "spec/chromatic_camera_spec.lua",
+    "spec/chromatic_gestures_spec.lua",
     "spec/chromatic_flow_drag_spec.lua",
     "spec/chromatic_renderer_spec.lua",
     "spec/loop_detail_keyboard_spec.lua",

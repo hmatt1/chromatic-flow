@@ -1,0 +1,335 @@
+-- Board camera for Chromatic Flow: pan, pinch, inertia and spring-back.
+-- x, y is the screen position of the board's top-left corner and cs is points
+-- per cell. Pure maths, no LÖVE calls. Motion uses closed-form solutions so it
+-- looks the same at 60 and 120 Hz.
+
+local Layout = require "game.chromatic.layout"
+
+local Camera = {}
+Camera.__index = Camera
+
+local FRICTION     = 3.5    -- 1/s, inertia decay
+local SPRING       = 14     -- rad/s, critically damped return to bounds
+local ZOOM_SPRING  = 14     -- 1/s, return of an over-zoom
+local STIFFNESS    = 0.55   -- share of finger motion followed just past an edge
+local ZOOM_SLACK   = 0.35   -- furthest over-zoom, in log units
+local PINCH_SLACK  = 0.35   -- share of the play area a pinch may push past an edge freely
+local MAX_FLING    = 3500
+local MIN_FLING    = 40
+local VEL_WINDOW   = 0.1    -- seconds of movement that decide the fling speed
+local SAMPLES      = 16
+local MIN_SPREAD   = 24     -- closest two fingers count as, so the ratio stays sane
+
+local exp, log, abs, max, min = math.exp, math.log, math.abs, math.max, math.min
+
+local function clamp(v, lo, hi) return max(lo, min(hi, v)) end
+
+-- Rubber band: excess past the edge approaches `dim` but never reaches it.
+local function band(v, lo, hi, dim)
+    if v < lo then
+        local d = lo - v
+        return lo - (1 - 1 / (d * STIFFNESS / dim + 1)) * dim
+    elseif v > hi then
+        local d = v - hi
+        return hi + (1 - 1 / (d * STIFFNESS / dim + 1)) * dim
+    end
+    return v
+end
+
+local function unband(v, lo, hi, dim)
+    if v < lo then
+        local r = min((lo - v) / dim, 0.95)
+        return lo - (1 / (1 - r) - 1) * dim / STIFFNESS
+    elseif v > hi then
+        local r = min((v - hi) / dim, 0.95)
+        return hi + (1 / (1 - r) - 1) * dim / STIFFNESS
+    end
+    return v
+end
+
+function Camera.new(layout, gridW, gridH)
+    local self = setmetatable({}, Camera)
+    self.gridW, self.gridH = gridW, gridH
+    self.x, self.y, self.cs = 0, 0, 1
+    self.vx, self.vy = 0, 0
+    self.panning, self.pinch, self.anim = false, nil, nil
+    self.focusX, self.focusY = 0, 0
+    self.travelX, self.travelY, self.clock = 0, 0, 0
+    self.st, self.sx, self.sy, self.sn = {}, {}, {}, 0
+    self:setLayout(layout)
+    self:fit()
+    return self
+end
+
+function Camera:setLayout(layout)
+    self.play  = layout.play
+    self.minCs = layout.fitCell
+    self.maxCs = max(Layout.CELL_MAX, layout.fitCell)
+end
+
+function Camera:fit()
+    self:stop()
+    self.anim, self.pinch, self.panning = nil, nil, false
+    self.cs = self.minCs
+    self.x = self:boundsX(self.cs)
+    self.y = self:boundsY(self.cs)
+end
+
+local function axisBounds(start, size, board)
+    if board <= size then
+        local c = start + (size - board) / 2
+        return c, c
+    end
+    return start + size - board, start
+end
+
+function Camera:boundsX(cs)
+    return axisBounds(self.play.x, self.play.w, self.gridW * cs)
+end
+
+function Camera:boundsY(cs)
+    return axisBounds(self.play.y, self.play.h, self.gridH * cs)
+end
+
+-- New screen size: keep a fitted board fitted, otherwise keep the same cell centred.
+function Camera:resize(layout)
+    local fitted = self.cs <= self.minCs * 1.02
+    local p = self.play
+    local wx = (p.x + p.w / 2 - self.x) / self.cs
+    local wy = (p.y + p.h / 2 - self.y) / self.cs
+    self:setLayout(layout)
+    local cs = fitted and self.minCs or clamp(self.cs, self.minCs, self.maxCs)
+    self:fit()
+    self.cs = cs
+    p = self.play
+    self.x = clamp(p.x + p.w / 2 - wx * cs, self:boundsX(cs))
+    self.y = clamp(p.y + p.h / 2 - wy * cs, self:boundsY(cs))
+end
+
+function Camera:toCell(sx, sy)
+    return math.floor((sx - self.x) / self.cs) + 1, math.floor((sy - self.y) / self.cs) + 1
+end
+
+function Camera:cellCentre(gx, gy)
+    return self.x + (gx - 0.5) * self.cs, self.y + (gy - 0.5) * self.cs
+end
+
+function Camera:speed()
+    return math.sqrt(self.vx * self.vx + self.vy * self.vy)
+end
+
+function Camera:stop()
+    self.vx, self.vy = 0, 0
+end
+
+-- Panning -------------------------------------------------------------------
+
+function Camera:_sample()
+    if self.sn == SAMPLES then
+        for i = 1, SAMPLES - 1 do
+            self.st[i], self.sx[i], self.sy[i] = self.st[i + 1], self.sx[i + 1], self.sy[i + 1]
+        end
+    else
+        self.sn = self.sn + 1
+    end
+    self.st[self.sn], self.sx[self.sn], self.sy[self.sn] = self.clock, self.travelX, self.travelY
+end
+
+function Camera:panStart(fx, fy)
+    self:stop()
+    self.anim, self.pinch = nil, nil
+    self.panning = true
+    self.focusX, self.focusY = fx, fy
+    self.sn = 0
+    self:_sample()
+end
+
+-- Moving relative to where the board is now means a pan can start from any
+-- state, even mid-bounce, without a jump.
+local function slide(pos, delta, lo, hi, dim)
+    local c = clamp(pos, lo - 0.9 * dim, hi + 0.9 * dim)
+    return pos + band(unband(c, lo, hi, dim) + delta, lo, hi, dim) - c
+end
+
+function Camera:panMove(dx, dy, fx, fy)
+    if not self.panning then return end
+    self.focusX, self.focusY = fx, fy
+    self.travelX, self.travelY = self.travelX + dx, self.travelY + dy
+    local lo, hi = self:boundsX(self.cs)
+    self.x = slide(self.x, dx, lo, hi, self.play.w)
+    lo, hi = self:boundsY(self.cs)
+    self.y = slide(self.y, dy, lo, hi, self.play.h)
+end
+
+local function flingAxis(v, pos, lo, hi)
+    -- Past an edge the spring takes over; adding outward speed would make it lurch.
+    if (pos < lo and v < 0) or (pos > hi and v > 0) then return 0 end
+    return v
+end
+
+function Camera:panEnd()
+    if not self.panning then return end
+    self.panning = false
+    local n = self.sn
+    if n == 0 then return end
+    local i = n
+    while i > 1 and self.clock - self.st[i - 1] <= VEL_WINDOW + 1e-9 do i = i - 1 end
+    local elapsed = self.clock - self.st[i]
+    if self.travelX ~= self.sx[n] or self.travelY ~= self.sy[n] then
+        -- Movement since the last update took roughly one more frame.
+        elapsed = elapsed + (self.lastDt or 1 / 60)
+    end
+    if elapsed <= 0 then return end
+    local vx = (self.travelX - self.sx[i]) / elapsed
+    local vy = (self.travelY - self.sy[i]) / elapsed
+    local speed = math.sqrt(vx * vx + vy * vy)
+    if speed < MIN_FLING then return end
+    local k = min(1, MAX_FLING / speed)
+    self.vx = flingAxis(vx * k, self.x, self:boundsX(self.cs))
+    self.vy = flingAxis(vy * k, self.y, self:boundsY(self.cs))
+end
+
+-- Pinch ---------------------------------------------------------------------
+
+local function spread(x1, y1, x2, y2)
+    local dx, dy = x2 - x1, y2 - y1
+    return max(MIN_SPREAD, math.sqrt(dx * dx + dy * dy))
+end
+
+function Camera:_pinchBounds(cs)
+    local sx, sy = self.play.w * PINCH_SLACK, self.play.h * PINCH_SLACK
+    local lx, hx = self:boundsX(cs)
+    local ly, hy = self:boundsY(cs)
+    return lx - sx, hx + sx, ly - sy, hy + sy
+end
+
+function Camera:pinchStart(x1, y1, x2, y2)
+    self:stop()
+    self.anim, self.panning = nil, false
+    local mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+    local lx, hx, ly, hy = self:_pinchBounds(self.cs)
+    local rx = unband(self.x, lx, hx, self.play.w)
+    local ry = unband(self.y, ly, hy, self.play.h)
+    self.pinch = {
+        d0 = spread(x1, y1, x2, y2),
+        log0 = unband(log(self.cs), log(self.minCs), log(self.maxCs), ZOOM_SLACK),
+        wx = (mx - rx) / self.cs,
+        wy = (my - ry) / self.cs,
+    }
+    self.focusX, self.focusY = mx, my
+end
+
+function Camera:pinchMove(x1, y1, x2, y2)
+    local p = self.pinch
+    if not p then return end
+    local mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+    local raw = p.log0 + log(spread(x1, y1, x2, y2) / p.d0)
+    self.cs = exp(band(raw, log(self.minCs), log(self.maxCs), ZOOM_SLACK))
+    local lx, hx, ly, hy = self:_pinchBounds(self.cs)
+    self.x = band(mx - p.wx * self.cs, lx, hx, self.play.w)
+    self.y = band(my - p.wy * self.cs, ly, hy, self.play.h)
+    self.focusX, self.focusY = mx, my
+end
+
+function Camera:release()
+    self.pinch, self.panning = nil, false
+end
+
+-- Programmatic movement -------------------------------------------------------
+
+-- Animate to a zoom level keeping the point under (fx, fy) still where bounds allow.
+function Camera:zoomAt(fx, fy, cs, duration)
+    cs = clamp(cs, self.minCs, self.maxCs)
+    self:stop()
+    local wx, wy = (fx - self.x) / self.cs, (fy - self.y) / self.cs
+    self.anim = {
+        t = 0, dur = duration,
+        x0 = self.x, y0 = self.y, cs0 = self.cs,
+        x1 = clamp(fx - wx * cs, self:boundsX(cs)),
+        y1 = clamp(fy - wy * cs, self:boundsY(cs)),
+        cs1 = cs,
+    }
+end
+
+function Camera:targetCs()
+    return self.anim and self.anim.cs1 or self.cs
+end
+
+local function nudgeAxis(pos, d, lo, hi)
+    if d > 0 then return max(pos, min(pos + d, hi)) end
+    return min(pos, max(pos + d, lo))
+end
+
+-- Auto-pan: moves within bounds only.
+function Camera:nudge(dx, dy)
+    if dx ~= 0 then self.x = nudgeAxis(self.x, dx, self:boundsX(self.cs)) end
+    if dy ~= 0 then self.y = nudgeAxis(self.y, dy, self:boundsY(self.cs)) end
+end
+
+-- Simulation ------------------------------------------------------------------
+
+local function settleAxis(pos, v, lo, hi, dt)
+    local edge = (pos < lo and lo) or (pos > hi and hi) or nil
+    if not edge then
+        if v == 0 then return pos, 0 end
+        local decay = exp(-FRICTION * dt)
+        local nextPos = pos + v * (1 - decay) / FRICTION
+        if nextPos >= lo and nextPos <= hi then
+            v = v * decay
+            if abs(v) < 4 then v = 0 end
+            return nextPos, v
+        end
+        -- Glide exactly to the edge, then spend the rest of the step on the spring.
+        edge = nextPos < lo and lo or hi
+        local remaining = 1 - FRICTION * (edge - pos) / v
+        dt = dt + log(remaining) / FRICTION
+        pos, v = edge, v * remaining
+    end
+    local d = pos - edge
+    local b = v + SPRING * d
+    local e = exp(-SPRING * dt)
+    d, v = (d + b * dt) * e, (v - SPRING * b * dt) * e
+    if abs(d) < 0.1 and abs(v) < 4 then return edge, 0 end
+    return edge + d, v
+end
+
+function Camera:update(dt)
+    self.clock = self.clock + dt
+    self.lastDt = dt
+    if self.panning then self:_sample() end
+
+    local a = self.anim
+    if a then
+        a.t = a.t + dt
+        local p = min(1, a.t / a.dur)
+        local e = 1 - (1 - p) ^ 3
+        self.cs = exp(log(a.cs0) + (log(a.cs1) - log(a.cs0)) * e)
+        -- Position is linear in cs when zooming about a fixed point.
+        local f = abs(a.cs1 - a.cs0) > 1e-6 and (self.cs - a.cs0) / (a.cs1 - a.cs0) or e
+        self.x = a.x0 + (a.x1 - a.x0) * f
+        self.y = a.y0 + (a.y1 - a.y0) * f
+        if p >= 1 then
+            self.x, self.y, self.cs, self.anim = a.x1, a.y1, a.cs1, nil
+        end
+        return
+    end
+    if self.pinch then return end
+
+    local limit = clamp(self.cs, self.minCs, self.maxCs)
+    if self.cs ~= limit then
+        local l = log(self.cs / limit) * exp(-ZOOM_SPRING * dt)
+        local cs = abs(l) < 0.0005 and limit or limit * exp(l)
+        local k = cs / self.cs
+        self.x = self.focusX - (self.focusX - self.x) * k
+        self.y = self.focusY - (self.focusY - self.y) * k
+        self.cs = cs
+    end
+    if self.panning then return end
+
+    local lo, hi = self:boundsX(self.cs)
+    self.x, self.vx = settleAxis(self.x, self.vx, lo, hi, dt)
+    lo, hi = self:boundsY(self.cs)
+    self.y, self.vy = settleAxis(self.y, self.vy, lo, hi, dt)
+end
+
+return Camera

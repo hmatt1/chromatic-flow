@@ -1,170 +1,90 @@
--- FILE: ~/love2d-iphone/game/chromatic/particles.lua
+-- Sparks for Chromatic Flow. Positions are in cells, not pixels, so they stay
+-- put on the board while it pans and zooms.
 
-local MAX_PARTICLES      = 500   -- hard cap on pool size
-local OVERLOAD_RATE      = 8     -- overload burst particles per second per S_i unit
-local OVERLOAD_LIFE      = 0.35  -- seconds per overload particle
-local OVERLOAD_SPEED_BASE = 40   -- px/s base outward speed
-local OVERLOAD_SPEED_S   = 20    -- extra px/s per S_i unit
-local STARVATION_LIFE    = 0.6   -- seconds per starvation particle
-local STARVATION_SPEED   = 30    -- px/s inward radial speed
-local STARVATION_RADIUS  = 24    -- starting radius for starvation ring
-local TRAIL_LIFE         = 0.25  -- seconds per beam trail particle
-local TRAIL_SPEED        = 15    -- px/s along beam direction
-local TRAIL_RATE         = 4     -- trail particles per cell per frame (before I scaling)
+local MAX = 240
 
 local Particles = {}
-local _pool = {}    -- flat array of particle tables, reused
+local pool, free = {}, {}
 
-local function _rnd(lo, hi)
-    if love and love.math and love.math.random then
-        return lo + love.math.random() * (hi - lo)
-    end
-    return (lo + hi) / 2
+local function rnd(lo, hi)
+    local r = (love and love.math and love.math.random) and love.math.random() or math.random()
+    return lo + r * (hi - lo)
 end
 
-local function _getSlot()
-    for i = 1, #_pool do
-        if not _pool[i].alive then return _pool[i] end
+local function spawn(x, y, vx, vy, life, size, c, alpha)
+    local p = table.remove(free)
+    if not p then
+        if #pool >= MAX then return end
+        p = {}
+        pool[#pool + 1] = p
     end
-    if #_pool < MAX_PARTICLES then
-        local p = {}
-        _pool[#_pool + 1] = p
-        return p
+    p.x, p.y, p.vx, p.vy = x, y, vx, vy
+    p.life, p.t, p.size, p.c, p.a = life, 0, size, c, alpha or 1
+    p.alive = true
+end
+
+-- Sparks thrown out in every direction
+function Particles.burst(x, y, c, n, speed)
+    speed = speed or 2.2
+    for _ = 1, n or 10 do
+        local a, v = rnd(0, math.pi * 2), rnd(speed * 0.4, speed)
+        spawn(x, y, math.cos(a) * v, math.sin(a) * v, rnd(0.35, 0.7), rnd(0.04, 0.08), c)
     end
-    return nil   -- pool full, drop particle
+end
+
+-- A steady trickle; rate is sparks per second
+function Particles.trickle(x, y, c, rate, dt)
+    if rnd(0, 1) < rate * dt then
+        local a = rnd(0, math.pi * 2)
+        local v = rnd(0.4, 1.0)
+        spawn(x + math.cos(a) * 0.36, y + math.sin(a) * 0.36,
+            math.cos(a) * v, math.sin(a) * v, rnd(0.4, 0.8), rnd(0.025, 0.05), c, 0.8)
+    end
 end
 
 function Particles.update(dt)
-    for i = 1, #_pool do
-        local p = _pool[i]
+    local drag = math.exp(-2.5 * dt)
+    for i = 1, #pool do
+        local p = pool[i]
         if p.alive then
             p.t = p.t + dt
-            p.x = p.x + p.vx * dt
-            p.y = p.y + p.vy * dt
-            if p.t >= p.maxLife then
+            p.x, p.y = p.x + p.vx * dt, p.y + p.vy * dt
+            p.vx, p.vy = p.vx * drag, p.vy * drag
+            if p.t >= p.life then
                 p.alive = false
+                free[#free + 1] = p
             end
         end
     end
 end
 
-function Particles.addOverloadBurst(cx, cy, S_i, dt)
-    local count = math.floor(OVERLOAD_RATE * S_i * dt + 0.5)
-    count = math.max(0, math.min(count, 4))
-    for _ = 1, count do
-        local p = _getSlot()
-        if not p then break end
-
-        local theta = _rnd(0, math.pi * 2)
-        local speed = OVERLOAD_SPEED_BASE + OVERLOAD_SPEED_S * math.min(S_i, 10)
-        local t_color = math.min(S_i / 10, 1)
-
-        p.x = cx
-        p.y = cy
-        p.vx = math.cos(theta) * speed
-        p.vy = math.sin(theta) * speed
-        p.maxLife = OVERLOAD_LIFE
-        p.t = 0
-        p.alive = true
-        p.kind = "overload"
-        p.r = 1.0
-        p.g = 0.7 + (0.1 - 0.7) * t_color
-        p.b = 0.1 + (0.0 - 0.1) * t_color
-        p.alpha0 = 0.85
-        p.size = _rnd(2, 4)
-    end
-end
-
-function Particles.addStarvationRing(cx, cy, starve_level, dt)
-    local count = math.floor(starve_level * 3 * dt + 0.5)
-    count = math.max(0, math.min(count, 2))
-    for _ = 1, count do
-        local p = _getSlot()
-        if not p then break end
-
-        local theta = _rnd(0, math.pi * 2)
-        p.x = cx + math.cos(theta) * STARVATION_RADIUS
-        p.y = cy + math.sin(theta) * STARVATION_RADIUS
-        p.vx = -math.cos(theta) * STARVATION_SPEED
-        p.vy = -math.sin(theta) * STARVATION_SPEED
-        p.maxLife = STARVATION_LIFE
-        p.t = 0
-        p.alive = true
-        p.kind = "starvation"
-        p.r = 0.2 + starve_level * 0.2
-        p.g = 0.1
-        p.b = 0.3 + starve_level * 0.2
-        p.alpha0 = 0.7 * starve_level
-        p.size = _rnd(2, 3)
-    end
-end
-
-function Particles.addBeamTrail(x1, y1, x2, y2, beam_r, beam_g, beam_b, I, dt)
-    local count = math.floor(TRAIL_RATE * math.min(I, 3) * dt + 0.5)
-    count = math.max(0, math.min(count, 3))
-    for _ = 1, count do
-        local p = _getSlot()
-        if not p then break end
-
-        local t = _rnd(0, 1)
-        local px = x1 + (x2 - x1) * t
-        local py = y1 + (y2 - y1) * t
-        local dx = x2 - x1
-        local dy = y2 - y1
-        local len = math.sqrt(dx * dx + dy * dy)
-        local dx_n, dy_n = 0, 0
-        if len > 0 then
-            dx_n = dx / len
-            dy_n = dy / len
-        end
-        local perpX, perpY = -dy_n, dx_n
-        local rnd_perp = _rnd(-0.3, 0.3)
-
-        p.x = px
-        p.y = py
-        p.vx = (dx_n + rnd_perp * perpX) * TRAIL_SPEED
-        p.vy = (dy_n + rnd_perp * perpY) * TRAIL_SPEED
-        p.maxLife = TRAIL_LIFE
-        p.t = 0
-        p.alive = true
-        p.kind = "trail"
-        p.r = math.min(beam_r, 1)
-        p.g = math.min(beam_g, 1)
-        p.b = math.min(beam_b, 1)
-        p.alpha0 = math.min(I * 0.4 + 0.2, 0.8)
-        p.size = _rnd(1.5, 3)
-    end
-end
-
-function Particles.draw()
+-- cam: { x, y, cs }
+function Particles.draw(cam)
     love.graphics.push("all")
-    for i = 1, #_pool do
-        local p = _pool[i]
+    love.graphics.setBlendMode("add")
+    for i = 1, #pool do
+        local p = pool[i]
         if p.alive then
-            local life_frac = 1 - (p.t / p.maxLife)
-            if life_frac > 0 then
-                local alpha = p.alpha0 * life_frac
-                love.graphics.setColor(p.r, p.g, p.b, alpha)
-                love.graphics.circle("fill", p.x, p.y, p.size * life_frac)
-            end
+            local k = 1 - p.t / p.life
+            love.graphics.setColor(p.c[1], p.c[2], p.c[3], p.a * k)
+            love.graphics.circle("fill", cam.x + p.x * cam.cs, cam.y + p.y * cam.cs, p.size * k * cam.cs)
         end
     end
     love.graphics.pop()
 end
 
 function Particles.clear()
-    for i = 1, #_pool do
-        _pool[i].alive = false
+    for i = 1, #pool do
+        if pool[i].alive then
+            pool[i].alive = false
+            free[#free + 1] = pool[i]
+        end
     end
 end
 
 function Particles.count()
     local n = 0
-    for i = 1, #_pool do
-        if _pool[i].alive then
-            n = n + 1
-        end
-    end
+    for i = 1, #pool do if pool[i].alive then n = n + 1 end end
     return n
 end
 

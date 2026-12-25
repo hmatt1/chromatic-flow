@@ -1,0 +1,185 @@
+-- Touch recogniser for the Chromatic Flow scene. It turns raw pointer events
+-- into taps, drags, pans and pinches and knows nothing about the game.
+--
+-- The handler decides what a finger landed on and reacts:
+--   hit(x, y) -> kind, data      kind: "board" | "piece" | "tray" | "button" | nil (ignored)
+--   canPinch(x, y) -> bool       may a second finger landing here start a pinch
+--   press(kind, data) / unpress()          visual feedback for a held finger
+--   inside(kind, data, x, y) -> bool       is the finger still on a tray slot or button
+--   leftTray(x, y) -> bool
+--   tap(kind, data, x, y), doubleTap(x, y)
+--   dragStart(kind, data, x0, y0, x, y, isMouse), dragMove(x, y), dragEnd(x, y), dragCancel()
+--   panStart(x, y), panMove(dx, dy, x, y), panEnd()
+--   pinchStart(x1, y1, x2, y2), pinchMove(x1, y1, x2, y2), gestureCancel()
+
+local Gestures = {}
+Gestures.__index = Gestures
+
+Gestures.SLOP        = 7
+Gestures.DOUBLE_TIME = 0.3
+Gestures.DOUBLE_DIST = 32
+
+function Gestures.new(handler)
+    return setmetatable({
+        h = handler,
+        mode = "idle",      -- idle | press | pan | pinch | drag
+        first = nil, second = nil,
+        clock = 0,
+        lastTap = nil,
+    }, Gestures)
+end
+
+function Gestures:isIdle()
+    return self.mode == "idle"
+end
+
+function Gestures:update(dt)
+    self.clock = self.clock + dt
+end
+
+function Gestures:_reset()
+    self.mode, self.first, self.second = "idle", nil, nil
+end
+
+function Gestures:_find(id)
+    if self.first and self.first.id == id then return self.first end
+    if self.second and self.second.id == id then return self.second end
+    return nil
+end
+
+function Gestures:down(id, x, y, isMouse)
+    -- The same id going down twice means its release was lost.
+    if self:_find(id) then self:cancel() end
+
+    if self.mode == "idle" then
+        local kind, data = self.h:hit(x, y)
+        if not kind then return end
+        self.first = {
+            id = id, kind = kind, data = data, mouse = isMouse or false,
+            x0 = x, y0 = y, x = x, y = y, inside = true,
+        }
+        self.mode = "press"
+        self.h:press(kind, data)
+        return
+    end
+
+    local onBoard = self.mode == "pan"
+        or (self.mode == "press" and (self.first.kind == "board" or self.first.kind == "piece"))
+    if onBoard and self.h:canPinch(x, y) then
+        if self.mode == "press" then self.h:unpress() end
+        self.second = { id = id, x = x, y = y }
+        self.mode = "pinch"
+        self.lastTap = nil
+        self.h:pinchStart(self.first.x, self.first.y, x, y)
+    end
+end
+
+function Gestures:_movePress(t)
+    local dx, dy = t.x - t.x0, t.y - t.y0
+    local far = dx * dx + dy * dy > Gestures.SLOP * Gestures.SLOP
+
+    if t.kind == "board" then
+        if far then
+            self.mode = "pan"
+            self.lastTap = nil
+            self.h:panStart(t.x, t.y)
+        end
+        return
+    end
+
+    if t.kind == "piece" or t.kind == "tray" then
+        local pickUp = far
+        if t.kind == "tray" then
+            pickUp = far and (-dy > math.abs(dx) or self.h:leftTray(t.x, t.y))
+        end
+        if pickUp then
+            self.mode = "drag"
+            self.lastTap = nil
+            self.h:unpress()
+            self.h:dragStart(t.kind, t.data, t.x0, t.y0, t.x, t.y, t.mouse)
+            return
+        end
+        if t.kind == "piece" then return end
+    end
+
+    local inside = self.h:inside(t.kind, t.data, t.x, t.y)
+    if inside ~= t.inside then
+        t.inside = inside
+        if inside then self.h:press(t.kind, t.data) else self.h:unpress() end
+    end
+end
+
+function Gestures:move(id, x, y)
+    local t = self:_find(id)
+    if not t or (t.x == x and t.y == y) then return end
+    local dx, dy = x - t.x, y - t.y
+    t.x, t.y = x, y
+
+    if self.mode == "press" then
+        self:_movePress(t)
+    elseif self.mode == "pan" then
+        self.h:panMove(dx, dy, x, y)
+    elseif self.mode == "drag" then
+        self.h:dragMove(x, y)
+    elseif self.mode == "pinch" then
+        self.h:pinchMove(self.first.x, self.first.y, self.second.x, self.second.y)
+    end
+end
+
+function Gestures:_tap(t)
+    self.h:unpress()
+    if not t.inside then return end
+
+    local last = self.lastTap
+    self.lastTap = nil
+    if t.kind == "board" then
+        if last and self.clock - last.t <= Gestures.DOUBLE_TIME
+            and math.abs(t.x - last.x) <= Gestures.DOUBLE_DIST
+            and math.abs(t.y - last.y) <= Gestures.DOUBLE_DIST
+            and self.h:doubleTap(t.x, t.y) then
+            return
+        end
+        self.lastTap = { t = self.clock, x = t.x, y = t.y }
+    end
+    self.h:tap(t.kind, t.data, t.x, t.y)
+end
+
+function Gestures:up(id, x, y)
+    local t = self:_find(id)
+    if not t then return end
+    if x and y then self:move(id, x, y) end
+    local mode = self.mode
+
+    if mode == "pinch" then
+        local rest = (t == self.first) and self.second or self.first
+        self.first, self.second = rest, nil
+        self.mode = "pan"
+        self.h:panStart(rest.x, rest.y)
+        return
+    end
+
+    -- Go idle first: the handler may leave the scene or restart it.
+    self:_reset()
+    if mode == "press" then
+        self:_tap(t)
+    elseif mode == "pan" then
+        self.h:panEnd()
+    elseif mode == "drag" then
+        self.h:dragEnd(t.x, t.y)
+    end
+end
+
+function Gestures:cancel()
+    local mode = self.mode
+    self:_reset()
+    self.lastTap = nil
+    if mode == "press" then
+        self.h:unpress()
+    elseif mode == "drag" then
+        self.h:dragCancel()
+    elseif mode == "pan" or mode == "pinch" then
+        self.h:gestureCancel()
+    end
+end
+
+return Gestures

@@ -1,0 +1,245 @@
+-- Colours, fonts and small drawing helpers shared by the Chromatic Flow visuals.
+--
+-- The one rule everything follows: saturated colour always means light. Pieces,
+-- buttons and text are neutral, so any red, green or blue on screen is something
+-- the player can use. Amber is reserved for "about to break", and pink-red UI for
+-- deleting.
+--
+-- Colour is never the only cue. Each colour of light also has a shape: red is a
+-- triangle, green a square and blue a circle.
+
+local Style = {}
+
+Style.bg        = { 0.027, 0.031, 0.051 }
+Style.board     = { 0.051, 0.059, 0.090 }
+Style.grid      = { 0.62,  0.70,  0.95,  0.075 }
+Style.tile      = { 0.150, 0.172, 0.235 }
+Style.tile_hi   = { 0.205, 0.232, 0.310 }
+Style.tile_edge = { 0.390, 0.435, 0.550 }
+Style.glyph     = { 0.94,  0.96,  1.00 }
+Style.mute      = { 0.55,  0.60,  0.72 }
+Style.backing   = { 0.460, 0.510, 0.630 }
+Style.dock      = { 0.066, 0.075, 0.114 }
+Style.button    = { 0.140, 0.160, 0.225 }
+Style.button_edge = { 0.400, 0.445, 0.560 }
+Style.warn      = { 1.00,  0.66,  0.20 }
+Style.danger    = { 1.00,  0.44,  0.49 }
+Style.white     = { 1, 1, 1 }
+Style.black     = { 0, 0, 0 }
+
+-- How far backgrounds extend past the layout, to cover the notch and home-bar strips
+Style.BLEED = 120
+
+local alphaMul = 1
+
+-- Fades everything drawn until Style.unfade(previous). No closure, because
+-- this runs for every piece on every frame.
+function Style.fade(a)
+    local previous = alphaMul
+    alphaMul = previous * a
+    return previous
+end
+
+function Style.unfade(previous) alphaMul = previous end
+
+-- Fades everything drawn inside fn
+function Style.withAlpha(a, fn)
+    local previous = Style.fade(a)
+    fn()
+    Style.unfade(previous)
+end
+
+function Style.color(c, a)
+    love.graphics.setColor(c[1], c[2], c[3], (a or c[4] or 1) * alphaMul)
+end
+
+-- Displayed colour of a beam: hue from the channel ratio, lifted a little so
+-- pure blue stays readable on the dark board.
+-- Cached per hue step, since this runs for every beam cell on every frame.
+local lights = {}
+function Style.light(r, g, b)
+    local m = math.max(r, g, b)
+    if m <= 0 then return Style.mute end
+    local qr, qg, qb = math.floor(r / m * 31 + 0.5), math.floor(g / m * 31 + 0.5), math.floor(b / m * 31 + 0.5)
+    local key = qr * 1024 + qg * 32 + qb
+    local c = lights[key]
+    if not c then
+        r, g, b = qr / 31, qg / 31, qb / 31
+        c = {
+            0.14 + 0.86 * r,
+            math.min(1, 0.14 + 0.78 * g + 0.28 * b * (1 - g)),
+            0.18 + 0.82 * b,
+        }
+        lights[key] = c
+    end
+    return c
+end
+
+Style.R = Style.light(1, 0, 0)
+Style.G = Style.light(0, 1, 0)
+Style.B = Style.light(0, 0, 1)
+
+-- Follows the app's text-size setting, within what the fixed layout can hold
+Style.textScale = 1
+Style.MIN_TEXT  = 11
+
+local fonts = {}
+function Style.font(size)
+    size = math.floor(size * Style.textScale + 0.5)
+    if fonts[size] == nil then
+        local ok, f = pcall(love.graphics.newFont, size)
+        fonts[size] = ok and f or false
+    end
+    if fonts[size] then love.graphics.setFont(fonts[size]) end
+    return fonts[size]
+end
+
+local iconFonts = {}
+Style.ICON = {
+    back    = "\xee\x97\x8b",
+    undo    = "\xee\x85\xa6",
+    rotate  = "\xee\x90\x9a",
+    delete  = "\xee\xa1\xb2",
+    fix     = "\xee\xa1\xa9",
+    split   = "\xee\x82\xb6",
+    pause   = "\xee\x80\xb4",
+    help    = "\xee\xa2\x87",
+    restart = "\xee\x97\x95",
+    turn    = "\xee\x87\x81",
+}
+
+-- base: font size to draw from, scaled to size. Pass it for icons whose size
+-- changes continuously, so zooming does not load a font for every step.
+function Style.icon(name, cx, cy, size, base)
+    local k = base and size / base or 1
+    size = base or size
+    if iconFonts[size] == nil then
+        local ok, f = pcall(love.graphics.newFont, "content/fonts/MaterialIcons-Regular.ttf", size)
+        iconFonts[size] = ok and f or false
+    end
+    local f = iconFonts[size]
+    if not f then return end
+    love.graphics.setFont(f)
+    local s = Style.ICON[name]
+    love.graphics.print(s, cx - f:getWidth(s) * k / 2, cy - f:getHeight() * k / 2, 0, k, k)
+end
+
+-- Largest whole size, up to `size`, at which str fits in maxW
+function Style.fitSize(str, size, maxW)
+    while size * Style.textScale > Style.MIN_TEXT do
+        local f = Style.font(size)
+        if not f or f:getWidth(str) <= maxW then break end
+        size = size - 1
+    end
+    return size
+end
+
+function Style.textFits(str, size, maxW)
+    local f = Style.font(size)
+    return not f or f:getWidth(str) <= maxW
+end
+
+-- Left-aligned text wrapped to width w, starting at y
+function Style.textWrap(str, x, y, w, size, align)
+    if not Style.font(size) then return end
+    love.graphics.printf(str, x, y, w, align or "left")
+end
+
+-- Text centred on cx, vertically centred on cy
+function Style.textC(str, cx, cy, size)
+    local f = Style.font(size)
+    if not f then return end
+    love.graphics.print(str, math.floor(cx - f:getWidth(str) / 2 + 0.5), math.floor(cy - f:getHeight() / 2 + 0.5))
+end
+
+function Style.textL(str, x, cy, size)
+    local f = Style.font(size)
+    if not f then return end
+    love.graphics.print(str, math.floor(x + 0.5), math.floor(cy - f:getHeight() / 2 + 0.5))
+end
+
+-- Soft falloff textures. A stretched gradient is far cheaper than stacking
+-- translucent rectangles, and doesn't show bands.
+local band, spot
+local function buildGlow()
+    if band ~= nil then return end
+    band, spot = false, false
+    if not (love.image and love.image.newImageData and love.graphics.newImage) then return end
+    local n = 64
+    local d = love.image.newImageData(1, n)
+    d:mapPixel(function(_, y)
+        local t = math.abs((y + 0.5) / n * 2 - 1)
+        return 1, 1, 1, (1 - t) ^ 2.6
+    end)
+    band = love.graphics.newImage(d)
+    local e = love.image.newImageData(n, n)
+    e:mapPixel(function(x, y)
+        local dx, dy = (x + 0.5) / n * 2 - 1, (y + 0.5) / n * 2 - 1
+        return 1, 1, 1, math.max(0, 1 - math.sqrt(dx * dx + dy * dy)) ^ 2.2
+    end)
+    spot = love.graphics.newImage(e)
+end
+
+-- Glow along a horizontal or vertical segment. The caller sets the additive
+-- blend mode once around a run of these: switching it per call would split
+-- every beam cell into its own draw call.
+function Style.glowLine(x1, y1, x2, y2, width, c, a)
+    buildGlow()
+    if not band then return end
+    Style.color(c, a)
+    if y1 == y2 then
+        love.graphics.draw(band, math.min(x1, x2), y1 - width / 2, 0, math.abs(x2 - x1), width / 64)
+    else
+        love.graphics.draw(band, x1 + width / 2, math.min(y1, y2), math.pi / 2, math.abs(y2 - y1), width / 64)
+    end
+end
+
+-- Round glow; same blend-mode rule as glowLine
+function Style.glowDot(cx, cy, radius, c, a)
+    buildGlow()
+    if not spot then return end
+    Style.color(c, a)
+    love.graphics.draw(spot, cx - radius, cy - radius, 0, radius / 32, radius / 32)
+end
+
+-- A single round glow that looks after the blend mode itself
+function Style.glowSpot(cx, cy, radius, c, a)
+    love.graphics.setBlendMode("add")
+    Style.glowDot(cx, cy, radius, c, a)
+    love.graphics.setBlendMode("alpha")
+end
+
+local DIR = { N = { 0, -1 }, E = { 1, 0 }, S = { 0, 1 }, W = { -1, 0 } }
+local OPP = { N = "S", S = "N", E = "W", W = "E" }
+
+function Style.dir(d)
+    local v = DIR[d]
+    if not v then return 0, 0 end
+    return v[1], v[2]
+end
+
+function Style.opposite(d) return OPP[d] end
+
+-- The shape that stands for a colour of light. mode is "fill" or "line".
+function Style.symbol(ch, x, y, r, mode)
+    mode = mode or "fill"
+    if ch == "R" then
+        local h = r * 1.22
+        love.graphics.polygon(mode, x, y - h, x + h * 0.95, y + h * 0.68, x - h * 0.95, y + h * 0.68)
+    elseif ch == "G" then
+        local s = r * 0.90
+        love.graphics.rectangle(mode, x - s, y - s, s * 2, s * 2)
+    else
+        love.graphics.circle(mode, x, y, r)
+    end
+end
+
+-- Solid arrowhead with its tip at (x,y), pointing along (dx,dy)
+function Style.arrow(x, y, dx, dy, len, half)
+    love.graphics.polygon("fill",
+        x, y,
+        x - dx * len - dy * half, y - dy * len + dx * half,
+        x - dx * len + dy * half, y - dy * len - dx * half)
+end
+
+return Style

@@ -1,1076 +1,936 @@
 -- FILE: ~/love2d-iphone/game/scenes/chromatic_flow.lua
+--
+-- Chromatic Flow: input, editing and simulation. Everything on screen is drawn
+-- by game.chromatic.renderer from the `view` table built here.
 
-local Clay     = require "clay"
 local Grid     = require "game.chromatic.grid"
 local Solver   = require "game.chromatic.solver"
 local Scoring  = require "game.chromatic.scoring"
 local Session  = require "game.chromatic.session"
+local Layout   = require "game.chromatic.layout"
+local Camera   = require "game.chromatic.camera"
+local Gestures = require "game.chromatic.gestures"
+local Objects  = require "game.chromatic.objects"
 local Renderer = require "game.chromatic.renderer"
-local Particles = require "game.chromatic.particles"
 
 local CF = {}
 
-local function deepCopyConfig(c)
-    if not c then return {} end
+local GRID_W, GRID_H   = 16, 20
+local MAX_STEP         = 1 / 20
+local MAX_SIM_STEP     = 0.25   -- so coming back from a phone call doesn't skip ahead
+local SOLVE_INTERVAL   = 0.1
+local UNDO_LIMIT       = 40
+
+local PICK_RADIUS      = 22
+local BUTTON_SLOP      = 8
+local LIFT             = 44     -- points a held piece floats above the finger
+local LIFT_RATE        = 18     -- 1/s
+local SNAP_STICKINESS  = 0.2    -- cells of advantage the current target keeps
+local DROP_REACH       = 1      -- cells from the drawn centre a drop may land
+local TWITCH_TIME      = 0.12   -- a pick-up this short and small was a sloppy tap
+local TWITCH_DIST      = 14
+
+local ZOOM_IN_CS       = 48
+local CROWD_CS         = 34     -- below this size, a tap between two pieces zooms in instead of guessing
+local CROWD_MARGIN     = 10     -- how much nearer one piece must be to be a clear choice
+local EDGE_ZONE        = 48
+local EDGE_SPEED       = 520    -- points per second at full depth
+local EDGE_DELAY       = 0.15   -- so passing through the edge on the way to the dock doesn't pan
+local EDGE_RAMP        = 0.3
+local CATCH_SPEED      = 60     -- touching a board gliding faster than this only stops it
+
+local ANIM_TIME        = 0.6
+local GAME_OVER_DELAY  = 0.5
+local LEAVE_DELAY      = 0.06   -- see CF:_leave
+local AWAY_GAP         = 1      -- seconds between frames that mean the app was in the background
+
+local SOUNDS = {
+    pickup = "hover", snap = "tick", drop = "release", rotate = "tap", reject = "denied",
+    delete = "drop", undo = "glide", select = "tick", repair = "on", button = "tap",
+    lit = "chime", allLit = "complete", overload = "warning", broken = "error",
+}
+
+local soundOn = true
+
+local function setting(key)
+    return _G.Settings and _G.Settings.get and _G.Settings.get(key)
+end
+
+local function play(name)
+    if soundOn and (setting("sfxVolume") or 1) > 0 and _G.Foley and _G.Foley.play then _G.Foley.play(SOUNDS[name]) end
+end
+
+local function copyConfig(c)
     local copy = {}
-    for k, v in pairs(c) do
+    for k, v in pairs(c or {}) do
         if type(v) == "table" then
             local sub = {}
             for i, w in ipairs(v) do sub[i] = w end
-            copy[k] = sub
-        else
-            copy[k] = v
+            v = sub
         end
+        copy[k] = v
     end
     return copy
 end
 
-function CF:load(data)
-    local sw = _G.windowWidth  or love.graphics.getWidth()
-    local sh = _G.windowHeight or love.graphics.getHeight()
-    self.sw, self.sh = sw, sh
-    self.trayH = 120
-    self.cellSize = 56
-    self.gridW = 16
-    self.gridH = 20
+local function screenSize()
+    return _G.windowWidth or love.graphics.getWidth(), _G.windowHeight or love.graphics.getHeight()
+end
 
-    -- Camera (world-pixel offset of viewport top-left); grid origin is world (0,0)
-    local playH = sh - self.trayH
-    local worldW = self.gridW * self.cellSize
-    local worldH = self.gridH * self.cellSize
-    self.camX = math.max(0, math.floor((worldW - sw) / 2))
-    self.camY = math.max(0, math.floor((worldH - playH) / 2))
+local function sameCell(a, x, y)
+    return a ~= nil and a.x == x and a.y == y
+end
 
-    -- Pan drag state
-    self.panDragActive  = false
-    self.panStartX      = 0
-    self.panStartY      = 0
-    self.panCamStartX   = 0
-    self.panCamStartY   = 0
+-- Stored as 1 / 0 because Settings.get can't tell a saved false from a missing value.
+local PREF_KEYS = { sound = "cf_sound", shapes = "cf_shapes", calm = "cf_reduce_motion" }
+
+local function loadPrefs()
+    local prefs = {
+        sound  = setting(PREF_KEYS.sound) ~= 0,
+        shapes = setting(PREF_KEYS.shapes) == 1,
+        calm   = setting(PREF_KEYS.calm) == 1,
+        textScale = math.max(1, math.min(1.2, tonumber(setting("fontScale")) or 1)),
+    }
+    soundOn = prefs.sound
+    return prefs
+end
+
+-- Lifecycle -------------------------------------------------------------------
+
+function CF:load()
+    local sw, sh = screenSize()
+    local layout = Layout.compute(sw, sh, GRID_W, GRID_H)
 
     self.grid = Grid.new()
     self.grid:generateHoles(4)
+    self.session  = Session.new()
+    self.cam      = Camera.new(layout, GRID_W, GRID_H)
+    self.gestures = Gestures.new(self)
 
-    self.session        = Session.new()
-    self.beams          = {}
-    self.rhoMap         = {}
-    self.deliveredBeams = {}
+    self.history        = {}
+    self.held           = nil    -- finger and lift state behind view.drag
     self.solverDirty    = true
-    self.time           = 0
+    self.sinceSolve     = 0
+    self.collapsedCount = 0
+    self.lastSnapSound  = -1
+    self.started        = false  -- the clock waits for the first piece
+    self.litHoles       = {}
+    self.overloaded     = 0
+    self.leaving        = nil
+    self.lastClock      = os.time()
+    self:_hookFocus()
 
-    self.gameOver     = false   -- true when session.isOver
-    self.gameOverTime = 0       -- seconds since game over (for fade-in)
-    self.bestScore    = (_G.Settings and _G.Settings.get and _G.Settings.get("cf_best_score")) or 0
-
-    -- Default object configurations
-    self.defaultConfigs = {
-        SOURCE   = { color = "R", dir = "E" },
-        MIRROR   = { orient = "NW" },
-        SPLITTER = { outputs = { "N", "E" } },
-        PRISM    = { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" },
-        COMBINER = { inputFaces = { "N", "W" }, outputFace = "E" },
-        BOOSTER  = { feedFace = "N", passFace = "W", exitFace = "E" },
-        WALL     = {},
+    self.view = {
+        layout = layout, cam = self.cam, grid = self.grid,
+        beams = {}, rhoMap = {}, delivered = {},
+        session = self.session, time = 0,
+        configs = {
+            SOURCE   = { color = "R", dir = "E" },
+            MIRROR   = { orient = "NW" },
+            SPLITTER = { outputs = { "N", "E" } },
+            PRISM    = { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" },
+            COMBINER = { inputFaces = { "N", "W" }, outputFace = "E" },
+            BOOSTER  = { feedFace = "N", passFace = "W", exitFace = "E" },
+            WALL     = {},
+        },
+        selected = nil, armed = nil, pressed = nil, pressedCell = nil, drag = nil,
+        anims = {},
+        rate = 0,
+        best = (_G.Settings and _G.Settings.get and _G.Settings.get("cf_best_score")) or 0,
+        canUndo = false,
+        gameOver = false, gameOverTime = 0,
+        paused = nil,            -- "menu" | "help" while paused
+        prefs = loadPrefs(),
     }
-
-    -- Interaction state
-    self.selectedTrayType = nil   -- "SOURCE"/"MIRROR"/etc. currently selected in tray
-    self.selectedCell     = nil   -- {x,y} of selected placed object, or nil
-    self.pickerCell       = nil   -- {x,y} of source that needs color pick, or nil
-
-    -- Move drag state
-    self.moveDragId   = nil
-    self.moveDragSrc  = nil
-    self.moveDragCur  = nil
-    self.moveDragCurSY = nil
-
-    -- Tray drag state
-    self.trayDragId   = nil   -- touch id of active tray drag
-    self.trayDragType = nil   -- object type being dragged from tray
-    self.trayDragCurX = nil   -- current screen x of drag finger
-    self.trayDragCurY = nil   -- current screen y of drag finger
-
-    Particles.clear()
 end
 
-function CF:unload() end
-function CF:pause() end
-function CF:resume() end
-
-function CF:_clampCamera()
-    local playH = self.sh - self.trayH
-    local maxCamX = math.max(0, self.gridW * self.cellSize - self.sw)
-    local maxCamY = math.max(0, self.gridH * self.cellSize - playH)
-    self.camX = math.max(0, math.min(self.camX, maxCamX))
-    self.camY = math.max(0, math.min(self.camY, maxCamY))
+function CF:unload()
+    self.gestures:cancel()
+    self:_saveBest()
+    self:_flush()
+    if self.focusHook and love.focus == self.focusHook then love.focus = self.prevFocus end
+    self.focusHook = nil
 end
 
-function CF:_screenToGrid(sx, sy)
-    local gx = math.floor((sx + self.camX) / self.cellSize) + 1
-    local gy = math.floor((sy + self.camY) / self.cellSize) + 1
-    return gx, gy
+function CF:pause()  self.gestures:cancel() end
+function CF:resume() self.gestures:cancel() end
+
+function CF:onResize(w, h)
+    self.gestures:cancel()
+    self.view.layout = Layout.compute(w, h, GRID_W, GRID_H)
+    self.cam:resize(self.view.layout)
 end
 
-function CF:_isValidCell(gx, gy)
-    return gx >= 1 and gx <= self.gridW and gy >= 1 and gy <= self.gridH
+function CF:_saveBest()
+    local score = math.floor(self.session.totalScore)
+    if score > self.view.best then
+        self.view.best = score
+        if _G.Settings and _G.Settings.set then _G.Settings.set("cf_best_score", score) end
+    end
 end
 
-function CF:_isTrayCoord(sx, sy)
-    return sy >= (self.sh - self.trayH) and sy <= self.sh and sx >= 0 and sx <= self.sw
+-- The engine also queues this touch as a TAP and delivers it a frame or two
+-- later, to whichever scene is on top by then. Leaving at once would press
+-- whatever menu item lies under the button.
+function CF:_flush()
+    -- Settings writes wait half a second, which the app may not have left
+    if _G.Settings and _G.Settings.save then _G.Settings.save() end
 end
 
-function CF:_traySlotAt(sx, sy)
-    if not self:_isTrayCoord(sx, sy) then return nil end
-    local types = { "SOURCE", "MIRROR", "SPLITTER", "PRISM", "COMBINER", "BOOSTER", "WALL", "ERASER" }
-    local slotW = self.sw / 8
-    local slotIndex = math.floor(sx / slotW) + 1
-    if slotIndex >= 1 and slotIndex <= 8 then
-        return types[slotIndex]
+function CF:_leave()
+    if self.leaving then return end
+    self.gestures:cancel()
+    self:_saveBest()
+    self.leaving = 0
+end
+
+function CF:_pause()
+    local view = self.view
+    if view.paused or view.gameOver then return end
+    self.gestures:cancel()
+    self.cam:stop()
+    view.paused = "menu"
+    self:_saveBest()
+    self:_flush()
+end
+
+function CF:_togglePref(name)
+    local prefs = self.view.prefs
+    prefs[name] = not prefs[name]
+    if name == "sound" then soundOn = prefs.sound end
+    if _G.Settings and _G.Settings.set then _G.Settings.set(PREF_KEYS[name], prefs[name] and 1 or 0) end
+end
+
+-- Pauses when a call, a notification or another app takes over. This has to be
+-- the event: iOS can suspend the app before another update runs, and by the next
+-- one the window has its focus back. main.lua doesn't use love.focus.
+function CF:_hookFocus()
+    if self.focusHook then return end
+    local previous = love.focus
+    self.prevFocus = previous
+    self.focusHook = function(focused)
+        if previous then previous(focused) end
+        if self.started then self:_pause() end
+    end
+    love.focus = self.focusHook
+end
+
+-- A second way to notice time away. The wall clock is checked too, because the
+-- frame timer can stand still while the phone is asleep.
+function CF:_watchGap(dt)
+    local now = os.time()
+    local away = dt > AWAY_GAP or now - self.lastClock > AWAY_GAP + 1
+    self.lastClock = now
+    if away and self.started then self:_pause() end
+end
+
+-- Raw input -------------------------------------------------------------------
+
+function CF:touchpressed(id, x, y)  self.gestures:down(id, x, y, false) end
+function CF:touchmoved(id, x, y)    self.gestures:move(id, x, y) end
+function CF:touchreleased(id, x, y) self.gestures:up(id, x, y) end
+
+function CF:mousepressed(x, y, button, istouch)
+    if istouch or button ~= 1 then return end
+    self.gestures:down("mouse", x, y, true)
+end
+
+function CF:mousemoved(x, y, _, _, istouch)
+    if istouch then return end
+    self.mouseX, self.mouseY = x, y
+    self.gestures:move("mouse", x, y)
+end
+
+function CF:mousereleased(x, y, button, istouch)
+    if istouch or button ~= 1 then return end
+    self.gestures:up("mouse", x, y)
+end
+
+function CF:wheelmoved(_, dy)
+    local view = self.view
+    if not dy or dy == 0 or view.gameOver or view.paused or view.layout.turned or self.leaving or not self.gestures:isIdle() then return end
+    local area = view.layout.play
+    local x = self.mouseX or area.x + area.w / 2
+    local y = self.mouseY or area.y + area.h / 2
+    if not Layout.hit(area, x, y) then return end
+    self.cam:zoomAt(x, y, self.cam:targetCs() * 1.15 ^ dy, 0.12)
+end
+
+function CF:onInput(action, pressed)
+    -- Taps and drags also arrive here from the engine; the raw events cover them.
+    if action ~= "UI_BACK" or not pressed or self.leaving then return end
+    local view = self.view
+    self.gestures:cancel()
+    if view.gameOver then self:_leave()
+    elseif view.paused == "help" then view.paused = "menu"
+    elseif view.paused then view.paused = nil
+    else self:_pause() end
+end
+
+-- Hit testing -----------------------------------------------------------------
+
+-- Exact rects win over slop, so neighbours can't steal each other's touches.
+local function rectAt(rects, x, y)
+    for _, r in ipairs(rects) do
+        if Layout.hit(r, x, y) then return r end
+    end
+    for _, r in ipairs(rects) do
+        if Layout.hit(r, x, y, BUTTON_SLOP) then return r end
     end
     return nil
 end
 
-function CF:_defaultConfig(objType)
-    if self.defaultConfigs and self.defaultConfigs[objType] then
-        return deepCopyConfig(self.defaultConfigs[objType])
-    end
-    return {}
+-- Pieces and cells hidden behind the HUD or dock can't be what the player means.
+function CF:_inView(gx, gy)
+    local px, py = self.cam:cellCentre(gx, gy)
+    return Layout.hit(self.view.layout.play, px, py, self.cam.cs * 0.25)
 end
 
-function CF:_cycleConfig(objType, config, dir)
-    config = config or {}
-    dir = dir or 1
-
-    if objType == "SOURCE" then
-        local dirs = { "E", "S", "W", "N" }
-        local curDir = config.dir or "E"
-        local foundIdx = 1
-        for i, d in ipairs(dirs) do
-            if d == curDir then
-                foundIdx = i
-                break
-            end
-        end
-        local nextIdx
-        if dir > 0 then
-            nextIdx = (foundIdx % #dirs) + 1
-        else
-            nextIdx = ((foundIdx - 2) % #dirs) + 1
-        end
-        return { color = config.color or "R", dir = dirs[nextIdx] }
-
-    elseif objType == "MIRROR" then
-        local orients = { "NW", "NE", "SE", "SW" }
-        local curOrient = config.orient or "NW"
-        local foundIdx = 1
-        for i, o in ipairs(orients) do
-            if o == curOrient then
-                foundIdx = i
-                break
-            end
-        end
-        local nextIdx
-        if dir > 0 then
-            nextIdx = (foundIdx % #orients) + 1
-        else
-            nextIdx = ((foundIdx - 2) % #orients) + 1
-        end
-        return { orient = orients[nextIdx] }
-
-    elseif objType == "SPLITTER" then
-        local presets = {
-            { "N", "E" },
-            { "E", "S" },
-            { "S", "W" },
-            { "W", "N" },
-            { "N", "E", "S" },
-            { "E", "S", "W" },
-            { "S", "W", "N" },
-            { "W", "N", "E" },
-            { "N", "E", "S", "W" }
-        }
-        local curOutputs = config.outputs or {}
-        local function setsEqual(a, b)
-            if #a ~= #b then return false end
-            local map = {}
-            for _, v in ipairs(a) do map[v] = true end
-            for _, v in ipairs(b) do if not map[v] then return false end end
-            return true
-        end
-
-        local foundIdx = nil
-        for i, preset in ipairs(presets) do
-            if setsEqual(curOutputs, preset) then
-                foundIdx = i
-                break
-            end
-        end
-
-        local nextIdx
-        if dir > 0 then
-            nextIdx = foundIdx and ((foundIdx % #presets) + 1) or 1
-        else
-            nextIdx = foundIdx and (((foundIdx - 2) % #presets) + 1) or #presets
-        end
-        local nextPreset = presets[nextIdx]
-        local newOutputs = {}
-        for i, v in ipairs(nextPreset) do newOutputs[i] = v end
-        return { outputs = newOutputs }
-
-    elseif objType == "PRISM" then
-        local presets = {
-            { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" },
-            { inputFace = "N", outputR = "E", outputG = "S", outputB = "W" },
-            { inputFace = "E", outputR = "S", outputG = "W", outputB = "N" },
-            { inputFace = "S", outputR = "W", outputG = "N", outputB = "E" }
-        }
-        local curIn = config.inputFace or "W"
-        local foundIdx = nil
-        for i, p in ipairs(presets) do
-            if p.inputFace == curIn then
-                foundIdx = i
-                break
-            end
-        end
-
-        local nextIdx
-        if dir > 0 then
-            nextIdx = foundIdx and ((foundIdx % #presets) + 1) or 1
-        else
-            nextIdx = foundIdx and (((foundIdx - 2) % #presets) + 1) or #presets
-        end
-        local p = presets[nextIdx]
-        return { inputFace = p.inputFace, outputR = p.outputR, outputG = p.outputG, outputB = p.outputB }
-
-    elseif objType == "COMBINER" then
-        local presets = {
-            { inputFaces = { "N", "W" }, outputFace = "E" },
-            { inputFaces = { "W", "S" }, outputFace = "N" },
-            { inputFaces = { "S", "E" }, outputFace = "W" },
-            { inputFaces = { "E", "N" }, outputFace = "S" }
-        }
-        local curOut = config.outputFace or "E"
-        local foundIdx = nil
-        for i, p in ipairs(presets) do
-            if p.outputFace == curOut then
-                foundIdx = i
-                break
-            end
-        end
-
-        local nextIdx
-        if dir > 0 then
-            nextIdx = foundIdx and ((foundIdx % #presets) + 1) or 1
-        else
-            nextIdx = foundIdx and (((foundIdx - 2) % #presets) + 1) or #presets
-        end
-        local p = presets[nextIdx]
-        return { inputFaces = { p.inputFaces[1], p.inputFaces[2] }, outputFace = p.outputFace }
-
-    elseif objType == "BOOSTER" then
-        local presets = {
-            { feedFace = "N", passFace = "W", exitFace = "E" },
-            { feedFace = "E", passFace = "N", exitFace = "S" },
-            { feedFace = "S", passFace = "E", exitFace = "W" },
-            { feedFace = "W", passFace = "S", exitFace = "N" }
-        }
-        local curFeed = config.feedFace or "N"
-        local foundIdx = nil
-        for i, p in ipairs(presets) do
-            if p.feedFace == curFeed then
-                foundIdx = i
-                break
-            end
-        end
-
-        local nextIdx
-        if dir > 0 then
-            nextIdx = foundIdx and ((foundIdx % #presets) + 1) or 1
-        else
-            nextIdx = foundIdx and (((foundIdx - 2) % #presets) + 1) or #presets
-        end
-        local p = presets[nextIdx]
-        return { feedFace = p.feedFace, passFace = p.passFace, exitFace = p.exitFace }
-
-    elseif objType == "WALL" then
-        return {}
+-- Returns the piece's cell, and whether a neighbour was nearly as close.
+function CF:_pieceAt(x, y)
+    local gx, gy = self.cam:toCell(x, y)
+    local exact = self.grid:get(gx, gy) ~= nil
+    -- An armed tap is aimed at an empty cell, so don't pull it to a neighbour.
+    if self.view.armed then
+        if exact then return gx, gy end
+        return nil
     end
 
-    return {}
+    local reach = math.ceil(PICK_RADIUS / self.cam.cs)
+    local best, second, bx, by = PICK_RADIUS, math.huge, nil, nil
+    for cy = gy - reach, gy + reach do
+        for cx = gx - reach, gx + reach do
+            if self.grid:get(cx, cy) and self:_inView(cx, cy) then
+                local px, py = self.cam:cellCentre(cx, cy)
+                local d = math.sqrt((px - x) ^ 2 + (py - y) ^ 2)
+                if d <= best then
+                    if bx then second = best end
+                    best, bx, by = d, cx, cy
+                elseif d < second then
+                    second = d
+                end
+            end
+        end
+    end
+    if exact then bx, by = gx, gy end
+    return bx, by, bx ~= nil and second <= PICK_RADIUS and second - best < CROWD_MARGIN
 end
 
-function CF:_rotateCurrent(dir)
-    if self.selectedCell then
-        local cell = self.grid:get(self.selectedCell.x, self.selectedCell.y)
+function CF:hit(x, y)
+    local view = self.view
+    local L = view.layout
+    if L.turned or self.leaving then return nil end
+    if view.paused then
+        local r = rectAt(view.paused == "help" and { L.helpClose } or L.pauseMenu, x, y)
+        if r then return "button", r end
+        return nil
+    end
+    if view.gameOver then
+        if view.gameOverTime < GAME_OVER_DELAY then return nil end
+        local r = rectAt({ L.again, L.exit }, x, y)
+        if r then return "button", r end
+        return nil
+    end
+
+    if Layout.hit(L.play, x, y) then
+        local gx, gy, crowded = self:_pieceAt(x, y)
+        if gx then return "piece", { x = gx, y = gy, crowded = crowded } end
+        return "board"
+    elseif y < L.play.y then
+        local r = rectAt({ L.pause, L.undo }, x, y)
+        if r and (r ~= L.undo or view.canUndo) then return "button", r end
+    else
+        local cell = self:_selectedPiece()
         if cell then
-            local newConfig = self:_cycleConfig(cell.type, cell.config, dir)
-            cell.config = newConfig
-            self.defaultConfigs[cell.type] = deepCopyConfig(newConfig)
-            self.solverDirty = true
-            if Foley and Foley.play then
-                Foley.play("click")
+            local r = rectAt(Layout.inspectorButtons(L, cell.type), x, y)
+            if r then return "button", r end
+        else
+            local r = rectAt(L.tray, x, y)
+            if r then return "tray", r end
+        end
+    end
+    return nil
+end
+
+function CF:canPinch(x, y)
+    return Layout.hit(self.view.layout.play, x, y)
+end
+
+function CF:inside(_, rect, x, y)
+    return Layout.hit(rect, x, y, BUTTON_SLOP)
+end
+
+function CF:leftTray(_, y)
+    return y < self.view.layout.dock.y
+end
+
+-- Gesture callbacks -------------------------------------------------------------
+
+function CF:press(kind, data)
+    local view = self.view
+    if kind == "piece" then
+        view.pressed, view.pressedCell = "cell", data
+    elseif kind ~= "board" then
+        view.pressed = data.id
+    end
+    self.caughtGlide = false
+    if kind == "piece" or kind == "board" then
+        self.caughtGlide = self.cam:speed() > CATCH_SPEED
+        self.cam:stop()
+    end
+end
+
+function CF:unpress()
+    self.view.pressed, self.view.pressedCell = nil, nil
+end
+
+function CF:tap(kind, data, x, y)
+    if kind == "button" then
+        self:_button(data.id)
+    elseif kind == "tray" then
+        self.view.armed = self.view.armed ~= data.type and data.type or nil
+        play("select")
+    elseif self.caughtGlide then
+        return
+    elseif kind == "piece" then
+        if data.crowded and self.cam:targetCs() < CROWD_CS and not sameCell(self.view.selected, data.x, data.y) then
+            self.cam:zoomAt(x, y, ZOOM_IN_CS, 0.28)
+        else
+            self:_tapPiece(data.x, data.y)
+        end
+    else
+        self:_tapBoard(x, y)
+    end
+end
+
+function CF:_tapPiece(x, y)
+    if not self.grid:get(x, y) then return end
+    if Session.isCollapsed(self.session, x, y) then
+        Session.restoreVertex(self.session, x, y)
+        self.solverDirty = true
+        self:_animate(x, y, { scale = 0.75 })
+        play("repair")
+    elseif sameCell(self.view.selected, x, y) then
+        self:_rotate(x, y)
+    else
+        self:_select(x, y)
+        play("select")
+    end
+end
+
+function CF:_tapBoard(x, y)
+    local view = self.view
+    if not view.armed then
+        view.selected = nil
+        return
+    end
+    local gx, gy = self.cam:toCell(x, y)
+    if not self.grid:isInBounds(gx, gy) then return end
+    if self:_isFree(gx, gy) then
+        self:_place(gx, gy, view.armed, view.configs[view.armed])
+        self:_animate(gx, gy, { scale = 0.5 })
+        play("drop")
+    else
+        self:_animate(gx, gy, { shake = 0.12 })
+        play("reject")
+    end
+end
+
+function CF:doubleTap(x, y)
+    if self.view.armed then return false end
+    local cam = self.cam
+    if cam:targetCs() > cam.minCs * 1.15 then
+        cam:zoomAt(x, y, cam.minCs, 0.28)
+    else
+        cam:zoomAt(x, y, math.max(ZOOM_IN_CS, cam.minCs * 1.5), 0.28)
+    end
+    return true
+end
+
+function CF:panStart(x, y)        self.cam:panStart(x, y) end
+function CF:panMove(dx, dy, x, y) self.cam:panMove(dx, dy, x, y) end
+function CF:panEnd()              self.cam:panEnd() end
+function CF:gestureCancel()       self.cam:release() end
+function CF:pinchStart(...)       self.cam:pinchStart(...) end
+function CF:pinchMove(...)        self.cam:pinchMove(...) end
+
+-- Dragging ----------------------------------------------------------------------
+
+function CF:dragStart(kind, data, x0, y0, x, y, isMouse)
+    local view = self.view
+    local drag = { valid = false, overTrash = false }
+    local cx, cy
+    if kind == "piece" then
+        local cell = self.grid:get(data.x, data.y)
+        drag.type, drag.config = cell.type, cell.config
+        drag.from = { x = data.x, y = data.y }
+        cx, cy = self.cam:cellCentre(data.x, data.y)
+        view.anims[data.x .. "," .. data.y] = nil
+    else
+        drag.type, drag.config = data.type, view.configs[data.type]
+        cx, cy = data.x + data.w / 2, data.y + data.h / 2
+    end
+    view.drag = drag
+    self.held = {
+        kind = kind, data = data,
+        x = x, y = y, x0 = x0, y0 = y0,
+        -- Starts where the piece was, then eases to its place above the finger.
+        ox = cx - x0, oy = cy - y0,
+        lift = isMouse and 0 or -LIFT,
+        age = 0, edgeTime = 0,
+    }
+    self:_aimDrag(true)
+    play("pickup")
+end
+
+function CF:dragMove(x, y)
+    self.held.x, self.held.y = x, y
+    self:_aimDrag()
+end
+
+function CF:_isFree(x, y)
+    if not self.grid:isInBounds(x, y) or self.grid:getHole(x, y) then return false end
+    local drag = self.view.drag
+    return self.grid:get(x, y) == nil or (drag ~= nil and sameCell(drag.from, x, y))
+end
+
+-- Picks the free cell nearest to the drawn piece. The current one keeps a small
+-- advantage so the target doesn't flicker on a boundary.
+function CF:_aimDrag(silent)
+    local view, held, cam = self.view, self.held, self.cam
+    local drag, L = view.drag, view.layout
+    drag.x, drag.y = held.x + held.ox, held.y + held.oy
+
+    local overDock = drag.y >= L.dock.y
+    drag.overTrash = overDock and drag.from ~= nil
+
+    local bx, by, over = nil, nil, false
+    if not overDock and drag.y >= L.play.y - cam.cs / 2 then
+        local u, v = (drag.x - cam.x) / cam.cs + 0.5, (drag.y - cam.y) / cam.cs + 0.5
+        local gx, gy = math.floor(u + 0.5), math.floor(v + 0.5)
+        local best = math.huge
+        for cy = gy - 1, gy + 1 do
+            for cx = gx - 1, gx + 1 do
+                if self:_isFree(cx, cy) and self:_inView(cx, cy) then
+                    local d = math.sqrt((cx - u) ^ 2 + (cy - v) ^ 2)
+                    if d <= DROP_REACH + 1e-6 then
+                        if drag.valid and sameCell(drag.cell, cx, cy) then d = d - SNAP_STICKINESS end
+                        if d < best then best, bx, by = d, cx, cy end
+                    end
+                end
             end
         end
-    elseif self.selectedTrayType then
-        local curConfig = self.defaultConfigs[self.selectedTrayType] or {}
-        local newConfig = self:_cycleConfig(self.selectedTrayType, curConfig, dir)
-        self.defaultConfigs[self.selectedTrayType] = deepCopyConfig(newConfig)
-        self.solverDirty = true
-        if Foley and Foley.play then
-            Foley.play("click")
+        if not bx and self.grid:isInBounds(gx, gy) and self:_inView(gx, gy) then
+            bx, by, over = gx, gy, true
+        end
+    end
+
+    if not bx then
+        drag.cell, drag.valid = nil, false
+        return
+    end
+    local changed = not sameCell(drag.cell, bx, by)
+    drag.valid = not over
+    if changed then
+        drag.cell = { x = bx, y = by }
+        if drag.valid and not silent and view.time - self.lastSnapSound > 0.04 then
+            self.lastSnapSound = view.time
+            play("snap")
         end
     end
 end
 
-function CF:_placeObject(gx, gy, objType, config)
-    self.grid:place(gx, gy, { type = objType, config = config })
-    self.solverDirty = true
-    if Foley and Foley.play then
-        Foley.play("confirm")
+local function edgePush(pos, lo, hi)
+    if pos < lo + EDGE_ZONE then return math.min(1, (lo + EDGE_ZONE - pos) / EDGE_ZONE) end
+    if pos > hi - EDGE_ZONE then return -math.min(1, (pos - hi + EDGE_ZONE) / EDGE_ZONE) end
+    return 0
+end
+
+function CF:_updateDrag(dt)
+    local held, drag = self.held, self.view.drag
+    if not held then return end
+    held.age = held.age + dt
+    local k = 1 - math.exp(-LIFT_RATE * dt)
+    held.ox = held.ox - held.ox * k
+    held.oy = held.oy + (held.lift - held.oy) * k
+    drag.x, drag.y = held.x + held.ox, held.y + held.oy
+
+    local p = self.view.layout.play
+    local px, py = 0, 0
+    if drag.y < p.y + p.h then
+        px = edgePush(drag.x, p.x, p.x + p.w)
+        py = edgePush(drag.y, p.y, p.y + p.h)
+    end
+    if px == 0 and py == 0 then
+        held.edgeTime = 0
+    else
+        held.edgeTime = held.edgeTime + dt
+        local ramp = math.max(0, math.min(1, (held.edgeTime - EDGE_DELAY) / EDGE_RAMP))
+        if ramp > 0 then
+            local s = EDGE_SPEED * ramp * dt
+            self.cam:nudge(px * math.abs(px) * s, py * math.abs(py) * s)
+        end
+    end
+    self:_aimDrag()
+end
+
+function CF:_clearDrag()
+    self.view.drag, self.held = nil, nil
+end
+
+-- Anim from where the piece was drawn to the cell it now belongs to.
+function CF:_glideFrom(drag, x, y)
+    local cx, cy = self.cam:cellCentre(x, y)
+    self:_animate(x, y, {
+        dx = (drag.x - cx) / self.cam.cs, dy = (drag.y - cy) / self.cam.cs, scale = 1.12,
+    })
+end
+
+function CF:dragEnd()
+    self:_aimDrag(true)
+    local drag, held = self.view.drag, self.held
+    local from, cell = drag.from, drag.cell
+    local twitch = held.age < TWITCH_TIME
+        and (held.x - held.x0) ^ 2 + (held.y - held.y0) ^ 2 < TWITCH_DIST * TWITCH_DIST
+    self:_clearDrag()
+
+    if twitch then
+        -- The finger slipped during a tap, so do what the tap would have done.
+        if from then self:_glideFrom(drag, from.x, from.y) end
+        self:tap(held.kind, held.data, held.x0, held.y0)
+    elseif not from then
+        if drag.valid then
+            self:_place(cell.x, cell.y, drag.type, drag.config)
+            self:_select(cell.x, cell.y)
+            self:_glideFrom(drag, cell.x, cell.y)
+            play("drop")
+        end
+    elseif drag.overTrash then
+        self:_delete(from.x, from.y)
+    elseif not drag.valid or sameCell(from, cell.x, cell.y) then
+        self:_glideFrom(drag, from.x, from.y)
+        play(drag.valid and "drop" or "reject")
+    else
+        self:_move(from, cell)
+        self:_glideFrom(drag, cell.x, cell.y)
+        play("drop")
     end
 end
 
-function CF:_removeObject(gx, gy)
-    self.grid:remove(gx, gy)
+function CF:dragCancel()
+    local drag = self.view.drag
+    self:_clearDrag()
+    if drag and drag.from then self:_glideFrom(drag, drag.from.x, drag.from.y) end
+end
+
+-- Editing -------------------------------------------------------------------------
+
+function CF:_selectedPiece()
+    local s = self.view.selected
+    return s and self.grid:get(s.x, s.y) or nil
+end
+
+function CF:_select(x, y)
+    self.view.selected = { x = x, y = y }
+    self.view.armed = nil
+end
+
+local function snapshot(cell)
+    return cell and { type = cell.type, config = copyConfig(cell.config) } or nil
+end
+
+-- Records what the given cells hold now, as one undo step.
+function CF:_remember(a, b)
+    local step = { { x = a.x, y = a.y, was = snapshot(self.grid:get(a.x, a.y)) } }
+    if b then step[2] = { x = b.x, y = b.y, was = snapshot(self.grid:get(b.x, b.y)) } end
+    self.history[#self.history + 1] = step
+    if #self.history > UNDO_LIMIT then table.remove(self.history, 1) end
+    self.view.canUndo = true
     self.solverDirty = true
-    if Foley and Foley.play then
-        Foley.play("error")
+end
+
+function CF:_place(x, y, objType, config)
+    self:_remember({ x = x, y = y })
+    Session.restoreVertex(self.session, x, y)
+    self.grid:place(x, y, { type = objType, config = copyConfig(config) })
+end
+
+function CF:_move(from, to)
+    local cell = self.grid:get(from.x, from.y)
+    self:_remember(from, to)
+    Session.restoreVertex(self.session, from.x, from.y)
+    Session.restoreVertex(self.session, to.x, to.y)
+    self.grid:remove(from.x, from.y)
+    self.grid:place(to.x, to.y, cell)
+    if not self.view.armed then self:_select(to.x, to.y) end
+end
+
+function CF:_delete(x, y)
+    self:_remember({ x = x, y = y })
+    Session.restoreVertex(self.session, x, y)
+    self.grid:remove(x, y)
+    self.view.anims[x .. "," .. y] = nil
+    if sameCell(self.view.selected, x, y) then self.view.selected = nil end
+    play("delete")
+end
+
+function CF:_configure(x, y, config)
+    local cell = self.grid:get(x, y)
+    self:_remember({ x = x, y = y })
+    cell.config = config
+    self.view.configs[cell.type] = copyConfig(config)
+end
+
+function CF:_undo()
+    local step = table.remove(self.history)
+    if not step then return end
+    local view = self.view
+    for _, c in ipairs(step) do
+        local now = self.grid:get(c.x, c.y)
+        self.grid:remove(c.x, c.y)
+        if c.was then self.grid:place(c.x, c.y, c.was) end
+        if not (now and c.was) then Session.restoreVertex(self.session, c.x, c.y) end
+        view.anims[c.x .. "," .. c.y] = nil
+        if c.was then self:_animate(c.x, c.y, { scale = 0.75 }) end
+    end
+    local s = view.selected
+    if s and not self.grid:get(s.x, s.y) then
+        local origin = step[2] and step[1]
+        view.selected = origin and { x = origin.x, y = origin.y } or nil
+    end
+    view.canUndo = #self.history > 0
+    self.solverDirty = true
+    play("undo")
+end
+
+local ORIENT_CW = { NW = "NE", NE = "SE", SE = "SW", SW = "NW" }
+
+-- The same piece turned a quarter clockwise.
+function CF._rotated(objType, config)
+    local turn = Objects.Dir.rotateRight
+    local out = copyConfig(config)
+    if objType == "SPLITTER" and #(out.outputs or {}) ~= 2 and #(out.outputs or {}) ~= 3 then
+        out.outputs = { "N", "E" }
+        return out
+    end
+    for k, v in pairs(out) do
+        if type(v) == "table" then
+            for i, d in ipairs(v) do v[i] = turn(d) end
+        elseif k == "orient" then
+            out[k] = ORIENT_CW[v]
+        elseif k ~= "color" and type(v) == "string" then
+            out[k] = turn(v)
+        end
+    end
+    return out
+end
+
+function CF:_rotate(x, y)
+    local cell = self.grid:get(x, y)
+    if not cell then return end
+    if cell.type == "WALL" then
+        self:_animate(x, y, { shake = 0.12 })
+        play("reject")
+        return
+    end
+    self:_configure(x, y, CF._rotated(cell.type, cell.config))
+    local a = self.view.anims[x .. "," .. y]
+    self:_animate(x, y, { angle = -math.pi / 2 + (a and a.angle or 0) })
+    play("rotate")
+end
+
+function CF:_button(id)
+    local view = self.view
+    local pref = id:match("^toggle_(%a+)$")
+    if pref then
+        self:_togglePref(pref)
+        play("button")
+        return
+    elseif id == "pause" then
+        play("button")
+        self:_pause()
+        return
+    elseif id == "resume" then
+        play("button")
+        view.paused = nil
+        return
+    elseif id == "help" or id == "help_close" then
+        play("button")
+        view.paused = id == "help" and "help" or "menu"
+        return
+    elseif id == "exit" then
+        play("button")
+        self:_leave()
+        return
+    elseif id == "again" or id == "restart" then
+        play("button")
+        self:_saveBest()
+        self:load()
+        return
+    elseif id == "undo" then
+        self:_undo()
+        return
+    end
+
+    local cell = self:_selectedPiece()
+    if not cell then return end
+    local x, y = self.view.selected.x, self.view.selected.y
+    if id == "rotate" then
+        self:_rotate(x, y)
+    elseif id == "delete" then
+        self:_delete(x, y)
+    elseif id == "ways" and cell.type == "SPLITTER" then
+        local config = copyConfig(cell.config)
+        local outs = config.outputs
+        if #outs == 2 then
+            outs[3] = Objects.Dir.rotateRight(outs[2])
+        else
+            config.outputs = { outs[1] or "N", outs[2] or "E" }
+        end
+        self:_configure(x, y, config)
+        self:_animate(x, y, { scale = 0.85 })
+        play("button")
+    elseif cell.type == "SOURCE" then
+        local colour = id:match("^color_([RGB])$")
+        if colour and colour ~= cell.config.color then
+            local config = copyConfig(cell.config)
+            config.color = colour
+            self:_configure(x, y, config)
+            self:_animate(x, y, { scale = 0.85 })
+            play("button")
+        end
+    end
+end
+
+-- Piece animations ------------------------------------------------------------------
+
+-- Fields that aren't given carry on from their current value.
+function CF:_animate(x, y, from)
+    local key = x .. "," .. y
+    local a = self.view.anims[key]
+    if not a then
+        a = { dx = 0, dy = 0, scale = 1, angle = 0 }
+        self.view.anims[key] = a
+    end
+    a.dx, a.dy = from.dx or a.dx, from.dy or a.dy
+    a.scale, a.angle = from.scale or a.scale, from.angle or a.angle
+    a.dx0, a.dy0, a.scale0, a.angle0, a.t = a.dx, a.dy, a.scale, a.angle, 0
+    a.shake = from.shake or 0
+end
+
+function CF:_updateAnims(dt)
+    local anims = self.view.anims
+    for key, a in pairs(anims) do
+        a.t = a.t + dt
+        if a.t >= ANIM_TIME then
+            anims[key] = nil
+        else
+            local settle = math.exp(-20 * a.t) * (1 + 20 * a.t)
+            a.dx, a.dy, a.angle = a.dx0 * settle, a.dy0 * settle, a.angle0 * settle
+            a.dx = a.dx + a.shake * math.exp(-9 * a.t) * math.sin(45 * a.t)
+            a.scale = 1 + (a.scale0 - 1) * math.exp(-13 * a.t) * math.cos(20 * a.t)
+        end
+    end
+end
+
+-- Simulation --------------------------------------------------------------------------
+
+function CF:_countCollapsed()
+    local n = 0
+    for _, vs in pairs(self.session.vertexStates) do
+        if vs.collapsed then n = n + 1 end
+    end
+    return n
+end
+
+function CF:_solve()
+    local view = self.view
+    local layout = self.grid:toLayout()
+    self.collapsedCount = self:_countCollapsed()
+    if self.collapsedCount > 0 then
+        -- The solver sees collapsed pieces as walls; the grid keeps the real ones.
+        local cells = {}
+        for key, cell in pairs(layout.cells) do
+            local vs = self.session.vertexStates[key]
+            cells[key] = vs and vs.collapsed and { type = "WALL", config = {} } or cell
+        end
+        layout.cells = cells
+    end
+    view.beams, view.rhoMap, view.delivered = Solver.solve(layout, Session.getGamma(self.session))
+    view.rate = Scoring.totalScoreRate(view.delivered, self.grid:getHoles())
+    self.solverDirty = false
+    self.sinceSolve = 0
+end
+
+-- Sounds for things that happen on their own, away from the player's finger.
+function CF:_announce()
+    local view, states = self.view, self.session.vertexStates
+    local newlyLit, lit, holes = false, 0, self.grid:getHoles()
+    for _, hole in ipairs(holes) do
+        local on = Scoring.scoreRate(view.delivered[hole], hole) > 0
+        if on then lit = lit + 1 end
+        if on and not self.litHoles[hole] then newlyLit = true end
+        self.litHoles[hole] = on
+    end
+    if newlyLit then play(lit == #holes and #holes > 1 and "allLit" or "lit") end
+
+    local over = 0
+    for _, vs in pairs(states) do
+        if not vs.collapsed and vs.overloadTime > 0 then over = over + 1 end
+    end
+    if self:_countCollapsed() > self.collapsedCount then play("broken")
+    elseif over > self.overloaded then play("overload") end
+    self.overloaded = over
+end
+
+function CF:_simulate(dt)
+    local view = self.view
+    if not self.started then
+        self.started = next(self.grid.cells) ~= nil
+        if not self.started then return end
+    end
+    self.sinceSolve = self.sinceSolve + dt
+    if self.solverDirty or self.sinceSolve >= SOLVE_INTERVAL - 1e-9 then self:_solve() end
+    Session.update(self.session, dt, view.rate, view.rhoMap)
+    self:_announce()
+    if self:_countCollapsed() ~= self.collapsedCount then self.solverDirty = true end
+
+    if self.session.isOver then
+        self.gestures:cancel()
+        view.gameOver, view.gameOverTime = true, 0
+        view.selected, view.armed = nil, nil
+        self:_saveBest()
     end
 end
 
 function CF:update(dt)
-    self.time = self.time + dt
-
-    if not self.gameOver then
-        -- Apply collapsed vertex wall overrides so solver treats them as walls
-        local layout = self.grid:toLayout()
-        local overrideCells = {}
-        for k, v in pairs(layout.cells) do overrideCells[k] = v end
-        layout = {
-            cells = overrideCells,
-            holes = layout.holes,
-            gridW = layout.gridW,
-            gridH = layout.gridH,
-            minX  = layout.minX,
-            minY  = layout.minY
-        }
-        if self.session and self.session.vertexStates then
-            for cellKey, vs in pairs(self.session.vertexStates) do
-                if vs.collapsed and layout.cells[cellKey] then
-                    local c = layout.cells[cellKey]
-                    layout.cells[cellKey] = { type = "WALL", config = {}, x = c.x, y = c.y }
-                end
-            end
+    local view = self.view
+    local step = math.min(dt, MAX_STEP)
+    if self.leaving then
+        local due = self.leaving < LEAVE_DELAY
+        self.leaving = self.leaving + step
+        if due and self.leaving >= LEAVE_DELAY and _G.SceneManager and _G.SceneManager.pop then
+            _G.SceneManager.pop()
         end
-
-        local gamma = Session.getGamma(self.session)
-        self.beams, self.rhoMap, self.deliveredBeams = Solver.solve(layout, gamma)
-        local totalRate = Scoring.totalScoreRate(self.deliveredBeams, self.grid:getHoles())
-        Session.update(self.session, dt, totalRate, self.rhoMap)
-
-        -- Spawn particles for visual feedback
-        Particles.update(dt)
-        local ox, oy, cs = -self.camX, -self.camY, self.cellSize
-
-        -- Overload and starvation particles
-        for key, data in pairs(self.rhoMap) do
-            local gxs, gys = key:match("^(-?%d+),(-?%d+)$")
-            if gxs and gys then
-                local gx, gy = tonumber(gxs), tonumber(gys)
-                local cx = ox + (gx - 0.5) * cs
-                local cy = oy + (gy - 0.5) * cs
-                local rho = data.rho or 0
-                local S_i = data.S or 0
-                if rho >= 0.6 then
-                    Particles.addOverloadBurst(cx, cy, S_i, dt)
-                end
-                -- Starvation: combiner (balance field) or booster (rho_feed field)
-                if data.balance ~= nil then
-                    local starve = 1 - math.max(0, math.min(data.balance, 1))
-                    if starve > 0.15 then
-                        Particles.addStarvationRing(cx, cy, starve, dt)
-                    end
-                elseif data.rho_feed ~= nil then
-                    local starve = 1 - math.min(data.rho_feed, 1)
-                    if starve > 0.15 then
-                        Particles.addStarvationRing(cx, cy, starve, dt)
-                    end
-                end
-            end
-        end
-
-        -- Beam trail particles
-        for key, beam in pairs(self.beams) do
-            local gxs, gys, dir = key:match("^(-?%d+),(-?%d+),([NESW])$")
-            if gxs and gys and dir then
-                local gx, gy = tonumber(gxs), tonumber(gys)
-                local I = (beam.r or 0) + (beam.g or 0) + (beam.b or 0)
-                if I > 0.05 then
-                    local half = cs * 0.5
-                    local cx = ox + (gx - 0.5) * cs
-                    local cy = oy + (gy - 0.5) * cs
-                    local x1, y1, x2, y2
-                    if dir == "E" or dir == "W" then
-                        x1, y1 = cx - half, cy
-                        x2, y2 = cx + half, cy
-                    else
-                        x1, y1 = cx, cy - half
-                        x2, y2 = cx, cy + half
-                    end
-                    local scale = math.min(1, 1 / math.max(I, 0.001))
-                    Particles.addBeamTrail(x1, y1, x2, y2,
-                        math.min(beam.r * scale, 1),
-                        math.min(beam.g * scale, 1),
-                        math.min(beam.b * scale, 1),
-                        I, dt)
-                end
-            end
-        end
-
-        if not self.gameOver and self.session.isOver then
-            self.gameOver = true
-            self.gameOverTime = 0
-            -- Save best score
-            local score = math.floor(self.session.totalScore)
-            if score > self.bestScore then
-                self.bestScore = score
-                if _G.Settings and _G.Settings.set then
-                    _G.Settings.set("cf_best_score", score)
-                end
-            end
-        end
+        return
     end
+    if not view.gameOver then self:_watchGap(dt) end
+    local frozen = view.paused or view.layout.turned
+    if not frozen then view.time = view.time + dt end
 
-    if self.gameOver then
-        self.gameOverTime = self.gameOverTime + dt
-    end
+    self.gestures:update(dt)
+    self.cam:update(step)
+    self:_updateDrag(step)
+    self:_updateAnims(step)
+
+    if not view.gameOver and not frozen then self:_simulate(math.min(dt, MAX_SIM_STEP)) end
+    if view.gameOver then view.gameOverTime = view.gameOverTime + step end
+
+    if Renderer.update then Renderer.update(view, step) end
 end
 
 function CF:draw()
-    local sw, sh = self.sw, self.sh
-    local cs = self.cellSize
-    local playH = sh - self.trayH
-    local ox = -self.camX
-    local oy = -self.camY
-
-    -- Store gamma in a global accessible to renderer for source pulse
-    _G._cf_gamma = self.session and self.session.gamma or 0.5
-
-    love.graphics.push("all")
-    love.graphics.setColor(0, 0, 0, 1)
-    love.graphics.rectangle("fill", 0, 0, sw, sh)
-    love.graphics.pop()
-
-    -- Scissor so world drawing doesn't bleed over the tray
-    love.graphics.setScissor(0, 0, sw, playH)
-
-    Renderer.drawGrid(ox, oy, cs, self.gridW, self.gridH)
-    Renderer.drawBeams(self.beams, ox, oy, cs)
-    Renderer.drawHoles(self.grid:getHoles(), ox, oy, cs, self.deliveredBeams)
-    Renderer.drawObjects(self.grid, self.rhoMap, ox, oy, cs, self.session)
-    Particles.draw()
-
-    if self.selectedCell and self.grid:get(self.selectedCell.x, self.selectedCell.y) then
-        Renderer.drawSelectionRing(self.selectedCell, ox, oy, cs)
-        self:_drawRotateButtons()
-    end
-
-    -- Ghost preview during tray drag
-    if self.trayDragId and self.trayDragType and self.trayDragType ~= "ERASER" and self.trayDragCurX and self.trayDragCurY then
-        local gx, gy = self:_screenToGrid(self.trayDragCurX, self.trayDragCurY)
-        local validDrop = self:_isValidCell(gx, gy) and not self.grid:getHole(gx, gy) and not self.grid:get(gx, gy)
-        local ghostR = cs * 0.38
-        if validDrop then
-            love.graphics.push("all")
-            love.graphics.setColor(0.4, 0.8, 0.4, 0.25)
-            love.graphics.rectangle("fill", ox + (gx - 1) * cs, oy + (gy - 1) * cs, cs, cs)
-            love.graphics.pop()
-            love.graphics.push("all")
-            local snapCx = ox + (gx - 0.5) * cs
-            local snapCy = oy + (gy - 0.5) * cs
-            Renderer._drawTrayIcon(self.trayDragType, snapCx, snapCy, ghostR, false, self.defaultConfigs[self.trayDragType] or {})
-            love.graphics.pop()
-        else
-            love.graphics.push("all")
-            love.graphics.setColor(1, 1, 1, 0.22)
-            Renderer._drawTrayIcon(self.trayDragType, self.trayDragCurX, self.trayDragCurY, ghostR, false, self.defaultConfigs[self.trayDragType] or {})
-            love.graphics.pop()
-        end
-    end
-
-    -- Scroll edge indicators
-    self:_drawScrollIndicators(playH)
-
-    love.graphics.setScissor()  -- reset before drawing HUD/tray
-
-    if self.gameOver then
-        self:_drawGameOver()
-    end
-
-    Renderer.drawTray(sw, sh, self.trayH, cs, self.selectedTrayType, self.defaultConfigs)
-
-    if self.moveDragId then
-        self:_drawTrashZone()
-    end
-
-    if self.pickerCell then
-        self:_drawColorPicker()
-    end
-end
-
-function CF:_drawRotateButtons()
-    if not self.selectedCell then return end
-
-    local gx0, gy0 = self.selectedCell.x, self.selectedCell.y
-    local scx = -self.camX + (gx0 - 0.5) * self.cellSize
-    local scy = -self.camY + (gy0 - 0.5) * self.cellSize
-    local btnR = self.cellSize * 0.40
-
-    local leftX  = math.max(btnR + 4, scx - self.cellSize * 0.9)
-    local rightX = math.min(self.sw - btnR - 4, scx + self.cellSize * 0.9)
-
-    love.graphics.push("all")
-
-    local chev = btnR * 0.35
-
-    -- Left button (CCW — < chevron)
-    love.graphics.setColor(0.12, 0.15, 0.22, 0.90)
-    love.graphics.circle("fill", leftX, scy, btnR)
-    love.graphics.setColor(0.70, 0.80, 1.00, 0.85)
-    love.graphics.setLineWidth(2)
-    love.graphics.circle("line", leftX, scy, btnR)
-
-    love.graphics.setColor(1, 1, 1, 0.95)
-    love.graphics.setLineWidth(3.5)
-    love.graphics.setLineJoin("miter")
-    love.graphics.line(
-        leftX + chev * 0.5, scy - chev,
-        leftX - chev * 0.5, scy,
-        leftX + chev * 0.5, scy + chev
-    )
-
-    -- Right button (CW — > chevron)
-    love.graphics.setColor(0.12, 0.15, 0.22, 0.90)
-    love.graphics.circle("fill", rightX, scy, btnR)
-    love.graphics.setColor(0.70, 0.80, 1.00, 0.85)
-    love.graphics.setLineWidth(2)
-    love.graphics.circle("line", rightX, scy, btnR)
-
-    love.graphics.setColor(1, 1, 1, 0.95)
-    love.graphics.setLineWidth(3.5)
-    love.graphics.setLineJoin("miter")
-    love.graphics.line(
-        rightX - chev * 0.5, scy - chev,
-        rightX + chev * 0.5, scy,
-        rightX - chev * 0.5, scy + chev
-    )
-
-    love.graphics.pop()
-end
-
-function CF:_drawScrollIndicators(playH)
-    local maxCamX = math.max(0, self.gridW * self.cellSize - self.sw)
-    local maxCamY = math.max(0, self.gridH * self.cellSize - playH)
-    local barW, barH = 36, 4
-
-    love.graphics.push("all")
-    love.graphics.setColor(1, 1, 1, 0.18)
-    if self.camY > 0 then
-        love.graphics.rectangle("fill", (self.sw - barW) / 2, 6, barW, barH, 2, 2)
-    end
-    if self.camY < maxCamY then
-        love.graphics.rectangle("fill", (self.sw - barW) / 2, playH - 10, barW, barH, 2, 2)
-    end
-    if self.camX > 0 then
-        love.graphics.rectangle("fill", 6, (playH - barW) / 2, barH, barW, 2, 2)
-    end
-    if self.camX < maxCamX then
-        love.graphics.rectangle("fill", self.sw - 10, (playH - barW) / 2, barH, barW, 2, 2)
-    end
-    love.graphics.pop()
-end
-
-function CF:_drawTrashZone()
-    local highlighted = self.moveDragCurSY ~= nil and self.moveDragCurSY >= (self.sh - self.trayH)
-    Renderer.drawTrashZone(self.sw, self.sh, self.trayH, highlighted, self.time)
-end
-
-function CF:_drawGameOver()
-    local sw, sh = self.sw, self.sh
-    -- Fade-in dim overlay (alpha increases from 0 to 0.7 over 1 second)
-    local fadeAlpha = math.min(self.gameOverTime, 1.0) * 0.7
-    love.graphics.push("all")
-    love.graphics.setColor(0.04, 0.04, 0.08, fadeAlpha)
-    love.graphics.rectangle("fill", 0, 0, sw, sh - self.trayH)
-    love.graphics.pop()
-
-    -- Only show panel after 0.5 seconds (after fade settles)
-    if self.gameOverTime < 0.5 then return end
-    local panelAlpha = math.min((self.gameOverTime - 0.5) * 2, 1.0)
-
-    local panelW = math.min(sw * 0.82, 340)
-    local panelH = 260
-    local px = (sw - panelW) / 2
-    local py = (sh - self.trayH - panelH) / 2
-
-    love.graphics.push("all")
-    -- Panel bg
-    love.graphics.setColor(0.10, 0.10, 0.16, panelAlpha * 0.97)
-    love.graphics.rectangle("fill", px, py, panelW, panelH, 16, 16)
-    love.graphics.setColor(0.45, 0.30, 0.65, panelAlpha)
-    love.graphics.setLineWidth(2)
-    love.graphics.rectangle("line", px, py, panelW, panelH, 16, 16)
-
-    local score = math.floor(self.session.totalScore)
-    local isNewBest = (score >= self.bestScore and score > 0)
-
-    -- Title
-    love.graphics.setColor(0.85, 0.65, 1.0, panelAlpha)
-    if FontManager and FontManager.get then
-        love.graphics.setFont(FontManager.get("title") or love.graphics.getFont())
-    end
-    love.graphics.printf("NETWORK COLLAPSED", px, py + 24, panelW, "center")
-
-    -- Score
-    love.graphics.setColor(1.0, 1.0, 1.0, panelAlpha)
-    if FontManager and FontManager.get then
-        love.graphics.setFont(FontManager.get("body") or love.graphics.getFont())
-    end
-    love.graphics.printf("Score: " .. score, px, py + 72, panelW, "center")
-
-    -- Best score
-    if isNewBest then
-        love.graphics.setColor(1.0, 0.85, 0.2, panelAlpha)
-        love.graphics.printf("NEW BEST!", px, py + 100, panelW, "center")
-    else
-        love.graphics.setColor(0.6, 0.6, 0.7, panelAlpha)
-        love.graphics.printf("Best: " .. self.bestScore, px, py + 100, panelW, "center")
-    end
-
-    -- Buttons: "Play Again" and "Exit"
-    local btnW = (panelW - 48) / 2
-    local btnH = 52
-    local btnY = py + panelH - btnH - 20
-
-    -- Play Again button
-    local playX = px + 16
-    love.graphics.setColor(0.22, 0.65, 0.35, panelAlpha)
-    love.graphics.rectangle("fill", playX, btnY, btnW, btnH, 10, 10)
-    love.graphics.setColor(1, 1, 1, panelAlpha)
-    if FontManager and FontManager.get then
-        love.graphics.setFont(FontManager.get("body") or love.graphics.getFont())
-    end
-    love.graphics.printf("Play Again", playX, btnY + (btnH - 18) / 2, btnW, "center")
-
-    -- Exit button
-    local exitX = px + panelW / 2 + 8
-    love.graphics.setColor(0.55, 0.18, 0.22, panelAlpha)
-    love.graphics.rectangle("fill", exitX, btnY, btnW, btnH, 10, 10)
-    love.graphics.setColor(1, 1, 1, panelAlpha)
-    love.graphics.printf("Exit", exitX, btnY + (btnH - 18) / 2, btnW, "center")
-
-    love.graphics.pop()
-end
-
-function CF:_drawColorPicker()
-    local sw, sh = self.sw, self.sh
-    local panelW, panelH = 200, 80
-    local px = (sw - panelW) / 2
-    local py = ((sh - self.trayH) - panelH) / 2
-
-    love.graphics.push("all")
-    -- Background panel
-    love.graphics.setColor(0.12, 0.12, 0.18, 0.95)
-    love.graphics.rectangle("fill", px, py, panelW, panelH, 8, 8)
-    love.graphics.setColor(0.4, 0.4, 0.55, 1)
-    love.graphics.setLineWidth(2)
-    love.graphics.rectangle("line", px, py, panelW, panelH, 8, 8)
-
-    local btnW, btnH = 54, 54
-    local btnY = py + (panelH - btnH) / 2
-    local buttons = {
-        { label = "R", color = { 1.0, 0.2, 0.2, 0.9 }, x = px + 10 },
-        { label = "G", color = { 0.2, 1.0, 0.2, 0.9 }, x = px + 73 },
-        { label = "B", color = { 0.3, 0.5, 1.0, 0.9 }, x = px + 136 },
-    }
-
-    if FontManager and FontManager.get then
-        love.graphics.setFont(FontManager.get("caption") or love.graphics.getFont())
-    end
-
-    for _, btn in ipairs(buttons) do
-        love.graphics.setColor(btn.color[1], btn.color[2], btn.color[3], btn.color[4])
-        love.graphics.rectangle("fill", btn.x, btnY, btnW, btnH, 6, 6)
-        love.graphics.setColor(1, 1, 1, 0.8)
-        love.graphics.setLineWidth(1.5)
-        love.graphics.rectangle("line", btn.x, btnY, btnW, btnH, 6, 6)
-
-        love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.printf(btn.label, btn.x, btnY + (btnH / 2) - 8, btnW, "center")
-    end
-    love.graphics.pop()
-end
-
-function CF:onInput(action, pressed, meta)
-    meta = meta or {}
-
-    if action == "UI_BACK" then
-        if pressed then
-            if SceneManager and SceneManager.pop then
-                SceneManager.pop()
-            end
-        end
-        return
-    end
-
-    if action == "TAP" then
-        if not pressed then return end
-
-        -- Refresh collapsed object on tap
-        if meta.x and meta.y then
-            local gx, gy = self:_screenToGrid(meta.x, meta.y)
-            if self:_isValidCell(gx, gy) then
-                local cell = self.grid:get(gx, gy)
-                if cell and Session.isCollapsed(self.session, gx, gy) then
-                    Session.restoreVertex(self.session, gx, gy)
-                    self.solverDirty = true
-                    if Foley and Foley.play then Foley.play("confirm") end
-                    return
-                end
-            end
-        end
-
-        -- Arc rotation button tap check (only when object is selected)
-        if self.selectedCell and meta.x and meta.y then
-            local gx0, gy0 = self.selectedCell.x, self.selectedCell.y
-            local scx = -self.camX + (gx0 - 0.5) * self.cellSize
-            local scy = -self.camY + (gy0 - 0.5) * self.cellSize
-            local btnR = self.cellSize * 0.40
-            local leftX  = math.max(btnR + 4, scx - self.cellSize * 0.9)
-            local rightX = math.min(self.sw - btnR - 4, scx + self.cellSize * 0.9)
-            local function dsq(ax,ay,bx,by) return (ax-bx)^2+(ay-by)^2 end
-            local hitR = btnR * 1.4   -- generous hit target
-            if dsq(meta.x, meta.y, leftX, scy) <= hitR*hitR then
-                self:_rotateCurrent(-1)
-                return
-            end
-            if dsq(meta.x, meta.y, rightX, scy) <= hitR*hitR then
-                self:_rotateCurrent(1)
-                return
-            end
-        end
-
-        -- Game-over panel button taps
-        if self.gameOver and self.gameOverTime >= 0.5 then
-            local panelW = math.min(self.sw * 0.82, 340)
-            local panelH = 260
-            local px = (self.sw - panelW) / 2
-            local py = (self.sh - self.trayH - panelH) / 2
-            local btnW = (panelW - 48) / 2
-            local btnH = 52
-            local btnY = py + panelH - btnH - 20
-            local playX = px + 16
-            local exitX = px + panelW / 2 + 8
-            local mx, my = meta.x or 0, meta.y or 0
-
-            if my >= btnY and my <= btnY + btnH then
-                if mx >= playX and mx <= playX + btnW then
-                    -- Play Again: restart session
-                    if Foley and Foley.play then Foley.play("confirm") end
-                    self:load(nil)
-                    return
-                elseif mx >= exitX and mx <= exitX + btnW then
-                    -- Exit
-                    if Foley and Foley.play then Foley.play("tap") end
-                    if SceneManager and SceneManager.pop then SceneManager.pop() end
-                    return
-                end
-            end
-            return  -- consume all taps while game over panel is showing
-        end
-
-        -- Source color picker tap check
-        if self.pickerCell then
-            local panelW, panelH = 200, 80
-            local px = (self.sw - panelW) / 2
-            local py = ((self.sh - self.trayH) - panelH) / 2
-            local btnW, btnH = 54, 54
-            local btnY = py + (panelH - btnH) / 2
-            local buttons = {
-                { label = "R", x = px + 10 },
-                { label = "G", x = px + 73 },
-                { label = "B", x = px + 136 },
-            }
-
-            local chosenColor = nil
-            for _, btn in ipairs(buttons) do
-                if meta.x and meta.y and meta.x >= btn.x and meta.x <= btn.x + btnW and meta.y >= btnY and meta.y <= btnY + btnH then
-                    chosenColor = btn.label
-                    break
-                end
-            end
-
-            if chosenColor then
-                local cellObj = self.grid:get(self.pickerCell.x, self.pickerCell.y)
-                if cellObj and cellObj.config then
-                    cellObj.config.color = chosenColor
-                    if self.defaultConfigs and self.defaultConfigs.SOURCE then
-                        self.defaultConfigs.SOURCE.color = chosenColor
-                    end
-                end
-                self.solverDirty = true
-                if Foley and Foley.play then
-                    Foley.play("click")
-                end
-            end
-            self.pickerCell = nil
-            return
-        end
-
-        -- Tray tap: only handle ERASER selection; all other types use drag-to-place
-        if meta.x and meta.y and self:_isTrayCoord(meta.x, meta.y) then
-            local tappedType = self:_traySlotAt(meta.x, meta.y)
-            if tappedType == "ERASER" then
-                self.selectedTrayType = "ERASER"
-                self.selectedCell = nil
-            end
-            return
-        end
-
-        -- Grid cell tap check
-        if not (meta.x and meta.y) then
-            self.selectedCell = nil
-            return
-        end
-
-        local gx, gy = self:_screenToGrid(meta.x, meta.y)
-        if not self:_isValidCell(gx, gy) then
-            self.selectedCell = nil
-            return
-        end
-
-        local cell = self.grid:get(gx, gy)
-        local isHole = self.grid:getHole(gx, gy)
-
-        -- If eraser selected, delete object at tap
-        if self.selectedTrayType == "ERASER" then
-            if cell and not isHole then
-                if Session.isCollapsed(self.session, gx, gy) then
-                    Session.restoreVertex(self.session, gx, gy)
-                end
-                self:_removeObject(gx, gy)
-                self.selectedCell = nil
-            end
-            return
-        end
-
-        -- Tap on occupied cell: move or select
-        if cell and not isHole then
-            if self.selectedCell and (self.selectedCell.x ~= gx or self.selectedCell.y ~= gy) then
-                -- Different selected object already → just select this one
-                self.selectedCell = { x = gx, y = gy }
-                self.selectedTrayType = nil
-                return
-            end
-            if self.selectedCell and self.selectedCell.x == gx and self.selectedCell.y == gy then
-                -- Tap same selected cell → open color picker if SOURCE, else deselect
-                if cell.type == "SOURCE" then
-                    self.pickerCell = { x = gx, y = gy }
-                else
-                    self.selectedCell = nil
-                end
-                return
-            end
-            -- Not selected yet → select it
-            self.selectedCell = { x = gx, y = gy }
-            self.selectedTrayType = nil
-            return
-        end
-
-        -- Tap on empty cell
-        if not isHole then
-            if self.selectedCell then
-                -- Move selected object here
-                local selCell = self.grid:get(self.selectedCell.x, self.selectedCell.y)
-                if selCell then
-                    local prevType = selCell.type
-                    local prevConfig = selCell.config
-                    self.grid:remove(self.selectedCell.x, self.selectedCell.y)
-                    self:_placeObject(gx, gy, prevType, prevConfig)
-                    -- Restore vertex state if collapsed
-                    if Session.isCollapsed(self.session, self.selectedCell.x, self.selectedCell.y) then
-                        Session.restoreVertex(self.session, self.selectedCell.x, self.selectedCell.y)
-                    end
-                    self.selectedCell = { x = gx, y = gy }
-                    return
-                end
-            end
-            -- Tap empty with nothing selected → deselect
-            self.selectedCell = nil
-            return
-        end
-
-        -- Tap on hole → deselect
-        self.selectedCell = nil
-        return
-    end
-
-    if action == "LONG_PRESS" then
-        if not pressed then return end
-        if not (meta.x and meta.y) then return end
-        local gx, gy = self:_screenToGrid(meta.x, meta.y)
-        if self:_isValidCell(gx, gy) and not self.grid:getHole(gx, gy) and self.grid:get(gx, gy) then
-            self:_removeObject(gx, gy)
-            self.selectedCell = nil
-        end
-        return
-    end
-
-    if action == "DRAG" then
-        local dragId = meta.id or 1
-
-        if pressed then
-            -- 1. Disambiguation: initiate drag mode when no drag is currently active
-            if self.trayDragId == nil and self.moveDragId == nil and not self.panDragActive then
-                if self:_isTrayCoord(meta.x or 0, meta.y or 0) then
-                    local objType = self:_traySlotAt(meta.x or 0, meta.y or 0)
-                    if objType and objType ~= "ERASER" then
-                        self.trayDragId   = dragId
-                        self.trayDragType = objType
-                        self.trayDragCurX = meta.x
-                        self.trayDragCurY = meta.y
-                        self.selectedTrayType = nil
-                        self.selectedCell = nil
-                        return
-                    end
-                else
-                    local gx, gy = self:_screenToGrid(meta.x or 0, meta.y or 0)
-                    if self:_isValidCell(gx, gy) and not self.grid:getHole(gx, gy) and self.grid:get(gx, gy) then
-                        -- MOVE MODE
-                        self.moveDragId   = dragId
-                        self.moveDragSrc  = { x = gx, y = gy }
-                        self.moveDragCur  = { x = gx, y = gy }
-                        self.moveDragCurSY = meta.y
-                        self.selectedCell = { x = gx, y = gy }
-                        return
-                    else
-                        -- PAN MODE — empty cell, hole, or off-grid
-                        self.panDragActive  = true
-                        self.panStartX      = meta.x or 0
-                        self.panStartY      = meta.y or 0
-                        self.panCamStartX   = self.camX
-                        self.panCamStartY   = self.camY
-                        return
-                    end
-                end
-            end
-
-            -- 2. Update active drag mode
-            if self.trayDragId then
-                if meta.x and meta.y then
-                    self.trayDragCurX = meta.x
-                    self.trayDragCurY = meta.y
-                end
-                return
-            elseif self.moveDragId then
-                local gx, gy = self:_screenToGrid(meta.x or 0, meta.y or 0)
-                self.moveDragCur = { x = gx, y = gy }
-                self.moveDragCurSY = meta.y
-                if self.moveDragCurSY and self.moveDragCurSY >= (self.sh - self.trayH) then
-                    self.selectedCell = nil
-                elseif self:_isValidCell(gx, gy) then
-                    self.selectedCell = { x = gx, y = gy }
-                end
-                return
-            elseif self.panDragActive then
-                self.camX = self.panCamStartX - ((meta.x or 0) - self.panStartX)
-                self.camY = self.panCamStartY - ((meta.y or 0) - self.panStartY)
-                self:_clampCamera()
-                return
-            end
-        else
-            -- DRAG RELEASE — clear selection unconditionally on any finger lift
-            self.selectedCell = nil
-            if self.trayDragId then
-                if self.trayDragCurX and self.trayDragCurY and self.trayDragType then
-                    local gx, gy = self:_screenToGrid(self.trayDragCurX, self.trayDragCurY)
-                    if self:_isValidCell(gx, gy) and not self.grid:getHole(gx, gy) and not self.grid:get(gx, gy) then
-                        local cfg = self:_defaultConfig(self.trayDragType)
-                        self:_placeObject(gx, gy, self.trayDragType, cfg)
-                        if self.trayDragType == "SOURCE" then
-                            self.pickerCell = { x = gx, y = gy }
-                        end
-                    end
-                end
-                self.selectedCell = nil
-                self.trayDragId   = nil
-                self.trayDragType = nil
-                self.trayDragCurX = nil
-                self.trayDragCurY = nil
-                return
-            elseif self.moveDragId then
-                if meta.y then
-                    self.moveDragCurSY = meta.y
-                end
-                -- Check if released onto tray (delete)
-                local releaseInTray = self.moveDragCurSY ~= nil 
-                    and self.moveDragCurSY >= (self.sh - self.trayH)
-
-                if releaseInTray then
-                    -- Delete the source object
-                    local srcCell = self.moveDragSrc and self.grid:get(self.moveDragSrc.x, self.moveDragSrc.y)
-                    if srcCell then
-                        if Session.isCollapsed(self.session, self.moveDragSrc.x, self.moveDragSrc.y) then
-                            Session.restoreVertex(self.session, self.moveDragSrc.x, self.moveDragSrc.y)
-                        end
-                        self:_removeObject(self.moveDragSrc.x, self.moveDragSrc.y)
-                    end
-                    self.selectedCell = nil
-                    self.moveDragId   = nil
-                    self.moveDragSrc  = nil
-                    self.moveDragCur  = nil
-                    self.moveDragCurSY = nil
-                    return
-                end
-
-                local final_x, final_y
-                if self.moveDragCur then
-                    final_x = self.moveDragCur.x
-                    final_y = self.moveDragCur.y
-                end
-
-                local valid_drop = final_x ~= nil
-                    and self.moveDragSrc ~= nil
-                    and self:_isValidCell(final_x, final_y)
-                    and not self.grid:getHole(final_x, final_y)
-                    and self.grid:get(final_x, final_y) == nil
-                    and (final_x ~= self.moveDragSrc.x or final_y ~= self.moveDragSrc.y)
-
-                if valid_drop then
-                    local srcCell = self.grid:get(self.moveDragSrc.x, self.moveDragSrc.y)
-                    if srcCell then
-                        if Session.isCollapsed(self.session, self.moveDragSrc.x, self.moveDragSrc.y) then
-                            Session.restoreVertex(self.session, self.moveDragSrc.x, self.moveDragSrc.y)
-                        end
-                        self.grid:remove(self.moveDragSrc.x, self.moveDragSrc.y)
-                        self:_placeObject(final_x, final_y, srcCell.type, srcCell.config)
-                        self.solverDirty = true
-                    end
-                end
-
-                self.selectedCell = nil
-                self.moveDragId   = nil
-                self.moveDragSrc  = nil
-                self.moveDragCur  = nil
-                self.moveDragCurSY = nil
-                return
-            elseif self.panDragActive then
-                self.panDragActive = false
-                return
-            end
-        end
-        return
-    end
+    Renderer.draw(self.view)
 end
 
 return CF
