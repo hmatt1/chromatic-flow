@@ -1363,6 +1363,10 @@ describe("Accessibility", function()
         Style.symbol = function(ch, ...) calls[ch] = true; return real(ch, ...) end
         for _, ch in ipairs({ "R", "G", "B" }) do
             calls = {}; record()
+            Pieces.shapes = false
+            Pieces.draw("SOURCE", { color = ch, dir = "E" }, 0, 0, 56)
+            assert(not next(calls), "a light is plain glass until shapes are switched on")
+            Pieces.shapes = true
             Pieces.draw("SOURCE", { color = ch, dir = "E" }, 0, 0, 56)
             assert(calls[ch], "light " .. ch)
         end
@@ -1383,6 +1387,7 @@ describe("Accessibility", function()
         calls = {}; Renderer.drawBeams(view)
         assert(calls.R and calls.G and not calls.B, "beam")
         Style.symbol = real
+        Pieces.shapes = false
     end)
 
     it("text never goes below 11pt, however little room there is", function()

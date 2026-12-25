@@ -14,7 +14,8 @@ local Glass   = require "game.chromatic.glass"
 
 local Pieces = {}
 
--- Follows the "Shapes on light" setting: a prism then marks its outputs with shapes
+-- Follows the "Shapes on light" setting: lights and prisms then show their colours'
+-- shapes too
 Pieces.shapes = false
 
 Pieces.INFO = {
@@ -233,8 +234,9 @@ local function hull(face, x1, r1, x2, r2)
     return Glass.new(pts, dx * x1, dy * x1)
 end
 
--- A drop of coloured glass that narrows to the one place its light leaves. Its triangle
--- faces the same way, so nothing on it points anywhere else.
+-- A drop of coloured glass, glowing inside, that narrows to the one place its light
+-- leaves. With shapes on, a triangle faces the same way, so nothing on it points
+-- anywhere else.
 local emitters = {}
 function DRAW.SOURCE(config, s, o)
     local ch, face = config.color or "R", config.dir or "E"
@@ -244,12 +246,18 @@ function DRAW.SOURCE(config, s, o)
     beamOut(face, s, 0.20, o.light)
     Glass.drawBody(emitters[face], s, c, 0.75)
     Style.glowSpot(dx * s * 0.27, dy * s * 0.27, s * 0.26, Style.white, 0.5)
-    Style.color(c)
-    love.graphics.push()
-    love.graphics.translate(-dx * s * 0.13, -dy * s * 0.13)
-    love.graphics.rotate(ANGLE[face] + math.pi / 2)
-    Style.symbol(ch, 0, 0, s * 0.155)
-    love.graphics.pop()
+    if Pieces.shapes then
+        Style.color(c)
+        love.graphics.push()
+        love.graphics.translate(-dx * s * 0.13, -dy * s * 0.13)
+        love.graphics.rotate(ANGLE[face] + math.pi / 2)
+        Style.symbol(ch, 0, 0, s * 0.155)
+        love.graphics.pop()
+    else
+        -- Soft-edged, because a crisp circle would be the shape for blue
+        Style.glowSpot(-dx * s * 0.13, -dy * s * 0.13, s * 0.34, c, 1)
+        Style.glowSpot(-dx * s * 0.11, -dy * s * 0.11, s * 0.20, Style.white, 0.85)
+    end
     Glass.drawShine(emitters[face], s, c, 0.95)
     dart(face, s, o.light, c)
 end
