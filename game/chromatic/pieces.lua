@@ -2,13 +2,15 @@
 -- dragged piece and the inspector all use this, so a piece looks the same everywhere.
 --
 -- Each piece is a small optical toy on a disc of smoked glass. Ports are the shared
--- vocabulary: a solid dart is where light leaves, an open arrow is where it goes in.
+-- vocabulary: light goes in at a plain line and comes out at an arrow, or from a
+-- prism at the shape of its colour.
 --
 -- On the board, pieces carry the light that is really in them (opts.light): unlit
 -- parts are grey, and lit ones take the colour of their beam. In the tray and the
 -- inspector there is no light, so the whole piece is drawn in white.
 
-local Style = require "game.chromatic.style"
+local Style   = require "game.chromatic.style"
+local Objects = require "game.chromatic.objects"
 
 local Pieces = {}
 
@@ -17,7 +19,7 @@ Pieces.INFO = {
     MIRROR   = { label = "Mirror", name = "Mirror",   text = "Bounces light, on both sides" },
     SPLITTER = { label = "Split",  name = "Splitter", text = "Shares light between its arrows" },
     PRISM    = { label = "Prism",  name = "Prism",    text = "Separates red, green and blue" },
-    COMBINER = { label = "Mix",    name = "Mixer",    text = "Blends two equal beams into one" },
+    COMBINER = { label = "Mix",    name = "Mixer",    text = "Blends up to three beams into one" },
     BOOSTER  = { label = "Boost",  name = "Booster",  text = "Light into + adds brightness" },
     WALL     = { label = "Block",  name = "Block",    text = "Stops light" },
 }
@@ -34,13 +36,7 @@ function Pieces.ports(objType, config)
     elseif objType == "MIRROR" then
         return FACES, FACES
     elseif objType == "SPLITTER" then
-        local out, ins = config.outputs or {}, {}
-        for _, f in ipairs(FACES) do
-            local isOut = false
-            for _, o in ipairs(out) do if o == f then isOut = true end end
-            if not isOut then ins[#ins + 1] = f end
-        end
-        return ins, out
+        return { Objects.splitterInput(config) }, config.outputs or {}
     elseif objType == "PRISM" then
         return { config.inputFace }, { config.outputR, config.outputG, config.outputB }
     elseif objType == "COMBINER" then
@@ -98,27 +94,19 @@ local function dart(face, s, light)
     Style.arrow(dx * s * 0.465, dy * s * 0.465, dx, dy, s * 0.19, s * 0.16)
 end
 
--- An open arrow with its tip at distance tip along (dx, dy)
-local function vee(dx, dy, tip, depth, half, width)
-    local x, y = dx * (tip - depth), dy * (tip - depth)
-    love.graphics.setLineWidth(width)
-    love.graphics.line(x - dy * half, y + dx * half, dx * tip, dy * tip, x + dy * half, y - dx * half)
-end
-
--- Light goes in here. need: 0..1 while the piece is waiting for light on this side.
--- Lit, it is nearly white so it stands out on the coloured beam running through it.
-local function inlet(face, s, need, light)
+-- Light goes in here: a plain line from the edge to `reach` from the centre, which
+-- the beam itself takes over once there is one. need: 0..1 while the piece is waiting
+-- for light on this side.
+local function inlet(face, s, reach, need, light)
+    if beamIn(face, s, reach, light) then return end
     local dx, dy = Style.dir(face)
-    local beam = light and light.into[face]
     if need and need > 0 then
         Style.color(Style.warn, 0.6 + 0.4 * need)
-        love.graphics.circle("fill", dx * s * 0.445, dy * s * 0.445, s * 0.05)
-    elseif beam then
-        Style.tint(hue(beam), 0.75)
     else
         Style.color(light and Style.asleep or Style.silver)
     end
-    vee(-dx, -dy, -s * 0.305, s * 0.075, s * 0.145, s * 0.08)
+    love.graphics.setLineWidth(s * 0.09)
+    love.graphics.line(dx * s * 0.42, dy * s * 0.42, dx * s * reach, dy * s * reach)
 end
 
 -- Light landing on something that doesn't let it through
@@ -182,12 +170,8 @@ end
 function DRAW.SPLITTER(config, s, o)
     disc(s)
     local outs, light, lit = config.outputs or NONE, o.light, nil
-    for _, f in ipairs(FACES) do
-        if f ~= outs[1] and f ~= outs[2] and f ~= outs[3] and f ~= outs[4] then
-            beamIn(f, s, 0, light)
-            inlet(f, s, nil, light)
-        end
-    end
+    local face = Objects.splitterInput(config)
+    if face then inlet(face, s, 0, nil, light) end
     for _, f in ipairs(outs) do
         local beam = light and light.out[f]
         lit = lit or beam
@@ -208,95 +192,128 @@ function DRAW.SPLITTER(config, s, o)
     end
 end
 
--- A glass triangle pointing at the incoming light; each colour leaves as its shape.
--- Colours that aren't in the light stay dark.
+-- A glass triangle with its point towards the light, and the three colours it lets
+-- out. In use, the beam breaks into its colours inside the glass; colours that
+-- aren't in it stay dark.
 function DRAW.PRISM(config, s, o)
     disc(s)
     local face, light = config.inputFace or "W", o.light
     local ix, iy = Style.dir(face)
     local px, py = -iy, ix
-    local beam = beamIn(face, s, 0.12, light)
-    inlet(face, s, nil, light)
-    for _, out in ipairs(PRISM_OUT) do beamOut(config[out[2]], s, 0, light) end
-    local ax, ay = ix * s * 0.215, iy * s * 0.215
-    local bx, by = (-ix * 0.10 + px * 0.165) * s, (-iy * 0.10 + py * 0.165) * s
-    local cx, cy = (-ix * 0.10 - px * 0.165) * s, (-iy * 0.10 - py * 0.165) * s
-    Style.color(Style.tile_hi)
+    local beam = light and light.into[face]
+    local ax, ay = ix * s * 0.27, iy * s * 0.27
+    local bx, by = (-ix * 0.145 + px * 0.235) * s, (-iy * 0.145 + py * 0.235) * s
+    local cx, cy = (-ix * 0.145 - px * 0.235) * s, (-iy * 0.145 - py * 0.235) * s
+    if beam then Style.tint(hue(beam), 0.1, 0.30) else Style.color(Style.tile_hi) end
     love.graphics.polygon("fill", ax, ay, bx, by, cx, cy)
+    inlet(face, s, beam and 0 or 0.27, nil, light)
+    for _, out in ipairs(PRISM_OUT) do beamOut(config[out[2]], s, 0, light) end
     if beam then
-        Style.color(hue(beam), 0.55)
-        love.graphics.polygon("fill", ax, ay, bx, by, cx, cy)
+        Style.glowSpot(0, 0, s * (0.24 + 0.03 * math.sin(light.time * 5)), Style.white, 0.75)
         Style.tint(hue(beam), 0.8)
     else
         ink(light)
     end
-    love.graphics.setLineWidth(s * 0.05)
+    love.graphics.setLineWidth(s * 0.06)
     love.graphics.polygon("line", ax, ay, bx, by, cx, cy)
-    for _, out in ipairs(PRISM_OUT) do
+    for i, out in ipairs(PRISM_OUT) do
         local ch, f = out[1], config[out[2]]
         local dx, dy = Style.dir(f)
-        local lit = light and light.out[f]
+        local x, y, lit = dx * s * 0.35, dy * s * 0.35, light and light.out[f]
+        local r = s * 0.105
         Style.color(Style.glass)
-        love.graphics.circle("fill", dx * s * 0.295, dy * s * 0.295, s * 0.125)
+        love.graphics.circle("fill", x, y, r * 1.35)
+        if lit then
+            -- The colours twinkle one after the other
+            local k = 0.5 + 0.5 * math.sin(light.time * 4 - i * 2.1)
+            Style.glowSpot(x, y, s * (0.24 + 0.05 * k), Style[ch], 0.55 + 0.3 * k)
+            r = r * (1 + 0.12 * k)
+        end
         Style.color(Style[ch], (light and not lit) and 0.5 or 1)
-        Style.symbol(ch, dx * s * 0.295, dy * s * 0.295, s * 0.093)
-        ink(light, lit)
-        Style.arrow(dx * s * 0.485, dy * s * 0.485, dx, dy, s * 0.085, s * 0.12)
+        Style.symbol(ch, x, y, r)
     end
 end
 
--- Two pools of light. Each takes the colour coming in on its side, and where they
--- overlap is the colour going out.
+-- One round pool with an arrow out. In use, the colours coming in circle inside it
+-- on the colour they make together.
 function DRAW.COMBINER(config, s, o)
     disc(s)
-    local need, ins, light = o.need or NONE, config.inputFaces or NONE, o.light
-    local ax, ay = Style.dir(ins[1])
-    local bx, by = Style.dir(ins[2])
-    local out = light and light.out[config.outputFace or "E"]
+    local ins, light, exit = config.inputFaces or NONE, o.light, config.outputFace or "E"
+    local out = light and light.out[exit]
+    local dx, dy = Style.dir(exit)
+    for _, f in ipairs(ins) do inlet(f, s, 0.1, nil, light) end
+    ink(light, out)
+    love.graphics.setLineWidth(s * 0.09)
+    love.graphics.line(0, 0, dx * s * 0.31, dy * s * 0.31)
+    beamOut(exit, s, 0, light)
+    dart(exit, s, light)
+    ink(light, out)
+    love.graphics.circle("fill", 0, 0, s * 0.205, 28)
+    if not out then return end
+
+    local n, k = 0, 0
+    for _, f in ipairs(ins) do if light.into[f] then n = n + 1 end end
     for _, f in ipairs(ins) do
-        beamIn(f, s, 0.1, light)
-        inlet(f, s, need[f], light)
+        local beam = light.into[f]
+        if beam then
+            local a = light.time * 2.6 + k * 2 * math.pi / n
+            local x, y = math.cos(a) * s * 0.11, math.sin(a) * s * 0.11
+            Style.color(hue(beam))
+            love.graphics.circle("fill", x, y, s * 0.088, 16)
+            k = k + 1
+        end
     end
-    beamOut(config.outputFace or "E", s, 0, light)
-    local x, y = (ax - bx) * s * 0.066, (ay - by) * s * 0.066
-    for i = 1, 2 do
-        local beam = light and light.into[ins[i]]
-        local k = i == 1 and 1 or -1
-        if beam then Style.color(hue(beam)) else Style.color(Style.backing) end
-        love.graphics.circle("fill", x * k, y * k, s * 0.175, 24)
-    end
-    if out then Style.tint(hue(out), 0.15) else ink(light) end
-    local u, v, a, b = x * 0.62, y * 0.62, x * 0.86, y * 0.86
-    love.graphics.polygon("fill", -y * 1.58, x * 1.58, u - b, v + a, x * 0.86, y * 0.86, u + b, v - a,
-        y * 1.58, -x * 1.58, -u + b, -v - a, -x * 0.86, -y * 0.86, -u - b, -v + a)
-    dart(config.outputFace or "E", s, light)
+    Style.glowSpot(0, 0, s * (0.15 + 0.02 * math.sin(light.time * 5.2)), Style.white, 0.6)
 end
 
--- Arrows that grow along the main beam, with a pod on the side for the extra light
+-- One big arrow, with a plus on the side for the extra light. In use, sparks run from
+-- the plus into the arrow and rings spread out, stronger the more light it gets.
 function DRAW.BOOSTER(config, s, o)
     local need, light = o.need or NONE, o.light
     local pass, feedFace, exit = config.passFace or "W", config.feedFace or "N", config.exitFace or "E"
     local dx, dy = Style.dir(exit)
     local fx, fy = Style.dir(feedFace)
-    local qx, qy, n = fx * s * 0.335, fy * s * 0.335, need[feedFace]
+    local px, py = -dy, dx
     local out = light and light.out[exit]
+    local extra = light and light.into[feedFace]
+    local power = (out and extra) and math.min(1, o.feed or 0) or 0
     disc(s)
-    beamIn(pass, s, 0.17, light)
-    local extra = beamIn(feedFace, s, 0.33, light)   -- ends in the pod: it adds brightness, not colour
-    inlet(pass, s, need[pass], light)
-    -- The arrows fill in with the strength of the extra light
-    local feed = o.feed or 1
-    ink(light, out, 0.5 + 0.5 * math.min(1, feed * 2))
-    vee(dx, dy, -s * 0.05, s * 0.12, s * 0.12, s * 0.09)
-    ink(light, out, 0.5 + 0.5 * math.max(0, math.min(1, feed * 2 - 1)))
-    vee(dx, dy, s * 0.155, s * 0.17, s * 0.18, s * 0.09)
-    dart(exit, s, light)
-    if n and n > 0 then Style.color(Style.warn, 0.6 + 0.4 * n)
-    elseif extra then Style.color(hue(extra))
-    else Style.color(light and Style.asleep or Style.silver) end
-    love.graphics.circle("fill", qx, qy, s * 0.135, 20)
-    Style.color(Style.bg)
-    local a, b = s * 0.085, s * 0.028
+    if power > 0 then
+        for i = 0, 1 do
+            local k = (light.time * 0.9 + i * 0.5) % 1
+            Style.color(hue(out), 0.75 * power * (1 - k))
+            love.graphics.setLineWidth(s * 0.045 * (1 - 0.6 * k))
+            love.graphics.circle("line", 0, 0, s * (0.16 + 0.36 * k), 32)
+        end
+    end
+    inlet(pass, s, 0.18, need[pass], light)
+    local g = s * (1 + 0.07 * power * (light and math.sin(light.time * 6) or 0))
+    ink(light, out)
+    love.graphics.setLineWidth(g * 0.17)
+    love.graphics.line(-dx * g * 0.24, -dy * g * 0.24, dx * g * 0.14, dy * g * 0.14)
+    love.graphics.polygon("fill", dx * g * 0.45, dy * g * 0.45,
+        dx * g * 0.09 + px * g * 0.22, dy * g * 0.09 + py * g * 0.22,
+        dx * g * 0.09 - px * g * 0.22, dy * g * 0.09 - py * g * 0.22)
+    if power > 0 then
+        Style.glowSpot(0, 0, s * 0.42, hue(out), 0.55 * power)
+        for i = 0, 1 do
+            local k = (light.time * 1.8 + i * 0.5) % 1
+            Style.tint(hue(extra), 0.35, 1 - 0.6 * k)
+            love.graphics.circle("fill", fx * s * (0.25 - 0.21 * k), fy * s * (0.25 - 0.21 * k), s * 0.058 * (1 - 0.4 * k), 10)
+        end
+    end
+    local qx, qy, n = fx * s * 0.335, fy * s * 0.335, need[feedFace]
+    if extra then
+        beamIn(feedFace, s, 0.40, light)
+        Style.color(Style.glass)
+        love.graphics.circle("fill", qx, qy, s * 0.13, 20)
+        Style.color(hue(extra))
+    elseif n and n > 0 then
+        Style.color(Style.warn, 0.6 + 0.4 * n)
+    else
+        Style.color(light and Style.asleep or Style.glyph)
+    end
+    local a, b = s * 0.10, s * 0.036
     love.graphics.rectangle("fill", qx - a, qy - b, a * 2, b * 2)
     love.graphics.rectangle("fill", qx - b, qy - a, b * 2, a * 2)
 end
@@ -322,7 +339,7 @@ end
 
 -- Expects alpha blending and smooth lines, which Renderer.draw sets once.
 -- opts: alpha, scale, angle, need {face->0..1}, feed 0..1, broken,
---       light { into = {face->beam}, out = {face->beam}, flow }
+--       light { into = {face->beam}, out = {face->beam}, flow, time }
 function Pieces.draw(objType, config, cx, cy, size, opts)
     opts = opts or NONE
     config = config or NONE

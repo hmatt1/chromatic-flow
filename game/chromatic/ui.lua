@@ -6,6 +6,7 @@ local Pieces  = require "game.chromatic.pieces"
 local Layout  = require "game.chromatic.layout"
 local Status  = require "game.chromatic.status"
 local Session = require "game.chromatic.session"
+local Objects = require "game.chromatic.objects"
 
 local UI = {}
 
@@ -221,6 +222,19 @@ local function drawTray(view)
     end
 end
 
+-- One of a splitter's arrows, pointing the way it does on the board
+local function outputToggle(config, which, w, h)
+    local face = Objects.splitterFaces(Objects.splitterInput(config))[which]
+    local on = false
+    for _, o in ipairs(config.outputs) do on = on or o == face end
+    local dx, dy = Style.dir(face)
+    if on then plate(w, h, Style.tile_hi, 14, Style.glyph) end
+    Style.color(on and Style.glyph or Style.mute, on and 1 or 0.8)
+    love.graphics.setLineWidth(on and 5 or 2.5)
+    love.graphics.line(-dx * 13, -dy * 13, dx * 5, dy * 5)
+    Style.arrow(dx * 16, dy * 16, dx, dy, 13, on and 11 or 8)
+end
+
 local function drawInspector(view)
     local L, sel = view.layout, view.selected
     local cell = view.grid:get(sel.x, sel.y)
@@ -248,16 +262,14 @@ local function drawInspector(view)
                     love.graphics.setLineWidth(2.5)
                     love.graphics.circle("line", 0, 0, 20)
                 end
+            elseif r.id:find("^out_") then
+                outputToggle(cell.config, r.id:sub(5), w, h)
             elseif r.id == "delete" then
                 Style.color(Style.danger)
                 Style.icon("delete", 0, 0, 24)
             else
                 Style.color(Style.glyph)
-                local label = "Rotate"
-                if r.id == "ways" then
-                    label = (#(cell.config.outputs or {}) >= 3) and "3 ways" or "2 ways"
-                end
-                iconLabel(r.id == "ways" and "split" or "rotate", label, w, 16)
+                iconLabel("rotate", "Rotate", w, 16)
             end
         end)
     end
@@ -384,13 +396,13 @@ local HELP = {
           Style.symbol("R", x + 4, y, 5.5, "line")
           Style.arrow(x - 14, y, 1, 0, 8, 6)
       end },
-    { "Solid arrows show where light leaves a piece. Open arrows show where it goes in.",
-      function(x, y) Pieces.draw("COMBINER", { inputFaces = { "N", "W" }, outputFace = "E" }, x, y, 42) end },
+    { "Light goes into a piece at a plain line and comes out at an arrow.",
+      function(x, y) Pieces.draw("COMBINER", { inputFaces = { "N", "W", "S" }, outputFace = "E" }, x, y, 42) end },
     { "Tap a piece to select it. Tap again to rotate.",
       function(x, y) Pieces.draw("MIRROR", { orient = "NW" }, x, y, 42) end },
     { "Power keeps rising. Too much light breaks a piece; tap it to fix it.",
       function(x, y)
-          Pieces.draw("SPLITTER", { outputs = { "N", "E" } }, x, y, 42, { broken = true })
+          Pieces.draw("SPLITTER", { inputFace = "W", outputs = { "N", "E" } }, x, y, 42, { broken = true })
           Style.color(Style.warn)
           Style.icon("fix", x, y, 22)
       end },

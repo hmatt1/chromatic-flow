@@ -64,17 +64,12 @@ local function arriving(p, f, view)
     return beam
 end
 
--- Which input faces are waiting for light. Only pieces that need two inputs can
--- be half-connected, and only flagged once the other input is lit.
+-- Which side of a booster is waiting for light, once the other one has it. It is the
+-- only piece that needs two beams to do its job.
 local waiting = {}
 local function waitingPorts(cell, view, p, pulse)
-    local a, b
-    if cell.type == "COMBINER" then
-        local f = cell.config.inputFaces or {}
-        a, b = f[1], f[2]
-    elseif cell.type == "BOOSTER" then
-        a, b = cell.config.passFace, cell.config.feedFace
-    end
+    if cell.type ~= "BOOSTER" then return nil end
+    local a, b = cell.config.passFace, cell.config.feedFace
     if not (a and b and view.beams) then return nil end
     local ia, ib = intensity(arriving(p, a, view)), intensity(arriving(p, b, view))
     local dark
@@ -322,7 +317,7 @@ local function drawLoad(view, cx, cy, cs, rho, progress)
 end
 
 local pieceOpts = {}      -- reused for every piece drawn
-local pieceLight = { into = {}, out = {}, flow = 0 }
+local pieceLight = { into = {}, out = {}, flow = 0, time = 0 }
 local pieceFlow = 0
 
 -- The light in one piece, taken straight from the solver's beams. Returns the
@@ -345,6 +340,7 @@ function Renderer.drawPieces(view)
     local time = view.time or 0
     local pulse = calm and 1 or 0.5 + 0.5 * math.sin(time * 5)
     pieceFlow = calm and 0.5 or time * FLOW_SPEED
+    pieceLight.time = calm and 0.4 or time
     local from = view.drag and view.drag.from
 
     for key, cell in pairs(grid.cells) do

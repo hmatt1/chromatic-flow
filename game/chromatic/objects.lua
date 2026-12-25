@@ -105,22 +105,35 @@ function Objects.applyMirror(config, inputs)
     return outputs, 0
 end
 
+local FACES = { "W", "S", "E", "N" }
+
+-- A splitter has one input. A config that doesn't name it gets the first face that
+-- isn't an output.
+function Objects.splitterInput(config)
+    if not config then return nil end
+    if config.inputFace then return config.inputFace end
+    for _, f in ipairs(FACES) do
+        local isOut = false
+        for _, o in ipairs(config.outputs or {}) do if o == f then isOut = true end end
+        if not isOut then return f end
+    end
+    return nil
+end
+
+-- The other three faces, as light coming in at `face` sees them
+function Objects.splitterFaces(face)
+    local forward = Dir.opposite(face)
+    return { L = Dir.rotateLeft(forward), F = forward, R = Dir.rotateRight(forward) }
+end
+
 function Objects.applySplitter(config, inputs)
     inputs = inputs or {}
     local outputsConfig = (config and config.outputs) or {}
-    local outSet = {}
-    for _, d in ipairs(outputsConfig) do
-        outSet[d] = true
-    end
-
-    local sum_r, sum_g, sum_b = 0, 0, 0
-    for face, beam in pairs(inputs) do
-        if beam and not outSet[face] then
-            sum_r = sum_r + (beam.r or 0)
-            sum_g = sum_g + (beam.g or 0)
-            sum_b = sum_b + (beam.b or 0)
-        end
-    end
+    local face = Objects.splitterInput(config)
+    local beam = face and inputs[face]
+    local sum_r = beam and beam.r or 0
+    local sum_g = beam and beam.g or 0
+    local sum_b = beam and beam.b or 0
 
     local lambda_in = sum_r + sum_g + sum_b
     local rho = lambda_in / MU.SPLITTER
@@ -171,60 +184,22 @@ function Objects.applyPrism(config, inputs)
     return outputs, rho
 end
 
+-- Adds up whatever light arrives on its inputs, one beam or several. Nothing is lost
+-- to uneven beams: they give an uneven colour, which targets already score lower.
 function Objects.applyCombiner(config, inputs)
     inputs = inputs or {}
-    local inputFaces = (config and config.inputFaces) or {}
-    local count = #inputFaces
-
-    if count == 0 then
-        return {}, 0, 0
-    end
-
-    local sum_r, sum_g, sum_b = 0, 0, 0
-    local min_I = nil
-
-    for _, face in ipairs(inputFaces) do
+    local r, g, b = 0, 0, 0
+    for _, face in ipairs((config and config.inputFaces) or {}) do
         local beam = inputs[face]
-        local br = beam and (beam.r or 0) or 0
-        local bg = beam and (beam.g or 0) or 0
-        local bb = beam and (beam.b or 0) or 0
-        local I_j = br + bg + bb
-
-        sum_r = sum_r + br
-        sum_g = sum_g + bg
-        sum_b = sum_b + bb
-
-        if min_I == nil or I_j < min_I then
-            min_I = I_j
+        if beam then
+            r, g, b = r + (beam.r or 0), g + (beam.g or 0), b + (beam.b or 0)
         end
     end
-
-    min_I = min_I or 0
-    local lambda_in = sum_r + sum_g + sum_b
-    local mean_I = lambda_in / count
-    local B = 0
-
-    if count == 1 then
-        B = (mean_I > 0) and 1.0 or 0.0
-    else
-        if mean_I > 0 then
-            B = min_I / mean_I
-        else
-            B = 0.0
-        end
-    end
-
     local outputs = {}
     if config and config.outputFace then
-        outputs[config.outputFace] = {
-            r = B * sum_r,
-            g = B * sum_g,
-            b = B * sum_b
-        }
+        outputs[config.outputFace] = { r = r, g = g, b = b }
     end
-
-    local rho = lambda_in / MU.COMBINER
-    return outputs, rho, B
+    return outputs, (r + g + b) / MU.COMBINER
 end
 
 function Objects.applyBooster(config, inputs, boosterInCycle)
@@ -272,6 +247,8 @@ return {
     applySource   = Objects.applySource,
     applyMirror   = Objects.applyMirror,
     applySplitter = Objects.applySplitter,
+    splitterInput = Objects.splitterInput,
+    splitterFaces = Objects.splitterFaces,
     applyPrism    = Objects.applyPrism,
     applyCombiner = Objects.applyCombiner,
     applyBooster  = Objects.applyBooster,

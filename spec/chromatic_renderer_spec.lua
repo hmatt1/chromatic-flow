@@ -176,6 +176,16 @@ end)
 
 describe("Objects.applySplitter", function()
 
+    it("takes light only at its one input", function()
+        local config = { inputFace = "W", outputs = { "N", "E" } }
+        assert(not next((Objects.applySplitter(config, { S = { r=1,g=0,b=0 } }))), "the unused side is closed")
+        assert(approx(Objects.applySplitter(config, { W = { r=1,g=0,b=0 }, S = { r=1,g=0,b=0 } }).N.r, 0.5))
+        local beams = Solver.solve({ cells = {
+            ["5,8"] = { type = "SOURCE", config = { color = "R", dir = "N" } },
+            ["5,5"] = { type = "SPLITTER", config = config } }, gridW = 16, gridH = 20, minX = 1, minY = 1 }, 2)
+        assert(not beams["5,5,E"], "and in the solver")
+    end)
+
     it("two outputs: input power split equally", function()
         local config = { outputs = {"N", "E"} }
         local inputs = { W = { r=1, g=0, b=0 } }
@@ -258,6 +268,26 @@ end)
 -- ── Objects.applyCombiner ─────────────────────────────────────────────────────
 
 describe("Objects.applyCombiner", function()
+
+    local THREE = { inputFaces = { "N", "W", "S" }, outputFace = "E" }
+
+    it("three lights make white, and nothing is lost", function()
+        local out, rho = Objects.applyCombiner(THREE, { N = { r=1,g=0,b=0 }, W = { r=0,g=1,b=0 }, S = { r=0,g=0,b=1 } })
+        assert(approx(out.E.r, 1) and approx(out.E.g, 1) and approx(out.E.b, 1))
+        assert(approx(rho, 3 / 5))
+    end)
+
+    it("works with one or two beams, from any side", function()
+        for _, f in ipairs({ "N", "W", "S" }) do
+            assert(approx(Objects.applyCombiner(THREE, { [f] = { r=2,g=0,b=0 } }).E.r, 2), f)
+        end
+        local out = Objects.applyCombiner(THREE, { N = { r=1,g=0,b=0 }, S = { r=0,g=0.4,b=0 } })
+        assert(approx(out.E.r, 1) and approx(out.E.g, 0.4), "uneven beams stay uneven")
+    end)
+
+    it("ignores light at its output", function()
+        assert(approx(Objects.applyCombiner(THREE, { E = { r=1,g=0,b=0 } }).E.r, 0))
+    end)
 
     it("merges two input beams onto output face", function()
         local config = { inputFaces={"N","W"}, outputFace="E" }
@@ -709,6 +739,26 @@ describe("Solver.solve basic layouts", function()
         end
     end)
 
+    it("a mixer fed by its own light settles down", function()
+        -- The tightest loop there is: out of the mixer, round three mirrors, back in
+        local layout = {
+            cells = {
+                ["1,5"] = { type = "SOURCE", config = { color = "R", dir = "E" } },
+                ["2,5"] = { type = "COMBINER", config = { inputFaces = { "N", "W", "S" }, outputFace = "E" } },
+                ["3,5"] = { type = "MIRROR", config = { orient = "NE" } },
+                ["3,6"] = { type = "MIRROR", config = { orient = "NW" } },
+                ["2,6"] = { type = "MIRROR", config = { orient = "NE" } },
+            },
+            holes = {}, gridW = 16, gridH = 20, minX = 1, minY = 1,
+        }
+        for _, gamma in ipairs({ 0.5, 4, 40 }) do
+            local beams, _, _, converged = Solver.solve(layout, gamma)
+            assert(converged, "gamma " .. gamma)
+            assert(beams["2,6,N"], "the loop closes")
+            for key, b in pairs(beams) do assert(Solver.intensity(b) < gamma * 2.3, key .. " ran away") end
+        end
+    end)
+
     it("light circling between mirrors settles down", function()
         -- A splitter feeds a ring of three mirrors that leads back into it
         local layout = {
@@ -790,9 +840,9 @@ end
 local CONFIGS = {
     SOURCE   = { color = "R", dir = "E" },
     MIRROR   = { orient = "NW" },
-    SPLITTER = { outputs = { "N", "E" } },
+    SPLITTER = { inputFace = "W", outputs = { "N", "E" } },
     PRISM    = { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" },
-    COMBINER = { inputFaces = { "N", "W" }, outputFace = "E" },
+    COMBINER = { inputFaces = { "N", "W", "S" }, outputFace = "E" },
     BOOSTER  = { feedFace = "N", passFace = "W", exitFace = "E" },
     WALL     = {},
 }

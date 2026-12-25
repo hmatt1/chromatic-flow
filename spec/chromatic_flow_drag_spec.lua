@@ -394,16 +394,44 @@ describe("Chromatic controls: inspector", function()
         assert.is_nil(s.view.selected)
     end)
 
-    it("splitters keep their output count when rotated, and toggle it with ways", function()
-        local s = new_scene(); put(s, 5, 5, "SPLITTER", { outputs = { "N", "E" } })
+    it("a splitter's arrows switch on and off, and at least two stay on", function()
+        local s = new_scene(); put(s, 5, 5, "SPLITTER", { inputFace = "W", outputs = { "N", "E" } })
         tapCell(s, 5, 5)
-        local function outs() return table.concat(s.grid:get(5, 5).config.outputs) end
-        for _, want in ipairs({ "ES", "SW", "WN", "NE" }) do tapButton(s, "rotate"); assert.equal(want, outs()) end
-        tapButton(s, "ways"); assert.equal("NES", outs())
-        for _, want in ipairs({ "ESW", "SWN", "WNE", "NES" }) do tapButton(s, "rotate"); assert.equal(want, outs()) end
-        tapButton(s, "ways"); assert.equal("NE", outs())
+        local function state()
+            local c = s.grid:get(5, 5).config
+            return c.inputFace .. ">" .. table.concat(c.outputs)
+        end
+        tapButton(s, "out_R"); assert.equal("W>NES", state())     -- off to on: all three
+        tapButton(s, "out_F"); assert.equal("W>NS", state())      -- on to off: the outer two
+        tapButton(s, "out_L"); assert.equal("W>ES", state())      -- one of the last two swaps with the third
+        tapButton(s, "out_L"); assert.equal("W>NES", state())
+        tapButton(s, "out_R"); assert.equal("W>NE", state())
+        for _ = 1, 20 do
+            for _, id in ipairs({ "out_L", "out_F", "out_R" }) do
+                tapButton(s, id)
+                local n = #s.grid:get(5, 5).config.outputs
+                assert(n == 2 or n == 3, n .. " outputs")
+            end
+        end
     end)
 
+    it("rotating a splitter turns its input and arrows together", function()
+        local s = new_scene(); put(s, 5, 5, "SPLITTER", { inputFace = "W", outputs = { "N", "S" } })
+        tapCell(s, 5, 5)
+        for _, want in ipairs({ "N>EW", "E>SN", "S>WE", "W>NS" }) do
+            tapButton(s, "rotate")
+            local c = s.grid:get(5, 5).config
+            assert.equal(want, c.inputFace .. ">" .. table.concat(c.outputs))
+        end
+    end)
+
+    it("a new mixer takes light from all three other sides", function()
+        local s = new_scene()
+        tap(s, centre(slot(s, "COMBINER"))); tapCell(s, 5, 5)
+        local c = s.grid:get(5, 5).config
+        assert.equal(3, #c.inputFaces)
+        for _, f in ipairs(c.inputFaces) do assert.not_equal(c.outputFace, f) end
+    end)
     it("every piece rotates clockwise", function()
         local p = CF._rotated("PRISM", { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" })
         assert.same({ inputFace = "N", outputR = "E", outputG = "S", outputB = "W" }, p)
@@ -661,7 +689,7 @@ end)
 describe("Chromatic controls: undo", function()
     local function source() return { color = "R", dir = "E" } end
 
-    it("undoes place, move, rotate, colour, ways and delete exactly", function()
+    it("undoes place, move, rotate, colour, arrows and delete exactly", function()
         local s = new_scene()
         tap(s, centre(slot(s, "WALL"))); tapCell(s, 3, 3)
         tapUndo(s)
@@ -683,7 +711,7 @@ describe("Chromatic controls: undo", function()
         end
 
         s = new_scene(); put(s, 5, 5, "SPLITTER", { outputs = { "S", "W" } })
-        tapCell(s, 5, 5); tapButton(s, "ways"); tapUndo(s)
+        tapCell(s, 5, 5); tapButton(s, "out_F"); tapUndo(s)
         assert.equal("SW", table.concat(s.grid:get(5, 5).config.outputs))
     end)
 

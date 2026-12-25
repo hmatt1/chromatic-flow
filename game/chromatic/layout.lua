@@ -74,13 +74,13 @@ function Layout.compute(sw, sh, gridW, gridH)
 end
 
 -- Buttons shown in the dock while a piece is selected (they replace the tray).
--- ids: color_R/G/B (SOURCE), ways (SPLITTER), rotate, delete
+-- ids: color_R/G/B (SOURCE), out_L/F/R (SPLITTER: left, forward, right), rotate, delete
 function Layout.inspectorButtons(L, objType)
     local ids = {}
     if objType == "SOURCE" then
         ids = { "color_R", "color_G", "color_B", "rotate", "delete" }
     elseif objType == "SPLITTER" then
-        ids = { "rotate", "ways", "delete" }
+        ids = { "out_L", "out_F", "out_R", "rotate", "delete" }
     elseif objType == "WALL" then
         ids = { "delete" }
     else
@@ -92,7 +92,7 @@ function Layout.inspectorButtons(L, objType)
     local y = L.dock.y + 68
     local nFixed, nFlex = 0, 0
     for _, id in ipairs(ids) do
-        if id == "rotate" or id == "ways" then nFlex = nFlex + 1 else nFixed = nFixed + 1 end
+        if id == "rotate" then nFlex = nFlex + 1 else nFixed = nFixed + 1 end
     end
     local flexW = 0
     if nFlex > 0 then
@@ -101,7 +101,7 @@ function Layout.inspectorButtons(L, objType)
 
     local out, x = {}, pad
     for _, id in ipairs(ids) do
-        local w = (id == "rotate" or id == "ways") and flexW or fixed
+        local w = id == "rotate" and flexW or fixed
         if #ids == 1 then x = L.sw - pad - w end
         out[#out + 1] = rect(x, y, w, h, id)
         x = x + w + gap

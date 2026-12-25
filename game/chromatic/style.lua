@@ -115,7 +115,6 @@ Style.ICON = {
     rotate  = "\xee\x90\x9a",
     delete  = "\xee\xa1\xb2",
     fix     = "\xee\xa1\xa9",
-    split   = "\xee\x82\xb6",
     pause   = "\xee\x80\xb4",
     help    = "\xee\xa2\x87",
     restart = "\xee\x97\x95",

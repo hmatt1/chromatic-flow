@@ -129,9 +129,9 @@ function CF:load()
         configs = {
             SOURCE   = { color = "R", dir = "E" },
             MIRROR   = { orient = "NW" },
-            SPLITTER = { outputs = { "N", "E" } },
+            SPLITTER = { inputFace = "W", outputs = { "N", "E" } },
             PRISM    = { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" },
-            COMBINER = { inputFaces = { "N", "W" }, outputFace = "E" },
+            COMBINER = { inputFaces = { "N", "W", "S" }, outputFace = "E" },
             BOOSTER  = { feedFace = "N", passFace = "W", exitFace = "E" },
             WALL     = {},
         },
@@ -711,9 +711,9 @@ local ORIENT_CW = { NW = "NE", NE = "NW", SE = "NE", SW = "NW" }   -- a mirror h
 function CF._rotated(objType, config)
     local turn = Objects.Dir.rotateRight
     local out = copyConfig(config)
-    if objType == "SPLITTER" and #(out.outputs or {}) ~= 2 and #(out.outputs or {}) ~= 3 then
-        out.outputs = { "N", "E" }
-        return out
+    if objType == "SPLITTER" then
+        if #(out.outputs or {}) < 2 then out.inputFace, out.outputs = "S", { "W", "N" } end
+        out.inputFace = Objects.splitterInput(out)
     end
     for k, v in pairs(out) do
         if type(v) == "table" then
@@ -725,6 +725,25 @@ function CF._rotated(objType, config)
         end
     end
     return out
+end
+
+-- Switches one of a splitter's arrows, named as seen by light coming in. Two always
+-- stay on: switching off one of the last two brings back the third.
+function CF._withOutput(config, which)
+    local face = Objects.splitterInput(config)
+    local faces = Objects.splitterFaces(face)
+    local on, count = {}, 0
+    for _, o in ipairs(config.outputs) do on[o], count = true, count + 1 end
+    local target = faces[which]
+    if on[target] and count <= 2 then
+        for _, f in pairs(faces) do on[f] = true end
+    end
+    on[target] = not on[target] or nil
+    local outputs = {}
+    for _, k in ipairs({ "L", "F", "R" }) do
+        if on[faces[k]] then outputs[#outputs + 1] = faces[k] end
+    end
+    return { inputFace = face, outputs = outputs }
 end
 
 function CF:_rotate(x, y)
@@ -781,17 +800,13 @@ function CF:_button(id)
         self:_rotate(x, y)
     elseif id == "delete" then
         self:_delete(x, y)
-    elseif id == "ways" and cell.type == "SPLITTER" then
-        local config = copyConfig(cell.config)
-        local outs = config.outputs
-        if #outs == 2 then
-            outs[3] = Objects.Dir.rotateRight(outs[2])
-        else
-            config.outputs = { outs[1] or "N", outs[2] or "E" }
+    elseif cell.type == "SPLITTER" then
+        local which = id:match("^out_([LFR])$")
+        if which then
+            self:_configure(x, y, CF._withOutput(cell.config, which))
+            self:_animate(x, y, { scale = 0.88 })
+            play("button")
         end
-        self:_configure(x, y, config)
-        self:_animate(x, y, { scale = 0.85 })
-        play("button")
     elseif cell.type == "SOURCE" then
         local colour = id:match("^color_([RGB])$")
         if colour and colour ~= cell.config.color then

@@ -197,11 +197,7 @@ local function acceptsInput(targetCell, entryFace)
         local redirect = tConfig.orient and Objects.MIRROR_REDIRECT[tConfig.orient]
         return redirect and redirect[entryFace] ~= nil
     elseif tType == ObjType.SPLITTER or tType == "SPLITTER" then
-        local outputs = tConfig.outputs or {}
-        for _, outDir in ipairs(outputs) do
-            if outDir == entryFace then return false end
-        end
-        return true
+        return entryFace == Objects.splitterInput(tConfig)
     elseif tType == ObjType.PRISM or tType == "PRISM" then
         return entryFace == tConfig.inputFace
     elseif tType == ObjType.COMBINER or tType == "COMBINER" then
@@ -373,7 +369,6 @@ function Solver.propagate(layout, gamma, prevBeams)
     prepareLayoutBounds(layout)
     local newBeams = {}
     local rhoMap = {}
-    local balanceMap = {}
 
     local objectOutputs = {}
 
@@ -418,10 +413,8 @@ function Solver.propagate(layout, gamma, prevBeams)
                 outputs, rho = Objects.applyPrism(cConfig, inputs)
                 rhoMap[cellKey] = { rho = rho, S = computeS(rho) }
             elseif cType == ObjType.COMBINER or cType == "COMBINER" then
-                local B
-                outputs, rho, B = Objects.applyCombiner(cConfig, inputs)
-                rhoMap[cellKey] = { rho = rho, S = computeS(rho), balance = B }
-                balanceMap[cellKey] = B
+                outputs, rho = Objects.applyCombiner(cConfig, inputs)
+                rhoMap[cellKey] = { rho = rho, S = computeS(rho) }
             elseif cType == ObjType.BOOSTER or cType == "BOOSTER" then
                 local rho_booster, rho_feed
                 outputs, rho_booster, rho_feed = Objects.applyBooster(cConfig, inputs, cell.boosterInCycle)
@@ -490,7 +483,7 @@ function Solver.propagate(layout, gamma, prevBeams)
         end
     end
 
-    return newBeams, rhoMap, balanceMap
+    return newBeams, rhoMap
 end
 
 function Solver.solve(layout, gamma)
@@ -498,12 +491,11 @@ function Solver.solve(layout, gamma)
 
     local beams = {}
     local rhoMap = {}
-    local balanceMap = {}
     local converged = false
 
     for iter = 1, MAX_ITER do
         local prevBeams = deepCopyBeams(beams)
-        local newBeams, newRho, newBalance = Solver.propagate(layout, gamma, prevBeams)
+        local newBeams, newRho = Solver.propagate(layout, gamma, prevBeams)
 
         local dampedBeams = lerpBeams(prevBeams, newBeams, OMEGA)
         dampedBeams = clampIntensity(dampedBeams)
@@ -511,7 +503,6 @@ function Solver.solve(layout, gamma)
         local delta = maxDelta(prevBeams, dampedBeams)
         beams = dampedBeams
         rhoMap = newRho
-        balanceMap = newBalance
 
         if delta < EPS_CONV then
             converged = true
@@ -551,20 +542,11 @@ return Solver
    Expected: out_R={r=1.0,g=0,b=0}, out_G={r=0,g=0.5,b=0}, out_B={r=0,g=0,b=0.3}
    Check: out_R.r + out_G.g + out_B.b = 1.0 + 0.5 + 0.3 = 1.8 = input total ✓
 
-2. COMBINER full starvation:
-   inputs: {N={r=1,g=0,b=0}, E=nil (no beam)}
-   configured: {N, E} → I_N=1, I_E=0; min=0, mean=0.5; B=0
-   Expected output: {r=0, g=0, b=0}
+2. COMBINER with one input lit passes it straight through.
 
-3. COMBINER balanced:
-   inputs: {N={r=1,g=0,b=0}, E={r=0,g=0,b=1}}
-   I_N=1, I_E=1; min=1, mean=1; B=1
-   Expected output: {r=1, g=0, b=1}
+3. COMBINER adds what arrives: {r=1} and {b=1} give {r=1, g=0, b=1}.
 
-4. COMBINER partial:
-   inputs: {N={r=1,g=0,b=0}, E={r=0,g=0,b=0.5}}
-   I_N=1, I_E=0.5; min=0.5, mean=0.75; B=0.5/0.75=0.667
-   Expected output: {r=0.667, g=0, b=0.333}
+4. COMBINER with uneven inputs keeps them uneven: {r=1} and {b=0.5} give {r=1, g=0, b=0.5}.
 
 5. Distance decay at 30 cells:
    Initial intensity I_0=100, k=0.15
