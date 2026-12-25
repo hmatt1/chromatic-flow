@@ -705,7 +705,7 @@ function CF:_undo()
     play("undo")
 end
 
-local ORIENT_CW = { NW = "NE", NE = "SE", SE = "SW", SW = "NW" }
+local ORIENT_CW = { NW = "NE", NE = "NW", SE = "NE", SW = "NW" }   -- a mirror has two positions
 
 -- The same piece turned a quarter clockwise.
 function CF._rotated(objType, config)

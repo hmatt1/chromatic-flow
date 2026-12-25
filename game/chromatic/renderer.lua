@@ -13,7 +13,7 @@ local UI        = require "game.chromatic.ui"
 local Renderer = {}
 
 local OVERLOAD_WARN = 0.7    -- load at which a piece starts to show strain
-local FLOW_SPEED    = 1.7    -- cells per second
+local FLOW_SPEED    = 1.3    -- cells per second
 local FACES         = { "N", "E", "S", "W" }
 
 local lastSession = nil
@@ -126,7 +126,9 @@ function Renderer.drawBeams(view)
     local phase = flow % 1
 
     local cells = grid.cells
-    for pass = 1, 2 do
+    -- Glows, then beams, then pulses: each pass keeps to one kind of drawing, which
+    -- LÖVE can send to the GPU in a few batches.
+    for pass = 1, 3 do
         love.graphics.setBlendMode(pass == 1 and "add" or "alpha")
         for key, beam in pairs(beams) do
             local I = intensity(beam)
@@ -139,10 +141,8 @@ function Renderer.drawBeams(view)
                 if cells[p.cell] then t0 = 0 end
                 if grid:getHole(p.x, p.y) then t1 = -0.36
                 elseif cells[p.ahead] then
-                    -- Light runs right up to a mirror's blade, so you see it bounce
-                    local hit = cells[p.ahead]
-                    local bounces = hit.type == "MIRROR" and hit.config.orient:find(Style.opposite(p.d), 1, true)
-                    t1 = bounces and 1 or 0.62
+                    -- Light runs right up to a mirror, so you see it bounce
+                    t1 = cells[p.ahead].type == "MIRROR" and 1 or 0.62
                 end
 
                 local cx, cy = center(cam, p.x, p.y)
@@ -157,11 +157,12 @@ function Renderer.drawBeams(view)
                     Style.glowLine(x0, y0, x1, y1, cs * (0.75 + 0.35 * s), c, 0.30 * a)
                     -- Rounds off the hard edge where a glow starts or stops
                     if t0 == 0 then Style.glowDot(x0, y0, cs * (0.6 + 0.2 * s), c, 0.22 * a) end
-                else
+                elseif pass == 2 then
                     local w = cs * Style.beamWidth(I)
                     Style.color(c, a)
                     love.graphics.setLineWidth(w)
                     love.graphics.line(x0, y0, x1, y1)
+                else
                     -- Pulses travelling with the light show which way it goes
                     if shapes then
                         -- One shape per cell, taking turns between the colours in the
@@ -187,16 +188,8 @@ function Renderer.drawBeams(view)
                             Style.symbol(ch, x, y, r)
                         end
                     else
-                        Style.color(Style.white, 0.6 * a)
-                        love.graphics.setLineWidth(w * 0.45)
-                        for k = -1, 1 do
-                            local u = phase - 0.5 + k
-                            local u0, u1 = math.max(t0, u - 0.13), math.min(t1, u + 0.13)
-                            if u1 > u0 then
-                                love.graphics.line(cx + dx * u0 * cs, cy + dy * u0 * cs,
-                                                   cx + dx * u1 * cs, cy + dy * u1 * cs)
-                            end
-                        end
+                        Style.pulse(cx, cy, dx, dy, t0, t1, cs, cs * Style.beamWidth(I) * Style.PULSE_WIDTH,
+                            c, Style.PULSE_ALPHA * a, phase)
                     end
                 end
             end

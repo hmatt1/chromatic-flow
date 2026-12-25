@@ -14,7 +14,7 @@ local Pieces = {}
 
 Pieces.INFO = {
     SOURCE   = { label = "Light",  name = "Light",    text = "Shines one color, one way" },
-    MIRROR   = { label = "Mirror", name = "Mirror",   text = "Turns light around a corner" },
+    MIRROR   = { label = "Mirror", name = "Mirror",   text = "Bounces light, on both sides" },
     SPLITTER = { label = "Split",  name = "Splitter", text = "Shares light between its arrows" },
     PRISM    = { label = "Prism",  name = "Prism",    text = "Separates red, green and blue" },
     COMBINER = { label = "Mix",    name = "Mixer",    text = "Blends two equal beams into one" },
@@ -32,9 +32,7 @@ function Pieces.ports(objType, config)
     if objType == "SOURCE" then
         return {}, { config.dir or "E" }
     elseif objType == "MIRROR" then
-        local o = config.orient or "NW"
-        local faces = { o:sub(1, 1), o:sub(2, 2) }
-        return faces, faces
+        return FACES, FACES
     elseif objType == "SPLITTER" then
         local out, ins = config.outputs or {}, {}
         for _, f in ipairs(FACES) do
@@ -68,19 +66,14 @@ local function ink(light, beam, a)
 end
 
 -- The beam as seen inside a piece, from t0 to t1 along (dx, dy) with 0 at the
--- centre. Matches the beam outside, moving pulse included, so it reads as one.
+-- centre. Matches the beam outside, pulses included, so it reads as one.
 local function run(dx, dy, t0, t1, s, beam, flow)
     local I = intensity(beam)
-    local w, a = s * Style.beamWidth(I), Style.beamAlpha(I)
-    Style.color(hue(beam), a)
+    local c, w, a = hue(beam), s * Style.beamWidth(I), Style.beamAlpha(I)
+    Style.color(c, a)
     love.graphics.setLineWidth(w)
     love.graphics.line(dx * t0 * s, dy * t0 * s, dx * t1 * s, dy * t1 * s)
-    local u0, u1 = math.max(t0, flow - 0.63), math.min(t1, flow - 0.37)
-    if u1 > u0 then
-        Style.color(Style.white, 0.6 * a)
-        love.graphics.setLineWidth(w * 0.45)
-        love.graphics.line(dx * u0 * s, dy * u0 * s, dx * u1 * s, dy * u1 * s)
-    end
+    Style.pulse(0, 0, dx, dy, t0, t1, s, w * Style.PULSE_WIDTH, c, Style.PULSE_ALPHA * a, flow)
 end
 
 -- Light coming in at a face, as far as `reach` from the centre
@@ -161,41 +154,32 @@ function DRAW.SOURCE(config, s, o)
     dart(face, s, o.light)
 end
 
--- A silver blade with a solid back. No disc: the reflecting corner stays open so
--- the light can be seen bouncing, which replaces the drawn path.
+-- Just a diagonal line that reflects on both sides. No disc, so the light can be
+-- seen bouncing. Each side takes the colour of the beam that hits it.
 function DRAW.MIRROR(config, s, o)
     local orient, light = config.orient or "NW", o.light
-    local fa, fb = orient:sub(1, 1), orient:sub(2, 2)
-    local ax, ay = Style.dir(fa)
-    local bx, by = Style.dir(fb)
-    local nx, ny = ax + bx, ay + by           -- towards the reflecting corner
-    local h, c = s * 0.37, s * 0.13
-    local beam = light and (light.out[fa] or light.out[fb])
-    Style.color(Style.tile)
-    love.graphics.polygon("fill", nx * h, -ny * h, -nx * h, ny * h, -nx * h, -ny * h + ny * c, -nx * h + nx * c, -ny * h)
-    Style.color(Style.backing)
-    love.graphics.setLineWidth(math.max(1, s * 0.04))
-    love.graphics.line(nx * h, -ny * h, -nx * h + nx * c, -ny * h, -nx * h, -ny * h + ny * c, -nx * h, ny * h)
-    if light then
-        local back = Style.opposite(fa)
-        if light.into[back] then splash(back, s, light.into[back]) end
-        back = Style.opposite(fb)
-        if light.into[back] then splash(back, s, light.into[back]) end
-    end
-    if not beam then
-        Style.color(light and Style.asleep or Style.silver, 0.9)
-        love.graphics.setLineWidth(s * 0.06)
-        love.graphics.line(ax * s * 0.40, ay * s * 0.40, 0, 0, bx * s * 0.40, by * s * 0.40)
-        love.graphics.circle("fill", ax * s * 0.40, ay * s * 0.40, s * 0.055)
-        love.graphics.circle("fill", bx * s * 0.40, by * s * 0.40, s * 0.055)
-    end
-    if beam then Style.tint(hue(beam), 0.55) else Style.color(light and Style.silver or Style.glyph) end
-    love.graphics.setLineWidth(s * 0.12)
-    love.graphics.line(nx * h, -ny * h, -nx * h, ny * h)
-    if beam then
-        Style.glowSpot(0, 0, s * 0.34, hue(beam), 0.8)
-        Style.color(Style.white, 0.9)
-        love.graphics.circle("fill", 0, 0, s * 0.07)
+    local k = (orient == "NW" or orient == "SE") and 1 or -1      -- 1 is "/", -1 is "\\"
+    local h = s * 0.36
+    love.graphics.setLineWidth(s * 0.13)
+    local lit = light and (light.out.N or light.out.E or light.out.S or light.out.W)
+    Style.color(lit and Style.silver or light and Style.asleep or Style.glyph)
+    love.graphics.line(-h, h * k, h, -h * k)
+    love.graphics.circle("fill", -h, h * k, s * 0.065, 12)
+    love.graphics.circle("fill", h, -h * k, s * 0.065, 12)
+    if not light then return end
+    for side = -1, 1, 2 do
+        -- The north side of the line, then the south side; every beam that touches
+        -- one of them leaves through that side's faces.
+        local a = side < 0 and "N" or "S"
+        local b = (k * side < 0) and "W" or "E"
+        local beam = light.out[a] or light.out[b]
+        if beam then
+            local nx, ny = k * side * 0.045 * s, side * 0.045 * s
+            Style.tint(hue(beam), 0.45)
+            love.graphics.setLineWidth(s * 0.065)
+            love.graphics.line(-h + nx, h * k + ny, h + nx, -h * k + ny)
+            Style.glowSpot(nx, ny, s * 0.30, hue(beam), 0.75)
+        end
     end
 end
 

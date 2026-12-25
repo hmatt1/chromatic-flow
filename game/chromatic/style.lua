@@ -208,6 +208,41 @@ function Style.glowLine(x1, y1, x2, y2, width, c, a)
     end
 end
 
+-- The pulse that flows along a beam: one soft comet per cell, brightest at its
+-- head. The texture repeats, so sliding it along moves every pulse seamlessly from
+-- cell to cell with a single draw per stretch of beam.
+local comet, cometQuad
+local COMET_W, COMET_H = 64, 16
+local function buildComet()
+    if comet ~= nil then return end
+    comet = false
+    if not (love.image and love.image.newImageData and love.graphics.newImage and love.graphics.newQuad) then return end
+    local d = love.image.newImageData(COMET_W, COMET_H)
+    d:mapPixel(function(x, y)
+        local t = (x + 0.5) / COMET_W
+        local along = t < 0.78 and (t / 0.78) ^ 2.2 or 0.5 + 0.5 * math.cos((t - 0.78) / 0.22 * math.pi)
+        local v = math.abs((y + 0.5) / COMET_H * 2 - 1)
+        return 1, 1, 1, along * (1 - v * v) ^ 1.5
+    end)
+    comet = love.graphics.newImage(d)
+    comet:setWrap("repeat", "clamp")
+    cometQuad = love.graphics.newQuad(0, 0, COMET_W, COMET_H, COMET_W, COMET_H)
+end
+
+Style.PULSE_WIDTH = 1.5     -- of the beam's width; the edges are soft
+Style.PULSE_ALPHA = 0.8
+
+-- Draws the pulses on a beam from t0 to t1 along (dx, dy), measured in cells from
+-- the cell centre at (cx, cy). flow is 0..1, how far the pulses have moved.
+function Style.pulse(cx, cy, dx, dy, t0, t1, cs, width, c, a, flow)
+    buildComet()
+    if not comet or t1 <= t0 then return end
+    cometQuad:setViewport((t0 + 0.5 - flow) * COMET_W, 0, (t1 - t0) * COMET_W, COMET_H)
+    Style.tint(c, 0.62, a)
+    love.graphics.draw(comet, cometQuad, cx + dx * t0 * cs, cy + dy * t0 * cs, math.atan2(dy, dx),
+        cs / COMET_W, width / COMET_H, 0, COMET_H / 2)
+end
+
 -- Round glow; same blend-mode rule as glowLine
 function Style.glowDot(cx, cy, radius, c, a)
     buildGlow()

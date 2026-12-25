@@ -55,12 +55,12 @@ function Dir.toVector(d)
     return 0, 0
 end
 
-local MIRROR_REDIRECT = {
-    NE = { N = "E", E = "N" },  -- enter N face, exit E face; enter E face, exit N face
-    NW = { N = "W", W = "N" },
-    SE = { S = "E", E = "S" },
-    SW = { S = "W", W = "S" },
-}
+-- A mirror is a diagonal line that reflects on both sides, so there are only two:
+-- "/" pairs N with W and S with E, "\\" pairs N with E and S with W. Each is named
+-- after one of its corners; the opposite corner's name means the same mirror.
+local SLASH     = { N = "W", W = "N", S = "E", E = "S" }   -- enter N face, exit W face
+local BACKSLASH = { N = "E", E = "N", S = "W", W = "S" }
+local MIRROR_REDIRECT = { NW = SLASH, SE = SLASH, NE = BACKSLASH, SW = BACKSLASH }
 
 local MU = {
     SPLITTER = 4.0,

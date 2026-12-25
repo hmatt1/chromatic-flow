@@ -144,13 +144,24 @@ describe("Objects.applyMirror", function()
         assert(approx(outs["E"].g, 1))
     end)
 
-    it("unmatched face produces no output", function()
-        local outs = Objects.applyMirror({ orient = "NW" }, { S = { r=1, g=0, b=0 } })
-        local count = 0
-        for _ in pairs(outs) do count = count + 1 end
-        assert.equal(0, count)
+    it("reflects on both sides, two beams at once", function()
+        local red, green = { r = 1, g = 0, b = 0 }, { r = 0, g = 1, b = 0 }
+        local outs = Objects.applyMirror({ orient = "NW" }, { N = red, S = green })
+        assert(outs.W and outs.W.r == 1 and outs.W.g == 0, "red leaves west")
+        assert(outs.E and outs.E.g == 1 and outs.E.r == 0, "green leaves east")
+        assert(not outs.N and not outs.S)
+        outs = Objects.applyMirror({ orient = "NE" }, { N = red, S = green })
+        assert(outs.E and outs.E.r == 1 and outs.W and outs.W.g == 1, "the other diagonal swaps them")
     end)
 
+    it("no side of a mirror is dead", function()
+        for _, o in ipairs({ "NW", "NE", "SE", "SW" }) do
+            for _, f in ipairs({ "N", "E", "S", "W" }) do
+                local outs = Objects.applyMirror({ orient = o }, { [f] = { r = 1, g = 0, b = 0 } })
+                assert(next(outs), o .. " from " .. f)
+            end
+        end
+    end)
     it("nil inputs returns empty", function()
         local outs, rho = Objects.applyMirror({ orient = "NW" }, nil)
         assert.equal(0, rho)
@@ -698,6 +709,26 @@ describe("Solver.solve basic layouts", function()
         end
     end)
 
+    it("light circling between mirrors settles down", function()
+        -- A splitter feeds a ring of three mirrors that leads back into it
+        local layout = {
+            cells = {
+                ["1,3"] = { type = "SOURCE", config = { color = "R", dir = "E" } },
+                ["3,3"] = { type = "SPLITTER", config = { outputs = { "E", "N" } } },
+                ["6,3"] = { type = "MIRROR", config = { orient = "NE" } },
+                ["6,6"] = { type = "MIRROR", config = { orient = "NW" } },
+                ["3,6"] = { type = "MIRROR", config = { orient = "NE" } },
+            },
+            holes = {}, gridW = 16, gridH = 20, minX = 1, minY = 1,
+        }
+        for _, gamma in ipairs({ 0.5, 4, 40 }) do
+            local beams, _, _, converged = Solver.solve(layout, gamma)
+            assert(converged, "gamma " .. gamma)
+            assert(beams["3,6,N"], "the ring closes")
+            for key, b in pairs(beams) do assert(Solver.intensity(b) <= gamma * 1.5, key .. " ran away") end
+        end
+    end)
+
     it("wall blocks beam propagation", function()
         local layout = {
             cells = {
@@ -807,27 +838,19 @@ describe("Pieces: drawing", function()
         end)
     end
 
-    it("the four mirror orientations all look different", function()
-        local seen = {}
-        for _, o in ipairs({ "NW", "NE", "SE", "SW" }) do
+    it("a mirror is one diagonal line, and its two positions lean opposite ways", function()
+        local function slope(orient)
             record()
-            Pieces.draw("MIRROR", { orient = o }, 0, 0, 56)
-            local pts = {}
-            for i, v in ipairs(log.polys[1].pts) do pts[i] = string.format("%.0f", v) end
-            local key = table.concat(pts, ",")
-            assert(not seen[key], o .. " looks the same as " .. tostring(seen[key]))
-            seen[key] = o
+            local lines = {}
+            love.graphics.line = function(x0, y0, x1, y1) lines[#lines + 1] = (y1 - y0) / (x1 - x0) end
+            Pieces.draw("MIRROR", { orient = orient }, 0, 0, 56)
+            assert.equal(1, #lines)
+            assert.equal(0, #log.polys)
+            return lines[1]
         end
+        assert(approx(slope("NW"), -1) and approx(slope("NE"), 1))
+        assert(approx(slope("SE"), slope("NW")) and approx(slope("SW"), slope("NE")))
     end)
-
-    it("a mirror's solid backing is on the side that does not reflect", function()
-        record()
-        Pieces.draw("MIRROR", { orient = "NW" }, 0, 0, 56)
-        local p, sx, sy = log.polys[1].pts, 0, 0
-        for i = 1, #p, 2 do sx, sy = sx + p[i], sy + p[i + 1] end
-        assert(sx > 0 and sy > 0, "NW reflects at the top left, so the backing belongs bottom right")
-    end)
-
     it("pieces that carry no colour of their own are drawn without one", function()
         for _, objType in ipairs({ "MIRROR", "SPLITTER", "COMBINER", "BOOSTER", "WALL" }) do
             record()
@@ -920,8 +943,8 @@ describe("Pieces carry the light that is really in them", function()
         assert(not used(BLUE), "no light inside")
     end)
 
-    it("light runs up to a mirror's blade, but not through its back", function()
-        local function reach(orient)
+    it("light runs right up to a mirror from either side", function()
+        for _, orient in ipairs({ "NW", "NE" }) do
             local view = newView()
             view.grid.holes = {}
             view.grid:place(4, 5, { type = "SOURCE", config = { color = "R", dir = "E" } })
@@ -933,12 +956,16 @@ describe("Pieces carry the light that is really in them", function()
                 if y0 == y1 then furthest = math.max(furthest, x0, x1) end
             end
             Renderer.drawBeams(view)
-            return (furthest - view.cam.x) / view.cam.cs     -- in cells; the mirror's centre is 7.5
+            local cells = (furthest - view.cam.x) / view.cam.cs     -- the mirror's centre is 7.5
+            assert(math.abs(cells - 7.5) < 0.01, orient .. ": " .. cells)
         end
-        assert(math.abs(reach("NW") - 7.5) < 0.01, "should reach the blade")
-        assert(reach("NE") < 7.2, "should stop at the back")
     end)
 
+    it("a mirror hit on both sides shows each side in its own colour", function()
+        drawn({ { 5, 5, "MIRROR", { orient = "NW" } }, { 5, 3, "SOURCE", { color = "R", dir = "S" } }, { 5, 7, "SOURCE", { color = "G", dir = "N" } } })
+        local function tinted(c) return { c[1] + (1 - c[1]) * 0.45, c[2] + (1 - c[2]) * 0.45, c[3] + (1 - c[3]) * 0.45 } end
+        assert(used(tinted(RED)) and used(tinted(GREEN)))
+    end)
     it("the tray has no light in it, so pieces there are plain white", function()
         record()
         Pieces.draw("SPLITTER", CONFIGS.SPLITTER, 0, 0, 52)
