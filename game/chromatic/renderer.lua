@@ -13,7 +13,7 @@ local UI        = require "game.chromatic.ui"
 local Renderer = {}
 
 local OVERLOAD_WARN = 0.7    -- load at which a piece starts to show strain
-local FLOW_SPEED    = 1.3    -- cells per second
+local FLOW_SPEED    = 1.6    -- cells per second
 local FACES         = { "N", "E", "S", "W" }
 
 local lastSession = nil
@@ -119,16 +119,16 @@ function Renderer.drawBeams(view)
     local beams, grid, cam = view.beams, view.grid, view.cam
     if not beams then return end
     local cs = cam.cs
-    -- With reduced motion the pulses stand still, one per cell
+    -- With reduced motion the pulses stand still
     local calm = view.prefs and view.prefs.calm
     local shapes = view.prefs and view.prefs.shapes
     local flow = calm and 0.5 or (view.time or 0) * FLOW_SPEED
     local phase = flow % 1
 
     local cells = grid.cells
-    -- Glows, then beams, then pulses: each pass keeps to one kind of drawing, which
-    -- LÖVE can send to the GPU in a few batches.
-    for pass = 1, 3 do
+    -- Glows, then beams, then any shapes: each pass keeps to one kind of drawing,
+    -- which LÖVE can send to the GPU in a few batches.
+    for pass = 1, shapes and 3 or 2 do
         love.graphics.setBlendMode(pass == 1 and "add" or "alpha")
         for key, beam in pairs(beams) do
             local I = intensity(beam)
@@ -158,38 +158,32 @@ function Renderer.drawBeams(view)
                     -- Rounds off the hard edge where a glow starts or stops
                     if t0 == 0 then Style.glowDot(x0, y0, cs * (0.6 + 0.2 * s), c, 0.22 * a) end
                 elseif pass == 2 then
-                    local w = cs * Style.beamWidth(I)
-                    Style.color(c, a)
-                    love.graphics.setLineWidth(w)
-                    love.graphics.line(x0, y0, x1, y1)
+                    -- Swells travelling along the beam show which way the light goes;
+                    -- with shapes on, those do it instead
+                    Style.beam(cx, cy, dx, dy, t0, t1, cs, cs * Style.beamWidth(I), c, a,
+                        not shapes and Style.flowAt(flow, p.x, p.y) or nil)
                 else
-                    -- Pulses travelling with the light show which way it goes
-                    if shapes then
-                        -- One shape per cell, taking turns between the colours in the
-                        -- beam. The count is carried along so a shape keeps its form
-                        -- as it crosses from cell to cell.
-                        local u = phase - 0.5
-                        if u >= t0 and u <= t1 then
-                            local r, g, b = beam.r or 0, beam.g or 0, beam.b or 0
-                            local top = math.max(r, g, b) * 0.15
-                            local s1 = r > top and "R" or nil
-                            local s2 = g > top and "G" or nil
-                            local s3 = b > top and "B" or nil
-                            if not s1 then s1, s2, s3 = s2, s3, nil end
-                            if not s1 then s1, s2, s3 = s2, s3, nil end
-                            if not s2 then s2, s3 = s3, nil end
-                            local count = s3 and 3 or s2 and 2 or 1
-                            local turn = (p.x * dx + p.y * dy - math.floor(flow)) % count
-                            local ch = turn == 0 and s1 or turn == 1 and s2 or s3
-                            local x, y, r = cx + dx * u * cs, cy + dy * u * cs, math.max(3, cs * 0.125)
-                            Style.color(Style.bg)
-                            Style.symbol(ch, x, y, r * 1.5)
-                            Style.color(Style.white, math.max(0.6, a))
-                            Style.symbol(ch, x, y, r)
-                        end
-                    else
-                        Style.pulse(cx, cy, dx, dy, t0, t1, cs, cs * Style.beamWidth(I) * Style.PULSE_WIDTH,
-                            c, Style.PULSE_ALPHA * a, phase)
+                    -- One shape per cell, taking turns between the colours in the
+                    -- beam. The count is carried along so a shape keeps its form
+                    -- as it crosses from cell to cell.
+                    local u = phase - 0.5
+                    if u >= t0 and u <= t1 then
+                        local r, g, b = beam.r or 0, beam.g or 0, beam.b or 0
+                        local top = math.max(r, g, b) * 0.15
+                        local s1 = r > top and "R" or nil
+                        local s2 = g > top and "G" or nil
+                        local s3 = b > top and "B" or nil
+                        if not s1 then s1, s2, s3 = s2, s3, nil end
+                        if not s1 then s1, s2, s3 = s2, s3, nil end
+                        if not s2 then s2, s3 = s3, nil end
+                        local count = s3 and 3 or s2 and 2 or 1
+                        local turn = (p.x * dx + p.y * dy - math.floor(flow)) % count
+                        local ch = turn == 0 and s1 or turn == 1 and s2 or s3
+                        local x, y, r = cx + dx * u * cs, cy + dy * u * cs, math.max(3, cs * 0.125)
+                        Style.color(Style.bg)
+                        Style.symbol(ch, x, y, r * 1.5)
+                        Style.color(Style.white, math.max(0.6, a))
+                        Style.symbol(ch, x, y, r)
                     end
                 end
             end
@@ -329,6 +323,7 @@ end
 
 local pieceOpts = {}      -- reused for every piece drawn
 local pieceLight = { into = {}, out = {}, flow = 0 }
+local pieceFlow = 0
 
 -- The light in one piece, taken straight from the solver's beams. Returns the
 -- shared table and the strongest beam leaving it, for its glow.
@@ -340,6 +335,7 @@ local function lightIn(p, view)
         pieceLight.out[f] = intensity(b) > 0.012 and b or nil
         if pieceLight.out[f] and (not most or intensity(b) > most) then strongest, most = b, intensity(b) end
     end
+    pieceLight.flow = Style.flowAt(pieceFlow, p.x, p.y)
     return pieceLight, strongest
 end
 
@@ -348,7 +344,7 @@ function Renderer.drawPieces(view)
     local calm = view.prefs and view.prefs.calm
     local time = view.time or 0
     local pulse = calm and 1 or 0.5 + 0.5 * math.sin(time * 5)
-    pieceLight.flow = calm and 0.5 or time * FLOW_SPEED % 1
+    pieceFlow = calm and 0.5 or time * FLOW_SPEED
     local from = view.drag and view.drag.from
 
     for key, cell in pairs(grid.cells) do

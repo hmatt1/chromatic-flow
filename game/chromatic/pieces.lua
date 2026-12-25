@@ -66,14 +66,10 @@ local function ink(light, beam, a)
 end
 
 -- The beam as seen inside a piece, from t0 to t1 along (dx, dy) with 0 at the
--- centre. Matches the beam outside, pulses included, so it reads as one.
+-- centre. Matches the beam outside, swells included, so it reads as one.
 local function run(dx, dy, t0, t1, s, beam, flow)
     local I = intensity(beam)
-    local c, w, a = hue(beam), s * Style.beamWidth(I), Style.beamAlpha(I)
-    Style.color(c, a)
-    love.graphics.setLineWidth(w)
-    love.graphics.line(dx * t0 * s, dy * t0 * s, dx * t1 * s, dy * t1 * s)
-    Style.pulse(0, 0, dx, dy, t0, t1, s, w * Style.PULSE_WIDTH, c, Style.PULSE_ALPHA * a, flow)
+    Style.beam(0, 0, dx, dy, t0, t1, s, s * Style.beamWidth(I), hue(beam), Style.beamAlpha(I), flow)
 end
 
 -- Light coming in at a face, as far as `reach` from the centre
@@ -326,7 +322,7 @@ end
 
 -- Expects alpha blending and smooth lines, which Renderer.draw sets once.
 -- opts: alpha, scale, angle, need {face->0..1}, feed 0..1, broken,
---       light { into = {face->beam}, out = {face->beam}, flow = 0..1 }
+--       light { into = {face->beam}, out = {face->beam}, flow }
 function Pieces.draw(objType, config, cx, cy, size, opts)
     opts = opts or NONE
     config = config or NONE

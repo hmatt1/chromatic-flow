@@ -1397,6 +1397,31 @@ describe("Beams", function()
         assert.equal(0, #log.colors)
     end)
 
+    it("are drawn only in their own colour, with no white highlight", function()
+        local view = newView()
+        view.beams = { ["3,3,E"] = { r = 0, g = 0, b = 2 }, ["4,3,E"] = { r = 0, g = 0, b = 1.7 } }
+        record()
+        Renderer.drawBeams(view)
+        local blue = Style.light(0, 0, 1)
+        assert(#log.colors > 0)
+        for _, c in ipairs(log.colors) do
+            assert(approx(c[1], blue[1]) and approx(c[2], blue[2]) and approx(c[3], blue[3]), "another colour in the beam")
+        end
+    end)
+
+    it("pulses carry on evenly from cell to cell, whichever way the light turns", function()
+        -- Where the end of one cell and the start of the next sit in the two-cell pattern
+        for _, step in ipairs({ { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do
+            for x = 5, 6 do
+                for y = 5, 6 do
+                    local leaving  = 1 - Style.flowAt(7.3, x, y)
+                    local entering = 0 - Style.flowAt(7.3, x + step[1], y + step[2])
+                    local gap = (leaving - entering) % 2
+                    assert(gap < 1e-6 or gap > 2 - 1e-6, "a pulse would jump by " .. gap)
+                end
+            end
+        end
+    end)
     it("beam colours stay distinguishable", function()
         local set = { Style.light(1,0,0), Style.light(0,1,0), Style.light(0,0,1),
                       Style.light(1,1,0), Style.light(1,0,1), Style.light(0,1,1) }
