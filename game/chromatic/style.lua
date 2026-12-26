@@ -84,10 +84,10 @@ end
 
 -- How wide and how solid a beam is drawn, on the board and inside pieces alike
 -- Width keeps growing with brightness at any level. A bright beam that gets twice as
--- bright is half as wide again. Below brightness 1 the width changes less, and it is
--- mostly the dimness that tells, so faint beams stay easy to see.
+-- bright is half as wide again. Below brightness 1 the width hardly changes and the
+-- dimness tells: even the faintest beam is 0.08 cells wide, so it stays easy to see.
 local PLAIN = 0.11                          -- width at brightness 1, in cells
-local BRIGHT_POWER, FAINT_POWER = 0.6, 0.25
+local BRIGHT_POWER, FAINT_POWER = 0.6, 0.07
 function Style.beamWidth(intensity)
     return math.min(0.34, PLAIN * intensity ^ (intensity < 1 and FAINT_POWER or BRIGHT_POWER))
 end

@@ -1827,11 +1827,11 @@ describe("Beams", function()
         local last = 0
         for _, I in ipairs({ 0.012, 0.03, 0.06, 0.12, 0.25, 0.5, 1, 2, 4 }) do
             local shown = Style.beamWidth(I) * Style.beamAlpha(I)
-            assert(shown > last * 1.4, "brightness " .. I .. " looks like the one before")
+            assert(shown > last * 1.3, "brightness " .. I .. " looks like the one before")
             last = shown
         end
         -- Faint ones by their dimness more than their width
-        assert(Style.beamWidth(0.03) > Style.beamWidth(1) * 0.25 and Style.beamAlpha(0.03) < 0.2)
+        assert(Style.beamWidth(Solver.EPSILON) > 0.079 and Style.beamAlpha(Solver.EPSILON) < 0.1)
     end)
 
 
