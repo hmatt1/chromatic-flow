@@ -11,6 +11,7 @@
 local Style   = require "game.chromatic.style"
 local Objects = require "game.chromatic.objects"
 local Glass   = require "game.chromatic.glass"
+local Shaders = require "game.chromatic.shaders"
 
 local Pieces = {}
 
@@ -65,12 +66,16 @@ local function run(dx, dy, t0, t1, s, beam, flow, from)
     Style.beam(0, 0, dx, dy, t0, t1, s, s * Style.beamWidth(I), hue(beam), Style.beamAlpha(I), flow, from)
 end
 
+-- Where the beam outside stops and the one inside a piece carries on, from the centre.
+-- They must not overlap, or see-through beams show a band there.
+local MEET = 0.38
+
 -- Light coming in at a face, as far as `reach` from the centre
 local function beamIn(face, s, reach, light)
     local beam = light and light.into[face]
     if beam then
         local dx, dy = Style.dir(face)
-        run(-dx, -dy, -0.45, -reach, s, beam, light.flow, -1)
+        run(-dx, -dy, -MEET, -reach, s, beam, light.flow, -1)
     end
     return beam
 end
@@ -149,7 +154,7 @@ local function build(round, cuts, outs)
 end
 
 -- One shape per arrangement, made when it is first needed
-local ROUND, CUT, CUT_HALF = 0.320, 0.272, 0.185
+local ROUND, CUT, CUT_HALF = 0.320, 0.268, 0.158
 local BIT = { N = 1, E = 2, S = 4, W = 8 }
 local orbs, tubes, domes = {}, {}, {}
 
@@ -171,14 +176,14 @@ local function tube(pass, feed, exit)
 end
 
 -- A prism is a round body cut in half, more or less, with a point for each colour
-local DOME, DOME_X, DOME_HALF = 0.300, 0.165, 0.215
+local DOME, DOME_X, DOME_HALF = 0.300, 0.163, 0.205
 local function dome(face, outs)
     domes[face] = domes[face] or build(DOME, { [face] = DOME_X }, outs)
     return domes[face]
 end
 -- From the middle of the flat side to the round one, at an angle from straight ahead
 local function across(a)
-    return 0.97 * (DOME_X * math.cos(a) + math.sqrt(DOME * DOME - (DOME_X * math.sin(a)) ^ 2))
+    return 1.0 * (DOME_X * math.cos(a) + math.sqrt(DOME * DOME - (DOME_X * math.sin(a)) ^ 2))
 end
 
 local function body(shape, s, light, beam)
@@ -193,17 +198,24 @@ local function shine(shape, s, light, beam)
     Glass.drawShine(shape, s, beam and hue(beam), (light and not beam) and 0.55 or 0.95)
 end
 
--- The flat side where light goes in: a polished facet along the edge. Once light comes
--- in, the facet soaks it up and the beam runs on through.
+-- The flat side where light goes in: a bevel cut into the edge of the glass, which takes
+-- the colour of the light coming through it.
+local bevels = {}
 local function facet(face, s, at, half, light)
     local dx, dy = Style.dir(face)
-    local px, py = -dy, dx
     local beam = light and light.into[face]
-    if beam then Style.tint(hue(beam), 0.25, 0.55) else ink(light) end
-    local o, i, h, g = at * s, (at - 0.08) * s, half * s, (half - 0.062) * s
-    love.graphics.polygon("fill", dx * o - px * h, dy * o - py * h, dx * o + px * h, dy * o + py * h,
-        dx * i + px * g, dy * i + py * g, dx * i - px * g, dy * i - py * g)
-    if beam then Style.glowSpot(dx * i, dy * i, s * 0.24, hue(beam), 0.8) end
+    if beam then Style.tint(hue(beam), 0.30, 0.55 + 0.35 * Style.beamAlpha(intensity(beam)))
+    else ink(light, nil, light and 0.72 or 0.95) end
+    local key = at * 1000 + half
+    if bevels[key] == nil then bevels[key] = Glass.bevel(at, half) or false end
+    if bevels[key] then
+        love.graphics.draw(bevels[key], 0, 0, ANGLE[face], s, s)
+    else
+        local x, y, h = dx * at * s, dy * at * s, half * s
+        love.graphics.polygon("fill", x + dy * h, y - dx * h, x - dy * h, y + dx * h, x - dx * s * 0.06 - dy * h, y - dy * s * 0.06 + dx * h,
+            x - dx * s * 0.06 + dy * h, y - dy * s * 0.06 - dx * h)
+    end
+    if beam then Style.glowSpot(dx * (at - 0.05) * s, dy * (at - 0.05) * s, s * 0.15, hue(beam), 0.40 * Style.beamAlpha(intensity(beam))) end
 end
 
 -- Light landing on something that doesn't let it through: the spot it hits glows
@@ -212,8 +224,8 @@ local function splash(face, s, beam, light)
     local dx, dy = Style.dir(face)
     local px, py = -dy, dx
     local c, strength = hue(beam), 0.55 + 0.40 * math.min(1, intensity(beam))
-    Style.glowSpot(dx * s * 0.31, dy * s * 0.31, s * 0.46, c, strength)
-    Style.glowSpot(dx * s * 0.375, dy * s * 0.375, s * (0.22 + 0.02 * math.sin(light.time * 9)), Style.hot(c), strength)
+    Style.glowSpot(dx * s * 0.31, dy * s * 0.31, s * 0.46, c, strength * 0.75)
+    Style.core(dx * s * 0.375, dy * s * 0.375, s * (0.24 + 0.02 * math.sin(light.time * 9)), c, strength)
     if light.calm then return end
     love.graphics.setBlendMode("add")
     for i = 0, 5 do
@@ -262,14 +274,14 @@ function DRAW.SOURCE(config, s, o)
     emitters[face] = emitters[face] or hull(face, -0.13, 0.30, 0.44, 0.035)
     beamOut(face, s, 0.20, o.light)
     Glass.drawBody(emitters[face], s, c, 0.75)
-    Style.glowSpot(dx * s * 0.27, dy * s * 0.27, s * 0.26, Style.hot(c), 0.5)
+    Style.glowSpot(dx * s * 0.24, dy * s * 0.24, s * 0.26, c, 0.45)
     if Pieces.shapes then
         Style.color(c)
         Style.symbol(ch, -dx * s * 0.13, -dy * s * 0.13, s * 0.155, "fill", dx, dy)
     else
         -- Soft-edged, because a crisp circle would be the shape for blue
-        Style.glowSpot(-dx * s * 0.13, -dy * s * 0.13, s * 0.34, c, 1)
-        Style.glowSpot(-dx * s * 0.11, -dy * s * 0.11, s * 0.22, Style.hot(c), 1)
+        Style.glowSpot(-dx * s * 0.13, -dy * s * 0.13, s * 0.36, c, 0.85)
+        Style.core(-dx * s * 0.12, -dy * s * 0.12, s * 0.21, c, 0.95)
     end
     tip(face, s, o.light, c, 1, "drop")
     Glass.drawShine(emitters[face], s, c, 0.95)
@@ -295,34 +307,39 @@ function DRAW.MIRROR(config, s, o)
         local b = (k * side < 0) and "W" or "E"
         local beam = light.out[a] or light.out[b]
         if beam then
-            local nx, ny = k * side * 0.045 * s, side * 0.045 * s
-            Style.color(Style.hot(hue(beam)))
-            love.graphics.setLineWidth(s * 0.065)
-            love.graphics.line(-h + nx, h * k + ny, h + nx, -h * k + ny)
-            Style.glowSpot(nx, ny, s * 0.30, hue(beam), 0.75)
+            -- The lit side, brightest where the beam lands and fading towards the ends
+            local nx, ny = k * side * 0.026 * s, side * 0.026 * s
+            local ang, bright = math.atan2(-k, 1), Style.beamAlpha(intensity(beam))
+            Style.glowSpot(nx * 1.6, ny * 1.6, s * 0.34, hue(beam), 0.45 * bright)
+            love.graphics.push()
+            love.graphics.translate(nx, ny)
+            love.graphics.rotate(ang)
+            love.graphics.scale(1, 0.150)
+            Style.core(0, 0, s * 0.62, hue(beam), bright)
+            Style.core(0, 0, s * 0.46, hue(beam), bright)
+            love.graphics.pop()
         end
     end
 end
 
 -- An orb adds up the light on its flat sides and shares it between its points. In use,
--- the beams run into a soft glow in the middle, in the colour they make together.
+-- the beams melt into a pool in the middle, in the colour they make together and only as
+-- bright as they are.
 function DRAW.ORB(config, s, o)
     local outs, ins, light, lit = config.outputs or NONE, Objects.orbInputs(config), o.light, nil
     local shape = orb(config)
     for _, f in ipairs(outs) do lit = lit or light and light.out[f] end
     body(shape, s, light, lit)
-    for _, f in ipairs(ins) do
-        facet(f, s, CUT, CUT_HALF, light)
-        beamIn(f, s, 0.06, light)
-    end
+    for _, f in ipairs(ins) do facet(f, s, CUT, CUT_HALF, light) end
+    for _, f in ipairs(ins) do beamIn(f, s, 0, light) end
     for _, f in ipairs(outs) do
         beamOut(f, s, 0, light)
         tip(f, s, light)
     end
     if lit then
-        local beat = 0.02 * math.sin(light.time * 5)
-        Style.glowSpot(0, 0, s * (0.32 + beat), hue(lit), 1)
-        Style.glowSpot(0, 0, s * (0.20 + beat), Style.hot(hue(lit)), 1)
+        local total = intensity(lit) * #outs
+        Style.pool(0, 0, s * 0.30, hue(lit), 1 - math.exp(-3.2 * total))
+        Style.glowSpot(0, 0, s * 0.34, hue(lit), 0.28 * (1 - math.exp(-2 * total)))
     end
     shine(shape, s, light, lit)
 end
@@ -372,7 +389,7 @@ function DRAW.PRISM(config, s, o)
             end
         end
         love.graphics.setBlendMode("alpha")
-        Style.glowSpot(ix * DOME_X * s, iy * DOME_X * s, s * (0.19 + 0.02 * math.sin(light.time * 5)), Style.hot(hue(beam)), 0.9)
+        Style.core(ix * (DOME_X - 0.03) * s, iy * (DOME_X - 0.03) * s, s * 0.17, hue(beam), 0.9 * Style.beamAlpha(intensity(beam)))
     end
     for _, out in ipairs(PRISM_OUT) do
         local f = config[out[2]]
@@ -459,7 +476,7 @@ local function drawCap(face, exit, s, light)
     if beam then
         Style.color(Style.bg)
         bolt(x, y, s * 1.42)
-        Style.glowSpot(x, y, s * (0.27 + 0.03 * math.sin(light.time * 6)), hue(beam), 1)
+        Style.glowSpot(x, y, s * (0.27 + 0.03 * math.sin(light.time * 6)), hue(beam), 0.35 + 0.55 * Style.beamAlpha(intensity(beam)))
         Style.color(hue(beam))
         bolt(x, y, s * 1.02)
         Style.color(Style.hot(hue(beam)))
@@ -473,10 +490,12 @@ local function drawCap(face, exit, s, light)
     end
 end
 
--- Light on the bolt fills the glass with its colour, more solid the fuller it is, and
--- the beam washes it out again. The beam opens up or narrows inside, as the glass
--- strengthens or weakens it, and rings spread out while it is made stronger.
+-- Light on the bolt fills the glass with its colour, like a liquid rising to the cap, and
+-- the beam washes it out again. The beam swells or thins in one stroke on its way
+-- through, as the glass strengthens or weakens it, or fades to nothing.
 -- glass: how full it is of each colour, 1 in all being full
+local REFLECTED = { 0, 0, 0 }                -- kept to be used again
+local UP = { N = { 0, -1 }, E = { 1, 0 }, S = { 0, 1 }, W = { -1, 0 } }
 function DRAW.BOOSTER(config, s, o)
     local light, glass = o.light, o.glass
     local pass, feedFace, exit = config.passFace or "W", config.feedFace or "N", config.exitFace or "E"
@@ -484,37 +503,19 @@ function DRAW.BOOSTER(config, s, o)
     local out, arriving = light and light.out[exit], light and light.into[pass]
     local full = glass and math.min(1, intensity(glass)) or 0
     local shape = tube(pass, feedFace, exit)
-    local gained = out and arriving and intensity(out) / math.max(0.01, intensity(arriving)) or 1
-    local power = math.max(0, math.min(1, (gained - 1) / 2))
-    if power > 0.02 then
-        for i = 0, 1 do
-            local k = (light.time * 0.9 + i * 0.5) % 1
-            Style.color(hue(out), 0.8 * power * (1 - k))
-            love.graphics.setLineWidth(s * 0.045 * (1 - 0.6 * k))
-            love.graphics.circle("line", 0, 0, s * (0.34 + 0.24 * k), 32)
-        end
-    end
     Glass.drawBody(shape, s, light and Style.crystal_off or Style.crystal)
-    if full > 0.01 then
-        local previous = Style.fade(full ^ 0.7)
-        Glass.drawBody(shape, s, hue(glass), 0.85)
-        Style.glowSpot(0, 0, s * 0.36, hue(glass), 0.55)
-        Style.unfade(previous)
-    end
-    facet(pass, s, CUT, CUT_HALF * 0.80, light)
-    beamIn(pass, s, 0.20, light)
-    beamOut(exit, s, 0.20, light)
+    if full > 0.005 then Glass.drawFill(shape, s, hue(glass), full, UP[feedFace]) end
+    facet(pass, s, CUT, CUT_HALF, light)
     if arriving then
-        -- From the width it came in with to the one it leaves with, or to a point
-        local a = 0.5 * s * Style.beamWidth(intensity(arriving) * 0.86)
-        local b, x = out and 0.5 * s * Style.beamWidth(intensity(out)) or 0, 0.20 * s
-        Style.color(hue(out or arriving), Style.beamAlpha(intensity(out or arriving)))
-        love.graphics.polygon("fill", -dx * x - dy * a, -dy * x + dx * a, dx * x - dy * b, dy * x + dx * b,
-            dx * x + dy * b, dy * x - dx * b, -dx * x + dy * a, -dy * x - dx * a)
+        Style.beamThrough(dx, dy, -MEET, 0.36, s, intensity(arriving), hue(arriving), out and intensity(out) or 0, out and hue(out), light.flow)
     end
-    tip(exit, s, light)
-    if power > 0 then Style.glowSpot(dx * s * 0.08, dy * s * 0.08, s * 0.36, hue(out), 0.6 * power) end
-    if full > 0.35 then Glass.drawShine(shape, s, hue(glass), 0.95) else shine(shape, s, light, out) end
+    if out then tip(exit, s, light) else tip(exit, s, light, light and Style.asleep or Style.glyph, 1 - 0.65 * full) end
+    -- Reflections go from the beam's colour to that in the glass bit by bit as it fills
+    if full > 0.005 or arriving then
+        local a, b = hue(arriving or glass), hue(full > 0.005 and glass or arriving)
+        for i = 1, 3 do REFLECTED[i] = a[i] + (b[i] - a[i]) * full end
+        Glass.drawShine(shape, s, REFLECTED, (light and not arriving) and 0.60 + 0.35 * full or 0.95, arriving and 1 or full)
+    else shine(shape, s, light, nil) end
     drawCap(feedFace, exit, s, light)
 end
 
@@ -527,12 +528,13 @@ end
 -- then the corners 16 NE, 32 SE, 64 SW, 128 NW.
 local EDGE, GROOVE = 0.375, 0.275           -- how far out the steel and its groove are
 local ROUNDING, BEND = 0.105, 0.05
+local RIBBON = 0.075                        -- half as wide as the glow around a hot groove
 local function has(joins, bit) return math.floor(joins / bit) % 2 == 1 end
 
 local plates = {}
 local function plate(joins)
     if plates[joins] then return plates[joins] end
-    local pl = { grooves = {}, bits = {}, rivets = {}, bright = {}, shade = {}, seams = {} }
+    local pl = { grooves = {}, rivets = {}, bright = {}, shade = {}, seams = {} }
     local n, e, s, w = has(joins, 1), has(joins, 2), has(joins, 4), has(joins, 8)
 
     -- The steel, in upright strips. Its sheen repeats per cell, so it runs on unbroken.
@@ -578,7 +580,9 @@ local function plate(joins)
     if e then pl.seams[1] = { 0.5, n and has(joins, 16) and -0.5 or -EDGE, 0.5, s and has(joins, 32) and 0.5 or EDGE } end
     if s then pl.seams[#pl.seams + 1] = { w and has(joins, 64) and -0.5 or -EDGE, 0.5, e and has(joins, 32) and 0.5 or EDGE, 0.5 } end
 
-    -- The groove: each side with the corner after it, going round clockwise
+    -- The groove: each side with the corner after it, going round clockwise. pl.ribbon is
+    -- the same as a mesh wide enough for the glow around it, for the heat shader.
+    local rv, rm = {}, {}
     for k = 0, 3 do
         local function turn(x, y)
             for _ = 1, k do x, y = -y, x end
@@ -606,7 +610,34 @@ local function plate(joins)
             for i = 1, 4 do add(GROOVE + (0.5 - GROOVE) * i / 4, -GROOVE) end
         end
         if #pts > 0 then pl.grooves[#pl.grooves + 1] = pts end
-        for i = 1, #pts - 3, 2 do pl.bits[#pl.bits + 1] = { pts[i], pts[i + 1], pts[i + 2], pts[i + 3] } end
+        local n = #pts / 2
+        for i = 1, n do
+            -- Square to the way the groove runs here, longer where it turns a sharp corner
+            local p0, p1 = math.max(1, i - 1), math.min(n, i + 1)
+            local ax, ay = pts[i * 2 - 1] - pts[p0 * 2 - 1], pts[i * 2] - pts[p0 * 2]
+            local bx, by = pts[p1 * 2 - 1] - pts[i * 2 - 1], pts[p1 * 2] - pts[i * 2]
+            local la, lb = math.sqrt(ax * ax + ay * ay), math.sqrt(bx * bx + by * by)
+            if la == 0 then ax, ay, la = bx, by, lb end
+            if lb == 0 then bx, by, lb = ax, ay, la end
+            if i == n then              -- ends square, so that the next side fits on exactly
+                if math.abs(ax) > math.abs(ay) then ax, ay = ax > 0 and 1 or -1, 0 else ax, ay = 0, ay > 0 and 1 or -1 end
+                bx, by, la, lb = ax, ay, 1, 1
+            end
+            local nx, ny = -(ay / la + by / lb), ax / la + bx / lb
+            local len = nx * nx + ny * ny
+            nx, ny = nx * 2 / len * RIBBON, ny * 2 / len * RIBBON
+            rv[#rv + 1] = { pts[i * 2 - 1] + nx, pts[i * 2] + ny, -1, 0, 1, 1, 1, 1 }
+            rv[#rv + 1] = { pts[i * 2 - 1], pts[i * 2], 0, 0, 1, 1, 1, 1 }
+            rv[#rv + 1] = { pts[i * 2 - 1] - nx, pts[i * 2] - ny, 1, 0, 1, 1, 1, 1 }
+            if i > 1 then
+                local q = #rv
+                for _, m in ipairs({ q - 5, q - 4, q - 2, q - 4, q - 1, q - 2, q - 4, q - 3, q - 1, q - 3, q, q - 1 }) do rm[#rm + 1] = m end
+            end
+        end
+    end
+    if love.graphics.newMesh and #rv > 0 then
+        pl.ribbon = love.graphics.newMesh(rv, "triangles", "static")
+        pl.ribbon:setVertexMap(rm)
     end
     plates[joins] = pl
     return pl
@@ -649,13 +680,17 @@ local function drawPane(s, light)
         Glass.drawBody(pane, s, c, 1)
         Style.color(c, 0.55)
         love.graphics.rectangle("fill", -s * 0.29, -s * 0.29, s * 0.58, s * 0.58, s * 0.10, s * 0.10)
-        Style.glowSpot(0, 0, s * 0.42, Style.hot(c), 0.8)
+        Style.core(0, 0, s * 0.42, c, 0.75)
         Style.unfade(previous)
         Glass.drawShine(pane, s, c, 0.95)
     else
         Glass.drawShine(pane, s, nil, light and 0.55 or 0.95)
     end
 end
+
+-- What the heat shader is told, kept to be used again
+local SPOTS, TINTS = {}, {}
+for i = 1, 6 do SPOTS[i], TINTS[i] = { 0, 0, 0 }, { 0, 0, 0 } end
 
 -- part: "body" or "light" to draw only that, so a wall's glow can go over all of it.
 -- heat: where light lands on this block and the ones joined to it, { x, y, beam }
@@ -689,29 +724,27 @@ function DRAW.WALL(config, s, o)
     local heat = o.heat
     if o.part ~= "body" and light and heat and heat.n > 0 then
         -- The groove heats up, most where it is nearest to the light
-        love.graphics.setBlendMode("add")
-        love.graphics.setLineStyle("rough")     -- short pieces that must not overlap
-        for _, b in ipairs(pl.bits) do
-            local mx, my = (b[1] + b[3]) / 2, (b[2] + b[4]) / 2
-            for i = 1, heat.n do
-                local h = heat[i]
-                local d = math.sqrt((mx - h.x) ^ 2 + (my - h.y) ^ 2)
-                local a = math.exp(-(d / 0.62) ^ 2) * (0.92 + 0.08 * math.sin(light.time * 4 - d * 6))
-                if a > 0.02 then
-                    a = a * (0.60 + 0.40 * math.min(1, intensity(h.beam)))
-                    if b[1] == b[3] or b[2] == b[4] then        -- the halo would overlap itself round a bend
-                        love.graphics.setLineWidth(0.110)
-                        Style.color(hue(h.beam), 0.32 * a)
-                        love.graphics.line(b[1], b[2], b[3], b[4])
-                    end
-                    love.graphics.setLineWidth(0.046)
-                    Style.tint(hue(h.beam), 0.30 * a, a)
-                    love.graphics.line(b[1], b[2], b[3], b[4])
-                end
+        local shader = pl.ribbon and Shaders.get("heat")
+        for i = 1, #SPOTS do
+            local h, spot, tint = i <= heat.n and heat[i], SPOTS[i], TINTS[i]
+            spot[3] = 0
+            if h then
+                local c = Style.hot(hue(h.beam))
+                spot[1], spot[2], spot[3] = h.x, h.y, 0.30 + 0.70 * Style.beamAlpha(intensity(h.beam))
+                tint[1], tint[2], tint[3] = c[1], c[2], c[3]
             end
         end
-        love.graphics.setLineStyle("smooth")
-        love.graphics.setBlendMode("alpha")
+        if shader then
+            local before = love.graphics.getShader()
+            love.graphics.setShader(shader)
+            shader:send("spots", unpack(SPOTS))
+            shader:send("tints", unpack(TINTS))
+            Style.color(Style.white)
+            love.graphics.draw(pl.ribbon)
+            love.graphics.setShader(before)
+        else
+            strokes(pl.grooves, TINTS[1], 0.6 * SPOTS[1][3], 0.040)
+        end
     end
     love.graphics.pop()
     if o.part ~= "body" and light then

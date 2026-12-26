@@ -94,6 +94,27 @@ end
 
 -- ── Beams ────────────────────────────────────────────────────────────────────
 
+-- A glow around every piece that sends out light. It goes under the beams: over them it
+-- would lighten the part outside a piece but not the part inside, and show where they meet.
+local function drawGlowsAround(view)
+    local cam, cs = view.cam, view.cam.cs
+    for key, cell in pairs(view.grid.cells) do
+        if cell.type ~= "MIRROR" and cell.type ~= "WALL" then
+            local p, strongest, most = parseKey(key), nil, 0.012
+            for _, f in ipairs(FACES) do
+                local b = view.beams[p.out[f]]
+                local I = intensity(b)
+                if I > most then strongest, most = b, I end
+            end
+            if strongest then
+                local cx, cy = center(cam, p.x, p.y)
+                Style.glowDot(cx, cy, cs * 0.85, Style.light(strongest.r, strongest.g, strongest.b),
+                    (0.16 + 0.10 * math.min(3, most)) * Style.beamAlpha(most))
+            end
+        end
+    end
+end
+
 function Renderer.drawBeams(view)
     local beams, grid, cam = view.beams, view.grid, view.cam
     if not beams then return end
@@ -109,6 +130,7 @@ function Renderer.drawBeams(view)
     -- which LÖVE can send to the GPU in a few batches.
     for pass = 1, shapes and 3 or 2 do
         love.graphics.setBlendMode(pass == 1 and "add" or "alpha")
+        if pass == 1 then drawGlowsAround(view) end
         for key, beam in pairs(beams) do
             local I = intensity(beam)
             local p = I > 0.012 and parseKey(key)
@@ -125,22 +147,26 @@ function Renderer.drawBeams(view)
                 end
 
                 local cx, cy = center(cam, p.x, p.y)
-                local x0, y0 = cx + dx * t0 * cs, cy + dy * t0 * cs
-                local x1, y1 = cx + dx * t1 * cs, cy + dy * t1 * cs
                 local c = Style.light(beam.r or 0, beam.g or 0, beam.b or 0)
                 -- Faint beams look faint, so fading over distance is visible
                 local a = Style.beamAlpha(I)
                 local s = math.min(I, 3)
 
                 if pass == 1 then
-                    -- Glows run to the middle of a piece, where a round one hides the
-                    -- hard edge they start and stop with
-                    if cells[p.ahead] and t1 > 0 then
-                        x1, y1 = cx + dx * cs, cy + dy * cs
-                        Style.glowDot(x1, y1, cs * (0.6 + 0.2 * s), c, 0.22 * a)
+                    -- Next to a piece the glow fades towards its middle, where a round one
+                    -- takes over
+                    local gw, ga = cs * (0.75 + 0.35 * s), 0.30 * a
+                    local g0, g1 = t0, math.min(t1, 0.5)
+                    if t0 == 0 then
+                        g0 = 0.5
+                        Style.glowLine(cx, cy, cx + dx * 0.5 * cs, cy + dy * 0.5 * cs, gw, c, ga, "in")
+                        Style.glowDot(cx, cy, cs * (0.6 + 0.2 * s), c, 0.22 * a)
                     end
-                    Style.glowLine(x0, y0, x1, y1, cs * (0.75 + 0.35 * s), c, 0.30 * a)
-                    if t0 == 0 then Style.glowDot(x0, y0, cs * (0.6 + 0.2 * s), c, 0.22 * a) end
+                    if cells[p.ahead] and t1 > 0 then
+                        Style.glowLine(cx + dx * 0.5 * cs, cy + dy * 0.5 * cs, cx + dx * cs, cy + dy * cs, gw, c, ga, "out")
+                        Style.glowDot(cx + dx * cs, cy + dy * cs, cs * (0.6 + 0.2 * s), c, 0.22 * a)
+                    end
+                    if g1 > g0 then Style.glowLine(cx + dx * g0 * cs, cy + dy * g0 * cs, cx + dx * g1 * cs, cy + dy * g1 * cs, gw, c, ga) end
                 elseif pass == 2 then
                     -- Swells travelling along the beam show which way the light goes;
                     -- with shapes on, those do it instead
@@ -311,18 +337,16 @@ local pieceOpts = {}      -- reused for every piece drawn
 local pieceLight = { into = {}, out = {}, flow = 0, time = 0 }
 local pieceFlow = 0
 
--- The light in one piece, taken straight from the solver's beams. Returns the
--- shared table and the strongest beam leaving it, for its glow.
+-- The light in one piece, taken straight from the solver's beams. Returns a shared table.
 local function lightIn(p, view)
-    local strongest, most
     for _, f in ipairs(FACES) do
         local b = view.beams[p.out[f]]
         pieceLight.into[f] = arriving(p, f, view)
         pieceLight.out[f] = intensity(b) > 0.012 and b or nil
-        if pieceLight.out[f] and (not most or intensity(b) > most) then strongest, most = b, intensity(b) end
     end
-    pieceLight.flow = Style.flowAt(pieceFlow, p.x, p.y)
-    return pieceLight, strongest
+    -- With shapes on, beams are even, inside pieces too
+    pieceLight.flow = not Pieces.shapes and Style.flowAt(pieceFlow, p.x, p.y) or nil
+    return pieceLight
 end
 
 -- The cells around a block, in the order of the bits in Pieces' joins
@@ -398,12 +422,7 @@ local function drawPiece(key, cell, view, pulse, part)
     o.part, o.joins, o.heat = part, nil, nil
     if part then o.joins, o.heat = joinsOf(key, p, view) end
     if view.beams and not lifted then
-        local strongest
-        o.light, strongest = lightIn(p, view)
-        if strongest and cell.type ~= "MIRROR" then
-            Style.glowSpot(cx, cy, cs * 0.85, Style.light(strongest.r, strongest.g, strongest.b),
-                0.16 + 0.10 * math.min(3, intensity(strongest)))
-        end
+        o.light = lightIn(p, view)
     end
     local selected = view.selected and view.selected.x == p.x and view.selected.y == p.y and not view.drag
     Pieces.draw(cell.type, cell.config, cx, cy, cs, o)
@@ -415,6 +434,7 @@ local function drawPiece(key, cell, view, pulse, part)
 end
 
 function Renderer.drawPieces(view)
+    Style.beginFrame()
     local calm = view.prefs and view.prefs.calm
     local time = view.time or 0
     local pulse = calm and 1 or 0.5 + 0.5 * math.sin(time * 5)

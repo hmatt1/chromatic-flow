@@ -6,7 +6,8 @@
 -- deleting.
 --
 -- Effects made by light are in the colour of that light: its glow, sparks, rings and
--- hottest spots. They may be a little paler (Style.hot), but white is only for white
+-- hottest spots. They may be a little paler (Style.hot), laid over what is there rather
+-- than added to it, or they would bleach towards white after all. White is only for white
 -- light, the room's reflections on unlit glass, and the interface.
 --
 -- Colour is never the only cue. Each colour of light also has a shape: red is a
@@ -65,6 +66,8 @@ end
 function Style.color(c, a)
     love.graphics.setColor(c[1], c[2], c[3], (a or c[4] or 1) * alphaMul)
 end
+
+function Style.rgb(r, g, b, a) love.graphics.setColor(r, g, b, (a or 1) * alphaMul) end
 
 -- c, moved towards white by k
 function Style.tint(c, k, a)
@@ -199,38 +202,53 @@ end
 
 -- Soft falloff textures. A stretched gradient is far cheaper than stacking
 -- translucent rectangles, and doesn't show bands.
-local band, spot
+local band, spot, pool
+local bandEven, bandFade
+local EVEN, FADE = 8, 64                    -- the band texture: an even part, then one that fades away
 local function buildGlow()
     if band ~= nil then return end
-    band, spot = false, false
-    if not (love.image and love.image.newImageData and love.graphics.newImage) then return end
+    band, spot, pool = false, false, false
+    if not (love.image and love.image.newImageData and love.graphics.newImage and love.graphics.newQuad) then return end
     local n = 64
-    local d = love.image.newImageData(1, n)
-    d:mapPixel(function(_, y)
+    local d = love.image.newImageData(EVEN + FADE, n)
+    d:mapPixel(function(x, y)
         local t = math.abs((y + 0.5) / n * 2 - 1)
-        return 1, 1, 1, (1 - t) ^ 2.6
+        local k = math.min(1, math.max(0, 1 - (x - EVEN + 0.5) / FADE))
+        return 1, 1, 1, (1 - t) ^ 2.6 * k * k * (3 - 2 * k)
     end)
     band = love.graphics.newImage(d)
+    bandEven = love.graphics.newQuad(EVEN / 2, 0, 1, n, EVEN + FADE, n)
+    bandFade = love.graphics.newQuad(EVEN, 0, FADE, n, EVEN + FADE, n)
     local e = love.image.newImageData(n, n)
     e:mapPixel(function(x, y)
         local dx, dy = (x + 0.5) / n * 2 - 1, (y + 0.5) / n * 2 - 1
         return 1, 1, 1, math.max(0, 1 - math.sqrt(dx * dx + dy * dy)) ^ 2.2
     end)
     spot = love.graphics.newImage(e)
+    -- Solid in the middle and soft outside, a little darker towards the edge
+    local p = love.image.newImageData(n, n)
+    p:mapPixel(function(x, y)
+        local dx, dy = (x + 0.5) / n * 2 - 1, (y + 0.5) / n * 2 - 1
+        local r = math.sqrt(dx * dx + dy * dy)
+        local k = math.max(0, math.min(1, (1 - r) / 0.72))
+        local v = 1 - 0.20 * math.min(1, r / 0.6)
+        return v, v, v, k * k * (3 - 2 * k)
+    end)
+    pool = love.graphics.newImage(p)
 end
 
 -- Glow along a horizontal or vertical segment. The caller sets the additive
 -- blend mode once around a run of these: switching it per call would split
 -- every beam cell into its own draw call.
-function Style.glowLine(x1, y1, x2, y2, width, c, a)
+-- fade: "in" or "out" for a stretch that starts or ends with nothing.
+function Style.glowLine(x1, y1, x2, y2, width, c, a, fade)
     buildGlow()
     if not band then return end
     Style.color(c, a)
-    if y1 == y2 then
-        love.graphics.draw(band, math.min(x1, x2), y1 - width / 2, 0, math.abs(x2 - x1), width / 64)
-    else
-        love.graphics.draw(band, x1 + width / 2, math.min(y1, y2), math.pi / 2, math.abs(y2 - y1), width / 64)
-    end
+    if fade == "in" then x1, y1, x2, y2 = x2, y2, x1, y1 end
+    local len = math.abs(x2 - x1) + math.abs(y2 - y1)
+    love.graphics.draw(band, fade and bandFade or bandEven, x1, y1, math.atan2(y2 - y1, x2 - x1),
+        fade and len / FADE or len, width / 64, 0, 32)
 end
 
 -- A beam is one solid colour, and pulses travel along it as a gentle swell in its
@@ -309,6 +327,53 @@ function Style.beam(cx, cy, dx, dy, t0, t1, cs, width, c, a, flow, from)
     end
 end
 
+-- A beam that changes on its way through a piece, from I0 to I1 in brightness and from c0
+-- to c1 in colour, all in one stroke from t0 to t1. I1 = 0 lets it fade to nothing. Each
+-- one drawn in a frame has its own small mesh, so none is changed while it is in use.
+local SECTIONS = 12
+local spans, spansUsed = {}, 0
+function Style.beginFrame() spansUsed = 0 end
+
+local function smoothstep(x)
+    x = math.max(0, math.min(1, x))
+    return x * x * (3 - 2 * x)
+end
+
+function Style.beamThrough(dx, dy, t0, t1, s, I0, c0, I1, c1, flow)
+    buildSwell()
+    if not (swell and love.graphics.newMesh) then
+        Style.beam(0, 0, dx, dy, t0, 0, s, s * Style.beamWidth(I0), c0, Style.beamAlpha(I0), flow, -1)
+        if I1 > 0 then Style.beam(0, 0, dx, dy, 0, t1, s, s * Style.beamWidth(I1), c1, Style.beamAlpha(I1), flow) end
+        return
+    end
+    spansUsed = spansUsed + 1
+    local mesh = spans[spansUsed]
+    if not mesh then
+        mesh = love.graphics.newMesh(SECTIONS * 2, "strip", "stream")
+        mesh:setTexture(swell)
+        spans[spansUsed] = mesh
+    end
+    c1 = I1 > 0 and c1 or c0
+    local a0, a1 = Style.beamAlpha(I0) * alphaMul, (I1 > 0 and Style.beamAlpha(I1) or 0) * alphaMul
+    local widest = Style.beamWidth(math.max(I0, I1))
+    local row = math.floor(math.max(0, math.min(1, (widest - 0.15) / 0.15)) * (ROWS - 1) + 0.5)
+    local size = rowSwell(row) / SWELL_FILL / 2 * s
+    for i = 0, SECTIONS - 1 do
+        local t = t0 + (t1 - t0) * i / (SECTIONS - 1)
+        local k = smoothstep((t + 0.22) / 0.44)
+        local w0 = Style.beamWidth(I0 * math.exp(-FADING * (t + 1)))
+        local w1 = I1 > 0 and Style.beamWidth(I1 * math.exp(-FADING * t)) or w0 * 0.45
+        local half = (w0 + (w1 - w0) * k) * size
+        local r, g, b = c0[1] + (c1[1] - c0[1]) * k, c0[2] + (c1[2] - c0[2]) * k, c0[3] + (c1[3] - c0[3]) * k
+        local a, u = a0 + (a1 - a0) * k, flow and (t + 0.5 - flow) / SPACING or 0.9
+        local x, y = dx * t * s, dy * t * s
+        mesh:setVertex(i * 2 + 1, x + dy * half, y - dx * half, u, row / ROWS, r, g, b, a)
+        mesh:setVertex(i * 2 + 2, x - dy * half, y + dx * half, u, (row + 1) / ROWS, r, g, b, a)
+    end
+    love.graphics.setColor(1, 1, 1, 1)
+    love.graphics.draw(mesh)
+end
+
 -- Round glow; same blend-mode rule as glowLine
 function Style.glowDot(cx, cy, radius, c, a)
     buildGlow()
@@ -322,6 +387,18 @@ function Style.glowSpot(cx, cy, radius, c, a)
     love.graphics.setBlendMode("add")
     Style.glowDot(cx, cy, radius, c, a)
     love.graphics.setBlendMode("alpha")
+end
+
+-- The hottest part of an effect: its colour laid over what is there, soft at the edge.
+-- Being laid over, not added, it can't bleach towards white.
+function Style.core(cx, cy, radius, c, a) Style.glowDot(cx, cy, radius, Style.hot(c), a) end
+
+-- A soft-edged pool of light in one colour
+function Style.pool(cx, cy, radius, c, a)
+    buildGlow()
+    if not pool then return end
+    Style.tint(c, 0.16, a)
+    love.graphics.draw(pool, cx - radius, cy - radius, 0, radius / 32, radius / 32)
 end
 
 local DIR = { N = { 0, -1 }, E = { 1, 0 }, S = { 0, 1 }, W = { -1, 0 } }

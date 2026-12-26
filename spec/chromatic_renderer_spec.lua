@@ -1198,9 +1198,11 @@ describe("Pieces carry the light that is really in them", function()
     end)
 
     it("a mirror hit on both sides shows each side in its own colour", function()
+        local cores, real = {}, Style.core
+        Style.core = function(x, y, r, c, a) cores[c] = true; return real(x, y, r, c, a) end
         drawn({ { 5, 5, "MIRROR", { orient = "NW" } }, { 5, 3, "SOURCE", { color = "R", dir = "S" } }, { 5, 7, "SOURCE", { color = "G", dir = "N" } } })
-        local function tinted(c) return Style.hot(c) end
-        assert(used(tinted(RED)) and used(tinted(GREEN)))
+        Style.core = real
+        assert(cores[RED] and cores[GREEN])
     end)
     it("the tray has no light in it, so pieces there are plain white", function()
         record()

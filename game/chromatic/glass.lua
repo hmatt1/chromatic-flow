@@ -7,7 +7,8 @@
 -- The room's light always comes from the top left. Shapes are therefore built facing
 -- the way they are drawn, not rotated, or the reflections would turn with the piece.
 
-local Style = require "game.chromatic.style"
+local Style   = require "game.chromatic.style"
+local Shaders = require "game.chromatic.shaders"
 
 local Glass = {}
 
@@ -90,19 +91,50 @@ function Glass.new(pts, cx, cy, shinePts)
     }
 end
 
--- A pie slice in which the light fades towards both sides, for a prism's rainbow.
--- It points right from (x, 0); radius() says how far it reaches at an angle, and at()
--- how strong it is across, from -1 to 1.
+-- A pie slice in which the light fades towards both sides and the rim, for a prism's
+-- rainbow. It points right from (x, 0); radius() says how far it reaches at an angle, and
+-- at() how strong it is across, from -1 to 1.
 function Glass.fan(x, radius, spread, at)
     if not love.graphics.newMesh then return nil end
-    local vertices, steps = { { x, 0, 0, 0, 1, 1, 1, 0.8 * at(0) } }, 36
+    local vertices, map, steps = { { x, 0, 0, 0, 1, 1, 1, 0.8 * at(0) } }, {}, 36
     for i = 0, steps do
         local t = i / steps * 2 - 1
         local a = t * spread
         local r = radius(a)
-        vertices[#vertices + 1] = { x + math.cos(a) * r, math.sin(a) * r, 0, 0, 1, 1, 1, at(t) }
+        for _, ring in ipairs({ { 0.62, 1 }, { 0.84, 0.62 }, { 1.04, 0 } }) do
+            vertices[#vertices + 1] = { x + math.cos(a) * r * ring[1], math.sin(a) * r * ring[1], 0, 0, 1, 1, 1, at(t) * ring[2] }
+        end
+        if i > 0 then
+            local q, p = i * 3 + 2, i * 3 - 1           -- this ray's vertices and the one before
+            for _, v in ipairs({ 1, p, q, p, p + 1, q, q, p + 1, q + 1, p + 1, p + 2, q + 1, q + 1, p + 2, q + 2 }) do map[#map + 1] = v end
+        end
     end
-    return love.graphics.newMesh(vertices, "fan", "static")
+    local mesh = love.graphics.newMesh(vertices, "triangles", "static")
+    mesh:setVertexMap(map)
+    return mesh
+end
+
+-- A flat side, cut as a bevel: a thin bright lip on the outside, then glass that gets
+-- clearer inwards. Points right, with its lip at x and half its length given.
+function Glass.bevel(x, half)
+    if not love.graphics.newMesh then return nil end
+    local soft, vertices, map = 0.012, {}, {}
+    local rows = { { 0.006, 0, 0 }, { 0, 1, 0 }, { -0.016, 1, 0.012 }, { -0.024, 0.74, 0.018 }, { -0.066, 0.44, 0.050 }, { -0.078, 0, 0.058 } }
+    for _, row in ipairs(rows) do
+        local h = half - row[3]
+        for _, end_ in ipairs({ { -h - soft, 0 }, { -h, 1 }, { h, 1 }, { h + soft, 0 } }) do
+            vertices[#vertices + 1] = { x + row[1], end_[1], 0, 0, 1, 1, 1, row[2] * end_[2] }
+        end
+    end
+    for r = 0, #rows - 2 do
+        for i = 1, 3 do
+            local a = r * 4 + i
+            for _, v in ipairs({ a, a + 1, a + 4, a + 1, a + 5, a + 4 }) do map[#map + 1] = v end
+        end
+    end
+    local mesh = love.graphics.newMesh(vertices, "triangles", "static")
+    mesh:setVertexMap(map)
+    return mesh
 end
 
 -- The colour in the tip of a glass point, fading back into clear glass, and the shaded
@@ -147,12 +179,48 @@ function Glass.drawBody(shape, s, tint, lit)
     end
 end
 
--- The reflections, drawn over whatever is inside the glass. tint: the light in it
-function Glass.drawShine(shape, s, tint, strength)
-    if tint then Style.tint(tint, 0.35, strength) else Style.color(Style.white, strength) end
-    draw(shape.rim, s)
-    if tint then Style.tint(tint, 0.50, strength * 0.75) else Style.color(Style.white, strength * 0.75) end
-    draw(shape.shine, s)
+-- Colour held in the glass, filling it from the side away from `up`, a direction as { x, y }.
+-- full: 0 to 1
+function Glass.drawFill(shape, s, tint, full, up)
+    local shader = shape.body and Shaders.get("fill")
+    if not shader then
+        local previous = Style.fade(full)
+        Glass.drawBody(shape, s, tint, 0.45)
+        Style.unfade(previous)
+        return
+    end
+    local before = love.graphics.getShader()
+    love.graphics.setShader(shader)
+    shader:send("up", up)
+    shader:send("level", full)
+    Style.color(tint)
+    draw(shape.body, s)
+    -- And it glows, brighter the fuller it is. That tells how full it is even when the
+    -- beam in front has the same colour.
+    love.graphics.setBlendMode("add")
+    Style.color(tint, 0.10 + 0.55 * full * full)
+    draw(shape.body, s)
+    Style.color(tint, 0.28 + 0.34 * full)
+    draw(shape.glow, s)
+    love.graphics.setBlendMode("alpha")
+    love.graphics.setShader(before)
+end
+
+-- The reflections, drawn over whatever is inside the glass. tint: the light in it, and
+-- amount how much of its colour they take, 1 unless given
+function Glass.drawShine(shape, s, tint, strength, amount)
+    amount = tint and (amount or 1) or 0
+    for pass = 1, 2 do
+        local r, gr, b = 1, 1, 1
+        if tint then
+            local pale = pass == 1 and 0.35 or 0.50
+            r  = 1 + (tint[1] + (1 - tint[1]) * pale - 1) * amount
+            gr = 1 + (tint[2] + (1 - tint[2]) * pale - 1) * amount
+            b  = 1 + (tint[3] + (1 - tint[3]) * pale - 1) * amount
+        end
+        Style.rgb(r, gr, b, pass == 1 and strength or strength * 0.75)
+        draw(pass == 1 and shape.rim or shape.shine, s)
+    end
 end
 
 return Glass
