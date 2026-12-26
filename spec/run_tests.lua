@@ -1,6 +1,9 @@
 package.path = "./?.lua;./spec/?.lua;" .. package.path
 io.stdout:setvbuf("no")
--- Simple test runner for busted-style specs
+-- Runs the specs without LÖVE: lua spec/run_tests.lua. Each spec stands in for the parts of it that
+-- it needs.
+_G.love = { graphics = {}, timer = { getTime = function() return 0 end } }
+
 local passed = 0
 local failed = 0
 local current_describe = ""
@@ -101,34 +104,13 @@ local assert_table = setmetatable({
 _G.assert = assert_table
 
 local spec_files = _G.SPEC_FILE and { _G.SPEC_FILE } or {
-    "spec/aabb_spec.lua",
-    "spec/debounce_queue_spec.lua",
-    "spec/ring_buffer_spec.lua",
-    "spec/table_utils_spec.lua",
-    "spec/hitbox_spec.lua",
-    "spec/agent_model_spec.lua",
-    "spec/agent_scene_spec.lua",
-    "spec/template_manager_spec.lua",
-    "spec/template_editor_spec.lua",
-    "spec/clay_spec.lua",
-    "spec/demo_shader_star_spec.lua",
-    "spec/loop_model_spec.lua",
-    "spec/server_agent_spec.lua",
-    "spec/server_loops_spec.lua",
-    "spec/touch_handler_spec.lua",
-    "spec/chromatic_camera_spec.lua",
-    "spec/chromatic_gestures_spec.lua",
-    "spec/chromatic_flow_drag_spec.lua",
-    "spec/chromatic_levels_spec.lua",
-    "spec/chromatic_sounds_spec.lua",
-    "spec/chromatic_renderer_spec.lua",
-    "spec/loop_detail_keyboard_spec.lua",
-    "spec/loop_scene_keyboard_spec.lua",
-    "spec/create_loop_scene_spec.lua",
-    "spec/text_spec.lua",
-    "spec/surface_spec.lua",
-    "spec/button_spec.lua",
-    "spec/gesture_hint_strip_spec.lua",
+    "spec/save_spec.lua",
+    "spec/camera_spec.lua",
+    "spec/gestures_spec.lua",
+    "spec/scene_spec.lua",
+    "spec/levels_spec.lua",
+    "spec/sounds_spec.lua",
+    "spec/renderer_spec.lua",
 }
 
 for _, file in ipairs(spec_files) do
