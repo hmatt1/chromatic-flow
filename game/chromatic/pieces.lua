@@ -331,10 +331,6 @@ function DRAW.ORB(config, s, o)
         local beat = 0.02 * math.sin(light.time * 5)
         Style.glowSpot(0, 0, s * (0.32 + beat), hue(lit), 1)
         Style.glowSpot(0, 0, s * (0.20 + beat), Style.hot(hue(lit)), 1)
-    else
-        -- Quiet, so the flat sides and points stand out
-        Style.color(light and Style.backing or Style.silver, 0.85)
-        love.graphics.circle("fill", 0, 0, s * 0.078, 20)
     end
     shine(shape, s, light, lit)
 end
@@ -492,8 +488,7 @@ local function drawCap(face, exit, s, light, need)
 end
 
 -- The beam goes straight through the glass, and light on the bolt makes it brighter. In
--- use, the beam opens up inside, a chevron grows as it runs along it, and rings spread
--- out, stronger with more power.
+-- use, the beam opens up inside and rings spread out, stronger with more power.
 function DRAW.BOOSTER(config, s, o)
     local need, light = o.need or NONE, o.light
     local pass, feedFace, exit = config.passFace or "W", config.feedFace or "N", config.exitFace or "E"
@@ -524,15 +519,6 @@ function DRAW.BOOSTER(config, s, o)
     tip(exit, s, light)
     if power > 0 then Style.glowSpot(dx * s * 0.08, dy * s * 0.08, s * 0.36, hue(out), 0.6 * power) end
 
-    local t, h, a = -0.045, 0.118, 1            -- where the chevron is, its half-height, how solid
-    if power > 0 then
-        local k = (light.time * 1.25) % 1
-        t, h, a = -0.19 + 0.26 * k, 0.075 + 0.065 * k, math.sin(k * math.pi)
-    elseif out then a = 0.45 end
-    if out then Style.tint(hue(out), 0.55, a) else ink(light) end
-    love.graphics.setLineWidth(s * 0.072)
-    love.graphics.line((dx * t - dy * h) * s, (dy * t + dx * h) * s, dx * (t + 0.11) * s, dy * (t + 0.11) * s,
-        (dx * t + dy * h) * s, (dy * t - dx * h) * s)
     shine(shape, s, light, out)
     drawCap(feedFace, exit, s, light, need[feedFace])
 end
