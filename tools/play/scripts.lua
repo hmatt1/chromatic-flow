@@ -125,4 +125,111 @@ function S.twist(P)
     s.view.prefs.shapes = false
 end
 
+-- What answers the hand and the light, frame by frame. $env:FEEL = "0", "0.55" or "calm" for a
+-- comparison; $env:FEEL_PART = "hold" and so on for only one of them
+local feel = {}
+function S.feel(P)
+    local how, part = os.getenv("FEEL") or "1", os.getenv("FEEL_PART")
+    love.math.setRandomSeed(1)          -- the same sparks every time
+    P.knowsAll()
+    P.Save.set("effects", tonumber(how) or 1); P.Save.set("reduce_motion", how == "calm" and 1 or 0)
+    for _, f in ipairs(feel) do
+        if not part or part == f[1] then
+            P.Save.set("board_level_turns", ""); P.Save.set("board", "")       -- as nobody has touched it
+            f[2](P)
+        end
+    end
+end
+-- n pictures, one for every frame of the game: a picture takes three, so time goes slower meanwhile
+local function show(P, n)
+    local s = P.scene()
+    local update = s.update
+    s.update = function(self, dt) update(self, dt / 3) end
+    P.wait(2)
+    for _ = 1, n do P.shot(1) end
+    s.update = update
+end
+
+-- A square closes in on the piece
+feel[#feel + 1] = { "hold", function(P)
+    P.open("level:turns"); P.place("MIRROR", 4, 2)
+    local x0, y0 = P.cell(4, 2)
+    local x1, y1 = P.cell(3, 4)
+    P.down(x0, y0); P.wait(2); P.move(x0, y0, x1, y1 + 44); P.wait(10)
+    local x2 = P.cell(2, 4)
+    P.scene():touchmoved(1, x2, y1 + 44); show(P, 6); P.wait(10); P.up(x2, y1 + 44)
+end }
+
+-- A piece let go over the dock
+feel[#feel + 1] = { "gone", function(P)
+    P.open("level:turns"); P.place("MIRROR", 4, 2)
+    local x, y0 = P.cell(4, 2)
+    local y1 = P.view().layout.dock.y + 80
+    P.down(x, y0); P.wait(2); P.move(x, y0, x, y1); P.wait(12); P.shot(1)
+    P.up(x, y1); show(P, 8)
+end }
+
+-- A ring accepts light, and then the level is solved
+feel[#feel + 1] = { "ring", function(P)
+    P.open("level:turns"); P.place("MIRROR", 4, 2); P.place("MIRROR", 4, 6); P.tap(P.cell(4, 6)); P.wait(60)
+    local s = P.scene()
+    s:_rotate(4, 2); show(P, 24)
+    s:_rotate(4, 6); P.wait(30); s:_rotate(4, 6)
+    for _ = 1, 200 do if P.view().won then break end P.wait() end
+    P.check(P.view().won ~= nil, "solved"); show(P, 30)
+end }
+
+-- Light lands on the back of a source, on its sides, and a mix on one near its own color
+feel[#feel + 1] = { "source", function(P)
+    P.open("mine")
+    local s = P.scene()
+    local function put(x, y, kind, config) s:_place(x, y, kind, config) end
+    for i, c in ipairs({ { "B", "R", "E" }, { "G", "B", "N" }, { "R", "G", "S" }, { "G", "G", "E" } }) do
+        local y = 5 + i * 2
+        put(4, y, "SOURCE", { color = c[1], dir = "E" }); put(6, y, "WALL", {}); put(8, y, "SOURCE", { color = c[2], dir = c[3] })
+    end
+    s.grid:place(5, 11, { type = "ORB", config = { outputs = { "E" } } }); put(5, 12, "SOURCE", { color = "B", dir = "N" })
+    s.view.selected = nil
+    local x, y = P.cell(7, 10)
+    s.cam:zoomAt(x, y, 60, 0.01); P.wait(60)
+    for i = 7, 13, 2 do s.grid:remove(6, i) end
+    s:_edited(); show(P, 16); P.wait(40); P.shot(1)
+end }
+
+-- A new mix in an Orb, and a new rainbow in a Prism
+feel[#feel + 1] = { "orb", function(P)
+    P.open("level:mix"); P.wait(60)
+    P.scene():_place(4, 5, "ORB", { outputs = { "E" } }); show(P, 13)
+end }
+feel[#feel + 1] = { "prism", function(P)
+    P.open("level:rainbow"); P.wait(60)
+    P.scene():_place(6, 4, "PRISM", { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" }); show(P, 13)
+end }
+
+-- The last level of a chapter is solved: its ten rings
+feel[#feel + 1] = { "chapter", function(P)
+    local solved = {}
+    for i = 1, 10 do if i ~= 2 then solved[#solved + 1] = P.Levels.LIST[i].id end end
+    P.Save.set("solved", table.concat(solved, ","))
+    P.open("level:turns"); P.place("MIRROR", 4, 2); P.tap(P.cell(4, 2)); P.place("MIRROR", 4, 6)
+    for _ = 1, 200 do if P.view().won then break end P.wait() end
+    P.check(P.view().won and P.view().won.chapter == 1, "chapter finished")
+    P.wait(35); show(P, 26)
+end }
+
+-- The same on crowded boards: the last piece of the solution goes in, comes out and goes back
+for _, id in ipairs({ "takeout", "yours" }) do
+    feel[#feel + 1] = { id, function(P)
+        P.open("level:" .. id)
+        local s, level = P.scene(), P.Levels.get(id)
+        P.Levels.solve(level, s.grid)
+        local first
+        for _, p in ipairs(P.Levels.read(level).solution) do if p.type == "ORB" or p.type == "PRISM" then first = p; break end end
+        s.grid:remove(first.x, first.y); s:_edited(); P.wait(60)
+        s:_place(first.x, first.y, first.type, first.config); show(P, 6)
+        P.wait(id == "takeout" and 72 or 900); show(P, 6)
+        P.remove(first.x, first.y); P.shot(1)
+    end }
+end
+
 return S

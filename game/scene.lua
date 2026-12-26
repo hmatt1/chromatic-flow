@@ -169,6 +169,7 @@ function CF:load()
 
     self.held           = nil    -- finger and lift state behind view.drag
     self.solverDirty    = true
+    self.byPlayer       = false  -- is it because the player changed something? See CF:_findMixes
     self.machine        = nil    -- the board as compiled by the solver
     self.owed           = 0      -- time the glass hasn't caught up with yet
     self.lastSnapSound  = -1
@@ -437,7 +438,8 @@ function CF:_goto(screen)
     if screen == view.screen then return end
     self:_letGo()
     self.cam:stop()
-    view.confirm, view.lock, view.armed, view.flick = nil, nil, nil, nil
+    view.confirm, view.lock, view.armed = nil, nil, nil
+    self:_endEffects()
     if screen == "levels" or screen == "sandbox" then
         view.tab = screen
         self:_flush()
@@ -465,7 +467,7 @@ end
 function CF:_togglePref(name)
     local prefs = self.view.prefs
     prefs[name] = not prefs[name]
-    self.view.flick = nil
+    self:_endEffects()
     if name == "sound" then
         soundOn = prefs.sound
         Sounds.setVolume(soundOn and 1 or 0)
@@ -1114,6 +1116,7 @@ function CF:_aimDrag(silent)
     drag.overTrash = drag.from ~= nil and overDock and not held.home
         and (drag.y >= line + TRASH_DEPTH or held.inDock >= TRASH_TIME)
     if held.home then
+        if not (drag.valid and sameCell(before, drag.from.x, drag.from.y)) then drag.at = view.time end
         drag.cell, drag.valid = { x = drag.from.x, y = drag.from.y }, true
         return
     end
@@ -1150,6 +1153,8 @@ function CF:_aimDrag(silent)
         drag.cell, drag.valid = nil, false
         return
     end
+    -- When it came to this square: the corners close in on it then, see renderer.lua
+    if not over and (changed or not drag.valid) then drag.at = not silent and view.time or nil end
     drag.valid = not over
     if changed then
         drag.cell = { x = bx, y = by }
@@ -1226,7 +1231,8 @@ end
 
 function CF:dragEnd()
     self:_aimDrag(true)
-    local drag, held = self.view.drag, self.held
+    local view = self.view
+    local drag, held = view.drag, self.held
     local from = drag.from
     local cell
     cell, drag.valid = self:_meantCell()
@@ -1246,6 +1252,7 @@ function CF:dragEnd()
         end
     elseif drag.overTrash then
         self:_delete(from.x, from.y)
+        view.gone = { type = drag.type, config = drag.config, glass = drag.glass, x = drag.x, y = drag.y, t = view.time }
     elseif not drag.valid or sameCell(from, cell.x, cell.y) then
         self:_glideFrom(drag, from.x, from.y)
         play(drag.valid and "drop" or "reject", drag.type, drag.config)
@@ -1276,10 +1283,16 @@ function CF:_select(x, y)
     self.view.armed = nil
 end
 
+-- What only lingers to feel good never outlives the next change, or the board
+function CF:_endEffects()
+    self.view.flick, self.view.gone, self.view.mixes = nil, nil, nil
+    if Renderer.endEffects then Renderer.endEffects(self.view) end
+end
+
 -- Call after every change to the board
 function CF:_edited()
-    self.solverDirty, self.changed, self.touched = true, true, true
-    self.view.flick = nil
+    self.solverDirty, self.changed, self.touched, self.byPlayer = true, true, true, true
+    self:_endEffects()
     Sounds.edited()
     self:_saveBoard()
     if self.level then
@@ -1340,6 +1353,7 @@ function CF:_reset()
     self.grid:clear()
     view.selected, view.armed, view.anims, view.confirm = nil, nil, {}, nil
     self:_edited()
+    self.byPlayer = false
     if self.example or self.level then        -- goes back to how it came
         if self.level then
             Levels.lay(self.level, self.grid)
@@ -1419,6 +1433,36 @@ function CF:_aimFlick()
             f.exits[d] = { beam = beam, reach = free and 1.25 or 0.48 }
         end
     end
+end
+
+-- All the light leaving a piece, as one
+local function mixAt(key, beams)
+    local r, g, b = 0, 0, 0
+    for _, d in ipairs({ "N", "E", "S", "W" }) do
+        local beam = beams[key .. "," .. d]
+        if beam then r, g, b = r + beam.r, g + beam.g, b + beam.b end
+    end
+    return r, g, b, math.max(r, g, b)
+end
+
+-- The Orbs and Prisms that have another color in them because of what the player just did, not
+-- only more or less of it. The glass is the same before and after, so whatever a machine does by
+-- itself doesn't count. They answer for a moment, see renderer.lua.
+-- old: the machine as it was
+function CF:_findMixes(old)
+    local was, mixes = {}, { t = self.view.time }
+    for _, node in ipairs(old.nodes) do was[node.cell] = true end
+    for key, cell in pairs(self.grid.cells) do
+        if cell.type == "ORB" or cell.type == "PRISM" then
+            local r, g, b, most = mixAt(key, self.view.beams)
+            local r0, g0, b0, most0 = mixAt(key, old.beams)
+            -- One that is new here had nothing in it; what crossed its square doesn't count
+            local dark = not was[cell] or most0 < 0.03
+            mixes[key] = most >= 0.03 and (dark or math.max(math.abs(r / most - r0 / most0),
+                math.abs(g / most - g0 / most0), math.abs(b / most - b0 / most0)) > 0.1) or nil
+        end
+    end
+    self.view.mixes = mixes
 end
 
 -- way: 1 for clockwise, -1 for the other way
@@ -1578,9 +1622,12 @@ end
 function CF:_simulate(dt)
     local view = self.view
     if self.solverDirty then
+        local old = self.machine
         self.machine = Solver.compile(self.grid:toLayout())
         view.beams, self.solverDirty = self.machine.beams, false
         if view.flick then self:_aimFlick() end
+        if self.byPlayer and old and not view.prefs.calm then self:_findMixes(old) end
+        self.byPlayer = false
     end
     self.owed = self.owed + dt
     while self.owed >= GLASS_STEP - 1e-9 do

@@ -4,9 +4,10 @@ local saved = {
     renderer = package.loaded["game.renderer"],
     scene    = package.loaded["game.scene"],
 }
-local rendered = { updates = 0, draws = 0 }
+local rendered = { updates = 0, draws = 0, ended = 0 }
 package.loaded["game.renderer"] = {
     update = function(view, dt) rendered.updates = rendered.updates + 1; rendered.view = view; rendered.dt = dt end,
+    endEffects = function() rendered.ended = rendered.ended + 1 end,
     draw   = function(view) rendered.draws = rendered.draws + 1; rendered.view = view end,
 }
 package.loaded["game.scene"] = nil
@@ -173,6 +174,30 @@ describe("Chromatic controls: tapping pieces", function()
         assert.equal(2, n); assert(r > 0 and g > 0)
     end)
 
+    it("Orbs and Prisms answer a new mix the player makes, whichever way, and nothing a machine does", function()
+        local function mixed(s) frames(s, 1); local out = {}; for key in pairs(s.view.mixes or {}) do if key ~= "t" then out[#out + 1] = key end end; table.sort(out); return table.concat(out, " ") end
+        local s = new_scene(); s.grid.holes = {}
+        put(s, 2, 9, "SOURCE", { color = "R", dir = "E" }); put(s, 6, 13, "SOURCE", { color = "B", dir = "N" }); put(s, 9, 2, "ORB", { outputs = { "N" } })
+        assert.equal("", mixed(s))                                                                    -- just opened
+        s:_place(6, 9, "ORB", { outputs = { "E" } }); assert.equal("6,9", mixed(s)); assert.equal(s.view.time, s.view.mixes.t)       -- placed
+        s:_place(10, 9, "PRISM", { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" }); assert.equal("10,9", mixed(s))
+        s:_place(12, 16, "WALL", {}); assert.equal("", mixed(s))                                      -- elsewhere: the same light as before
+        s:_place(4, 9, "WALL", {}); assert.equal("10,9 6,9", mixed(s))                                 -- less in it: another color
+        s:_delete(4, 9); assert.equal("10,9 6,9", mixed(s))
+        s:_move({ x = 6, y = 9 }, { x = 7, y = 9 }); assert.equal("10,9 7,9", mixed(s)); s:_move({ x = 7, y = 9 }, { x = 6, y = 9 }); mixed(s)
+        s:_configure(2, 9, { color = "G", dir = "E" }); assert.equal("10,9 6,9", mixed(s))              -- a handle
+        s:_select(6, 9); s:_handle("out_N"); assert.equal("", mixed(s))                               -- the same mix, going more ways
+        s:_rotate(2, 9); assert.equal("10,9 6,9", mixed(s)); s:_goto("sandbox"); assert.is_nil(s.view.mixes); s:_goto(nil)
+        s.view.prefs.calm = true; s:_rotate(2, 9); assert.equal("", mixed(s)); s.view.prefs.calm = false
+        s:_rotate(2, 9); s:_reset(); assert.equal("", mixed(s))
+        -- A Boost whose glass turns the beam from yellow to red
+        put(s, 2, 9, "SOURCE", { color = "R", dir = "E" }); put(s, 4, 5, "SOURCE", { color = "G", dir = "S" }); put(s, 4, 9, "ORB", { outputs = { "E" } })
+        put(s, 7, 9, "BOOSTER", { feedFace = "N", passFace = "W", exitFace = "E" }); put(s, 7, 5, "SOURCE", { color = "R", dir = "S" }); put(s, 11, 9, "ORB", { outputs = { "E" } })
+        s:_edited(); assert.equal("11,9 4,9", mixed(s))
+        local t, b = s.view.mixes.t, s.view.beams["11,9,E"]; assert(b.g > 0.5 * b.r)
+        frames(s, 300); assert(b.g < 0.1 * b.r, "the machine did change it"); assert.equal(t, s.view.mixes.t)
+    end)
+
     it("dragging an arrow turns the piece with the finger, to the nearest quarter", function()
         local s = new_scene(); put(s, 5, 5, "SOURCE", { color = "R", dir = "E" })
         tapCell(s, 5, 5)
@@ -308,6 +333,23 @@ describe("Chromatic controls: dragging pieces", function()
         assert.equal(10, s.view.drag.cell.x)
     end)
 
+    it("knows when it came to a free square, for the corners that close in on it", function()
+        local s = new_scene(); put(s, 5, 5); put(s, 2, 2)
+        for x = 8, 10 do for y = 8, 10 do put(s, x, y, "WALL", {}) end end
+        local x, y = at(s, 5, 5)
+        s:touchpressed(1, x, y); s:touchmoved(1, x, y - 12)
+        assert.is_true(s.view.drag.valid); assert.is_nil(s.view.drag.at)          -- it was there already
+        frames(s, 40)
+        local function over(gx, gy) local px, py = at(s, gx, gy); s:touchmoved(1, px, py + 44); return s.view.drag end
+        assert.equal(s.view.time, over(4, 12).at)
+        local first = s.view.time; frames(s, 3)
+        assert.equal(first, over(4, 12).at)                                       -- still the same square
+        assert.equal(s.view.time, over(5, 12).at); assert(s.view.time > first)    -- a new one starts at once
+        first = s.view.time; frames(s, 3)
+        assert.is_false(over(9, 9).valid); assert.equal(first, s.view.drag.at)     -- nothing for a taken one
+        s:touchreleased(1, x, y)
+    end)
+
     it("an occupied cell or target sends it to a free neighbour, harming nothing", function()
         local s = new_scene(); put(s, 5, 5); put(s, 9, 9, "WALL", {})
         dragTo(s, 5, 5, 9, 9)
@@ -350,6 +392,24 @@ describe("Chromatic controls: dragging pieces", function()
         s:touchreleased(1, x, down)
         assert.equal(0, count(s))
         clean(s)
+    end)
+
+    it("only what the hand drops into the dock leaves a copy to shrink there, until the next change", function()
+        local s = new_scene(); put(s, 5, 5, "SOURCE", { color = "B", dir = "N" }); put(s, 9, 9); put(s, 12, 12)
+        remove(s, 5, 5)
+        local g = s.view.gone
+        local ended = rendered.ended; frames(s, 5); assert.equal(ended, rendered.ended)
+        s:_goto("sandbox"); s:_goto(nil); assert(rendered.ended > ended); assert.is_nil(s.view.gone); s.view.gone = g; frames(s, 20)
+        assert.equal("SOURCE", g.type); assert.equal("B", g.config.color); assert(g.t <= s.view.time)
+        near(at(s, 5, 5), g.x); assert(g.y > s.view.layout.dock.y); assert.is_nil(s.grid:get(5, 5))
+        s:_rotate(9, 9); assert.is_nil(s.view.gone)
+        remove(s, 9, 9); s:_goto("sandbox"); assert.is_nil(s.view.gone); s:_goto(nil)
+        frames(s, 20); s:_select(12, 12); s:deleteSelected(); assert.equal(0, count(s)); assert.is_nil(s.view.gone)
+        put(s, 5, 5); s:_reset(); assert.is_nil(s.view.gone)
+        put(s, 5, 5); local px, py = at(s, 5, 5)                                  -- called off
+        s:touchpressed(1, px, py); s:touchmoved(1, px, py - 12); frames(s, 40)
+        s:touchmoved(1, px, s.view.layout.dock.y + 60); frames(s, 1); s:back()
+        isAt(s, 5, 5, "MIRROR"); assert.is_nil(s.view.gone)
     end)
 
     it("a quick sloppy tap does not move the piece", function()

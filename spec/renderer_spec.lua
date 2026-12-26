@@ -1412,6 +1412,202 @@ describe("Renderer.draw states", function()
 
 end)
 
+describe("Feel: what is only there to feel good", function()
+
+    -- With all of it, none of it, and with reduced motion
+    local function modes(fn)
+        fn({ effects = 1 }, 1); fn({ effects = 0.55 }, 0.55); fn({ effects = 0 }, 0); fn({ effects = 1, calm = true }, 0)
+    end
+
+    it("the corners of a square close in on the piece, never far off, and only if it is free", function()
+        for _, cs in ipairs({ 24, 60 }) do modes(function(prefs, k)
+            local view = newView(); view.prefs, view.cam.cs = prefs, cs
+            local function off(t, valid)
+                view.drag = { type = "MIRROR", config = CONFIGS.MIRROR, x = 0, y = 0, cell = { x = 4, y = 6 }, valid = valid ~= false, at = view.time - t }
+                record()
+                local left = math.huge
+                love.graphics.line = function(l) if type(l) == "table" then left = math.min(left, l[1]) end end
+                Renderer.drawDrag(view)
+                return view.cam.x + 3 * cs - left
+            end
+            assert(approx(off(0), math.min(3, 0.06 * cs) * k)); assert(off(0.04) <= off(0) and off(0.04) >= 0)
+            assert(approx(off(0.2), 0)); assert(approx(off(0, false), 0))
+        end) end
+    end)
+
+    it("a removed piece shrinks to nothing where it was let go", function()
+        modes(function(prefs, k)
+            local view, real, seen = newView(), Pieces.draw, nil
+            view.prefs, view.gone = prefs, { type = "MIRROR", config = CONFIGS.MIRROR, x = 90, y = 700, t = view.time }
+            Pieces.draw = function(_, _, x, y, _, o) seen = { x = x, y = y, scale = o.scale, alpha = o.alpha } end
+            local last = 0.81
+            for i = 0, 7 do
+                seen = nil; Renderer.drawHeld(view)
+                if k == 0 or i == 7 then assert.is_nil(seen)
+                else
+                    assert(seen.x == 90 and seen.y == 700 and seen.scale < last and approx(seen.alpha, 0.55 * k)); last = seen.scale
+                end
+                view.time = view.time + 0.0199
+            end
+            Pieces.draw = real
+        end)
+    end)
+
+    it("a new mix wells up in its own color, and in a Prism only the colors that are there", function()
+        local function glows(prefs, kind, config, colors, t)
+            local view, real, seen = newView(), Style.glowDot, {}
+            view.prefs, view.grid.holes = prefs, {}
+            view.grid:place(5, 5, { type = kind, config = config })
+            for i, c in ipairs(colors) do view.grid:place(({ 3, 5 })[i], ({ 5, 8 })[i], { type = "SOURCE", config = { color = c, dir = ({ "E", "N" })[i] } }) end
+            solve(view, 2); view.mixes = { t = view.time - t, ["5,5"] = true }
+            record()
+            local beams = Renderer.drawBeams                          -- all of it comes before the beams
+            Style.glowDot = function(x, y, r, c, a) seen[#seen + 1] = { x = x, y = y, r = r, c = c, a = a } end
+            Renderer.drawBeams = function() Style.glowDot = real end
+            Renderer.draw(view); Renderer.drawBeams, Style.glowDot = beams, real
+            return seen
+        end
+        modes(function(prefs, k)
+            local yellow = glows(prefs, "ORB", { outputs = { "E", "N" } }, { "R", "G" }, 0.02)
+            assert.equal(k > 0 and 1 or 0, #yellow)
+            local red = glows(prefs, "PRISM", CONFIGS.PRISM, { "R" }, 0.02)
+            assert.equal(k > 0 and 1 or 0, #red)
+            assert.equal(0, #glows(prefs, "ORB", { outputs = { "E" } }, { "R" }, 0.25)); assert.equal(0, #glows(prefs, "ORB", { outputs = { "E" } }, {}, 0.02))
+            if k == 0 then return end
+            assert(yellow[1].c[1] > 0.9 and yellow[1].c[2] > 0.8 and yellow[1].c[3] < 0.3 and yellow[1].a <= 0.85 * k)
+            assert.equal(red[1].c, Style.light(1, 0, 0)); assert(red[1].y < yellow[1].y, "at the point red leaves by")
+        end)
+    end)
+
+    it("light on the outside of a source spreads along the glass, less after a moment, for as long as it lasts", function()
+        -- With meshes, which the crescent is made of, so with a fresh copy of the pieces
+        local names, saved = { "pieces", "renderer" }, {}
+        for _, n in ipairs(names) do saved[n] = package.loaded["game." .. n]; package.loaded["game." .. n] = nil end
+        local ok, err = pcall(function()
+            record()
+            love.graphics.newMesh = function(v) return { corners = v, setVertexMap = function() end } end
+            local Renderer, blue = require "game.renderer", Style.light(0, 0, 1)
+            modes(function(prefs)
+                local view = newView(); view.prefs, view.grid.holes = prefs, {}
+                view.grid:place(5, 5, { type = "SOURCE", config = { color = "R", dir = "E" } })
+                local function alphas()
+                    Renderer.update(view, 1 / 60)
+                    local out, color = {}, nil
+                    love.graphics.setColor = function(r, g, b, a) color = { r, g, b, a } end
+                    love.graphics.draw = function(mesh) if mesh.corners and color[1] == blue[1] and color[3] == blue[3] then out[#out + 1] = color[4] end end
+                    Renderer.drawPieces(view); return out
+                end
+                local n = prefs.effects > 0 and 1 or 0
+                assert.equal(0, #alphas())
+                view.grid:place(5, 2, { type = "SOURCE", config = { color = "B", dir = "S" } }); solve(view, 1.5)
+                local first = alphas(); assert.equal(n, #first)
+                view.time = view.time + 1; local rest = alphas(); assert.equal(n, #rest)
+                if n > 0 then
+                    assert(rest[1] > 0.3 * prefs.effects and rest[1] <= first[1]); assert.equal(prefs.calm or false, approx(rest[1], first[1]))
+                    assert(first[1] <= prefs.effects)
+                end
+                view.time = view.time + 9; assert.equal(n, #alphas())
+                view.grid:get(5, 5).config.dir = "N"; solve(view, 1.5); assert.equal(0, #alphas())     -- into its point: as ever
+                view.grid:get(5, 5).config.dir = "W"; solve(view, 1.5); local again = alphas(); assert.equal(n, #again)
+                if n > 0 then assert(approx(again[1], first[1], 1e-3), "a new hit") end
+                view.beams = {}; assert.equal(0, #alphas())
+            end)
+        end)
+        love.graphics.newMesh = nil
+        for _, n in ipairs(names) do package.loaded["game." .. n] = saved[n] end
+        assert(ok, err)
+    end)
+
+    it("the rings of a chapter glow a little more together, once, when all of them are lit", function()
+        local Levels = require "game.level_book"
+        modes(function(prefs, k)
+            local view, real = newView(), Style.glowSpot
+            view.prefs, view.solved, view.level = prefs, {}, { def = Levels.LIST[10], number = 10, fixed = {}, left = {}, shown = {}, asked = 0 }
+            for i = 1, 10 do view.solved[Levels.LIST[i].id] = true end
+            view.layout, view.won, view.goals = Layout.compute(390, 766, 7, 9, { "MIRROR" }), { chapter = 1 }, Goals.new({})
+            local most, last, before = 0, nil, 0
+            local start = view.time
+            for i = 0, 100 do
+                view.time = start + i / 60
+                local all = {}
+                Style.glowSpot = function(_, y, r, _, a) if r == 20 and y > view.layout.dock.y then all[#all + 1] = a end end
+                drawChecked(view); assert.equal(10, #all)
+                if i / 60 < 0.64 then before = math.max(before, all[1])
+                else for n = 2, 10 do assert(i / 60 < 0.65 or approx(all[n], all[1])) end end
+                most, last = math.max(most, all[1]), all[1]
+            end
+            Style.glowSpot = real
+            assert(approx(before, 0.5) and approx(last, 0.5)); assert(most <= 0.5 + 0.451 * k and most >= 0.5 + 0.4 * k, "up to " .. most)
+        end)
+    end)
+
+    -- A lit ring, and what Particles is asked for in some seconds: { which, how many } each time
+    local function sparks(prefs, ring, seconds, won)
+        local view, asked = newView(), {}
+        view.prefs = prefs
+        for k, v in pairs(ring or {}) do view.grid.holes[1][k] = v end
+        view.grid:place(7, 5, { type = "SOURCE", config = CONFIGS.SOURCE }); solve(view, 2)
+        local real = {}
+        for _, name in ipairs({ "ring", "burst", "trickle" }) do
+            real[name] = Particles[name]
+            Particles[name] = function(...) asked[#asked + 1] = { name, select(4, ...), view.time }; return real[name](...) end
+        end
+        record(); Particles.clear()
+        for _ = 1, seconds * 60 do view.time = view.time + 1 / 60; Renderer.update(view, 1 / 60); view.won = won end
+        for name, f in pairs(real) do Particles[name] = f end
+        return asked, view
+    end
+
+    it("a ring takes light with 8 sparks and a few more for 0.8 s; without effects as before", function()
+        modes(function(prefs, k)
+            local asked = sparks(prefs, nil, 2)
+            if prefs.calm then return assert.equal(0, #asked) end
+            assert.equal(k > 0 and "ring" or "burst", asked[1][1]); assert.equal(k > 0 and 8 or 14, asked[1][2])
+            assert.equal("trickle", asked[2][1]); assert.equal(k > 0 and 2 or 5, asked[2][2])
+            assert(approx(asked[#asked][3], k > 0 and 1.8 or 3, 0.03), "until " .. asked[#asked][3])
+            for i = 2, #asked do assert.equal("trickle", asked[i][1]) end
+        end)
+    end)
+
+    it("a ring that counts flashes throws no sparks until the level is solved", function()
+        modes(function(prefs, k)
+            local asked = sparks(prefs, { flashes = 3 }, 1)
+            assert((#asked == 0) == (k > 0 or prefs.calm == true))
+            if k == 0 then return end
+            asked = sparks(prefs, { flashes = 3 }, 1, {})
+            assert.equal(1, #asked); assert.equal("ring", asked[1][1]); assert.equal(12, asked[1][2])
+        end)
+    end)
+
+    it("solved: every ring throws 12 at once, unless it was solved before", function()
+        for _, quiet in ipairs({ false, true }) do modes(function(prefs, k)
+            local n, last = 0, 0
+            for _, a in ipairs(sparks(prefs, nil, 2, { quiet = quiet })) do
+                if a[2] == (k > 0 and 12 or 26) then n = n + 1 else last = a[3] end
+            end
+            assert.equal((quiet or prefs.calm) and 0 or 1, n)
+            if k > 0 then assert(last < 1.83, "being solved starts the trickle again") end
+        end) end
+    end)
+
+    it("sparks leave a circle evenly, and end with the next change", function()
+        Particles.clear(); record()
+        local at = {}
+        love.graphics.circle = function(_, x, y) at[#at + 1] = { x, y } end
+        Particles.ring(5, 5, { 1, 0, 0 }, 12, { from = 0.38, slow = 1, fast = 1, short = 1, long = 1, small = 1, big = 1, alpha = 1, even = true }, 1)
+        Particles.draw({ x = 0, y = 0, cs = 1 })
+        assert.equal(12, #at)
+        table.sort(at, function(a, b) return math.atan2(a[2] - 5, a[1] - 5) < math.atan2(b[2] - 5, b[1] - 5) end)
+        for i, p in ipairs(at) do
+            local q = at[i % 12 + 1]
+            assert(approx(math.sqrt((p[1] - 5) ^ 2 + (p[2] - 5) ^ 2), 0.38) and approx(math.sqrt((p[1] - q[1]) ^ 2 + (p[2] - q[2]) ^ 2), 2 * 0.38 * math.sin(math.pi / 12)))
+        end
+        Renderer.endEffects({ prefs = { effects = 0 } }); assert.equal(12, Particles.count())
+        Renderer.endEffects({}); assert.equal(0, Particles.count())
+    end)
+
+end)
+
 describe("Renderer: cost and repeat effects", function()
 
     it("beam glows share one blend mode change", function()

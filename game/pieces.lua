@@ -255,15 +255,90 @@ local function hull(face, x1, r1, x2, r2)
     return Glass.new(pts, dx * x1, dy * x1)
 end
 
+local emitters = {}
+local BACK, BALL, NOSE_AT, NOSE = -0.13, 0.30, 0.44, 0.035       -- see hull
+
+-- Light that lands on a source from outside can't get in: its color spreads along the glass
+-- and is lost in the dark. A crescent on the outside of one that faces right, thickest
+-- where the light lands, (x, y).
+local LOST_WIDE, LOST_LONG = 0.10, math.rad(165) * BALL
+local function crescent(x, y)
+    if not love.graphics.newMesh then return false end
+    emitters.E = emitters.E or hull("E", BACK, BALL, NOSE_AT, NOSE)
+    local pts = emitters.E.pts
+    local n, nearest, best = #pts / 2, 1, math.huge
+    local function at(i)
+        i = (i - 1) % n * 2
+        return pts[i + 1], pts[i + 2]
+    end
+    for i = 1, n do
+        local px, py = at(i)
+        local d = (px - x) ^ 2 + (py - y) ^ 2
+        if d < best then nearest, best = i, d end
+    end
+    local vertices, map = {}, {}
+    local function add(i, u)
+        local px, py = at(i)
+        local ax, ay = at(i - 1)
+        local bx, by = at(i + 1)
+        local len = math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
+        local nx, ny = (by - ay) / len, (ax - bx) / len           -- away from the glass
+        local k = math.cos(u * math.pi / 2)
+        for _, row in ipairs({ { -0.02, 1 }, { 0.012, 1 }, { 0.45 * LOST_WIDE * k, 0.55 }, { LOST_WIDE * k + 0.012, 0 } }) do
+            vertices[#vertices + 1] = { px + nx * row[1], py + ny * row[1], 0, 0, 1, 1, 1, row[2] * k }
+        end
+        local v = #vertices
+        if v > 4 then
+            for q = v - 7, v - 5 do for _, m in ipairs({ q, q + 1, q + 4, q + 1, q + 5, q + 4 }) do map[#map + 1] = m end end
+        end
+    end
+    -- From one end of it to the other
+    local first, far = nearest, 0
+    local function step(i)
+        local ax, ay = at(i)
+        local bx, by = at(i + 1)
+        return math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
+    end
+    while far < LOST_LONG / 2 do first = first - 1; far = far + step(first) end
+    local i, u = first, -far
+    while u < LOST_LONG / 2 do
+        add(i, math.max(-1, u / LOST_LONG * 2))
+        u, i = u + step(i), i + 1
+    end
+    add(i, 1)
+    local mesh = love.graphics.newMesh(vertices, "triangles", "static")
+    mesh:setVertexMap(map)
+    return mesh
+end
+
+-- It is brightest as the light arrives, and stays, fainter, as long as that does
+local LOST_FIRST, LOST_REST, LOST_TIME = 1.00, 0.70, 0.24
+local lostBack, lostSide
+local function lost(face, s, light)
+    for _, f in ipairs(FACES) do
+        local beam = f ~= face and light.into[f]
+        if beam then
+            if lostBack == nil then lostBack, lostSide = crescent(BACK - BALL, 0), crescent(0, BALL) end
+            local mesh, age = f == Style.opposite(face) and lostBack or lostSide, not light.calm and light.hit[f] or LOST_TIME
+            local a = LOST_REST + (LOST_FIRST - LOST_REST) * (1 - math.max(0, math.min(1, age / LOST_TIME))) ^ 2
+            beamIn(f, s, 0.20, light)                   -- all the way to the glass, which is narrower at its sides
+            if mesh and light.effects > 0 then
+                Style.color(hue(beam), a * Style.beamAlpha(intensity(beam)) * light.effects)
+                love.graphics.draw(mesh, 0, 0, ANGLE[face], s, f == Style.left(face) and -s or s)
+            end
+        end
+    end
+end
+
 -- A drop of coloured glass, glowing inside, that narrows to the one place its light
 -- leaves. With shapes on, a triangle faces the same way, so nothing on it points
 -- anywhere else.
-local emitters = {}
 function DRAW.SOURCE(config, s, o)
     local ch, face = config.color or "R", config.dir or "E"
     local dx, dy = Style.dir(face)
     local c = Style[ch]
-    emitters[face] = emitters[face] or hull(face, -0.13, 0.30, 0.44, 0.035)
+    emitters[face] = emitters[face] or hull(face, BACK, BALL, NOSE_AT, NOSE)
+    if o.light then lost(face, s, o.light) end
     beamOut(face, s, 0.20, o.light)
     Glass.drawBody(emitters[face], s, c, 0.75)
     Style.glowSpot(dx * s * 0.24, dy * s * 0.24, s * 0.26, c, 0.45)
@@ -792,7 +867,8 @@ end
 
 -- Expects alpha blending and smooth lines, which Renderer.draw sets once.
 -- opts: alpha, scale, angle, glass { r, g, b } (see DRAW.BOOSTER),
---       light { into = {face->beam}, out = {face->beam}, flow, time, calm },
+--       light { into = {face->beam}, out = {face->beam}, flow, time, calm, effects,
+--               hit = {face->seconds since that beam came} },
 --       joins, heat, part (see DRAW.WALL)
 function Pieces.draw(objType, config, cx, cy, size, opts)
     opts = opts or NONE

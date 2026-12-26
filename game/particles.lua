@@ -32,13 +32,24 @@ function Particles.burst(x, y, c, n, speed)
     end
 end
 
+-- Sparks that leave a circle in every direction, one in each of n equal parts of it.
+-- how: { from, slow, fast, short, long, small, big, alpha, even }: the circle's radius in cells;
+-- speed, life and size between these; even: exactly the same distance apart
+function Particles.ring(x, y, c, n, how, strength)
+    for i = 1, n do
+        local a, v = (i - (how.even and 0.5 or rnd(0, 1))) / n * math.pi * 2, rnd(how.slow, how.fast)
+        spawn(x + math.cos(a) * how.from, y + math.sin(a) * how.from, math.cos(a) * v, math.sin(a) * v,
+            rnd(how.short, how.long), rnd(how.small, how.big), c, how.alpha * strength)
+    end
+end
+
 -- A steady trickle; rate is sparks per second
-function Particles.trickle(x, y, c, rate, dt)
+function Particles.trickle(x, y, c, rate, dt, strength)
     if rnd(0, 1) < rate * dt then
         local a = rnd(0, math.pi * 2)
         local v = rnd(0.4, 1.0)
         spawn(x + math.cos(a) * 0.36, y + math.sin(a) * 0.36,
-            math.cos(a) * v, math.sin(a) * v, rnd(0.4, 0.8), rnd(0.025, 0.05), c, 0.8)
+            math.cos(a) * v, math.sin(a) * v, rnd(0.4, 0.8), rnd(0.025, 0.05), c, 0.8 * (strength or 1))
     end
 end
 

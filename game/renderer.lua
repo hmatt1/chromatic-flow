@@ -18,10 +18,15 @@ local FLOW_SPEED    = 1.6    -- cells per second
 local FACES         = { "N", "E", "S", "W" }
 
 local lastGrid = nil
-local litHoles = {}
+local litHoles = {}         -- since when each target has been lit, or false
 local litAt = setmetatable({}, { __mode = "k" })     -- when each target last lit up
 local HALO_TIME = 0.35
+local hitAt = {}            -- when each beam that ends at a source got there
 local celebrated = nil     -- the win that has had its sparks
+-- Sparks off a ring as it accepts light, a few more for a moment, and when the level is solved
+local ACCEPT = { from = 0.36, slow = 1.2, fast = 2.2, short = 0.28, long = 0.45, small = 0.035, big = 0.060, alpha = 0.85 }
+local SOLVED = { from = 0.38, slow = 2.0, fast = 2.4, short = 0.45, long = 0.55, small = 0.055, big = 0.055, alpha = 0.90, even = true }
+local ACCEPTS, SOLVES, AFTER_RATE, AFTER_TIME = 8, 12, 2, 0.8
 
 -- ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -76,6 +81,13 @@ end
 local function corners(cx, cy, half, len, width)
     love.graphics.setLineWidth(width)
     for _, l in ipairs(W.corners(cx, cy, half, len)) do love.graphics.line(l) end
+end
+
+-- How strong everything is that is only there to feel good: 0 is none of it, 1 all
+local function effects(view)
+    local prefs = view.prefs
+    if prefs and prefs.calm then return 0 end
+    return prefs and prefs.effects or 1
 end
 
 -- ── Board ────────────────────────────────────────────────────────────────────
@@ -510,7 +522,7 @@ end
 -- ── Pieces ───────────────────────────────────────────────────────────────────
 
 local pieceOpts = {}      -- reused for every piece drawn
-local pieceLight = { into = {}, out = {}, flow = 0, time = 0 }
+local pieceLight = { into = {}, out = {}, hit = {}, flow = 0, time = 0, effects = 1 }
 local pieceFlow = 0
 
 -- The light in one piece, taken straight from the solver's beams. Returns a shared table.
@@ -519,6 +531,7 @@ local function lightIn(p, view)
         local b = view.beams[p.out[f]]
         pieceLight.into[f] = arriving(p, f, view)
         pieceLight.out[f] = intensity(b) > 0.012 and b or nil
+        pieceLight.hit[f] = hitAt[p.out[f]] and view.time - hitAt[p.out[f]]
     end
     -- With shapes on, beams are even, inside pieces too
     pieceLight.flow = not Pieces.shapes and Style.flowAt(pieceFlow, p.x, p.y) or nil
@@ -615,7 +628,7 @@ function Renderer.drawPieces(view)
     local pulse = calm and 1 or 0.5 + 0.5 * math.sin(time * 5)
     pieceFlow = calm and 0.5 or time * FLOW_SPEED
     pieceLight.time = calm and 0.4 or time
-    pieceLight.calm = calm
+    pieceLight.calm, pieceLight.effects = calm, view.prefs and view.prefs.effects or 1
     -- The steel of every block goes first, so the glow of light landing on a wall isn't
     -- cut off where the next block starts
     for key, cell in pairs(view.grid.cells) do
@@ -669,6 +682,16 @@ function Renderer.drawLesson(view)
     end
 end
 
+-- A square takes hold of the piece that comes to it: its corners start a little too far out
+-- and close in. How far out they are now, in points
+local HOLD_TIME, HOLD_FROM, HOLD_MOST = 0.12, 0.06, 3
+local function holdOff(view)
+    local d = view.drag
+    local t = d.valid and d.at and (view.time or 0) - d.at
+    if not t or t >= HOLD_TIME then return 0 end
+    return math.min(HOLD_MOST, HOLD_FROM * view.cam.cs) * (1 - t / HOLD_TIME) ^ 3 * effects(view)
+end
+
 function Renderer.drawDrag(view)
     local d = view.drag
     if not d then return end
@@ -679,20 +702,34 @@ function Renderer.drawDrag(view)
         Style.color(c, 0.14)
         love.graphics.rectangle("fill", cx - cs / 2, cy - cs / 2, cs, cs, cs * 0.24, cs * 0.24)
         Style.color(c, 0.9)
-        corners(cx, cy, cs * 0.5, cs * 0.19, math.max(1.5, cs * 0.05))
+        corners(cx, cy, cs * 0.5 + holdOff(view), cs * 0.19, math.max(1.5, cs * 0.05))
         if d.valid then Pieces.draw(d.type, d.config, cx, cy, cs, { alpha = 0.45, glass = d.glass }) end
     end
+end
+
+local OVER_DOCK, OVER_DOCK_ALPHA = 0.8, 0.55       -- its size and strength over the dock
+local function heldSize(view) return math.max(view.cam.cs * 1.12, 46) end
+
+-- A piece that was let go over the dock is off the board at once; what the hand held shrinks away
+local GONE_TIME = 0.12
+local function drawGone(view)
+    local g = view.gone
+    local t = g and ((view.time or 0) - g.t) / GONE_TIME
+    if not t or t >= 1 or effects(view) <= 0 then return end
+    Pieces.draw(g.type, g.config, g.x, g.y, heldSize(view), {
+        alpha = OVER_DOCK_ALPHA * effects(view), scale = OVER_DOCK * (1 - t * t), glass = g.glass,
+    })
 end
 
 -- The piece in hand is drawn last, over everything, and never smaller than a
 -- readable size however far out the board is zoomed.
 function Renderer.drawHeld(view)
     local d = view.drag
-    if not d then return end
-    local size = math.max(view.cam.cs * 1.12, 46)
+    if not d then return drawGone(view) end
+    local size = heldSize(view)
     Style.glowSpot(d.x, d.y, size * 0.95, Style.white, 0.16)
     Pieces.draw(d.type, d.config, d.x, d.y, size, {
-        alpha = d.overTrash and 0.55 or 1, scale = d.overTrash and 0.8 or 1, glass = d.glass,
+        alpha = d.overTrash and OVER_DOCK_ALPHA or 1, scale = d.overTrash and OVER_DOCK or 1, glass = d.glass,
     })
 end
 
@@ -718,10 +755,15 @@ end
 -- The game has just been opened, on a board
 function Renderer.enter() Home.reset() end
 
+-- Something else happens now, so the sparks of what was before are over
+function Renderer.endEffects(view)
+    if effects(view) > 0 then Particles.clear() end
+end
+
 function Renderer.update(view, dt)
     if view.grid ~= lastGrid then
         lastGrid = view.grid
-        litHoles = {}
+        litHoles, hitAt = {}, {}
         Particles.clear()
         UI.reset()
     end
@@ -731,26 +773,46 @@ function Renderer.update(view, dt)
     if view.screen or view.layout.turned then return end
     Particles.update(dt)
     -- Still tracked with reduced motion, so turning it off doesn't replay everything
-    local sparks = not (view.prefs and view.prefs.calm)
+    local sparks, k = not (view.prefs and view.prefs.calm), effects(view)
 
     for _, hole in ipairs(view.grid:getHoles()) do
         local lit = Goals.state(hole, view.beams) == "lit"
         local beam = lit and Goals.beamAt(hole, view.beams) or hole.target
         local c = Style.light(beam.r or 0, beam.g or 0, beam.b or 0)
         if lit and not litHoles[hole] then litAt[hole] = view.time end
-        if lit and sparks and not litHoles[hole] then
+        if lit and k > 0 then
+            local since = not hole.flashes and litHoles[hole]     -- flashes show in the ring's parts, that is enough
+            if since and view.time - since < AFTER_TIME then Particles.trickle(hole.x - 0.5, hole.y - 0.5, c, AFTER_RATE, dt, k)
+            elseif not since and not hole.flashes then Particles.ring(hole.x - 0.5, hole.y - 0.5, c, ACCEPTS, ACCEPT, k) end
+        elseif lit and sparks and not litHoles[hole] then
             Particles.burst(hole.x - 0.5, hole.y - 0.5, c, 14, 3)
         elseif lit and sparks then
             Particles.trickle(hole.x - 0.5, hole.y - 0.5, c, 5, dt)
         end
-        litHoles[hole] = lit
+        litHoles[hole] = lit and (litHoles[hole] or view.time)
+    end
+    -- Light that lands on the outside of a source
+    for key in pairs(hitAt) do
+        local cell = view.grid.cells[parseKey(key).cell]
+        if not cell or cell.type ~= "SOURCE" then hitAt[key] = nil end
+    end
+    for key, cell in pairs(view.grid.cells) do
+        if cell.type == "SOURCE" then
+            local p = parseKey(key)
+            for _, f in ipairs(FACES) do
+                hitAt[p.out[f]] = f ~= cell.config.dir and arriving(p, f, view) and (hitAt[p.out[f]] or view.time) or nil
+            end
+        end
     end
     -- Solved: every ring lights up once more, all together
     if view.won and view.won ~= celebrated then
         for _, hole in ipairs(view.grid:getHoles()) do
             litAt[hole] = view.time
             local t = hole.target
-            if sparks and not view.won.quiet then Particles.burst(hole.x - 0.5, hole.y - 0.5, Style.light(t.r, t.g, t.b), 26, 4.5) end
+            if sparks and not view.won.quiet then
+                local x, y, c = hole.x - 0.5, hole.y - 0.5, Style.light(t.r, t.g, t.b)
+                if k > 0 then Particles.ring(x, y, c, SOLVES, SOLVED, k) else Particles.burst(x, y, c, 26, 4.5) end
+            end
         end
     end
     celebrated = view.won
@@ -778,6 +840,38 @@ local function drawFlick(view)
     end
 end
 
+-- The player has just made a new mix in an Orb, or taken one apart in a Prism: its color wells up
+-- around the Orb, or each color where it leaves the Prism. Under the beams, so that everything
+-- going in keeps its own color, and laid over the board, not added, so it can't bleach.
+local MIX_OPEN, MIX_TIME, MIX_ALPHA = 0.08, 0.24, 0.85
+local MIX_FROM, MIX_TO = 0.45, 1.20
+local SPLIT_FROM, SPLIT_TO, SPLIT_AT = 0.25, 0.75, 0.34       -- the same at each point of a Prism
+local function drawMixes(view)
+    local mixes, k = view.mixes, effects(view)
+    local t = mixes and (view.time or 0) - mixes.t
+    if not t or t >= MIX_TIME or k <= 0 then return end
+    local cs, open = view.cam.cs, 1 - (1 - math.min(1, t / MIX_OPEN)) ^ 3
+    for key in pairs(mixes) do
+        local cell, p = view.grid.cells[key], parseKey(key)
+        if cell then
+            local cx, cy = center(view.cam, p.x, p.y)
+            local prism, done = cell.type == "PRISM", false
+            for _, f in ipairs(FACES) do
+                local b = view.beams[p.out[f]]
+                local I = intensity(b)
+                if I > 0.012 and not done then
+                    local dx, dy = Style.dir(f)
+                    local at = prism and SPLIT_AT * cs or 0
+                    local size = prism and SPLIT_FROM + (SPLIT_TO - SPLIT_FROM) * open or MIX_FROM + (MIX_TO - MIX_FROM) * open
+                    Style.glowDot(cx + dx * at, cy + dy * at, cs * size, Style.light(b.r, b.g, b.b),
+                        MIX_ALPHA * (1 - t / MIX_TIME) ^ 2 * Style.beamAlpha(I) * k)
+                    done = not prism            -- an Orb sends out the same light everywhere
+                end
+            end
+        end
+    end
+end
+
 local function drawPlay(view)
     local L = view.layout
     -- Scissors ignore every transform: the safe area main.lua leaves free, and the board
@@ -793,6 +887,7 @@ local function drawPlay(view)
     Renderer.drawBoard(view)
     Renderer.drawFixed(view)
     drawFlick(view)
+    drawMixes(view)
     Renderer.drawBeams(view)
     local d = view.drag
     if d and d.cell and d.valid and not d.overTrash then

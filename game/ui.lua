@@ -340,6 +340,17 @@ local function drawTray(view)
     end
 end
 
+-- The rings of a finished chapter light up one after the other, and once they all are, they
+-- glow a little more together. How much more, t seconds after the first began
+local RING_EVERY, RING_FILL = 0.055, 0.15
+local GLOW_MORE, GLOW_RISE, GLOW_SETTLE = 0.45, 0.08, 0.35
+local function glowMore(view, t)
+    t = t - (Levels.PER_CHAPTER - 1) * RING_EVERY - RING_FILL
+    if calm(view) or t <= 0 or t >= GLOW_RISE + GLOW_SETTLE then return 0 end
+    local k = t < GLOW_RISE and 1 - (1 - t / GLOW_RISE) ^ 3 or (1 - (t - GLOW_RISE) / GLOW_SETTLE) ^ 2
+    return GLOW_MORE * k * (view.prefs and view.prefs.effects or 1)
+end
+
 -- Solved. The board stays in view and keeps running, so players can enjoy what they made.
 -- For the last level of a chapter its ten rings light up here, one after the other.
 local function drawWon(view)
@@ -354,15 +365,16 @@ local function drawWon(view)
         Style.color(Style.glyph)
         Style.textC("All 50 solved.", cx, cy, 18)
     elseif chapter then
+        local more = glowMore(view, wonT)
         for i = 1, Levels.PER_CHAPTER do
             local t = Levels.read(Levels.LIST[(chapter - 1) * Levels.PER_CHAPTER + i]).rings[1].target
             local c = Style.light(t.r, t.g, t.b)
-            local k = calm(view) and 1 or math.max(0, math.min(1, (wonT - (i - 1) * 0.055) / 0.15))
+            local k = calm(view) and 1 or math.max(0, math.min(1, (wonT - (i - 1) * RING_EVERY) / RING_FILL))
             local x = cx + (i - 5.5) * 25
             Style.color(c, 0.30)
             love.graphics.setLineWidth(1.5)
             love.graphics.circle("line", x, cy, 8, 24)
-            Style.glowSpot(x, cy, 20, c, 0.5 * k)
+            Style.glowSpot(x, cy, 20, c, 0.5 * k + more)
             Style.color(c, k)
             love.graphics.setLineWidth(3.5)
             love.graphics.circle("line", x, cy, 8, 24)

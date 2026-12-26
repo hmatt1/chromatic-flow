@@ -30,6 +30,7 @@ understands why it works. (By Astra, the game's art director.)
 ## Motion
 - Light changes immediately. The response to that change may linger.
 - 0.08 s: touch and snap. 0.16 s: optical response and small interface parts.
+- 0.12 s: a square takes hold, a piece in the trash shrinks away.
 - 0.24 s: settle and release. 0.35 s: a ring accepts light.
 - Ease out for contact: 1-(1-t)^3. Smoothstep for a soft change. Fade light with (1-t)^2.
 - Springs only for physical pieces.
