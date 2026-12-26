@@ -2,6 +2,7 @@
 --
 --   lua tools/lab/main.lua check                        does every solution work, and how bright is it?
 --   lua tools/lab/main.lua check search <id> <nodes>    all solutions of a level, and any with fewer pieces
+--   lua tools/lab/main.lua spare <id> <nodes>           what do spare pieces do to a level?
 --   lua tools/lab/main.lua audit                        is every Prism and Orb used for what it is for?
 --   lua tools/lab/main.lua series <id> <secs> <step>    the light at every ring over time
 --   lua tools/lab/main.lua gen ...                      random boards worth a look; see gen.lua

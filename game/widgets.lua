@@ -88,6 +88,39 @@ function W.miniRing(x, y, ring, color, thick, part)
     Style.arrow(x - dx * 9, y - dy * 9, dx, dy, 8, 6)
 end
 
+-- Controls on the board are thin, flat, open lines: light glows and pieces have volume, so
+-- nobody takes one for the other. They are a cool ivory, since white is a color of light here,
+-- with a dark edge that keeps them clear of whatever they cross.
+W.IVORY = { 0.898, 0.918, 0.961 }
+function W.strokeWidth(cs) return math.max(2.2, math.min(3.2, 0.055 * cs)) end
+
+-- lines: { { x, y, x, y, ... }, ... }
+function W.marks(lines, width, color, alpha)
+    color, alpha = color or W.IVORY, alpha or 1
+    local function pass(c, a, w)
+        Style.color(c, a)
+        love.graphics.setLineWidth(w)
+        for _, l in ipairs(lines) do
+            love.graphics.line(unpack(l))
+            love.graphics.circle("fill", l[1], l[2], w / 2, 12)
+            love.graphics.circle("fill", l[#l - 1], l[#l], w / 2, 12)
+        end
+    end
+    pass(Style.bg, 0.30, width + 5)
+    pass(Style.bg, 0.90, width + 3)
+    pass(color, alpha, width)
+end
+
+-- Four corners of a frame
+function W.corners(cx, cy, half, len)
+    return {
+        { cx - half, cy - half + len, cx - half, cy - half, cx - half + len, cy - half },
+        { cx + half - len, cy - half, cx + half, cy - half, cx + half, cy - half + len },
+        { cx + half, cy + half - len, cx + half, cy + half, cx + half - len, cy + half },
+        { cx - half + len, cy + half, cx - half, cy + half, cx - half, cy + half - len },
+    }
+end
+
 -- The way back
 function W.chevron(x, y, scale, color)
     local k = scale or 1

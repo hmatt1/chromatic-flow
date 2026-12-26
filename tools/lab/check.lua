@@ -28,7 +28,7 @@ local function toSim(level)
   local bag, total = {}, 0; for k, n in pairs(l.give) do bag[names[k]] = n; total = total + n end
   return b, bag, total
 end
-return function(a)
+return setmetatable({ toSim = toSim }, { __call = function(_, a)
   if a[2] == "search" then
     for i, level in ipairs(Levels.LIST) do
       local rh = level.steps; for _, r in ipairs(Levels.read(level).rings) do rh = rh or r.flashes end
@@ -61,4 +61,4 @@ return function(a)
     end)
     if not ok then print(i, level.id, "ERR " .. tostring(err)) end
   end end
-end
+end })

@@ -180,7 +180,7 @@ describe("Chromatic controls: tapping pieces", function()
                     assert.equal(t == "ORB", g.cw == nil)
                     if not zoom then assert.is_true(g.copy) elseif c[1] == 8 and c[2] == 9 then assert.is_false(g.copy) end
                     for i, h in ipairs(g.handles) do
-                        assert(h.x - 17 >= p.x and h.x + 17 <= p.x + p.w and h.y - 17 >= p.y and h.y + 17 <= p.y + p.h, where .. ": " .. h.id .. " is off")
+                        assert(h.x - 4 >= p.x and h.x + 4 <= p.x + p.w and h.y - 4 >= p.y and h.y + 4 <= p.y + p.h, where .. ": " .. h.id .. " is off")
                         local kind, data = s:hit(h.x, h.y); assert.equal("handle", kind); assert.equal(h.id, data.id)
                         for j = i + 1, #g.handles do
                             local o = g.handles[j]

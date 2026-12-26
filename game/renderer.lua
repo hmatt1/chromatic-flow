@@ -9,6 +9,8 @@ local Goals     = require "game.goals"
 local UI        = require "game.ui"
 local Home      = require "game.home"
 local Grip      = require "game.grip"
+local Layout    = require "game.layout"
+local W         = require "game.widgets"
 
 local Renderer = {}
 
@@ -72,10 +74,7 @@ end
 -- Viewfinder corners. They frame a cell without boxing in the piece's own outline.
 local function corners(cx, cy, half, len, width)
     love.graphics.setLineWidth(width)
-    love.graphics.line(cx - half, cy - half + len, cx - half, cy - half, cx - half + len, cy - half)
-    love.graphics.line(cx + half - len, cy - half, cx + half, cy - half, cx + half, cy - half + len)
-    love.graphics.line(cx + half, cy + half - len, cx + half, cy + half, cx + half - len, cy + half)
-    love.graphics.line(cx - half + len, cy + half, cx - half, cy + half, cx - half, cy + half - len)
+    for _, l in ipairs(W.corners(cx, cy, half, len)) do love.graphics.line(l) end
 end
 
 -- ── Board ────────────────────────────────────────────────────────────────────
@@ -571,8 +570,7 @@ local function drawPiece(key, cell, view, pulse, part)
     Pieces.draw(cell.type, cell.config, cx, cy, cs, o)
 
     if selected and part ~= "body" then
-        Style.color(Style.white, 0.95)
-        corners(cx, cy, cs * (0.51 + 0.015 * pulse) * scale, cs * 0.19, math.max(1.8, cs * 0.052))
+        W.marks(W.corners(cx, cy, cs * Layout.FRAME * scale, cs * 0.15), W.strokeWidth(cs))
     end
 end
 

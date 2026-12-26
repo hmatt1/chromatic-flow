@@ -670,12 +670,7 @@ function CF:_gripAt(x, y)
     local g, s = Layout.gripOf(self.view), self.view.selected
     if not g then return nil end
     local other = not g.copy and self:_touchesOther(s, x, y)
-    local near, id = math.huge, nil
-    for _, h in ipairs(g.handles) do
-        local d = math.sqrt((h.x - x) ^ 2 + (h.y - y) ^ 2)
-        if d <= (other and Layout.HANDLE + 1 or HANDLE_REACH) and d < near then near, id = d, h.id end
-    end
-
+    local id, near = Layout.handleAt(g, x, y, other)
     local best, way, missed = math.huge, nil, nil
     for w = -1, g.cw and 1 or -2, 2 do
         local a = w > 0 and g.cw or g.ccw
@@ -687,7 +682,7 @@ function CF:_gripAt(x, y)
         if (curve <= ARROW_REACH or middle <= ARROW_MIDDLE) and curve < best then best, way = curve, w end
         if middle <= ARROW_MISS then missed = missed or w end
     end
-    if id and near - Layout.HANDLE <= best then return "handle", { id = id } end
+    if id and near <= best + 4 then return "handle", { id = id } end
 
     local toPiece = math.sqrt((g.x - x) ^ 2 + (g.y - y) ^ 2)
     if way and toPiece >= best and not other then return "turn", { way = way } end
@@ -941,7 +936,8 @@ end
 -- to take it in, the bolt of a Boost across to the other side, the color of a Source from one
 -- to the next. The piece changes meanwhile, so the light answers, and if the finger goes back
 -- it is all as it was.
--- view.adjust: { id, x, y, grip, dx, dy } dx, dy: how far the handle is drawn off its place
+-- view.adjust: { id, x, y, grip, dx, dy, at } dx, dy: how far the mark of a side is drawn off
+-- its place. at: where the one of the bolt is, from h on its own side to -h on the other
 function CF:_adjustStart(id, s, g, x0, y0, x, y)
     if id == "copy" or id == "none" then return end
     local h
@@ -964,13 +960,14 @@ function CF:_adjustMove(x, y)
         local had = false
         for _, f in ipairs(a.config.outputs) do had = had or f == face end
         if along >= PULL and not had or along <= -PULL and had then want = CF._withArrow(a.config, face) end
-        local off = math.max(-8, math.min(8, along * 0.5))
+        local off = math.max(-5, math.min(5, along * 0.4))
         a.dx, a.dy = a.ux * off, a.uy * off
     elseif a.id == "bolt" then
-        local reach = a.grip.reach
-        local off = math.max(-2 * reach, math.min(0, along))
-        a.dx, a.dy = a.ux * off, a.uy * off
-        if off < -reach - 4 or a.over and off < -reach + 4 then
+        -- The mark travels with the finger, along the frame's middle, and it goes over as the
+        -- finger crosses the piece
+        local at = (x - a.grip.x) * a.ux + (y - a.grip.y) * a.uy
+        a.at = math.max(-a.grip.h, math.min(a.grip.h, at))
+        if at < -4 or a.over and at < 4 then
             want = copyConfig(a.config)
             want.feedFace = Objects.Dir.opposite(want.feedFace)
         end
