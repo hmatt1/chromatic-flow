@@ -293,7 +293,7 @@ local function drawInspector(view)
                 Style.icon("delete", 0, 0, 24)
             else
                 Style.color(Style.glyph)
-                iconLabel("rotate", "Rotate", w, 16)
+                iconLabel(r.id, r.id == "flip" and "Flip" or "Rotate", w, 16)
             end
         end)
     end

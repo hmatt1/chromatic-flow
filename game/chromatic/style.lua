@@ -136,6 +136,7 @@ local iconFonts = {}
 Style.ICON = {
     back    = "\xee\x97\x8b",
     rotate  = "\xee\x90\x9a",
+    flip    = "\xee\x8f\xa8",
     delete  = "\xee\xa1\xb2",
     fix     = "\xee\xa1\xa9",
     pause   = "\xee\x80\xb4",

@@ -437,6 +437,36 @@ describe("Chromatic controls: inspector", function()
         end
     end)
 
+    it("flipping a booster moves its power to the other side, in all 8 arrangements", function()
+        local s = new_scene(); put(s, 5, 5, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" })
+        tapCell(s, 5, 5)
+        local OPP, seen, n = { N = "S", S = "N", E = "W", W = "E" }, {}, 0
+        for _ = 1, 4 do
+            for _ = 1, 2 do
+                local was = s.grid:get(5, 5).config
+                tapButton(s, "flip")
+                local c = s.grid:get(5, 5).config
+                assert.equal(was.passFace, c.passFace); assert.equal(was.exitFace, c.exitFace)
+                assert.equal(OPP[was.feedFace], c.feedFace)
+                local key = c.passFace .. c.exitFace .. c.feedFace
+                if not seen[key] then seen[key], n = true, n + 1 end
+            end
+            tapButton(s, "rotate")
+        end
+        assert.equal(8, n)
+        -- The next one placed starts out the same way round
+        tapButton(s, "flip")
+        assert.same(s.grid:get(5, 5).config, s.view.configs.BOOSTER)
+    end)
+
+    it("only a booster has a flip button", function()
+        for _, t in ipairs(Layout.TRAY_TYPES) do
+            local has = false
+            for _, r in ipairs(Layout.inspectorButtons(Layout.compute(390, 844, 16, 20), t)) do has = has or r.id == "flip" end
+            assert.equal(t == "BOOSTER", has)
+        end
+    end)
+
     it("every piece rotates clockwise", function()
         local p = CF._rotated({ inputFace = "W", outputR = "N", outputG = "E", outputB = "S" })
         assert.same({ inputFace = "N", outputR = "E", outputG = "S", outputB = "W" }, p)

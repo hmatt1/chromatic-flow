@@ -751,6 +751,13 @@ function CF:_button(id)
         self:_rotate(x, y)
     elseif id == "delete" then
         self:_delete(x, y)
+    elseif id == "flip" and cell.type == "BOOSTER" then
+        -- The beam keeps its way; the power moves to the other side of it
+        local config = copyConfig(cell.config)
+        config.feedFace = Objects.Dir.opposite(config.feedFace)
+        self:_configure(x, y, config)
+        self:_animate(x, y, { scale = 0.85 })
+        play("rotate")
     elseif cell.type == "ORB" then
         local face = id:match("^out_([NESW])$")
         if face then

@@ -94,7 +94,8 @@ local function orbButtons(L)
 end
 
 -- Buttons shown in the dock while a piece is selected (they replace the tray).
--- ids: color_R/G/B (SOURCE), out_N/E/S/W (ORB: arrow or not on that side), rotate, delete
+-- ids: color_R/G/B (SOURCE), out_N/E/S/W (ORB: arrow or not on that side), rotate,
+--      flip (BOOSTER: power from the other side), delete
 function Layout.inspectorButtons(L, objType)
     if objType == "ORB" then return orbButtons(L) end
     local ids = {}
@@ -102,6 +103,8 @@ function Layout.inspectorButtons(L, objType)
         ids = { "color_R", "color_G", "color_B", "rotate", "delete" }
     elseif objType == "WALL" then
         ids = { "delete" }
+    elseif objType == "BOOSTER" then
+        ids = { "rotate", "flip", "delete" }
     else
         ids = { "rotate", "delete" }
     end
@@ -111,7 +114,7 @@ function Layout.inspectorButtons(L, objType)
     local y = L.dock.y + 68
     local nFixed, nFlex = 0, 0
     for _, id in ipairs(ids) do
-        if id == "rotate" then nFlex = nFlex + 1 else nFixed = nFixed + 1 end
+        if id == "rotate" or id == "flip" then nFlex = nFlex + 1 else nFixed = nFixed + 1 end
     end
     local flexW = 0
     if nFlex > 0 then
@@ -120,7 +123,7 @@ function Layout.inspectorButtons(L, objType)
 
     local out, x = {}, pad
     for _, id in ipairs(ids) do
-        local w = id == "rotate" and flexW or fixed
+        local w = (id == "rotate" or id == "flip") and flexW or fixed
         if #ids == 1 then x = L.sw - pad - w end
         out[#out + 1] = rect(x, y, w, h, id)
         x = x + w + gap
