@@ -84,10 +84,11 @@ end
 
 -- How wide and how solid a beam is drawn, on the board and inside pieces alike
 -- Width keeps growing with brightness at any level, so a beam twice as bright is always
--- about half as wide again.
+-- about half as wide again. Faint light is thin and dim rather than drawn at some least
+-- size, or a beam that pulses between faint and fainter would look as if it were just on.
 local WIDTH_POWER = 0.6
-function Style.beamWidth(intensity) return math.max(0.045, math.min(0.34, 0.11 * intensity ^ WIDTH_POWER)) end
-function Style.beamAlpha(intensity) return math.min(1, 0.22 + 0.95 * intensity) end
+function Style.beamWidth(intensity) return math.max(0.012, math.min(0.34, 0.11 * intensity ^ WIDTH_POWER)) end
+function Style.beamAlpha(intensity) return math.min(1, 1.12 * intensity ^ 0.55) end
 
 -- Displayed colour of a beam: hue from the channel ratio, lifted a little so
 -- pure blue stays readable on the dark board.

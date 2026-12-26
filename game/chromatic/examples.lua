@@ -41,10 +41,11 @@ Examples.LIST = {
         .. "7,17,MIRROR,NE;7,3,BOOSTER,WES;7,6,MIRROR,NE;8,13,WALL,glass;8,14,ORB,EN;8,2,WALL,glass;8,3,ORB,EN" },
     { id = "half", name = "Half time",
       text = "Red flashes twice for every flash of blue. The long red beam keeps them in step.",
-      board = "1;10,15,ORB,WS;10,6,SOURCE,BW;11,15,SOURCE,BW;4,12,SOURCE,RE;5,12,ORB,ES;5,3,SOURCE,RE;"
-        .. "6,12,BOOSTER,WES;6,15,MIRROR,NE;6,3,BOOSTER,WES;6,6,MIRROR,NE;7,12,ORB,E;7,15,ORB,WS;"
-        .. "7,16,WALL,glass;7,2,WALL,glass;7,3,ORB,ESN;9,10,SOURCE,GS;9,11,ORB,SE;9,12,BOOSTER,NSW;"
-        .. "9,15,BOOSTER,EWN;9,2,SOURCE,GS;9,3,BOOSTER,NSW;9,6,BOOSTER,EWN" },
+      board = "1;10,13,SOURCE,GS;10,14,ORB,SE;10,15,BOOSTER,NSW;10,18,BOOSTER,EWN;10,2,SOURCE,GS;10,3,BOOSTER,NSW;"
+        .. "10,6,BOOSTER,EWN;11,18,ORB,WS;11,6,SOURCE,BW;12,18,SOURCE,BW;4,15,SOURCE,RE;5,15,ORB,ES;"
+        .. "5,3,SOURCE,RE;6,15,BOOSTER,WES;6,18,MIRROR,NE;6,3,BOOSTER,WES;6,6,MIRROR,NE;7,18,ORB,WS;"
+        .. "7,19,WALL,glass;7,2,SOURCE,RS;7,3,BOOSTER,WEN;8,15,ORB,E;8,2,WALL,glass;8,3,ORB,ESN;"
+        .. "9,18,BOOSTER,EWS;9,19,SOURCE,BN" },
     { id = "chase", name = "Chase",
       text = "Five Boosts in a circle, each dimming the next. A longer circle takes longer.",
       board = "1;10,10,BOOSTER,NSW;10,11,ORB,SE;10,12,BOOSTER,EWN;10,9,SOURCE,RS;11,11,WALL,glass;11,12,SOURCE,GW;"

@@ -459,10 +459,30 @@ describe("Examples do what they say", function()
         assert(flashes(m, 8, 13, 90) > fast * 1.4)
         _, m = open("half")
         run(m, 90)
-        local red = flashes(m, 7, 2, 120)
-        local blue, _, high = flashes(m, 7, 16, 120)
+        local red, low, high = flashes(m, 8, 2, 120)
+        assert(high > 0.4 and low < high * 0.03, "red should go dark between flashes")
+        local blue
+        blue, low, high = flashes(m, 7, 19, 120)
+        assert(high > 0.25 and low < high * 0.03, "blue should go dark between flashes")
         assert(math.abs(blue / red - 2) < 0.01, "ratio " .. blue / red)
-        assert(high > 0.1)
+    end)
+
+    it("half time finds its beat from any start", function()
+        math.randomseed(21)
+        for _ = 1, 4 do
+            local g = open("half")
+            for _, c in pairs(g.cells) do
+                if c.type == "BOOSTER" then
+                    local r, gr, b = math.random(), math.random(), math.random()
+                    local k = math.random() / (r + gr + b)
+                    c.glass = { r = r * k, g = gr * k, b = b * k }
+                end
+            end
+            local m = Solver.compile(g:toLayout())
+            run(m, 90)
+            local red = flashes(m, 8, 2, 60)
+            assert(math.abs(flashes(m, 7, 19, 60) / red - 2) < 0.05)
+        end
     end)
 
     it("stop and go stops and goes, and both needs both", function()
@@ -1802,6 +1822,16 @@ describe("Overlays", function()
 end)
 
 describe("Beams", function()
+
+    it("look different at every brightness, faint ones too", function()
+        local last = 0
+        for _, I in ipairs({ 0.012, 0.03, 0.06, 0.12, 0.25, 0.5, 1, 2, 4 }) do
+            local shown = Style.beamWidth(I) * Style.beamAlpha(I)
+            assert(shown > last * 1.4, "brightness " .. I .. " looks like the one before")
+            last = shown
+        end
+    end)
+
 
     it("handles nil and faint beams", function()
         local view = newView()
