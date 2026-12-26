@@ -5,6 +5,10 @@
 -- the player can use. Amber is reserved for "about to break", and pink-red UI for
 -- deleting.
 --
+-- Effects made by light are in the colour of that light: its glow, sparks, rings and
+-- hottest spots. They may be a little paler (Style.hot), but white is only for white
+-- light, the room's reflections on unlit glass, and the interface.
+--
 -- Colour is never the only cue. Each colour of light also has a shape: red is a
 -- triangle, green a square and blue a circle.
 
@@ -65,6 +69,17 @@ end
 -- c, moved towards white by k
 function Style.tint(c, k, a)
     love.graphics.setColor(c[1] + (1 - c[1]) * k, c[2] + (1 - c[2]) * k, c[3] + (1 - c[3]) * k, (a or 1) * alphaMul)
+end
+
+-- The hottest part of an effect: the light's own colour, a little paler
+local hots = setmetatable({}, { __mode = "k" })
+function Style.hot(c)
+    local h = hots[c]
+    if not h then
+        h = { c[1] + (1 - c[1]) * 0.30, c[2] + (1 - c[2]) * 0.30, c[3] + (1 - c[3]) * 0.30 }
+        hots[c] = h
+    end
+    return h
 end
 
 -- How wide and how solid a beam is drawn, on the board and inside pieces alike

@@ -967,6 +967,36 @@ describe("Pieces carry the light that is really in them", function()
         assert(used(Style.B) and not used(Style.B, 0.99), "blue is dimmed")
     end)
 
+    it("nothing light does is white unless the light is", function()
+        -- Glows need textures, which aren't there in tests, so their colours are noted here
+        local glows, real = {}, Style.glowSpot
+        Style.glowSpot = function(x, y, r, c, a) glows[#glows + 1] = c; return real(x, y, r, c, a) end
+        local function palest(cells, hole)
+            local view = newView()
+            view.grid.holes = hole and { hole } or {}
+            for _, c in ipairs(cells) do view.grid:place(c[1], c[2], { type = c[3], config = c[4] or CONFIGS[c[3]] }) end
+            solve(view, 2)
+            glows = {}
+            record()
+            Renderer.drawBeams(view); Renderer.drawHoles(view); Renderer.drawPieces(view)
+            local most = 0
+            for _, list in ipairs({ glows, log.colors }) do
+                for _, c in ipairs(list) do if (c[4] or 1) > 0.05 then most = math.max(most, math.min(c[1], c[2], c[3])) end end
+            end
+            return most
+        end
+        local red, blue = { 4, 5, "SOURCE", { color = "R", dir = "E" } }, { 5, 4, "SOURCE", { color = "B", dir = "S" } }
+        -- The palest thing left is the grey of a side with no light on it
+        for _, objType in ipairs({ "ORB", "PRISM" }) do
+            local m = palest({ red, { 5, 5, objType, objType == "ORB" and { outputs = { "E" } } or nil } })
+            assert(m < 0.66, objType .. " shows something nearly white: " .. m)
+        end
+        assert(palest({ red, blue, { 5, 5, "BOOSTER" } }) < 0.75, "booster")       -- its cap is steel
+        local target = { x = 8, y = 5, entryDir = "E", target = { r = 1, g = 0, b = 0 }, cos_min = 0.85, I_threshold = 1 }
+        assert(palest({ red }, target) < 0.66, "target")
+        Style.glowSpot = real
+    end)
+
     it("orbs, boosters and mirrors take the colour of their beam", function()
         for _, objType in ipairs({ "ORB", "BOOSTER", "MIRROR" }) do
             drawn({ { 5, 5, objType }, { 4, 5, "SOURCE", { color = "B", dir = "E" } } })
@@ -1016,7 +1046,7 @@ describe("Pieces carry the light that is really in them", function()
 
     it("a mirror hit on both sides shows each side in its own colour", function()
         drawn({ { 5, 5, "MIRROR", { orient = "NW" } }, { 5, 3, "SOURCE", { color = "R", dir = "S" } }, { 5, 7, "SOURCE", { color = "G", dir = "N" } } })
-        local function tinted(c) return { c[1] + (1 - c[1]) * 0.45, c[2] + (1 - c[2]) * 0.45, c[3] + (1 - c[3]) * 0.45 } end
+        local function tinted(c) return Style.hot(c) end
         assert(used(tinted(RED)) and used(tinted(GREEN)))
     end)
     it("the tray has no light in it, so pieces there are plain white", function()

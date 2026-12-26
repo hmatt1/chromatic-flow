@@ -215,20 +215,20 @@ local function facet(face, s, at, half, light, need)
 end
 
 -- Light landing on something that doesn't let it through: the spot it hits glows
--- white-hot, and sparks bounce off
+-- hottest, and sparks bounce off
 local function splash(face, s, beam, light)
     local dx, dy = Style.dir(face)
     local px, py = -dy, dx
     local c, strength = hue(beam), 0.55 + 0.40 * math.min(1, intensity(beam))
     Style.glowSpot(dx * s * 0.31, dy * s * 0.31, s * 0.46, c, strength)
-    Style.glowSpot(dx * s * 0.375, dy * s * 0.375, s * (0.22 + 0.02 * math.sin(light.time * 9)), Style.white, strength)
+    Style.glowSpot(dx * s * 0.375, dy * s * 0.375, s * (0.22 + 0.02 * math.sin(light.time * 9)), Style.hot(c), strength)
     if light.calm then return end
     love.graphics.setBlendMode("add")
     for i = 0, 5 do
         local k = (light.time * 1.7 + i * 0.37) % 1
         local u = 0.375 + 0.30 * k - 0.10 * k * k
         local v = (i % 2 == 0 and 1 or -1) * (0.10 + 0.07 * (i % 3)) * 1.9 * k
-        Style.tint(c, 0.45, (1 - k) * strength)
+        Style.color(Style.hot(c), (1 - k) * strength)
         love.graphics.circle("fill", (dx * u + px * v) * s, (dy * u + py * v) * s, s * 0.022 * (1 - 0.5 * k), 8)
     end
     love.graphics.setBlendMode("alpha")
@@ -270,14 +270,14 @@ function DRAW.SOURCE(config, s, o)
     emitters[face] = emitters[face] or hull(face, -0.13, 0.30, 0.44, 0.035)
     beamOut(face, s, 0.20, o.light)
     Glass.drawBody(emitters[face], s, c, 0.75)
-    Style.glowSpot(dx * s * 0.27, dy * s * 0.27, s * 0.26, Style.white, 0.5)
+    Style.glowSpot(dx * s * 0.27, dy * s * 0.27, s * 0.26, Style.hot(c), 0.5)
     if Pieces.shapes then
         Style.color(c)
         Style.symbol(ch, -dx * s * 0.13, -dy * s * 0.13, s * 0.155, "fill", dx, dy)
     else
         -- Soft-edged, because a crisp circle would be the shape for blue
         Style.glowSpot(-dx * s * 0.13, -dy * s * 0.13, s * 0.34, c, 1)
-        Style.glowSpot(-dx * s * 0.11, -dy * s * 0.11, s * 0.20, Style.white, 0.85)
+        Style.glowSpot(-dx * s * 0.11, -dy * s * 0.11, s * 0.22, Style.hot(c), 1)
     end
     tip(face, s, o.light, c, 1, "drop")
     Glass.drawShine(emitters[face], s, c, 0.95)
@@ -304,7 +304,7 @@ function DRAW.MIRROR(config, s, o)
         local beam = light.out[a] or light.out[b]
         if beam then
             local nx, ny = k * side * 0.045 * s, side * 0.045 * s
-            Style.tint(hue(beam), 0.45)
+            Style.color(Style.hot(hue(beam)))
             love.graphics.setLineWidth(s * 0.065)
             love.graphics.line(-h + nx, h * k + ny, h + nx, -h * k + ny)
             Style.glowSpot(nx, ny, s * 0.30, hue(beam), 0.75)
@@ -330,7 +330,7 @@ function DRAW.ORB(config, s, o)
     if lit then
         local beat = 0.02 * math.sin(light.time * 5)
         Style.glowSpot(0, 0, s * (0.32 + beat), hue(lit), 1)
-        Style.glowSpot(0, 0, s * (0.18 + beat), Style.white, 0.85)
+        Style.glowSpot(0, 0, s * (0.20 + beat), Style.hot(hue(lit)), 1)
     else
         -- Quiet, so the flat sides and points stand out
         Style.color(light and Style.backing or Style.silver, 0.85)
@@ -384,7 +384,7 @@ function DRAW.PRISM(config, s, o)
             end
         end
         love.graphics.setBlendMode("alpha")
-        Style.glowSpot(ix * DOME_X * s, iy * DOME_X * s, s * (0.17 + 0.02 * math.sin(light.time * 5)), Style.white, 0.9)
+        Style.glowSpot(ix * DOME_X * s, iy * DOME_X * s, s * (0.19 + 0.02 * math.sin(light.time * 5)), Style.hot(hue(beam)), 0.9)
     end
     for _, out in ipairs(PRISM_OUT) do
         local f = config[out[2]]
@@ -399,7 +399,7 @@ function DRAW.PRISM(config, s, o)
             Style.symbol(out[1], dx * s * t, dy * s * t, s * 0.068, "fill", dx, dy)
         end
     end
-    Glass.drawShine(shape, s, nil, beam and 0.80 or light and 0.55 or 0.95)
+    shine(shape, s, light, beam)
 end
 
 -- Where a booster's power goes in: a steel cap that hugs the shoulder of the glass, so
@@ -473,9 +473,9 @@ local function drawCap(face, exit, s, light, need)
         Style.color(Style.bg)
         bolt(x, y, s * 1.42)
         Style.glowSpot(x, y, s * (0.27 + 0.03 * math.sin(light.time * 6)), hue(beam), 1)
-        Style.tint(hue(beam), 0.22)
+        Style.color(hue(beam))
         bolt(x, y, s * 1.02)
-        Style.tint(hue(beam), 0.80)
+        Style.color(Style.hot(hue(beam)))
         bolt(x, y, s * 0.55)
     elseif need and need > 0 then
         Style.color(Style.bg)
@@ -529,7 +529,7 @@ function DRAW.BOOSTER(config, s, o)
         local k = (light.time * 1.25) % 1
         t, h, a = -0.19 + 0.26 * k, 0.075 + 0.065 * k, math.sin(k * math.pi)
     elseif out then a = 0.45 end
-    if out then Style.tint(hue(out), 0.85, a) else ink(light) end
+    if out then Style.tint(hue(out), 0.55, a) else ink(light) end
     love.graphics.setLineWidth(s * 0.072)
     love.graphics.line((dx * t - dy * h) * s, (dy * t + dx * h) * s, dx * (t + 0.11) * s, dy * (t + 0.11) * s,
         (dx * t + dy * h) * s, (dy * t - dx * h) * s)
@@ -684,7 +684,7 @@ function DRAW.WALL(_, s, o)
                         love.graphics.line(b[1], b[2], b[3], b[4])
                     end
                     love.graphics.setLineWidth(0.046)
-                    Style.tint(hue(h.beam), 0.35 * a, a)
+                    Style.tint(hue(h.beam), 0.30 * a, a)
                     love.graphics.line(b[1], b[2], b[3], b[4])
                 end
             end

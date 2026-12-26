@@ -243,23 +243,25 @@ function Renderer.drawHoles(view)
         local beam = view.delivered and view.delivered[hole]
         local info = Scoring.matchInfo(beam, hole)
         local lit = info.rate > 0
+        -- What the light does here is in its own colour, which can be a little off the ring's
+        local arrived = lit and Style.light(beam.r or 0, beam.g or 0, beam.b or 0) or c
         local state, from = Status.target(hole, view.beams)
         local rad = cs * 0.38
         local time = calm and 0 or view.time or 0
 
         if lit then
-            Style.glowSpot(cx, cy, cs * (0.95 + 0.06 * math.sin(time * 4)), c, 0.25 + 0.14 * info.strength)
+            Style.glowSpot(cx, cy, cs * (0.95 + 0.06 * math.sin(time * 4)), arrived, 0.25 + 0.14 * info.strength)
             local k = not calm and litAt[hole] and (time - litAt[hole]) / HALO_TIME or 1
             if k >= 0 and k < 1 then
                 local out = 1 - (1 - k) ^ 2
-                Style.color(c, 0.9 * (1 - k))
+                Style.color(arrived, 0.9 * (1 - k))
                 love.graphics.setLineWidth(cs * 0.10 * (1 - 0.6 * k))
                 love.graphics.circle("line", cx, cy, rad * (1 + 0.8 * out), 40)
             end
         end
         Style.color(Style.bg)
         love.graphics.circle("fill", cx, cy, rad)
-        Style.color(c, lit and 0.34 or 0.10)
+        Style.color(arrived, lit and 0.34 or 0.10)
         love.graphics.circle("fill", cx, cy, rad)
         -- The ring is open where light must come in; scoring fills the rest of it
         local start, span = GATE[hole.entryDir] + 0.46, math.pi * 2 - 0.92
@@ -272,10 +274,6 @@ function Renderer.drawHoles(view)
             Style.color(c)
             love.graphics.setLineWidth(cs * 0.13)
             love.graphics.arc("line", "open", cx, cy, rad, start, start + span * math.min(1, info.rate / 3), 36)
-            -- A closed bright rim: this one is done
-            Style.tint(c, 0.62)
-            love.graphics.setLineWidth(math.max(1.5, cs * 0.045))
-            love.graphics.circle("line", cx, cy, rad, 40)
         end
 
         if shapes then
@@ -299,8 +297,8 @@ function Renderer.drawHoles(view)
             end
         elseif lit then
             -- Filled with light, like the inside of a Light
-            Style.glowSpot(cx, cy, rad * 0.95, c, 0.9)
-            Style.glowSpot(cx, cy, rad * 0.50, Style.white, 0.7)
+            Style.glowSpot(cx, cy, rad * 0.95, arrived, 1)
+            Style.glowSpot(cx, cy, rad * 0.50, Style.hot(arrived), 0.8)
         end
 
         -- Light that arrives but can't score stops at a small cross
@@ -539,7 +537,8 @@ function Renderer.update(view, dt)
 
     for _, hole in ipairs(view.grid:getHoles()) do
         local lit = Scoring.scoreRate(view.delivered and view.delivered[hole], hole) > 0
-        local c = Style.light(hole.target.r, hole.target.g, hole.target.b)
+        local beam = lit and view.delivered[hole] or hole.target
+        local c = Style.light(beam.r or 0, beam.g or 0, beam.b or 0)
         if lit and not litHoles[hole] then litAt[hole] = view.time end
         if lit and sparks and not litHoles[hole] then
             Particles.burst(hole.x - 0.5, hole.y - 0.5, c, 14, 3)

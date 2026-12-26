@@ -149,9 +149,9 @@ end
 
 -- The reflections, drawn over whatever is inside the glass. tint: the light in it
 function Glass.drawShine(shape, s, tint, strength)
-    if tint then Style.tint(tint, 0.65, strength) else Style.color(Style.white, strength) end
+    if tint then Style.tint(tint, 0.35, strength) else Style.color(Style.white, strength) end
     draw(shape.rim, s)
-    Style.color(Style.white, strength * 0.75)
+    if tint then Style.tint(tint, 0.50, strength * 0.75) else Style.color(Style.white, strength * 0.75) end
     draw(shape.shine, s)
 end
 
