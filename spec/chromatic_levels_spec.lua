@@ -97,6 +97,28 @@ describe("Levels", function()
         end)
     end
 
+    it("use a Prism only to split light, with at least two of its colors needed", function()
+        local found = 0
+        for _, level in ipairs(Levels.LIST) do
+            local g = board(level)
+            put(level, g)
+            for key, cell in pairs(g.cells) do
+                if cell.type == "PRISM" then
+                    found = found + 1
+                    local c, used = cell.config, 0
+                    for _, side in ipairs({ "outputR", "outputG", "outputB" }) do
+                        local was = c[side]
+                        c[side] = c.inputFace                  -- sent back to where it came from, so it is lost
+                        if not play(level, g, 40) then used = used + 1 end
+                        c[side] = was
+                    end
+                    assert(used >= 2, level.name .. " needs only " .. used .. " color of the Prism at " .. key)
+                end
+            end
+        end
+        assert(found >= 11)
+    end)
+
     it("three unsolved ones are always open", function()
         local solved = {}
         local function open() local n = 0; for i = 1, 50 do if Levels.isOpen(i, solved) then n = n + 1 end end; return n end
@@ -473,7 +495,7 @@ describe("The coach", function()
         assert.equal("Tap or drag a round arrow to turn it", says(s)); assert.is_true(points(s).turn)
         inspector(s, "rotate")
         assert.equal("Tap an empty square to see the tray", says(s)); tapCell(s, 2, 5); assert.is_nil(says(s))
-        s:_open("level:yourlight"); close(s)
+        s:_open("level:yourlight"); close(s); s:_learn("place_PRISM")
         assert.equal("Drag a Light onto the board", says(s)); place(s, "SOURCE", 4, 7); tapCell(s, 4, 7)
         assert.is_true(points(s).color_B); inspector(s, "color_G"); assert.is_true(points(s).turn)
         inspector(s, "rotate"); assert.is_nil(says(s))

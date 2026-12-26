@@ -306,7 +306,7 @@ Levels.LEVELS = {
     .    .    .    *M^  .    .    .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
-    .    .    @S   ?@NW .    .    R<
+    .    .    /    ?@NW .    .    R<
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
@@ -314,6 +314,9 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
     .    .    G^   *Gv  .    .    .
   ]] },
+
+-- A Prism is there to split light: at least two of the colors it takes apart must be needed.
+-- With a single color going in it would only be a Mirror in disguise. The tests check this.
 
 -- ── Prisms ───────────────────────────────────────────────────────────────────
 
@@ -332,35 +335,48 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .    .
   ]] },
 
-{ id = "pair", name = "Sideways",
-  goal = "Light the red and the green ring.",
-  hint = "Red leaves a Prism sideways. Can you send it towards the green beam?",
+{ id = "pair", name = "Inside yellow",
+  goal = "Split yellow light into red and green.",
+  tip = "Yellow is red and green together",
+  hint = "First bring green to the Orb to make yellow. Then the Prism can take it apart.",
   map = [[
-    Rv   .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    .    .    .    *G^  .    .    .
-    .    .    .    .    .    .    .
-    ?%N  .    .    ?\   .    @W   .
-    .    .    .    .    .    .    .
-    G>   .    .    .    .    /    .
-    .    .    .    .    .    .    .
-    .    .    .    *Rv  .    .    .
+    .    .    .    .    .    *R^  .    .
+    .    .    .    ?/   G<   .    .    .
+    .    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .    .
+    R>   .    .    @E   .    ?%W  .    *G>
+    .    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .    .
   ]] },
 
-{ id = "recipe", name = "Hidden blue",
-  goal = "Light the blue and the magenta ring.",
-  hint = "Magenta already has the blue you need in it. Can you use that mix twice?",
+{ id = "recipe", name = "Share and split",
+  goal = "Light the magenta ring, and split the rest into red and blue.",
+  hint = "Mix once and send it both ways. One half stays magenta, the other half goes through the Prism.",
   map = [[
-    .    .    .    *B^  .    .    .    .
-    .    .    .    .    .    .    .    .
-    .    .    .    ?%E  @W   .    .    G<
-    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .
-    R>   .    .    .    ?@NS .    .    B<
-    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .
-    .    *M<  .    .    ?/   .    .    .
-    .    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    Bv   .    .    .
+    *B^  .    .    .    .    .    *M^
+    .    .    .    .    .    .    .
+    ?%E  .    .    ?@EW .    .    /
+    .    .    .    .    .    .    .
+    *Rv  .    .    .    .    .    .
+    .    .    .    R^   .    .    .
+    .    .    .    .    .    .    .
+  ]] },
+
+{ id = "sieve", name = "Two Prisms",
+  goal = "Light all four rings.",
+  hint = "The Orb sends magenta both ways, and each half holds red and blue. One blue beam still needs a turn.",
+  map = [[
+    .    .    .    .    Rv   .    .
+    .    .    *B^  .    .    .    *R^
+    .    .    .    .    .    .    .
+    .    .    ?%E  .    @EW  .    ?%W
+    .    .    .    .    .    .    .
+    .    .    .    .    B^   .    .
+    .    *B<  .    .    .    .    ?/
+    .    .    .    .    .    .    .
+    .    .    *Rv  .    .    .    .
   ]] },
 
 { id = "order", name = "In another order",
@@ -379,75 +395,64 @@ Levels.LEVELS = {
   ]] },
 
 
-{ id = "sieve", name = "Two Prisms",
-  goal = "Light all three rings.",
-  hint = "The Orb sends magenta two ways. Which Prism has to give red, and which one blue?",
-  map = [[
-    .    .    .    .    *G^  .    .    .
-    .    .    .    .    .    .    .    .
-    G>   .    .    .    ?/   ?%S  .    *B>
-    .    .    .    .    .    .    .    .
-    .    ?%E  .    .    .    @NW  .    B<
-    .    .    .    .    .    .    .    .
-    .    .    .    .    .    R^   .    .
-    .    .    .    .    .    .    .    .
-    .    *Rv  .    .    .    .    .    .
-  ]] },
-
 { id = "yourlight", name = "Your own Light", unlock = "SOURCE",
-  goal = "Make the ring white.",
-  hint = "Red and green are there. Shine the third color into the free side of the Orb.",
+  goal = "Make white, and split it into its three colors.",
+  hint = "Yellow is already there. Which color makes it white? Shine it into the free side of the Orb.",
   map = [[
-    .    .    .    Gv   .    .    .
-    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    R>   .    .    @E   .    .    *W>
-    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    .    .    .    ?B^  .    .    .
-    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .    .
+    .    .    .    *W^  .    .    .    .
+    .    .    .    .    .    *R^  .    .
+    .    Gv   .    .    .    .    .    .
+    R>   @E   .    @NE  .    ?%W  .    *G>
+    .    .    .    .    .    .    .    .
+    .    .    .    .    .    *Bv  .    .
+    .    .    .    ?B^  .    .    .    .
+    .    .    .    .    .    .    .    .
   ]] },
 
 { id = "orange", name = "Orange",
-  goal = "Make orange: red with half as much green.",
-  hint = "Two Lights of the same color add up. Distance matters too.",
+  goal = "Split the white light, and turn its green part orange.",
+  tip = "Orange is red with half as much green",
+  hint = "Catch the green beam in an Orb and add red. A Light of your own is stronger than the split green.",
   map = [[
-    .    .    .    .    .    .    .
-    .    .    .    ?Rv  .    .    .
-    .    .    .    .    .    .    .
-    .    ?R>  .    ?@E  .    .    *O>
-    .    .    .    .    .    .    .
-    .    .    .    ?G^  .    .    .
-    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .    .    .
+    .    .    .    *R^  .    .    .    .    .
+    .    Gv   .    .    .    ?Rv  .    .    .
+    .    .    .    .    .    .    .    .    .
+    R>   @E   .    ?%W  .    ?@E  .    .    *O>
+    .    B^   .    .    .    .    .    .    .
+    .    .    .    .    .    .    .    .    .
+    .    .    .    *Bv  .    .    .    .    .
+    .    .    .    .    .    .    .    .    .
   ]] },
 
-{ id = "nogreen", name = "Sorting",
-  goal = "Light the green ring and both magenta rings.",
-  hint = "Both magenta rings need blue. How can blue get up to the Orbs?",
+{ id = "nogreen", name = "Trade a color",
+  goal = "Split the yellow. Red has a ring, green must become cyan.",
+  hint = "Turn the Prism so that green goes straight on to an Orb. Blue can meet it there.",
   map = [[
-    .    *M<  .    ?\   .    @NSW R<   .
-    .    *M<  .    @NW  .    ?/   .    *G>
-    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .
-    .    .    .    .    .    G^   .    .
-    .    .    .    .    .    .    .    .
-    .    .    .    ?%E  .    .    .    B<
-    .    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    ?/   .    ?@NE .    .    *C>
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    *R<  .    .    ?%S  .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    B^   G>   @N   .    R<   .
+    .    .    .    .    .    .    .
   ]] },
 
 { id = "twomix", name = "A second helping",
-  goal = "Light all three rings.",
-  hint = "One half of the magenta mix goes to its ring. The other half still has red to give.",
+  goal = "Light the magenta, the red and the green ring.",
+  hint = "Mix magenta and share it. One half meets green on its way, and a Prism can take that mix apart.",
   map = [[
-    .    .    Rv   *G^  .    .    .    .
-    B>   .    @ES  .    @S   .    .    .
-    *M<  .    ?/   .    ?%N  .    .    *R>
+    .    *M^  .    .    .    Gv   .    .
+    .    .    .    .    .    .    .    .
+    R>   ?@NE .    .    .    @S   .    .
+    .    .    .    .    .    ?%N  .    *R>
+    .    B^   .    .    .    .    .    .
     .    .    .    .    .    .    .    .
     .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .
-    .    G>   .    ?/   .    .    .    .
+    .    .    .    .    .    ?\   .    *G>
     .    .    .    .    .    .    .    .
   ]] },
 
