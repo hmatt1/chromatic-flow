@@ -298,9 +298,8 @@ function DRAW.MIRROR(config, s, o)
     end
 end
 
--- An orb adds up the light on its flat sides and shares it between its points. In use, a
--- spot of each colour coming in circles in the middle, bigger the stronger its beam is,
--- and where they overlap you see them mix.
+-- An orb adds up the light on its flat sides and shares it between its points. In use,
+-- the beams run into a soft glow in the middle, in the colour they make together.
 function DRAW.ORB(config, s, o)
     local outs, ins, light, lit = config.outputs or NONE, Objects.orbInputs(config), o.light, nil
     local shape = orb(config)
@@ -308,33 +307,16 @@ function DRAW.ORB(config, s, o)
     body(shape, s, light, lit)
     for _, f in ipairs(ins) do
         facet(f, s, CUT, CUT_HALF, light)
-        beamIn(f, s, 0.12, light)
+        beamIn(f, s, 0.06, light)
     end
     for _, f in ipairs(outs) do
         beamOut(f, s, 0, light)
         tip(f, s, light)
     end
     if lit then
-        Style.color(Style.glass)
-        love.graphics.circle("fill", 0, 0, s * 0.175, 28)
-        local n, k, top = 0, 0, 0
-        for _, f in ipairs(ins) do
-            local beam = light.into[f]
-            if beam then n, top = n + 1, math.max(top, intensity(beam)) end
-        end
-        love.graphics.setBlendMode("add")
-        for _, f in ipairs(ins) do
-            local beam = light.into[f]
-            if beam then
-                local a, r = light.time * 2.2 + k * 2 * math.pi / n, n > 1 and s * 0.058 or 0
-                Style.color(hue(beam), 0.95)
-                local size = n > 1 and 0.105 * math.sqrt(math.max(0.15, intensity(beam) / top)) or 0.125
-                love.graphics.circle("fill", math.cos(a) * r, math.sin(a) * r, s * size, 24)
-                k = k + 1
-            end
-        end
-        love.graphics.setBlendMode("alpha")
-        if n == 1 then Style.glowSpot(0, 0, s * (0.17 + 0.02 * math.sin(light.time * 5)), Style.white, 0.8) end
+        local beat = 0.02 * math.sin(light.time * 5)
+        Style.glowSpot(0, 0, s * (0.32 + beat), hue(lit), 1)
+        Style.glowSpot(0, 0, s * (0.18 + beat), Style.white, 0.85)
     else
         -- Quiet, so the flat sides and points stand out
         Style.color(light and Style.backing or Style.silver, 0.85)
