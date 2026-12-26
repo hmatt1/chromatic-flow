@@ -1149,7 +1149,7 @@ describe("Pieces carry the light that is really in them", function()
             local fade = 1
             local realFade, realUnfade = Style.fade, Style.unfade
             Style.fade = function(a) fade = a; return realFade(a) end
-            Glass.drawBody = function(shape, s, tint, lit) if lit then found = { tint, fade } end; return real(shape, s, tint, lit) end
+            Glass.drawBody = function(shape, s, tint, lit) if tint == GREEN then found = { tint, fade } end; return real(shape, s, tint, lit) end
             record(); Pieces.draw("BOOSTER", CONFIGS.BOOSTER, 0, 0, 50, { glass = glass })
             Glass.drawBody, Style.fade, Style.unfade = real, realFade, realUnfade
             return found

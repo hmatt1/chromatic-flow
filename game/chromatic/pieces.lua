@@ -101,7 +101,8 @@ local function tip(face, s, light, c, a, kind)
     tips = tips or { any = Glass.tip(TIP, math.tan(SLOPE)), drop = Glass.tip(TIP, DROP_SLOPE),
                      prism = Glass.tip(TIP, math.tan(SLOPE), 1.30) }
     local dx, dy = Style.dir(face)
-    if c then Style.color(c, a) else ink(light, light and light.out[face]) end
+    local beam = light and light.out[face]
+    if c then Style.color(c, a) else ink(light, beam, beam and 0.25 + 0.75 * Style.beamAlpha(intensity(beam))) end
     local t = tips[kind or "any"]
     if not t then
         Style.arrow(dx * s * 0.48, dy * s * 0.48, dx, dy, s * 0.2, s * 0.14)
@@ -283,6 +284,13 @@ function DRAW.SOURCE(config, s, o)
         Style.glowSpot(-dx * s * 0.13, -dy * s * 0.13, s * 0.36, c, 0.85)
         Style.core(-dx * s * 0.12, -dy * s * 0.12, s * 0.21, c, 0.95)
     end
+    -- Its light runs all the way from the middle to the point
+    love.graphics.push()
+    love.graphics.rotate(ANGLE[face])
+    love.graphics.scale(1, 0.26)
+    Style.glowDot(s * 0.10, 0, s * 0.42, c, 0.85)
+    Style.glowDot(s * 0.14, 0, s * 0.34, c, 0.60)
+    love.graphics.pop()
     tip(face, s, o.light, c, 1, "drop")
     Glass.drawShine(emitters[face], s, c, 0.95)
 end
@@ -393,7 +401,11 @@ function DRAW.PRISM(config, s, o)
     end
     for _, out in ipairs(PRISM_OUT) do
         local f = config[out[2]]
-        local a = (light and not light.out[f]) and 0.45 or 1
+        -- On the board a colour that isn't in the light is only hinted at, so you can still
+        -- see which way it would go
+        local got = light and light.out[f]
+        local a = not light and 1 or got and 0.35 + 0.65 * Style.beamAlpha(intensity(got)) or 0.30
+        if light and not got then tip(f, s, light, Style.asleep, 0.45, "prism") end
         tip(f, s, light, Style[out[1]], a, "prism")
         if Pieces.shapes then
             local dx, dy = Style.dir(f)
@@ -460,25 +472,35 @@ local function drawCap(face, exit, s, light)
     -- Its shadow on the glass
     Style.color(Style.black, 0.40)
     love.graphics.setLineWidth(0.035)
-    love.graphics.line(-CAP_HALF, CAP_FOOT - 0.010, -0.12, capFoot(0.12) - 0.012, 0, capFoot(0) - 0.012,
-        0.12, capFoot(0.12) - 0.012, CAP_HALF, CAP_FOOT - 0.010)
+    local beam = light and light.into[face]
+    if beam then
+        -- No shadow in the middle, where light goes through
+        love.graphics.line(-CAP_HALF, CAP_FOOT - 0.010, -0.15, capFoot(0.15) - 0.012, -0.075, capFoot(0.075) - 0.012)
+        love.graphics.line(CAP_HALF, CAP_FOOT - 0.010, 0.15, capFoot(0.15) - 0.012, 0.075, capFoot(0.075) - 0.012)
+    else
+        love.graphics.line(-CAP_HALF, CAP_FOOT - 0.010, -0.12, capFoot(0.12) - 0.012, 0, capFoot(0) - 0.012,
+            0.12, capFoot(0.12) - 0.012, CAP_HALF, CAP_FOOT - 0.010)
+    end
     if light then Style.color(Style.steel_off) else Style.color(Style.white) end
     if cap then
         love.graphics.draw(cap)
     else
         love.graphics.polygon("fill", -CAP_HALF, CAP_FOOT, CAP_HALF, CAP_FOOT, CAP_HALF * 0.75, CAP_TOP, -CAP_HALF * 0.75, CAP_TOP)
     end
+    if beam then
+        -- A shaft of it from where it lands, under the bolt and into the glass
+        love.graphics.scale(0.42, 1)
+        Style.glowDot(0, 0.29, 0.24, hue(beam), 0.95 * Style.beamAlpha(intensity(beam)))
+        Style.glowDot(0, 0.23, 0.17, hue(beam), 0.95 * Style.beamAlpha(intensity(beam)))
+    end
     love.graphics.pop()
 
     -- The bolt stays upright whichever way the piece is turned
     local x, y = dx * s * 0.340, dy * s * 0.340
-    local beam = light and light.into[face]
     if beam then
         Style.color(Style.bg)
         bolt(x, y, s * 1.42)
-        Style.glowSpot(x, y, s * (0.27 + 0.03 * math.sin(light.time * 6)), hue(beam), 0.35 + 0.55 * Style.beamAlpha(intensity(beam)))
-        -- It shines through under the cap too, so that it can be followed into the glass
-        Style.glowSpot(dx * s * 0.185, dy * s * 0.185, s * 0.17, hue(beam), 0.75 * Style.beamAlpha(intensity(beam)))
+        Style.glowSpot(x, y, s * (0.25 + 0.03 * math.sin(light.time * 6)), hue(beam), 0.25 + 0.40 * Style.beamAlpha(intensity(beam)))
         Style.color(hue(beam))
         bolt(x, y, s * 1.02)
         Style.color(Style.hot(hue(beam)))
@@ -496,7 +518,6 @@ end
 -- and the beam washes it back out again. The beam swells or thins in one stroke on its way
 -- through, as the glass strengthens or weakens it, or fades to nothing.
 -- glass: how full it is of each colour, 1 in all being full
-local REFLECTED = { 0, 0, 0 }                -- kept to be used again
 local UP = { N = { 0, -1 }, E = { 1, 0 }, S = { 0, 1 }, W = { -1, 0 } }
 function DRAW.BOOSTER(config, s, o)
     local light, glass = o.light, o.glass
@@ -506,18 +527,18 @@ function DRAW.BOOSTER(config, s, o)
     local full = glass and math.min(1, intensity(glass)) or 0
     local shape = tube(pass, feedFace, exit)
     Glass.drawBody(shape, s, light and Style.crystal_off or Style.crystal)
-    if full > 0.005 then Glass.drawFill(shape, s, hue(glass), full, UP[feedFace]) end
+    if full > 0.005 then
+        local fed = light and light.into[feedFace] and not light.calm
+        Glass.drawFill(shape, s, hue(glass), full, UP[feedFace], fed and light.time or nil)
+    end
     facet(pass, s, CUT, CUT_HALF, light)
     if arriving then
         Style.beamThrough(dx, dy, -MEET, 0.36, s, intensity(arriving), hue(arriving), out and intensity(out) or 0, out and hue(out), light.flow)
     end
     if out then tip(exit, s, light) else tip(exit, s, light, light and Style.asleep or Style.glyph, 1 - 0.65 * full) end
-    -- Reflections go from the beam's colour to that in the glass bit by bit as it fills
-    if full > 0.005 or arriving then
-        local a, b = hue(arriving or glass), hue(full > 0.005 and glass or arriving)
-        for i = 1, 3 do REFLECTED[i] = a[i] + (b[i] - a[i]) * full end
-        Glass.drawShine(shape, s, REFLECTED, (light and not arriving) and 0.60 + 0.35 * full or 0.95, arriving and 1 or full)
-    else shine(shape, s, light, nil) end
+    -- The glass reflects the beam, and the light it holds as far as that has spread
+    Glass.drawShine(shape, s, arriving and hue(arriving), light and 0.60 or 0.95)
+    if full > 0.005 then Glass.drawFillRim(shape, s, hue(glass), full, UP[feedFace]) end
     drawCap(feedFace, exit, s, light)
 end
 

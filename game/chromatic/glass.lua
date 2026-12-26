@@ -101,7 +101,7 @@ function Glass.fan(x, radius, spread, at)
         local t = i / steps * 2 - 1
         local a = t * spread
         local r = radius(a)
-        for _, ring in ipairs({ { 0.62, 1 }, { 0.84, 0.62 }, { 1.04, 0 } }) do
+        for _, ring in ipairs({ { 0.62, 1 }, { 0.86, 0.66 }, { 1.05, 0 } }) do
             vertices[#vertices + 1] = { x + math.cos(a) * r * ring[1], math.sin(a) * r * ring[1], 0, 0, 1, 1, 1, at(t) * ring[2] }
         end
         if i > 0 then
@@ -179,13 +179,13 @@ function Glass.drawBody(shape, s, tint, lit)
     end
 end
 
--- Colour held in the glass, filling it from the side `up` points to, a direction as { x, y }.
--- full: 0 to 1
-function Glass.drawFill(shape, s, tint, full, up)
+-- Runs fn with the fill shader set for this much light in the glass, or without if there
+-- is no such shader, faded to match
+local function masked(full, up, time, fn, shape, s, tint)
     local shader = shape.body and Shaders.get("fill")
     if not shader then
         local previous = Style.fade(full)
-        Glass.drawBody(shape, s, tint, 0.45)
+        fn(shape, s, tint, full)
         Style.unfade(previous)
         return
     end
@@ -193,18 +193,37 @@ function Glass.drawFill(shape, s, tint, full, up)
     love.graphics.setShader(shader)
     shader:send("up", up)
     shader:send("level", full)
+    shader:send("time", time and time % (2 * math.pi) or 0)
+    shader:send("shimmer", time and 0.07 or 0)
+    fn(shape, s, tint, full)
+    love.graphics.setShader(before)
+end
+
+local function fillLayers(shape, s, tint, full)
+    if not shape.body then return Glass.drawBody(shape, s, tint) end
     Style.color(tint)
     draw(shape.body, s)
     -- And it glows, brighter the fuller it is. That tells how full it is even when the
     -- beam in front has the same colour.
     love.graphics.setBlendMode("add")
-    Style.color(tint, 0.10 + 0.55 * full * full)
+    Style.color(tint, 0.16 + 0.49 * full * full)
     draw(shape.body, s)
-    Style.color(tint, 0.28 + 0.34 * full)
+    Style.color(tint, 0.30 + 0.32 * full)
     draw(shape.glow, s)
     love.graphics.setBlendMode("alpha")
-    love.graphics.setShader(before)
 end
+
+local function fillRim(shape, s, tint)
+    Style.tint(tint, 0.35, 0.9)
+    draw(shape.rim, s)
+end
+
+-- Colour held in the glass, spreading through it from the side `up` points to, a direction
+-- as { x, y }. full: 0 to 1. time: for waves in light that is still coming in, or nil.
+function Glass.drawFill(shape, s, tint, full, up, time) masked(full, up, time, fillLayers, shape, s, tint) end
+
+-- Its colour in the rim, only as far as it has spread; goes over what is inside
+function Glass.drawFillRim(shape, s, tint, full, up) masked(full, up, nil, fillRim, shape, s, tint) end
 
 -- The reflections, drawn over whatever is inside the glass. tint: the light in it, and
 -- amount how much of its colour they take, 1 unless given

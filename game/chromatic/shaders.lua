@@ -6,7 +6,9 @@ local Shaders = {}
 local CODE = {}
 
 -- Light pouring into the glass of a booster from under its cap. Drawn on a glass mesh, in
--- cells. up points to the bolt the light comes from; level is how full it is, 0 to 1.
+-- cells. up points to the bolt the light comes from; level is how full it is, 0 to 1. The
+-- light spreads in a round front from under the bolt. shimmer is the size of the slight
+-- waves running out to it, 0 for none.
 CODE.fill = [[
 varying vec2 at;
 
@@ -21,17 +23,22 @@ vec4 position(mat4 transform_projection, vec4 vertex_position)
 #ifdef PIXEL
 uniform vec2 up;
 uniform float level;
+uniform float time;
+uniform float shimmer;
 
 vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
 {
     float along = dot(at, up);
     float across = dot(at, vec2(-up.y, up.x));
-    // 0 just under the cap, 1 at the far side; it gets furthest in the middle
-    float d = (0.20 - along) / 0.54 + 1.1 * across * across;
-    float top = mix(-0.08, 1.16, level);
-    float fill = 1.0 - smoothstep(top - 0.07, top + 0.07, d);
-    float surface = exp(-pow((d - top + 0.07) / 0.09, 2.0)) * (1.0 - smoothstep(0.85, 1.0, level));
-    color.rgb *= 1.0 + 0.9 * surface;
+    float d = length(vec2(0.95 * across, max(0.0, 0.212 - along)));
+    float front = 0.575 * level;
+    float fill = 1.0 - smoothstep(front - 0.026, front + 0.026, d);
+    // A little brighter just behind the front, until the glass is full. Squared by hand:
+    // pow() of a negative number is undefined, and phones do take that literally.
+    float z = (d - front + 0.03) / 0.04;
+    float surface = exp(-z * z) * (1.0 - smoothstep(0.78, 1.0, level));
+    float wave = 1.0 + shimmer * sin(4.0 * time - 22.0 * d);
+    color.rgb *= 1.0 + 0.34 * surface + (wave - 1.0) * (1.0 - surface);
     color.a *= fill;
     return color;
 }
