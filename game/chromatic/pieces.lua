@@ -2,7 +2,7 @@
 -- dragged piece and the inspector all use this, so a piece looks the same everywhere.
 --
 -- Pieces are solid chunks of glass, and their outline says how they work: light goes in
--- at a flat side and comes out at an arrow. Nothing happens at a round side.
+-- at a flat side and comes out at a point. Nothing happens at a round side.
 --
 -- On the board, pieces carry the light that is really in them (opts.light): unlit
 -- parts are grey, and lit ones take the colour of their beam. In the tray and the
@@ -23,8 +23,8 @@ Pieces.INFO = {
     MIRROR   = { label = "Mirror", name = "Mirror",   text = "Bounces light, on both sides" },
     ORB      = { label = "Orb",    name = "Orb",      text = "Mixes light at its flat sides, shares it between its points" },
     PRISM    = { label = "Prism",  name = "Prism",    text = "Separates red, green and blue" },
-    BOOSTER  = { label = "Boost",  name = "Booster",  text = "Light on the bolt makes the beam brighter" },
-    WALL     = { label = "Block",  name = "Block",    text = "Stops light" },
+    BOOSTER  = { label = "Boost",  name = "Booster",  text = "Its own color makes the beam stronger, others weaken it" },
+    WALL     = { label = "Block",  name = "Block",    text = "Stops light. As glass, it glows in that color" },
 }
 
 local FACES = { "N", "E", "S", "W" }
@@ -50,11 +50,6 @@ end
 
 local function intensity(b) return b.r + b.g + b.b end
 local function hue(b) return Style.light(b.r, b.g, b.b) end
-
-local function disc(s)
-    Style.color(Style.glass)
-    love.graphics.circle("fill", 0, 0, s * 0.45, 32)
-end
 
 -- Colour for a part that carries `beam`; without one, asleep on the board and
 -- white in the tray
@@ -200,14 +195,11 @@ end
 
 -- The flat side where light goes in: a polished facet along the edge. Once light comes
 -- in, the facet soaks it up and the beam runs on through.
--- need: 0..1 while the piece is waiting for light on this side.
-local function facet(face, s, at, half, light, need)
+local function facet(face, s, at, half, light)
     local dx, dy = Style.dir(face)
     local px, py = -dy, dx
     local beam = light and light.into[face]
-    if beam then Style.tint(hue(beam), 0.25, 0.55)
-    elseif need and need > 0 then Style.color(Style.warn, 0.6 + 0.4 * need)
-    else ink(light) end
+    if beam then Style.tint(hue(beam), 0.25, 0.55) else ink(light) end
     local o, i, h, g = at * s, (at - 0.08) * s, half * s, (half - 0.062) * s
     love.graphics.polygon("fill", dx * o - px * h, dy * o - py * h, dx * o + px * h, dy * o + py * h,
         dx * i + px * g, dy * i + py * g, dx * i - px * g, dy * i - py * g)
@@ -440,8 +432,7 @@ local function bolt(cx, cy, k)
     love.graphics.polygon("fill", cx - k * 0.036, cy + k * 0.108, cx + k * 0.078, cy - k * 0.022, cx - k * 0.020, cy - k * 0.022)
 end
 
--- need: as for facet
-local function drawCap(face, exit, s, light, need)
+local function drawCap(face, exit, s, light)
     buildCap()
     local dx, dy = Style.dir(face)
     local ex, ey = Style.dir(exit)
@@ -473,11 +464,6 @@ local function drawCap(face, exit, s, light, need)
         bolt(x, y, s * 1.02)
         Style.color(Style.hot(hue(beam)))
         bolt(x, y, s * 0.55)
-    elseif need and need > 0 then
-        Style.color(Style.bg)
-        bolt(x, y, s * 1.42)
-        Style.color(Style.warn, 0.6 + 0.4 * need)
-        bolt(x, y, s)
     else
         -- Cut into the steel, so its lower edge catches the light
         Style.color(Style.white, light and 0.25 or 0.55)
@@ -487,16 +473,20 @@ local function drawCap(face, exit, s, light, need)
     end
 end
 
--- The beam goes straight through the glass, and light on the bolt makes it brighter. In
--- use, the beam opens up inside and rings spread out, stronger with more power.
+-- Light on the bolt fills the glass with its colour, more solid the fuller it is, and
+-- the beam washes it out again. The beam opens up or narrows inside, as the glass
+-- strengthens or weakens it, and rings spread out while it is made stronger.
+-- glass: how full it is of each colour, 1 in all being full
 function DRAW.BOOSTER(config, s, o)
-    local need, light = o.need or NONE, o.light
+    local light, glass = o.light, o.glass
     local pass, feedFace, exit = config.passFace or "W", config.feedFace or "N", config.exitFace or "E"
     local dx, dy = Style.dir(exit)
-    local out, extra = light and light.out[exit], light and light.into[feedFace]
-    local power = (out and extra) and math.min(1, o.feed or 0) or 0
+    local out, arriving = light and light.out[exit], light and light.into[pass]
+    local full = glass and math.min(1, intensity(glass)) or 0
     local shape = tube(pass, feedFace, exit)
-    if power > 0 then
+    local gained = out and arriving and intensity(out) / math.max(0.01, intensity(arriving)) or 1
+    local power = math.max(0, math.min(1, (gained - 1) / 2))
+    if power > 0.02 then
         for i = 0, 1 do
             local k = (light.time * 0.9 + i * 0.5) % 1
             Style.color(hue(out), 0.8 * power * (1 - k))
@@ -504,23 +494,28 @@ function DRAW.BOOSTER(config, s, o)
             love.graphics.circle("line", 0, 0, s * (0.34 + 0.24 * k), 32)
         end
     end
-    body(shape, s, light, out)
-    facet(pass, s, CUT, CUT_HALF * 0.80, light, need[pass])
-    local arriving = beamIn(pass, s, 0.20, light)
+    Glass.drawBody(shape, s, light and Style.crystal_off or Style.crystal)
+    if full > 0.01 then
+        local previous = Style.fade(full ^ 0.7)
+        Glass.drawBody(shape, s, hue(glass), 0.85)
+        Style.glowSpot(0, 0, s * 0.36, hue(glass), 0.55)
+        Style.unfade(previous)
+    end
+    facet(pass, s, CUT, CUT_HALF * 0.80, light)
+    beamIn(pass, s, 0.20, light)
     beamOut(exit, s, 0.20, light)
-    if out and arriving then
-        -- The beam opens up from the width it came in with to the one it leaves with
+    if arriving then
+        -- From the width it came in with to the one it leaves with, or to a point
         local a = 0.5 * s * Style.beamWidth(intensity(arriving) * 0.86)
-        local b, x = 0.5 * s * Style.beamWidth(intensity(out)), 0.20 * s
-        Style.color(hue(out), Style.beamAlpha(intensity(out)))
+        local b, x = out and 0.5 * s * Style.beamWidth(intensity(out)) or 0, 0.20 * s
+        Style.color(hue(out or arriving), Style.beamAlpha(intensity(out or arriving)))
         love.graphics.polygon("fill", -dx * x - dy * a, -dy * x + dx * a, dx * x - dy * b, dy * x + dx * b,
             dx * x + dy * b, dy * x - dx * b, -dx * x + dy * a, -dy * x - dx * a)
     end
     tip(exit, s, light)
     if power > 0 then Style.glowSpot(dx * s * 0.08, dy * s * 0.08, s * 0.36, hue(out), 0.6 * power) end
-
-    shine(shape, s, light, out)
-    drawCap(feedFace, exit, s, light, need[feedFace])
+    if full > 0.35 then Glass.drawShine(shape, s, hue(glass), 0.95) else shine(shape, s, light, out) end
+    drawCap(feedFace, exit, s, light)
 end
 
 -- ── Blocks ───────────────────────────────────────────────────────────────────
@@ -623,10 +618,50 @@ local function strokes(list, c, a, width)
     for _, pts in ipairs(list) do love.graphics.line(pts) end
 end
 
+-- A block of frosted glass: it stops light like a steel one, and glows in the colour of
+-- all the light hitting it, brighter the more there is
+local pane
+local function drawPane(s, light)
+    if not pane then
+        local pts = {}
+        for i = 0, 95 do
+            local a = i * math.pi / 48
+            local x, y = math.cos(a), math.sin(a)
+            local r = EDGE / (math.abs(x) ^ 7 + math.abs(y) ^ 7) ^ (1 / 7)
+            pts[#pts + 1] = x * r
+            pts[#pts + 1] = y * r
+        end
+        pane = Glass.new(pts, 0, 0)
+    end
+    local r, g, b = 0, 0, 0
+    if light then
+        for _, f in ipairs(FACES) do
+            local beam = light.into[f]
+            if beam then r, g, b = r + beam.r, g + beam.g, b + beam.b end
+        end
+    end
+    local lit = 1 - math.exp(-1.3 * (r + g + b))
+    local c = Style.light(r, g, b)
+    if lit > 0.01 then Style.glowSpot(0, 0, s * 0.85, c, 0.45 * lit) end
+    Glass.drawBody(pane, s, light and Style.crystal_off or Style.crystal)
+    if lit > 0.01 then
+        local previous = Style.fade(lit)
+        Glass.drawBody(pane, s, c, 1)
+        Style.color(c, 0.55)
+        love.graphics.rectangle("fill", -s * 0.29, -s * 0.29, s * 0.58, s * 0.58, s * 0.10, s * 0.10)
+        Style.glowSpot(0, 0, s * 0.42, Style.hot(c), 0.8)
+        Style.unfade(previous)
+        Glass.drawShine(pane, s, c, 0.95)
+    else
+        Glass.drawShine(pane, s, nil, light and 0.55 or 0.95)
+    end
+end
+
 -- part: "body" or "light" to draw only that, so a wall's glow can go over all of it.
 -- heat: where light lands on this block and the ones joined to it, { x, y, beam }
-function DRAW.WALL(_, s, o)
+function DRAW.WALL(config, s, o)
     local light = o.light
+    if config.look == "glass" then return drawPane(s, light) end
     local pl = plate(o.joins or 0)
     love.graphics.push()
     love.graphics.scale(s)
@@ -687,7 +722,7 @@ function DRAW.WALL(_, s, o)
 end
 
 -- Expects alpha blending and smooth lines, which Renderer.draw sets once.
--- opts: alpha, scale, angle, need {face->0..1}, feed 0..1, broken,
+-- opts: alpha, scale, angle, glass { r, g, b } (see DRAW.BOOSTER),
 --       light { into = {face->beam}, out = {face->beam}, flow, time, calm },
 --       joins, heat, part (see DRAW.WALL)
 function Pieces.draw(objType, config, cx, cy, size, opts)
@@ -698,10 +733,6 @@ function Pieces.draw(objType, config, cx, cy, size, opts)
     if opts.scale and opts.scale ~= 1 then love.graphics.scale(opts.scale) end
     local previous = Style.fade(opts.alpha or 1)
     if opts.angle and opts.angle ~= 0 then love.graphics.rotate(opts.angle) end
-    if opts.broken then
-        disc(size)
-        Style.fade(0.25)
-    end
     if DRAW[objType] then DRAW[objType](config, size, opts) end
     Style.unfade(previous)
     love.graphics.pop()

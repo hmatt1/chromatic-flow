@@ -1,18 +1,14 @@
--- HUD, dock (tray / inspector / delete zone), hints, the opening demo, and the
--- pause, help, turn-your-phone and game-over screens.
+-- Pause button, dock (tray / inspector / delete zone), hints, the opening demo, and the
+-- pause, help and turn-your-phone screens.
 
 local Style   = require "game.chromatic.style"
 local Pieces  = require "game.chromatic.pieces"
 local Layout  = require "game.chromatic.layout"
 local Status  = require "game.chromatic.status"
-local Session = require "game.chromatic.session"
 
 local UI = {}
 
 local HINT_DELAY, HINT_TIME = 1.2, 8     -- wait before a "why isn't this working" hint, and its total time
-
--- A short dip while rearranging pieces is normal, so the countdown shows from here
-UI.WARN_LEFT = 8
 
 local dockMode, dockT = "tray", 1     -- dockT eases 0 -> 1 after the dock changes
 local pressT = {}                     -- button id -> 0..1 press amount
@@ -59,9 +55,9 @@ function UI.update(view, dt)
         end
     end
     overlayT = view.paused and math.min(1, overlayT + dt * 7) or 0
-    if view.paused or view.gameOver or view.layout.turned then return end
+    if view.paused or view.layout.turned then return end
 
-    demoT = view.session.elapsed == 0 and next(view.grid.cells) == nil and not view.drag and not view.armed and demoT + dt or 0
+    demoT = not view.built and next(view.grid.cells) == nil and not view.drag and not view.armed and demoT + dt or 0
 
     local kind = findTrouble(view)
     if kind ~= trouble then trouble, troubleT = kind, 0 end
@@ -105,68 +101,24 @@ local function iconLabel(icon, label, w, size)
     end
 end
 
--- ── HUD ──────────────────────────────────────────────────────────────────────
-
--- The most urgent thing the player should know, or nil
-local function alert(view)
-    local left = Session.timeLeft(view.session)
-    if left and left <= UI.WARN_LEFT then
-        return string.format("Going dark! %d seconds left", math.ceil(left))
-    end
-    local broken, over = false, false
-    for _, vs in pairs(view.session.vertexStates or {}) do
-        if vs.collapsed then broken = true
-        elseif vs.overloadTime > 0 then over = true end
-    end
-    if over then return "Overload! Move or split the light" end
-    if broken then return "Tap the broken piece to fix it" end
-end
+-- ── Top bar ──────────────────────────────────────────────────────────────────
 
 local function drawHud(view)
-    local L, s = view.layout, view.session
     Style.color(Style.glyph, 0.85)
-    button(L.pause, function() Style.icon("pause", 0, 0, 28) end)
-
-    local room = L.sw - L.margin * 2 - 124
-    Style.color(Style.white)
-    Style.textC(tostring(math.floor(s.totalScore)), L.sw / 2, 22, 28)
-    local msg = alert(view)
-    if msg then
-        Style.color(Style.warn)
-        Style.textC(msg, L.sw / 2, 48, Style.fitSize(msg, 14, room))
-    else
-        -- Power is what breaks pieces, so it has the middle and the brightest text; what
-        -- it earns is on its left, and the best score, which can wait, on its right.
-        local best = "Best " .. math.max(view.best or 0, math.floor(s.totalScore))
-        local rate, power = string.format("+%.1f/s", view.rate or 0), string.format("Power %.1fx", s.gamma)
-        local mid, gap = L.sw / 2, 12
-        local f = Style.font(14)
-        local half = f and f:getWidth(power) / 2 or 0
-        Style.color(Style.glyph)
-        Style.textC(power, mid, 48, 14)
-        local w = room / 2 - half - gap         -- space on each side of it
-        Style.color(Style.silver)
-        if Style.textFits(rate, 13, w) then Style.textC(rate, mid - half - gap - w / 2, 48, 13) end
-        Style.color(Style.mute)
-        if Style.textFits(best, 12, w) then Style.textC(best, mid + half + gap + w / 2, 48, 12) end
-    end
+    button(view.layout.pause, function() Style.icon("pause", 0, 0, 28) end)
 end
 
 -- ── Hints ────────────────────────────────────────────────────────────────────
 
 local function hint(view)
-    if view.gameOver or view.paused or view.drag then return nil end
+    if view.paused or view.drag then return nil end
     if view.armed then return "Tap a cell to place: " .. Pieces.INFO[view.armed].name end
-    if alert(view) then return nil end          -- one message at a time, the urgent one
     if next(view.grid.cells) == nil then
-        return view.session.elapsed == 0 and "Drag a Light onto the board" or nil
+        return not view.built and "Drag a Light onto the board" or nil
     end
     if trouble and troubleT > HINT_DELAY and (shownT[trouble] or 0) < HINT_TIME then
         local _, msg = findTrouble(view)
         return msg
-    end
-    if (view.rate or 0) <= 0 and view.session.elapsed < 45 then
-        return "Aim light into a ring, from its arrow side"
     end
 end
 
@@ -293,7 +245,9 @@ local function drawInspector(view)
                 Style.icon("delete", 0, 0, 24)
             else
                 Style.color(Style.glyph)
-                iconLabel(r.id, r.id == "flip" and "Flip" or "Rotate", w, 16)
+                local label = r.id == "flip" and "Flip" or "Rotate"
+                if r.id == "look" then label = cell.config.look == "glass" and "Make it steel" or "Make it glass" end
+                iconLabel(r.id, label, w, 16)
             end
         end)
     end
@@ -365,20 +319,6 @@ local function panel(p)
     end
 end
 
--- A light whose beam is running out
-local function fadingLight(cx, cy, color, k)
-    local x, n = cx - 52, 40
-    local c = Style[color]
-    Style.glowSpot(x, cy, 44, c, 0.55 * k)
-    for i = 0, n - 1 do
-        local t = i / n
-        Style.color(c, (1 - t) ^ 1.6 * k)
-        local h = 5.5 * (1 - 0.75 * t)
-        love.graphics.rectangle("fill", x + 18 + 104 * t, cy - h / 2, 104 / n, h)
-    end
-    Pieces.draw("SOURCE", { color = color, dir = "E" }, x, cy, 42, { alpha = 0.45 + 0.55 * k })
-end
-
 local function primary(r, label)
     button(r, function(w, h)
         plate(w, h, Style.glyph)
@@ -410,7 +350,7 @@ end
 
 local LABELS = {
     help    = { "help", "How to play" },
-    restart = { "restart", "Restart" },
+    clear   = { "delete", "Clear board" },
     exit    = { "back", "Exit" },
 }
 
@@ -427,9 +367,10 @@ local function drawPause(view)
             drawToggle(r, t[1], view.prefs and view.prefs[t[2]])
         else
             button(r, function(w, h)
-                plate(w, h, Style.button, 14, Style.button_edge)
-                Style.color(Style.glyph)
-                iconLabel(LABELS[r.id][1], LABELS[r.id][2], w, 16)
+                local sure = r.id == "clear" and view.confirmClear
+                plate(w, h, Style.button, 14, sure and Style.danger or Style.button_edge)
+                Style.color(sure and Style.danger or Style.glyph)
+                iconLabel(LABELS[r.id][1], sure and "Tap again" or LABELS[r.id][2], w, 15)
             end)
         end
     end
@@ -437,23 +378,23 @@ end
 
 -- Each row pairs a picture from the game with one short line
 local HELP = {
-    { "Send light of the same color into each ring, from its arrow side.",
-      function(x, y)
-          Style.color(Style.R)
-          love.graphics.setLineWidth(2)
-          love.graphics.circle("line", x + 4, y, 15)
-          Style.arrow(x - 14, y, 1, 0, 8, 6)
-      end },
     { "Light goes into a piece at a flat side and comes out at a point.",
       function(x, y) Pieces.draw("ORB", { outputs = { "N", "E" } }, x, y, 42) end },
+    { "Light fades with distance. Move pieces closer together to make it stronger.",
+      function(x, y)
+          local n = 24
+          for i = 0, n - 1 do
+              Style.color(Style.R, 1 - 0.85 * i / n)
+              local h = 9 * (1 - 0.75 * i / n)
+              love.graphics.rectangle("fill", x - 20 + 40 * i / n, y - h / 2, 40 / n, h)
+          end
+      end },
+    { "Boost fills with the light on its bolt. The beam's own color makes it stronger, other colors weaken it.",
+      function(x, y)
+          Pieces.draw("BOOSTER", { passFace = "W", feedFace = "N", exitFace = "E" }, x, y, 42, { glass = { r = 0, g = 0.8, b = 0 } })
+      end },
     { "Tap a piece to select it. Tap again to rotate.",
       function(x, y) Pieces.draw("MIRROR", { orient = "NW" }, x, y, 42) end },
-    { "Power keeps rising. Too much light breaks a piece; tap it to fix it.",
-      function(x, y)
-          Pieces.draw("ORB", { outputs = { "N", "E" } }, x, y, 42, { broken = true })
-          Style.color(Style.warn)
-          Style.icon("fix", x, y, 22)
-      end },
     { "Pinch or double-tap to zoom. Drop a piece on the tray to delete it.",
       function(x, y)
           Style.color(Style.glyph)
@@ -496,50 +437,18 @@ local function drawTurn(view)
     Style.textC("Turn your phone upright to play", L.sw / 2, L.sh / 2 + 30, 17)
 end
 
-local function drawGameOver(view)
-    local L, t = view.layout, view.gameOverTime or 0
-    dim(view, 0.78 * math.min(1, t * 2))
-    local a = math.max(0, math.min(1, (t - 0.25) * 4))
-    if a <= 0 then return end
-
-    local p = L.panel
-    local score = math.floor(view.session.totalScore)
-    local best = score > 0 and score >= (view.best or 0)
-    love.graphics.push()
-    love.graphics.translate(0, calm(view) and 0 or (1 - a) * 16)
-    Style.withAlpha(a, function()
-        panel(p)
-        local k = calm(view) and 0.6 or 0.35 + 0.65 * math.exp(-math.max(0, t - 0.6) * 0.9)
-        fadingLight(L.sw / 2, p.y + 36, view.configs.SOURCE.color or "R", k)
-        Style.color(Style.silver)
-        Style.textC("The light went out", L.sw / 2, p.y + 76, 16)
-        Style.color(Style.white)
-        Style.textC(tostring(score), L.sw / 2, p.y + 116, 44)
-        Style.color(best and Style.glyph or Style.mute)
-        Style.textC(best and "New best!" or ("Best " .. (view.best or 0)), L.sw / 2, p.y + 156, 15)
-        primary(L.again, "Play again")
-        button(L.exit, function()
-            Style.color(Style.glyph, 0.85)
-            Style.textC("Exit", 0, 0, 16)
-        end)
-    end)
-    love.graphics.pop()
-end
-
 -- ── Entry points ─────────────────────────────────────────────────────────────
 
 function UI.draw(view)
     drawHud(view)
     drawHint(view)
     drawDock(view)
-    if not view.paused and not view.gameOver then drawDemo(view) end
+    if not view.paused then drawDemo(view) end
 end
 
 function UI.drawOverlay(view)
     if view.layout.turned then
         drawTurn(view)
-    elseif view.gameOver then
-        drawGameOver(view)
     elseif view.paused then
         local ease = calm(view) and 1 or 1 - (1 - overlayT) ^ 3
         dim(view, 0.80 * ease)

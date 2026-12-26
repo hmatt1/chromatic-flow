@@ -14,7 +14,7 @@ local TARGETS = {
 
 function Grid.new()
     local self = setmetatable({}, Grid)
-    self.cells  = {}     -- "x,y" -> { type, config, boosterInCycle=false }
+    self.cells  = {}     -- "x,y" -> { type, config, glass }
     self.holes  = {}     -- list of hole tables
     self.gridW  = 16
     self.gridH  = 20
@@ -56,7 +56,7 @@ function Grid:place(x, y, objDef)
     self.cells[key] = {
         type = objDef.type,
         config = objDef.config,
-        boosterInCycle = (objDef.type == "BOOSTER") and false or (objDef.boosterInCycle or false)
+        glass = objDef.glass,       -- what a booster holds goes with it when it is moved
     }
     return true
 end

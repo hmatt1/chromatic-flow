@@ -6,18 +6,16 @@ local Style     = require "game.chromatic.style"
 local Pieces    = require "game.chromatic.pieces"
 local Particles = require "game.chromatic.particles"
 local Scoring   = require "game.chromatic.scoring"
-local Session   = require "game.chromatic.session"
 local Status    = require "game.chromatic.status"
 local UI        = require "game.chromatic.ui"
 
 local Renderer = {}
 
-local OVERLOAD_WARN = 0.7    -- load at which a piece starts to show strain
 local FLOW_SPEED    = 1.6    -- cells per second
 local FACES         = { "N", "E", "S", "W" }
 
-local lastSession = nil
-local litHoles, brokenCells = {}, {}
+local lastGrid = nil
+local litHoles = {}
 local litAt = setmetatable({}, { __mode = "k" })     -- when each target last lit up
 local HALO_TIME = 0.35
 
@@ -65,23 +63,6 @@ local function arriving(p, f, view)
     local dx, dy = Style.dir(f)
     if view.grid:getHole(p.x + dx, p.y + dy) then return nil end
     return beam
-end
-
--- Which side of a booster is waiting for light, once the other one has it. It is the
--- only piece that needs two beams to do its job.
-local waiting = {}
-local function waitingPorts(cell, view, p, pulse)
-    if cell.type ~= "BOOSTER" then return nil end
-    local a, b = cell.config.passFace, cell.config.feedFace
-    if not (a and b and view.beams) then return nil end
-    local ia, ib = intensity(arriving(p, a, view)), intensity(arriving(p, b, view))
-    local dark
-    if ia > 0.02 and ib <= 0.02 then dark = b
-    elseif ib > 0.02 and ia <= 0.02 then dark = a
-    else return nil end
-    for _, f in ipairs(FACES) do waiting[f] = nil end
-    waiting[dark] = pulse
-    return waiting
 end
 
 -- Viewfinder corners. They frame a cell without boxing in the piece's own outline.
@@ -326,27 +307,6 @@ end
 
 -- ── Pieces ───────────────────────────────────────────────────────────────────
 
-local function drawLoad(view, cx, cy, cs, rho, progress)
-    if rho < OVERLOAD_WARN then return end
-    local over = rho >= 1
-    local k = math.min(1, (rho - OVERLOAD_WARN) / (1 - OVERLOAD_WARN))
-    local calm = view.prefs and view.prefs.calm
-    local pulse = (over and not calm) and (0.75 + 0.25 * math.sin((view.time or 0) * 12)) or 1
-    Style.glowSpot(cx, cy, cs * 0.95, Style.warn, (0.10 + 0.35 * k) * pulse)
-    Style.color(Style.warn, (0.35 + 0.65 * k) * pulse)
-    love.graphics.setLineWidth(cs * (0.03 + 0.05 * k))
-    love.graphics.circle("line", cx, cy, cs * 0.47, 32)
-
-    -- Time left before it breaks
-    if over then
-        local bx, by, r = cx + cs * 0.40, cy - cs * 0.40, math.max(6, cs * 0.17)
-        Style.color(Style.bg)
-        love.graphics.circle("fill", bx, by, r * 1.25)
-        Style.color(Style.warn)
-        love.graphics.arc("fill", "pie", bx, by, r, -math.pi / 2, -math.pi / 2 + (1 - progress) * math.pi * 2, 24)
-    end
-end
-
 local pieceOpts = {}      -- reused for every piece drawn
 local pieceLight = { into = {}, out = {}, flow = 0, time = 0 }
 local pieceFlow = 0
@@ -369,10 +329,12 @@ end
 local AROUND = { { 0, -1 }, { 1, 0 }, { 0, 1 }, { -1, 0 }, { 1, -1 }, { 1, 1 }, { -1, 1 }, { -1, -1 } }
 local blockHeat = { n = 0 }
 
--- Is there a block at this cell that is sitting still, not lifted or bouncing?
+local function isSteel(cell) return cell.type == "WALL" and cell.config.look ~= "glass" end
+
+-- Is there a steel block at this cell that is sitting still, not lifted or bouncing?
 local function restingBlock(key, view)
     local cell = view.grid.cells[key]
-    if not cell or cell.type ~= "WALL" then return false end
+    if not cell or not isSteel(cell) then return false end
     local from = view.drag and view.drag.from
     local p = parseKey(key)
     if from and from.x == p.x and from.y == p.y then return false end
@@ -415,7 +377,7 @@ local function joinsOf(key, p, view)
     return joins, blockHeat
 end
 
--- part: for a block, "body" or "light"; nil for everything else
+-- part: for a steel block, "body" or "light"; nil for everything else
 local function drawPiece(key, cell, view, pulse, part)
     local cam, cs = view.cam, view.cam.cs
     local calm = view.prefs and view.prefs.calm
@@ -430,15 +392,12 @@ local function drawPiece(key, cell, view, pulse, part)
     local held = view.pressedCell and view.pressedCell.x == p.x and view.pressedCell.y == p.y
     if held and not lifted then scale = scale * 0.92 end
 
-    local data = view.rhoMap and view.rhoMap[key]
-    local vs = view.session and view.session.vertexStates[key]
-    local broken = vs and vs.collapsed
     local o = pieceOpts
-    o.scale, o.alpha, o.broken = scale, lifted and 0.25 or 1, broken
-    o.angle, o.need, o.feed, o.light = nil, nil, nil, nil
+    o.scale, o.alpha, o.glass = scale, lifted and 0.25 or 1, cell.glass
+    o.angle, o.light = a and a.angle, nil
     o.part, o.joins, o.heat = part, nil, nil
     if part then o.joins, o.heat = joinsOf(key, p, view) end
-    if view.beams and not broken and not lifted then
+    if view.beams and not lifted then
         local strongest
         o.light, strongest = lightIn(p, view)
         if strongest and cell.type ~= "MIRROR" then
@@ -447,28 +406,7 @@ local function drawPiece(key, cell, view, pulse, part)
         end
     end
     local selected = view.selected and view.selected.x == p.x and view.selected.y == p.y and not view.drag
-
-    if broken then
-        Style.glowSpot(cx, cy, cs * (0.75 + 0.20 * pulse), Style.warn, 0.35 + 0.35 * pulse)
-        Pieces.draw(cell.type, cell.config, cx, cy, cs, o)
-        Style.color(Style.warn, 0.35 + 0.4 * pulse)
-        love.graphics.setLineWidth(math.max(1, cs * 0.045))
-        love.graphics.circle("line", cx, cy, cs * 0.44, 32)
-        Style.color(Style.warn)
-        Style.icon("fix", cx, cy, cs * 0.5, 32)
-    else
-        if data and not lifted then
-            local jitter = (data.rho or 0) >= 1 and not calm and cs * 0.018 or 0
-            cx, cy = cx + math.sin(time * 61 + p.x) * jitter, cy + math.cos(time * 53 + p.y) * jitter
-        end
-        o.angle = a and a.angle
-        o.need  = not lifted and waitingPorts(cell, view, p, pulse) or nil
-        o.feed  = data and data.rho_feed
-        Pieces.draw(cell.type, cell.config, cx, cy, cs, o)
-        if data and (data.rho or 0) >= OVERLOAD_WARN and not lifted then
-            drawLoad(view, cx, cy, cs, data.rho, Session.collapseProgress(view.session, p.x, p.y))
-        end
-    end
+    Pieces.draw(cell.type, cell.config, cx, cy, cs, o)
 
     if selected and part ~= "body" then
         Style.color(Style.white, 0.95)
@@ -486,10 +424,10 @@ function Renderer.drawPieces(view)
     -- The steel of every block goes first, so the glow of light landing on a wall isn't
     -- cut off where the next block starts
     for key, cell in pairs(view.grid.cells) do
-        if cell.type == "WALL" then drawPiece(key, cell, view, pulse, "body") end
+        if isSteel(cell) then drawPiece(key, cell, view, pulse, "body") end
     end
     for key, cell in pairs(view.grid.cells) do
-        drawPiece(key, cell, view, pulse, cell.type == "WALL" and "light" or nil)
+        drawPiece(key, cell, view, pulse, isSteel(cell) and "light" or nil)
     end
 end
 
@@ -504,7 +442,7 @@ function Renderer.drawDrag(view)
         love.graphics.rectangle("fill", cx - cs / 2, cy - cs / 2, cs, cs, cs * 0.24, cs * 0.24)
         Style.color(c, 0.9)
         corners(cx, cy, cs * 0.5, cs * 0.19, math.max(1.5, cs * 0.05))
-        if d.valid then Pieces.draw(d.type, d.config, cx, cy, cs, { alpha = 0.45 }) end
+        if d.valid then Pieces.draw(d.type, d.config, cx, cy, cs, { alpha = 0.45, glass = d.glass }) end
     end
 end
 
@@ -516,21 +454,21 @@ function Renderer.drawHeld(view)
     local size = math.max(view.cam.cs * 1.12, 46)
     Style.glowSpot(d.x, d.y, size * 0.95, Style.white, 0.16)
     Pieces.draw(d.type, d.config, d.x, d.y, size, {
-        alpha = d.overTrash and 0.55 or 1, scale = d.overTrash and 0.8 or 1,
+        alpha = d.overTrash and 0.55 or 1, scale = d.overTrash and 0.8 or 1, glass = d.glass,
     })
 end
 
 -- ── Entry points ─────────────────────────────────────────────────────────────
 
 function Renderer.update(view, dt)
-    if view.session ~= lastSession then
-        lastSession = view.session
-        litHoles, brokenCells = {}, {}
+    if view.grid ~= lastGrid then
+        lastGrid = view.grid
+        litHoles = {}
         Particles.clear()
         UI.reset()
     end
     UI.update(view, dt)
-    if view.gameOver or view.paused or view.layout.turned then return end
+    if view.paused or view.layout.turned then return end
     Particles.update(dt)
     -- Still tracked with reduced motion, so turning it off doesn't replay everything
     local sparks = not (view.prefs and view.prefs.calm)
@@ -548,19 +486,6 @@ function Renderer.update(view, dt)
         litHoles[hole] = lit
     end
 
-    local states = view.session and view.session.vertexStates or {}
-    for key in pairs(brokenCells) do
-        if not states[key] then brokenCells[key] = nil end
-    end
-    for key, vs in pairs(states) do
-        local p = parseKey(key)
-        if sparks and vs.collapsed and not brokenCells[key] then
-            Particles.burst(p.x - 0.5, p.y - 0.5, Style.warn, 22, 5)
-        elseif sparks and not vs.collapsed and vs.overloadTime > 0 then
-            Particles.trickle(p.x - 0.5, p.y - 0.5, Style.warn, 14, dt)
-        end
-        brokenCells[key] = vs.collapsed or nil
-    end
 end
 
 function Renderer.draw(view)

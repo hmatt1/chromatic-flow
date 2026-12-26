@@ -15,7 +15,6 @@ package.loaded["game.scenes.chromatic_flow"] = nil
 
 local CF      = require "game.scenes.chromatic_flow"
 local Layout  = require "game.chromatic.layout"
-local Session = require "game.chromatic.session"
 local Solver  = require "game.chromatic.solver"
 
 local DT = 1 / 60
@@ -166,17 +165,6 @@ describe("Chromatic controls: tapping pieces", function()
         clean(s)
     end)
 
-    it("repairs a collapsed piece, which can still be dragged", function()
-        local s = new_scene(); put(s, 5, 5)
-        s.session.vertexStates["5,5"] = { overloadTime = 5, collapsed = true }
-        tapCell(s, 5, 5)
-        assert.is_false(Session.isCollapsed(s.session, 5, 5))
-        assert.is_nil(s.view.selected)
-        s.session.vertexStates["5,5"] = { overloadTime = 5, collapsed = true }
-        dragTo(s, 5, 5, 9, 9)
-        isAt(s, 9, 9, "MIRROR")
-        assert.is_false(Session.isCollapsed(s.session, 9, 9))
-    end)
 end)
 
 describe("Chromatic controls: dragging pieces", function()
@@ -459,6 +447,14 @@ describe("Chromatic controls: inspector", function()
         assert.same(s.grid:get(5, 5).config, s.view.configs.BOOSTER)
     end)
 
+    it("a block switches between steel and glass", function()
+        local s = new_scene(); put(s, 5, 5, "WALL", {})
+        tapCell(s, 5, 5)
+        tapButton(s, "look"); assert.equal("glass", s.grid:get(5, 5).config.look)
+        assert.equal("glass", s.view.configs.WALL.look)
+        tapButton(s, "look"); assert.is_nil(s.grid:get(5, 5).config.look)
+    end)
+
     it("only a booster has a flip button", function()
         for _, t in ipairs(Layout.TRAY_TYPES) do
             local has = false
@@ -545,13 +541,6 @@ describe("Chromatic controls: guessing what was meant", function()
         assert.equal(2, count(s))
     end)
 
-    it("a long stall on the last frame can't skip the game-over tap guard", function()
-        local s = new_scene(); put(s, 5, 5); frames(s, 1)
-        s.session.isOver = true
-        s:update(0.9)
-        assert.is_true(s.view.gameOver)
-        assert(s.view.gameOverTime < 0.5)
-    end)
 end)
 describe("Chromatic: pausing", function()
     local function playing()
@@ -561,19 +550,43 @@ describe("Chromatic: pausing", function()
         return s
     end
 
-    it("freezes the clock and ignores the board until resumed", function()
+    -- How full the glass of a booster at 7,5 is, with red light on its side
+    local function filling()
         local s = playing()
+        s.grid:remove(5, 5)
+        put(s, 7, 5, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" })
+        put(s, 7, 2, "SOURCE", { color = "R", dir = "S" })
+        s.solverDirty = true
+        return s, function() return s.grid:get(7, 5).glass.r end
+    end
+
+    it("freezes the machine and ignores the board until resumed", function()
+        local s, full = filling()
+        frames(s, 6)
         tap(s, centre(s.view.layout.pause))
-        local elapsed, gamma = s.session.elapsed, s.session.gamma
+        local was = full()
+        assert(was > 0 and was < 1)
         frames(s, 120)
-        assert.equal(elapsed, s.session.elapsed)
-        assert.equal(gamma, s.session.gamma)
-        tapCell(s, 5, 5); s:wheelmoved(0, 5)
+        assert.equal(was, full())
+        tapCell(s, 7, 5); s:wheelmoved(0, 5)
         assert.is_nil(s.view.selected)
         tap(s, centre(menu(s, "resume")))
         assert.is_nil(s.view.paused)
-        frames(s, 2)
-        assert(s.session.elapsed > elapsed)
+        frames(s, 4)
+        assert(full() > was)
+    end)
+
+    it("a machine runs the same at any frame rate, and a long gap skips nothing ahead", function()
+        local results = {}
+        for i, hz in ipairs({ 30, 60, 120 }) do
+            local s, full = filling()
+            for _ = 1, hz / 10 do s:update(1 / hz) end
+            results[i] = full()
+        end
+        near(results[1], results[2], 1e-9); near(results[1], results[3], 1e-9)
+        local s, full = filling()
+        s:update(60)
+        assert(full() < 1, "a minute away should not count")
     end)
 
     it("pausing in the middle of a drag puts the piece back", function()
@@ -585,52 +598,46 @@ describe("Chromatic: pausing", function()
         isAt(s, 5, 5, "SOURCE")
     end)
 
-    it("pauses by itself when the app loses focus or was in the background", function()
+    it("saves when another app takes over, and carries on when it comes back", function()
         local heard = {}
         local original = love.focus
         love.focus = function(f) heard[#heard + 1] = f end
         local before = love.focus
-        local s = playing()
-        -- Both events can arrive together, after the app is already back
-        love.focus(false); love.focus(true)
-        assert.equal("menu", s.view.paused)
-        assert.equal(2, #heard)
-        s:unload()
-        assert.equal(before, love.focus)
-        s = playing(); s:load(); s:unload()
-        assert.equal(before, love.focus)
-
-        s = playing()
-        s.lastClock = os.time() - 60        -- asleep: the wall clock moved, dt didn't
-        frames(s, 1)
-        assert.equal("menu", s.view.paused)
-        s:unload()
-
-        s = playing()
-        local elapsed = s.session.elapsed
-        s:update(30)
-        assert.equal("menu", s.view.paused)
-        assert.equal(elapsed, s.session.elapsed)
-
-        -- Nothing to protect before the first move
-        s = new_scene(); frames(s, 1); love.focus(false); frames(s, 1)
+        local s, full = filling()
+        local saves = 0
+        _G.Settings.save = function() saves = saves + 1 end
+        frames(s, 6)
+        love.focus(false)
+        assert.equal(1, saves)
+        love.focus(true)
+        assert.equal(1, saves); assert.equal(2, #heard)
         assert.is_nil(s.view.paused)
+        local again = setmetatable({}, { __index = CF })
+        again:load()
+        near(full(), again.grid:get(7, 5).glass.r, 1e-4)
+        again:unload(); s:unload()
+        assert.equal(before, love.focus)
         love.focus = original
     end)
 
-    it("writes the best score and settings at once when pausing", function()
-        local s = playing()
-        local saves = 0
-        _G.Settings.save = function() saves = saves + 1 end
-        s.session.totalScore = 30
-        s:onInput("UI_BACK", true)
-        assert.equal(30, settings.cf_best_score); assert.equal(1, saves)
+    it("the board is saved on every edit and is back the next time", function()
+        local s = new_scene()
+        tap(s, centre(slot(s, "ORB"))); tapCell(s, 3, 3)
+        tap(s, centre(slot(s, "ORB")))
+        tapCell(s, 3, 3); tapButton(s, "rotate")
+        local again = setmetatable({}, { __index = CF })
+        again:load()
+        assert.equal("ES", table.concat(again.grid:get(3, 3).config.outputs))
+        assert.is_true(again.view.built)
+        dragTo(s, 3, 3, 9, 9); tapButton(s, "delete")
+        again:load()
+        assert.equal(0, count(again))
     end)
 
     it("closing pause with a button still held doesn't press it later", function()
         local s = playing()
         s:onInput("UI_BACK", true)
-        local x, y = centre(menu(s, "restart"))
+        local x, y = centre(menu(s, "clear"))
         s:mousepressed(x, y, 1, false)
         s:onInput("UI_BACK", true)
         s:mousereleased(x, y, 1, false)
@@ -653,37 +660,49 @@ describe("Chromatic: pausing", function()
         assert.equal(1, settings.cf_sound)
     end)
 
-    it("help opens and returns to the menu, and restart starts over", function()
+    it("help opens and returns to the menu", function()
         local s = playing()
         tap(s, centre(s.view.layout.pause))
         tap(s, centre(menu(s, "help")))
         assert.equal("help", s.view.paused)
         tap(s, centre(s.view.layout.helpClose))
         assert.equal("menu", s.view.paused)
-        tap(s, centre(menu(s, "restart")))
-        assert.is_nil(s.view.paused); assert.equal(0, count(s))
     end)
 
-    it("a phone turned sideways freezes the game and takes no input", function()
+    it("clearing the board takes two taps in a row", function()
         local s = playing()
+        tap(s, centre(s.view.layout.pause))
+        tap(s, centre(menu(s, "clear")))
+        assert.equal(1, count(s)); assert.is_true(s.view.confirmClear)
+        tap(s, centre(menu(s, "toggle_calm")))          -- anything else calls it off
+        tap(s, centre(menu(s, "clear")))
+        assert.equal(1, count(s))
+        tap(s, centre(menu(s, "resume"))); tap(s, centre(s.view.layout.pause))
+        assert.is_false(s.view.confirmClear)
+        tap(s, centre(menu(s, "clear"))); tap(s, centre(menu(s, "clear")))
+        assert.equal(0, count(s)); assert.is_nil(s.view.paused)
+        frames(s, 2)
+        assert.is_nil(next(s.view.beams))
+        local again = setmetatable({}, { __index = CF })
+        again:load()
+        assert.equal(0, count(again))
+    end)
+
+    it("a phone turned sideways freezes the machine and takes no input", function()
+        local s, full = filling()
+        frames(s, 6)
         s:onResize(844, 370)
-        local elapsed = s.session.elapsed
-        frames(s, 30); tapCell(s, 5, 5)
+        local was = full()
+        frames(s, 30); tapCell(s, 7, 5)
         local cs = s.cam.cs
         s:wheelmoved(0, 5); frames(s, 10)
         assert.equal(cs, s.cam.cs)
-        assert.equal(elapsed, s.session.elapsed)
+        assert.equal(was, full())
         assert.is_nil(s.view.selected)
-        s:onResize(390, 844); frames(s, 2)
-        assert(s.session.elapsed > elapsed)
+        s:onResize(390, 844); frames(s, 4)
+        assert(full() > was)
     end)
 
-    it("the clock waits for the first piece", function()
-        local s = new_scene(); frames(s, 300)
-        assert.equal(0, s.session.elapsed)
-        put(s, 5, 5); frames(s, 2)
-        assert(s.session.elapsed > 0)
-    end)
 end)
 
 describe("Chromatic: feedback", function()
@@ -698,22 +717,6 @@ describe("Chromatic: feedback", function()
         assert.equal(6, s.view.selected.x)
     end)
 
-    it("plays a sound when a target lights, a piece overloads and a piece breaks", function()
-        local s = new_scene()
-        s.grid.holes[1] = { x = 8, y = 5, entryDir = "E", target = { r = 1, g = 0, b = 0 }, cos_min = 0.85, I_threshold = 1 }
-        put(s, 6, 5, "SOURCE", { color = "R", dir = "E" })
-        local function heard(name) local n = 0; for _, v in ipairs(sounds) do if v == name then n = n + 1 end end; return n end
-        frames(s, 30)
-        assert.equal(1, heard("chime"))
-        put(s, 7, 10, "ORB", { outputs = { "N", "E" } })
-        put(s, 6, 10, "SOURCE", { color = "R", dir = "E" })
-        s.session.elapsed, s.solverDirty = 400, true
-        frames(s, 20)
-        assert.equal(1, heard("warning"))
-        s.session.vertexStates["7,10"].overloadTime = 4.99
-        frames(s, 20)
-        assert.equal(1, heard("error"))
-    end)
 end)
 
 describe("Chromatic controls: camera", function()
@@ -805,55 +808,32 @@ end)
 
 describe("Chromatic simulation", function()
     local function counting(fn)
-        local real, n = Solver.solve, 0
-        Solver.solve = function(...) n = n + 1; return real(...) end
+        local real, n = Solver.compile, 0
+        Solver.compile = function(...) n = n + 1; return real(...) end
         local ok, err = pcall(fn, function() return n end)
-        Solver.solve = real
+        Solver.compile = real
         assert(ok, err)
     end
 
-    it("solves at most every 0.1s when idle, but updates the session every frame", function()
-        counting(function(n)
-            local s = new_scene(); put(s, 5, 5)
-            frames(s, 60)
-            assert(n() >= 9 and n() <= 11, "solved " .. n() .. " times")
-            near(1, s.session.elapsed, 0.001)
-        end)
-    end)
-
-    it("solves in the same update as an edit", function()
+    it("works out the board again only after an edit, in the same update", function()
         counting(function(n)
             local s = new_scene(); put(s, 5, 5, "SOURCE", { color = "R", dir = "E" })
-            frames(s, 1)
+            frames(s, 60)
+            assert.equal(1, n())
             assert.is_not_nil(s.view.beams["6,5,E"])
             tapCell(s, 5, 5); tapCell(s, 5, 5)
-            local before = n()
             frames(s, 1)
-            assert.equal(before + 1, n())
+            assert.equal(2, n())
             assert.is_nil(s.view.beams["6,5,E"])
             assert.is_not_nil(s.view.beams["5,6,S"])
         end)
     end)
 
-    it("a collapse forces a new solve and blocks the piece", function()
-        counting(function(n)
-            local s = new_scene()
-            put(s, 2, 5, "SOURCE", { color = "R", dir = "E" })
-            put(s, 3, 5, "ORB", { outputs = { "N", "E" } })
-            s.session.elapsed, s.session.gamma = 400, 8.5
-            frames(s, 1)
-            assert.is_not_nil(s.view.beams["4,5,E"])
-            s.session.vertexStates["3,5"].overloadTime = 4.99
-            frames(s, 1)
-            assert.is_true(Session.isCollapsed(s.session, 3, 5))
-            local before = n()
-            frames(s, 1)
-            assert.equal(before + 1, n())
-            assert.is_nil(s.view.beams["4,5,E"])
-            isAt(s, 3, 5, "ORB")
-            tapCell(s, 3, 5); frames(s, 1)
-            assert.is_not_nil(s.view.beams["4,5,E"])
-        end)
+    it("moving a booster takes its light along", function()
+        local s = new_scene()
+        s.grid:place(5, 5, { type = "BOOSTER", config = { passFace = "W", exitFace = "E", feedFace = "N" }, glass = { r = 0.6, g = 0, b = 0 } })
+        dragTo(s, 5, 5, 9, 9)
+        near(0.6, s.grid:get(9, 9).glass.r, 0.05)
     end)
 
     it("hands one reused view to the renderer, with a clamped step", function()
@@ -866,57 +846,23 @@ describe("Chromatic simulation", function()
     end)
 end)
 
-describe("Chromatic session end and leaving", function()
-    it("leaving takes two taps, pause then exit, and saves a beaten best score", function()
+describe("Chromatic: leaving", function()
+    it("leaving takes two taps, pause then exit", function()
         local s = new_scene()
-        s.session.totalScore = 41.9
         tap(s, centre(s.view.layout.pause))
         assert.equal("menu", s.view.paused)
         assert.equal(0, pops)
         tap(s, centre(menu(s, "exit")))
         frames(s, 10)
         assert.equal(1, pops)
-        assert.equal(41, settings.cf_best_score)
     end)
 
-    it("escape and unload save too, and never lower the best", function()
-        local s = new_scene(); s.session.totalScore = 7
+    it("escape opens and closes the menu", function()
+        local s = new_scene()
         s:onInput("UI_BACK", true)
-        assert.equal("menu", s.view.paused)
-        assert.equal(0, pops); assert.equal(7, settings.cf_best_score)
+        assert.equal("menu", s.view.paused); assert.equal(0, pops)
         s:onInput("UI_BACK", true)
         assert.is_nil(s.view.paused)
-        s = new_scene(); s.session.totalScore = 9
-        s:unload()
-        assert.equal(9, settings.cf_best_score)
-        s = new_scene(); s.view.best = 50; s.session.totalScore = 9
-        s:unload()
-        assert.is_nil(settings.cf_best_score)
-    end)
-
-    it("game over cancels the drag and only again and exit respond, after 0.5s", function()
-        local s = new_scene(); put(s, 5, 5)
-        local x, y = at(s, 5, 5)
-        hold(s, x, y, 9, 9)
-        s.session.totalScore, s.session.isOver = 20, true
-        frames(s, 1)
-        assert.is_true(s.view.gameOver)
-        assert.equal(20, settings.cf_best_score)
-        clean(s)
-        local ax, ay = centre(s.view.layout.again)
-        tap(s, ax, ay)
-        assert.is_true(s.view.gameOver)
-        frames(s, 35)
-        tapCell(s, 5, 5); tap(s, centre(s.view.layout.pause))
-        assert.is_nil(s.view.selected); assert.is_nil(s.view.paused); assert.equal(0, pops)
-        tap(s, ax, ay)
-        assert.is_false(s.view.gameOver)
-        assert.equal(0, count(s)); assert.equal(20, s.view.best)
-
-        s.grid.holes = {}        -- the new board's targets are random, and one could be in the way
-        put(s, 5, 5); s.session.isOver = true; frames(s, 35)
-        tap(s, centre(s.view.layout.exit)); frames(s, 10)
-        assert.equal(1, pops)
     end)
 
     it("leaving does not press what is underneath on the menu", function()

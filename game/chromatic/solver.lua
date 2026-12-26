@@ -1,553 +1,256 @@
--- FILE: ~/love2d-iphone/game/chromatic/solver.lua
+-- Works out where the light goes, and how the glass of the boosters changes over time.
+--
+-- Light is instant: for a given board and given glass there is one answer, found again
+-- every step. Glass takes time, and is the only thing that remembers. It is kept in each
+-- booster's cell as cell.glass, how full it is of each colour, 1 in all being full.
+--
+-- The board is compiled into pieces and the rays between them once per edit. After that
+-- a step only does arithmetic and makes no garbage, so it can run many times a second.
 
-local status, Objects = pcall(require, "game.chromatic.objects")
-if not status then
-    status, Objects = pcall(require, "chromatic.objects")
-    if not status then
-        Objects = require("objects")
-    end
-end
-
+local Objects = require "game.chromatic.objects"
 local Dir = Objects.Dir
-local ObjType = Objects.Type
 
 local Solver = {}
 
--- Constants (from GDD Section 12)
-local K         = 0.15    -- distance decay rate
-local EPSILON   = 0.01    -- intensity floor; beam discarded below this
-local ALPHA     = 1.0     -- booster gain coefficient
-local MAX_BOOST = 2.0     -- hard ceiling on boost_factor
-local OMEGA     = 0.7     -- Jacobi damping factor
-local EPS_CONV  = 1e-4    -- convergence threshold (max per-entry delta)
-local MAX_ITER  = 200     -- iteration cap (exceeding = solver bug)
-local I_MAX     = 1000    -- safety clamp (should never fire in production)
-local S_MAX     = 10.0    -- cap on stress value for rendering
+Solver.DECAY   = 0.15       -- fading per cell: exp(-0.15), about 14%
+Solver.EPSILON = 0.01       -- light fainter than this is gone
+Solver.LAMP    = 1.5        -- brightness of a Light
 
-Solver.K         = K
-Solver.EPSILON   = EPSILON
-Solver.ALPHA     = ALPHA
-Solver.MAX_BOOST = MAX_BOOST
-Solver.OMEGA     = OMEGA
-Solver.EPS_CONV  = EPS_CONV
-Solver.MAX_ITER  = MAX_ITER
-Solver.I_MAX     = I_MAX
-Solver.S_MAX     = S_MAX
+local SETTLED   = 1e-4      -- changes smaller than this don't matter
+local MAX_SWEEP = 400       -- for a new board
+local FEW_SWEEP = 24        -- between steps, starting from the last answer
 
-local function beamKey(x, y, dir)
-    return x .. "," .. y .. "," .. dir
-end
+local FACES = { "N", "E", "S", "W" }
+local INDEX = { N = 1, E = 2, S = 3, W = 4 }
+local ACROSS = { 3, 4, 1, 2 }
 
 local function intensity(b)
     return (b and ((b.r or 0) + (b.g or 0) + (b.b or 0))) or 0
 end
+Solver.intensity = intensity
 
-local function decayBeam(beam, distance)
-    if not beam then return nil end
-    local factor = math.exp(-K * distance)
-    local r = (beam.r or 0) * factor
-    local g = (beam.g or 0) * factor
-    local b = (beam.b or 0) * factor
-    if (r + g + b) < EPSILON then
-        return nil
-    end
-    return { r = r, g = g, b = b }
+-- Faces light can leave a piece by
+local function exits(cell)
+    local c = cell.config or {}
+    if cell.type == "SOURCE" then return { c.dir }
+    elseif cell.type == "MIRROR" then return FACES
+    elseif cell.type == "ORB" then return c.outputs or {}
+    elseif cell.type == "PRISM" then return { c.outputR, c.outputG, c.outputB }
+    elseif cell.type == "BOOSTER" then return { c.exitFace } end
+    return {}
 end
 
-local function deepCopyBeams(beams)
-    if not beams then return {} end
-    local copy = {}
-    for k, v in pairs(beams) do
-        if v then
-            copy[k] = { r = v.r or 0, g = v.g or 0, b = v.b or 0 }
-        end
+-- A piece as the solver sees it. i and o hold the light at its faces, three numbers each.
+local function newNode(cell, x, y)
+    local c = cell.config or {}
+    local node = { cell = cell, type = cell.type, x = x, y = y, rays = {}, i = {}, o = {} }
+    for n = 1, 12 do node.i[n], node.o[n] = 0, 0 end
+    if cell.type == "SOURCE" then
+        node.color, node.outs = c.color, { INDEX[c.dir] }
+    elseif cell.type == "MIRROR" then
+        node.turn = {}
+        for from, to in pairs(Objects.MIRROR_REDIRECT[c.orient] or {}) do node.turn[INDEX[from]] = INDEX[to] end
+    elseif cell.type == "ORB" then
+        node.ins, node.outs = {}, {}
+        for _, f in ipairs(Objects.orbInputs(c)) do node.ins[#node.ins + 1] = INDEX[f] end
+        for _, f in ipairs(c.outputs or {}) do node.outs[#node.outs + 1] = INDEX[f] end
+    elseif cell.type == "PRISM" then
+        node.into = INDEX[c.inputFace]
+        node.outs = { INDEX[c.outputR], INDEX[c.outputG], INDEX[c.outputB] }
+    elseif cell.type == "BOOSTER" then
+        node.pass, node.feed, node.exit = INDEX[c.passFace], INDEX[c.feedFace], INDEX[c.exitFace]
+        cell.glass = cell.glass or { r = 0, g = 0, b = 0 }
     end
-    return copy
+    return node
 end
 
-local function maxDelta(prev, curr)
-    local maxD = 0
-    local keys = {}
-    if prev then for k in pairs(prev) do keys[k] = true end end
-    if curr then for k in pairs(curr) do keys[k] = true end end
+local Machine = {}
+Machine.__index = Machine
 
-    for k in pairs(keys) do
-        local pb = prev and prev[k]
-        local cb = curr and curr[k]
-        local pr, pg, pb_v = pb and pb.r or 0, pb and pb.g or 0, pb and pb.b or 0
-        local cr, cg, cb_v = cb and cb.r or 0, cb and cb.g or 0, cb and cb.b or 0
+-- layout: { cells, holes, gridW, gridH, minX, minY }. Cells hold { type, config, glass }.
+-- lamp: brightness of its Lights
+function Solver.compile(layout, lamp)
+    local self = setmetatable({ nodes = {}, rays = {}, beams = {}, lamp = lamp or Solver.LAMP }, Machine)
+    local minX, minY = layout.minX or 1, layout.minY or 1
+    local maxX, maxY = minX + layout.gridW - 1, minY + layout.gridH - 1
+    local holes, byKey = {}, {}
+    for _, h in ipairs(layout.holes or {}) do holes[h.x .. "," .. h.y] = h end
 
-        local dr = math.abs(cr - pr)
-        local dg = math.abs(cg - pg)
-        local db = math.abs(cb_v - pb_v)
-
-        if dr > maxD then maxD = dr end
-        if dg > maxD then maxD = dg end
-        if db > maxD then maxD = db end
-    end
-    return maxD
-end
-
-local function computeS(rho)
-    if rho >= 1 then return S_MAX end
-    return math.min(rho / (1.0 - rho), S_MAX)
-end
-
-local function clampIntensity(beams)
-    if not beams then return {} end
-    for k, b in pairs(beams) do
-        if b then
-            local tot = (b.r or 0) + (b.g or 0) + (b.b or 0)
-            if tot > I_MAX then
-                io.stderr:write("[Solver] WARNING: Beam intensity at " .. tostring(k) .. " exceeded I_MAX (" .. tostring(tot) .. " > " .. tostring(I_MAX) .. ")\n")
-                local scale = I_MAX / tot
-                b.r = b.r * scale
-                b.g = b.g * scale
-                b.b = b.b * scale
-            end
-        end
-    end
-    return beams
-end
-
-local function lerpBeams(prev, curr, omega)
-    local result = {}
-    local keys = {}
-    if prev then for k in pairs(prev) do keys[k] = true end end
-    if curr then for k in pairs(curr) do keys[k] = true end end
-
-    local one_minus = 1.0 - omega
-    for k in pairs(keys) do
-        local pb = prev and prev[k]
-        local cb = curr and curr[k]
-
-        local pr, pg, pb_v = pb and pb.r or 0, pb and pb.g or 0, pb and pb.b or 0
-        local cr, cg, cb_v = cb and cb.r or 0, cb and cb.g or 0, cb and cb.b or 0
-
-        local lr = pr * one_minus + cr * omega
-        local lg = pg * one_minus + cg * omega
-        local lb = pb_v * one_minus + cb_v * omega
-
-        if (lr + lg + lb) >= EPSILON then
-            result[k] = { r = lr, g = lg, b = lb }
-        end
-    end
-    return result
-end
-
-local function prepareLayoutBounds(layout)
-    if not layout then return end
-    if layout.minX and layout.minY then return end
-
-    local hasZero = false
-    local minCoordX, minCoordY = 1000, 1000
-    local function checkXY(x, y)
-        if x and y then
-            if x == 0 or y == 0 then hasZero = true end
-            if x < minCoordX then minCoordX = x end
-            if y < minCoordY then minCoordY = y end
-        end
+    for key, cell in pairs(layout.cells) do
+        local x, y = key:match("^(-?%d+),(-?%d+)$")
+        byKey[key] = newNode(cell, tonumber(x), tonumber(y))
     end
 
-    if layout.cells then
-        for k in pairs(layout.cells) do
-            local cx, cy = k:match("^(-?%d+),(-?%d+)$")
-            checkXY(tonumber(cx), tonumber(cy))
-        end
-    end
-    if layout.sources then
-        for _, s in ipairs(layout.sources) do checkXY(s.x, s.y) end
-    end
-    if layout.holes then
-        for _, h in ipairs(layout.holes) do checkXY(h.x, h.y) end
-    end
-
-    if hasZero or minCoordX == 0 or minCoordY == 0 then
-        layout.minX = 0
-        layout.minY = 0
-    else
-        layout.minX = 1
-        layout.minY = 1
-    end
-end
-
-local function isOutOfBounds(x, y, layout)
-    if not layout then return false end
-    local minX = layout.minX or 0
-    local minY = layout.minY or 0
-    if layout.gridW then
-        local maxX = minX + layout.gridW - 1
-        if x < minX or x > maxX then return true end
-    end
-    if layout.gridH then
-        local maxY = minY + layout.gridH - 1
-        if y < minY or y > maxY then return true end
-    end
-    return false
-end
-
-local function acceptsInput(targetCell, entryFace)
-    if not targetCell then return false end
-    local tType = targetCell.type
-    local tConfig = targetCell.config or {}
-
-    if tType == ObjType.WALL or tType == "WALL" or tType == ObjType.SOURCE or tType == "SOURCE" then
-        return false
-    elseif tType == ObjType.MIRROR or tType == "MIRROR" then
-        local redirect = tConfig.orient and Objects.MIRROR_REDIRECT[tConfig.orient]
-        return redirect and redirect[entryFace] ~= nil
-    elseif tType == ObjType.ORB or tType == "ORB" then
-        for _, face in ipairs(Objects.orbInputs(tConfig)) do
-            if face == entryFace then return true end
-        end
-        return false
-    elseif tType == ObjType.PRISM or tType == "PRISM" then
-        return entryFace == tConfig.inputFace
-    elseif tType == ObjType.BOOSTER or tType == "BOOSTER" then
-        return entryFace == tConfig.passFace or entryFace == tConfig.feedFace
-    end
-    return false
-end
-
-function Solver.flagBoostersInCycles(layout)
-    if not layout or not layout.cells then return end
-    prepareLayoutBounds(layout)
-
-    -- Reset all boosterInCycle flags
-    for _, cell in pairs(layout.cells) do
-        if cell.type == ObjType.BOOSTER or cell.type == "BOOSTER" then
-            cell.boosterInCycle = false
-        end
-    end
-
-    local adj = {}
-    local nodes = {}
-    for key in pairs(layout.cells) do
-        nodes[key] = true
-    end
-
-    -- Build adjacency list
-    for srcKey, cell in pairs(layout.cells) do
-        local ox, oy = srcKey:match("^(-?%d+),(-?%d+)$")
-        ox, oy = tonumber(ox), tonumber(oy)
-
-        local exitFaces = {}
-        local cType = cell.type
-        local cConfig = cell.config or {}
-
-        if cType == ObjType.SOURCE or cType == "SOURCE" then
-            if cConfig.dir then table.insert(exitFaces, cConfig.dir) end
-        elseif cType == ObjType.MIRROR or cType == "MIRROR" then
-            local redirect = cConfig.orient and Objects.MIRROR_REDIRECT[cConfig.orient]
-            if redirect then
-                for _, ef in pairs(redirect) do
-                    table.insert(exitFaces, ef)
-                end
-            end
-        elseif cType == ObjType.ORB or cType == "ORB" then
-            for _, ef in ipairs(cConfig.outputs or {}) do
-                table.insert(exitFaces, ef)
-            end
-        elseif cType == ObjType.PRISM or cType == "PRISM" then
-            if cConfig.outputR then table.insert(exitFaces, cConfig.outputR) end
-            if cConfig.outputG then table.insert(exitFaces, cConfig.outputG) end
-            if cConfig.outputB then table.insert(exitFaces, cConfig.outputB) end
-        elseif cType == ObjType.BOOSTER or cType == "BOOSTER" then
-            if cConfig.exitFace then table.insert(exitFaces, cConfig.exitFace) end
-        end
-
-        for _, exitDir in ipairs(exitFaces) do
-            local dx, dy = Dir.toVector(exitDir)
-            local curX, curY = ox + dx, oy + dy
-            while not isOutOfBounds(curX, curY, layout) do
-                local targetKey = curX .. "," .. curY
-                local hitHole = false
-                if layout.holes then
-                    for _, h in ipairs(layout.holes) do
-                        if h.x == curX and h.y == curY then
-                            hitHole = true
-                            break
-                        end
-                    end
-                end
-                if hitHole then break end
-
-                local targetCell = layout.cells[targetKey]
-                if targetCell then
-                    local entryFace = Dir.opposite(exitDir)
-                    if acceptsInput(targetCell, entryFace) then
-                        adj[srcKey] = adj[srcKey] or {}
-                        table.insert(adj[srcKey], targetKey)
-                    end
-                    break
-                end
-                curX = curX + dx
-                curY = curY + dy
-            end
-        end
-    end
-
-    -- Tarjan's SCC Algorithm
-    local index = 0
-    local stack = {}
-    local indices = {}
-    local lowlinks = {}
-    local onStack = {}
-    local sccs = {}
-
-    local function strongconnect(node)
-        index = index + 1
-        indices[node] = index
-        lowlinks[node] = index
-        table.insert(stack, node)
-        onStack[node] = true
-
-        local neighbors = adj[node] or {}
-        for _, w in ipairs(neighbors) do
-            if not indices[w] then
-                strongconnect(w)
-                if lowlinks[w] < lowlinks[node] then
-                    lowlinks[node] = lowlinks[w]
-                end
-            elseif onStack[w] then
-                if indices[w] < lowlinks[node] then
-                    lowlinks[node] = indices[w]
-                end
-            end
-        end
-
-        if lowlinks[node] == indices[node] then
-            local scc = {}
-            repeat
-                local w = table.remove(stack)
-                onStack[w] = false
-                table.insert(scc, w)
-            until w == node
-            table.insert(sccs, scc)
-        end
-    end
-
-    for node in pairs(nodes) do
-        if not indices[node] then
-            strongconnect(node)
-        end
-    end
-
-    -- Flag boosters in non-trivial SCCs
-    for _, scc in ipairs(sccs) do
-        local isNonTrivial = false
-        if #scc > 1 then
-            isNonTrivial = true
-        elseif #scc == 1 then
-            local node = scc[1]
-            local neighbors = adj[node] or {}
-            for _, w in ipairs(neighbors) do
-                if w == node then
-                    isNonTrivial = true
+    for _, node in pairs(byKey) do
+        for _, face in ipairs(exits(node.cell)) do
+            local f = INDEX[face]
+            local dx, dy = Dir.toVector(face)
+            local ray = { node = node, at = (f - 1) * 3, beams = {}, fade = {} }
+            local x, y, n = node.x, node.y, 0
+            while true do
+                ray.beams[n + 1] = { r = 0, g = 0, b = 0 }
+                ray.fade[n + 1] = math.exp(-Solver.DECAY * n)
+                self.beams[x .. "," .. y .. "," .. face] = ray.beams[n + 1]
+                if n > 0 and holes[x .. "," .. y] then break end
+                x, y, n = x + dx, y + dy, n + 1
+                if x < minX or x > maxX or y < minY or y > maxY then break end
+                local target = byKey[x .. "," .. y]
+                if target then
+                    ray.target, ray.into = target, (ACROSS[f] - 1) * 3
+                    ray.factor = math.exp(-Solver.DECAY * n)
                     break
                 end
             end
+            node.rays[#node.rays + 1] = ray
+            self.rays[#self.rays + 1] = ray
         end
+    end
 
-        if isNonTrivial then
-            for _, k in ipairs(scc) do
-                local c = layout.cells[k]
-                if c and (c.type == ObjType.BOOSTER or c.type == "BOOSTER") then
-                    c.boosterInCycle = true
-                end
-            end
+    -- Pieces in the order light reaches them, so one sweep does everything but loops
+    local seen, order = {}, {}
+    local function visit(node)
+        if seen[node] then return end
+        seen[node] = true
+        for _, ray in ipairs(node.rays) do if ray.target then visit(ray.target) end end
+        order[#order + 1] = node
+    end
+    for _, node in pairs(byKey) do if node.type == "SOURCE" then visit(node) end end
+    for _, node in pairs(byKey) do visit(node) end
+    for n = #order, 1, -1 do self.nodes[#self.nodes + 1] = order[n] end
+
+    self.holes = layout.holes or {}
+    self:light(MAX_SWEEP)
+    return self
+end
+
+-- What a piece sends out, given what is coming in
+local function work(node, lamp)
+    local i, o, kind = node.i, node.o, node.type
+    if kind == "ORB" then
+        local r, g, b, ins, outs = 0, 0, 0, node.ins, node.outs
+        for n = 1, #ins do
+            local at = ins[n] * 3
+            r, g, b = r + i[at - 2], g + i[at - 1], b + i[at]
         end
+        local share = 1 / math.max(1, #outs)
+        for n = 1, #outs do
+            local at = outs[n] * 3
+            o[at - 2], o[at - 1], o[at] = r * share, g * share, b * share
+        end
+    elseif kind == "BOOSTER" then
+        local from, to = node.pass * 3, node.exit * 3
+        local r, g, b = i[from - 2] * node.r, i[from - 1] * node.g, i[from] * node.b
+        local k = Objects.limit(r + g + b)
+        o[to - 2], o[to - 1], o[to] = r * k, g * k, b * k
+    elseif kind == "MIRROR" then
+        for f = 1, 4 do
+            local from, to = f * 3, (node.turn[f] or f) * 3
+            if node.turn[f] then o[to - 2], o[to - 1], o[to] = i[from - 2], i[from - 1], i[from] end
+        end
+    elseif kind == "PRISM" then
+        local from = node.into * 3
+        for c = 1, 3 do o[node.outs[c] * 3 - 3 + c] = i[from - 3 + c] end
+    elseif kind == "SOURCE" then
+        local at = node.outs[1] * 3 - 3
+        o[at + 1] = node.color == "R" and lamp or 0
+        o[at + 2] = node.color == "G" and lamp or 0
+        o[at + 3] = node.color == "B" and lamp or 0
     end
 end
 
-function Solver.propagate(layout, gamma, prevBeams)
-    prepareLayoutBounds(layout)
-    local newBeams = {}
-    local rhoMap = {}
-
-    local objectOutputs = {}
-
-    -- Beams are recorded in the cell of the hole they end in, but go no further
-    local holeAt = {}
-    for _, h in ipairs(layout.holes or {}) do holeAt[h.x .. "," .. h.y] = true end
-
-    if layout.cells then
-        for cellKey, cell in pairs(layout.cells) do
-            local ox, oy = cellKey:match("^(-?%d+),(-?%d+)$")
-            ox, oy = tonumber(ox), tonumber(oy)
-
-            local inputs = {}
-            for _, face in ipairs({ "N", "E", "S", "W" }) do
-                local travelDir = Dir.opposite(face)
-                local dx, dy = Dir.toVector(travelDir)
-                local prevX, prevY = ox - dx, oy - dy
-                local prevKey = beamKey(prevX, prevY, travelDir)
-                local prevBeam = prevBeams and prevBeams[prevKey]
-                if prevBeam and not holeAt[prevX .. "," .. prevY] then
-                    local arr = decayBeam(prevBeam, 1)
-                    if arr then
-                        inputs[face] = arr
-                    end
-                end
-            end
-
-            local outputs, rho = {}, 0
-            local cType = cell.type
-            local cConfig = cell.config or {}
-
-            if cType == ObjType.SOURCE or cType == "SOURCE" then
-                outputs, rho = Objects.applySource(cConfig, gamma)
-                rhoMap[cellKey] = { rho = 0, S = 0 }
-            elseif cType == ObjType.MIRROR or cType == "MIRROR" then
-                outputs, rho = Objects.applyMirror(cConfig, inputs)
-                rhoMap[cellKey] = { rho = 0, S = 0 }
-            elseif cType == ObjType.ORB or cType == "ORB" then
-                outputs, rho = Objects.applyOrb(cConfig, inputs)
-                rhoMap[cellKey] = { rho = rho, S = computeS(rho) }
-            elseif cType == ObjType.PRISM or cType == "PRISM" then
-                outputs, rho = Objects.applyPrism(cConfig, inputs)
-                rhoMap[cellKey] = { rho = rho, S = computeS(rho) }
-            elseif cType == ObjType.BOOSTER or cType == "BOOSTER" then
-                local rho_booster, rho_feed
-                outputs, rho_booster, rho_feed = Objects.applyBooster(cConfig, inputs, cell.boosterInCycle)
-                rho = rho_booster
-                rhoMap[cellKey] = { rho = rho_booster, S = computeS(rho_booster), rho_feed = rho_feed }
-            elseif cType == ObjType.WALL or cType == "WALL" then
-                outputs, rho = Objects.applyWall(inputs)
-                rhoMap[cellKey] = { rho = 0, S = 0 }
-            end
-
-            objectOutputs[cellKey] = outputs
-        end
+-- What one piece does with the light arriving at its faces: { face -> beam } both ways
+function Solver.through(kind, config, inputs, glass)
+    local node = newNode({ type = kind, config = config, glass = glass }, 0, 0)
+    for face, beam in pairs(inputs or {}) do
+        local at = INDEX[face] * 3
+        node.i[at - 2], node.i[at - 1], node.i[at] = beam.r or 0, beam.g or 0, beam.b or 0
     end
-
-    local function traceOutputRay(startx, starty, exitDir, beam)
-        if not beam or (intensity(beam) < EPSILON) then return end
-        local key0 = beamKey(startx, starty, exitDir)
-        newBeams[key0] = { r = beam.r, g = beam.g, b = beam.b }
-
-        local dx, dy = Dir.toVector(exitDir)
-        local curX, curY = startx + dx, starty + dy
-        local dist = 1
-
-        while not isOutOfBounds(curX, curY, layout) do
-            local curKey = curX .. "," .. curY
-
-            local hitHole = false
-            if layout.holes then
-                for _, h in ipairs(layout.holes) do
-                    if h.x == curX and h.y == curY then
-                        hitHole = true
-                        break
-                    end
-                end
-            end
-
-            if hitHole then
-                local decayed = decayBeam(beam, dist)
-                if decayed then
-                    newBeams[beamKey(curX, curY, exitDir)] = decayed
-                end
-                break
-            end
-
-            if layout.cells and layout.cells[curKey] then
-                break
-            end
-
-            local decayed = decayBeam(beam, dist)
-            if not decayed then break end
-
-            newBeams[beamKey(curX, curY, exitDir)] = decayed
-            curX = curX + dx
-            curY = curY + dy
-            dist = dist + 1
-        end
+    if kind == "BOOSTER" then node.r, node.g, node.b = Objects.boostGains(node.cell.glass) end
+    work(node, Solver.LAMP)
+    local out = {}
+    for _, face in ipairs(FACES) do
+        local at = INDEX[face] * 3
+        local beam = { r = node.o[at - 2], g = node.o[at - 1], b = node.o[at] }
+        if intensity(beam) > 0 then out[face] = beam end
     end
-
-    if layout.cells then
-        for cellKey, outs in pairs(objectOutputs) do
-            local ox, oy = cellKey:match("^(-?%d+),(-?%d+)$")
-            ox, oy = tonumber(ox), tonumber(oy)
-            for exitDir, beam in pairs(outs) do
-                traceOutputRay(ox, oy, exitDir, beam)
-            end
-        end
-    end
-
-    return newBeams, rhoMap
+    return out
 end
 
-function Solver.solve(layout, gamma)
-    Solver.flagBoostersInCycles(layout)
-
-    local beams = {}
-    local rhoMap = {}
-    local converged = false
-
-    for iter = 1, MAX_ITER do
-        local prevBeams = deepCopyBeams(beams)
-        local newBeams, newRho = Solver.propagate(layout, gamma, prevBeams)
-
-        local dampedBeams = lerpBeams(prevBeams, newBeams, OMEGA)
-        dampedBeams = clampIntensity(dampedBeams)
-
-        local delta = maxDelta(prevBeams, dampedBeams)
-        beams = dampedBeams
-        rhoMap = newRho
-
-        if delta < EPS_CONV then
-            converged = true
+-- Finds the light for the glass as it is now. Returns whether it settled.
+function Machine:light(sweeps)
+    local nodes, eps = self.nodes, Solver.EPSILON
+    for n = 1, #nodes do
+        local node = nodes[n]
+        if node.type == "BOOSTER" then node.r, node.g, node.b = Objects.boostGains(node.cell.glass) end
+    end
+    local settled = false
+    for _ = 1, sweeps or FEW_SWEEP do
+        local change = 0
+        for n = 1, #nodes do
+            local node = nodes[n]
+            work(node, self.lamp)
+            local o, rays = node.o, node.rays
+            for k = 1, #rays do
+                local ray = rays[k]
+                local target = ray.target
+                if target then
+                    local at, into, i, f = ray.at, ray.into, target.i, ray.factor
+                    local r, g, b = o[at + 1] * f, o[at + 2] * f, o[at + 3] * f
+                    if r + g + b < eps then r, g, b = 0, 0, 0 end
+                    local d = math.abs(r - i[into + 1]) + math.abs(g - i[into + 2]) + math.abs(b - i[into + 3])
+                    if d > change then change = d end
+                    i[into + 1], i[into + 2], i[into + 3] = r, g, b
+                end
+            end
+        end
+        if change < SETTLED then
+            settled = true
             break
         end
     end
-
-    if not converged then
-        io.stderr:write("[Solver] WARNING: did not converge after " .. MAX_ITER .. " iterations\n")
-    end
-
-    local deliveredBeams = {}
-    if layout and layout.holes then
-        for _, hole in ipairs(layout.holes) do
-            deliveredBeams[hole] = beams[beamKey(hole.x, hole.y, hole.entryDir)]
+    -- The beams as the rest of the game sees them, one per cell and direction
+    for n = 1, #self.rays do
+        local ray = self.rays[n]
+        local o, at, beams, fade = ray.node.o, ray.at, ray.beams, ray.fade
+        local r, g, b = o[at + 1], o[at + 2], o[at + 3]
+        for k = 1, #beams do
+            local beam, f = beams[k], fade[k]
+            if (r + g + b) * f < eps then f = 0 end
+            beam.r, beam.g, beam.b = r * f, g * f, b * f
         end
     end
-
-    return beams, rhoMap, deliveredBeams, converged
+    self.settled = settled
+    return settled
 end
 
--- Exported module table
-Solver.beamKey = beamKey
-Solver.intensity = intensity
-Solver.decayBeam = decayBeam
-Solver.deepCopyBeams = deepCopyBeams
-Solver.maxDelta = maxDelta
-Solver.clampIntensity = clampIntensity
-Solver.lerpBeams = lerpBeams
+-- Lets the glass change for dt seconds, then finds the light again
+function Machine:step(dt)
+    local nodes = self.nodes
+    for n = 1, #nodes do
+        local node = nodes[n]
+        if node.type == "BOOSTER" then
+            local i, side, beam = node.i, node.feed * 3, node.pass * 3
+            Objects.fillGlass(node.cell.glass, i[side - 2], i[side - 1], i[side],
+                i[beam - 2] + i[beam - 1] + i[beam], dt)
+        end
+    end
+    return self:light()
+end
+
+-- The light arriving at each target ring, by ring
+function Machine:delivered()
+    local out = {}
+    for _, h in ipairs(self.holes) do
+        local beam = self.beams[h.x .. "," .. h.y .. "," .. h.entryDir]
+        if intensity(beam) > 0 then out[h] = beam end
+    end
+    return out
+end
+
+-- The light on a board whose glass doesn't change: beams, light at the targets, settled
+function Solver.solve(layout, lamp)
+    local machine = Solver.compile(layout, lamp)
+    return machine.beams, machine:delivered(), machine.settled
+end
 
 return Solver
-
---[[ VALIDATION CASES — run these mentally to verify correctness:
-
-1. PRISM losslessness:
-   Input: {r=1.0, g=0.5, b=0.3}
-   Expected: out_R={r=1.0,g=0,b=0}, out_G={r=0,g=0.5,b=0}, out_B={r=0,g=0,b=0.3}
-   Check: out_R.r + out_G.g + out_B.b = 1.0 + 0.5 + 0.3 = 1.8 = input total ✓
-
-2. ORB with one arrow and one input lit passes it straight through.
-
-3. ORB with one arrow adds what arrives: {r=1} and {b=1} give {r=1, g=0, b=1}.
-
-4. ORB with uneven inputs keeps them uneven: {r=1} and {b=0.5} give {r=1, g=0, b=0.5}.
-
-5. Distance decay at 30 cells:
-   Initial intensity I_0=100, k=0.15
-   After 30 cells: I = 100 * e^(-0.15*30) = 100 * e^(-4.5) ≈ 100 * 0.011 = 1.1
-   This is above ε=0.01, so beam survives (barely). Matches GDD "range roughly 30 cells."
-
-6. ORB with one input lit and 2 arrows:
-   Input: {r=1.0, g=0.5, b=0.0}
-   N=2 outputs
-   Each output: {r=0.5, g=0.25, b=0.0} — same ratio, half intensity
-   Total output intensity = 0.75 + 0.75 = 1.5 = input intensity ✓ (before decay)
-]]

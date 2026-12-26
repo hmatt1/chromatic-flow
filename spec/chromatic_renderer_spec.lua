@@ -1,5 +1,5 @@
 -- Headless tests for Chromatic Flow business logic and the new renderer.
--- Covers: Objects, Scoring, Session, Grid, Solver (core math), and
+-- Covers: the solver and its machines, boosters, saving, Scoring, Grid, and
 -- Renderer (no-crash + draw-call behavioural assertions via stubs).
 
 -- ── LÖVE stubs ───────────────────────────────────────────────────────────────
@@ -50,9 +50,9 @@ package.path = package.path .. ";./?.lua;./game/?.lua"
 
 local Objects  = require "game.chromatic.objects"
 local Scoring  = require "game.chromatic.scoring"
-local Session  = require "game.chromatic.session"
 local Grid     = require "game.chromatic.grid"
 local Solver   = require "game.chromatic.solver"
+local Board    = require "game.chromatic.board"
 local Style    = require "game.chromatic.style"
 local Renderer = require "game.chromatic.renderer"
 
@@ -72,127 +72,49 @@ local function makeLayout(cells, sources, holes)
     }
 end
 
--- ── Objects.applySource ───────────────────────────────────────────────────────
+describe("Lights and mirrors", function()
 
-describe("Objects.applySource", function()
-
-    it("R source emits red beam in emission direction", function()
-        local outs, rho = Objects.applySource({ color = "R", dir = "E" }, 1.0)
-        assert.equal(0, rho)
-        assert(outs["E"], "expected east output")
-        assert(approx(outs["E"].r, 1.0), "r=1")
-        assert(approx(outs["E"].g, 0),   "g=0")
-        assert(approx(outs["E"].b, 0),   "b=0")
-    end)
-
-    it("G source emits green beam", function()
-        local outs = Objects.applySource({ color = "G", dir = "N" }, 0.5)
-        assert(outs["N"])
-        assert(approx(outs["N"].r, 0))
-        assert(approx(outs["N"].g, 0.5))
-        assert(approx(outs["N"].b, 0))
-    end)
-
-    it("B source emits blue beam", function()
-        local outs = Objects.applySource({ color = "B", dir = "W" }, 2.0)
-        assert(outs["W"])
-        assert(approx(outs["W"].r, 0))
-        assert(approx(outs["W"].g, 0))
-        assert(approx(outs["W"].b, 2.0))
-    end)
-
-    it("zero gamma produces zero-intensity beam", function()
-        local outs = Objects.applySource({ color = "R", dir = "E" }, 0)
-        assert(outs["E"])
-        assert(approx(outs["E"].r, 0))
-    end)
-
-    it("nil config returns empty outputs", function()
-        local outs = Objects.applySource(nil, 1.0)
-        local count = 0
-        for _ in pairs(outs) do count = count + 1 end
-        assert.equal(0, count)
-    end)
-
-end)
-
--- ── Objects.applyMirror ───────────────────────────────────────────────────────
-
-describe("Objects.applyMirror", function()
-
-    it("NW mirror: N→W redirect", function()
-        local outs = Objects.applyMirror({ orient = "NW" }, { N = { r=1, g=0, b=0 } })
-        assert(outs["W"], "should redirect to W")
-        assert(approx(outs["W"].r, 1))
-    end)
-
-    it("NW mirror: W→N redirect", function()
-        local outs = Objects.applyMirror({ orient = "NW" }, { W = { r=0, g=1, b=0 } })
-        assert(outs["N"])
-        assert(approx(outs["N"].g, 1))
-    end)
-
-    it("NE mirror: N→E redirect", function()
-        local outs = Objects.applyMirror({ orient = "NE" }, { N = { r=0, g=0, b=1 } })
-        assert(outs["E"])
-        assert(approx(outs["E"].b, 1))
-    end)
-
-    it("SE mirror: S→E redirect", function()
-        local outs = Objects.applyMirror({ orient = "SE" }, { S = { r=1, g=1, b=0 } })
-        assert(outs["E"])
-        assert(approx(outs["E"].r, 1))
-        assert(approx(outs["E"].g, 1))
-    end)
-
-    it("reflects on both sides, two beams at once", function()
-        local red, green = { r = 1, g = 0, b = 0 }, { r = 0, g = 1, b = 0 }
-        local outs = Objects.applyMirror({ orient = "NW" }, { N = red, S = green })
-        assert(outs.W and outs.W.r == 1 and outs.W.g == 0, "red leaves west")
-        assert(outs.E and outs.E.g == 1 and outs.E.r == 0, "green leaves east")
-        assert(not outs.N and not outs.S)
-        outs = Objects.applyMirror({ orient = "NE" }, { N = red, S = green })
-        assert(outs.E and outs.E.r == 1 and outs.W and outs.W.g == 1, "the other diagonal swaps them")
-    end)
-
-    it("no side of a mirror is dead", function()
-        for _, o in ipairs({ "NW", "NE", "SE", "SW" }) do
-            for _, f in ipairs({ "N", "E", "S", "W" }) do
-                local outs = Objects.applyMirror({ orient = o }, { [f] = { r = 1, g = 0, b = 0 } })
-                assert(next(outs), o .. " from " .. f)
-            end
+    it("a light shines its color, one way", function()
+        for i, color in ipairs({ "R", "G", "B" }) do
+            local out = Solver.through("SOURCE", { color = color, dir = "N" })
+            local c = { out.N.r, out.N.g, out.N.b }
+            for k = 1, 3 do assert(approx(c[k], k == i and Solver.LAMP or 0)) end
+            assert(not (out.E or out.S or out.W))
         end
     end)
-    it("nil inputs returns empty", function()
-        local outs, rho = Objects.applyMirror({ orient = "NW" }, nil)
-        assert.equal(0, rho)
-        local count = 0
-        for _ in pairs(outs) do count = count + 1 end
-        assert.equal(0, count)
+
+    it("a mirror turns light a quarter, from either side, two beams at once", function()
+        local R, G = { r = 1, g = 0, b = 0 }, { r = 0, g = 1, b = 0 }
+        for orient, pairs_ in pairs({ NW = { "NW", "SE" }, SE = { "NW", "SE" }, NE = { "NE", "SW" }, SW = { "NE", "SW" } }) do
+            for _, p in ipairs(pairs_) do
+                local a, b = p:sub(1, 1), p:sub(2, 2)
+                assert(approx(Solver.through("MIRROR", { orient = orient }, { [a] = R })[b].r, 1), orient .. a)
+                assert(approx(Solver.through("MIRROR", { orient = orient }, { [b] = R })[a].r, 1), orient .. b)
+            end
+        end
+        local out = Solver.through("MIRROR", { orient = "NW" }, { N = R, S = G })
+        assert(approx(out.W.r, 1) and approx(out.E.g, 1) and not out.N and not out.S)
     end)
 
 end)
 
--- ── Objects.applyOrb ──────────────────────────────────────────────────────────
 
-describe("Objects.applyOrb", function()
+describe("Orbs", function()
 
     local R, G, B = { r = 1, g = 0, b = 0 }, { r = 0, g = 1, b = 0 }, { r = 0, g = 0, b = 1 }
 
     it("one in and two out shares the light equally", function()
-        local out, rho = Objects.applyOrb({ outputs = { "N", "E" } }, { W = R })
+        local out = Solver.through("ORB", { outputs = { "N", "E" } }, { W = R })
         assert(approx(out.N.r, 0.5) and approx(out.E.r, 0.5))
-        assert(approx(rho, 1 / 5))
     end)
 
     it("three in and one out adds up to white, and nothing is lost", function()
-        local out, rho = Objects.applyOrb({ outputs = { "E" } }, { N = R, W = G, S = B })
+        local out = Solver.through("ORB", { outputs = { "E" } }, { N = R, W = G, S = B })
         assert(approx(out.E.r, 1) and approx(out.E.g, 1) and approx(out.E.b, 1))
-        assert(approx(rho, 3 / 5))
     end)
 
     it("two in and two out mixes and splits at once", function()
-        local out = Objects.applyOrb({ outputs = { "N", "E" } }, { W = R, S = { r = 0, g = 0.4, b = 0 } })
+        local out = Solver.through("ORB", { outputs = { "N", "E" } }, { W = R, S = { r = 0, g = 0.4, b = 0 } })
         for _, f in ipairs({ "N", "E" }) do assert(approx(out[f].r, 0.5) and approx(out[f].g, 0.2), f) end
     end)
 
@@ -201,7 +123,7 @@ describe("Objects.applyOrb", function()
             local isOut = {}
             for _, f in ipairs(outs) do isOut[f] = true end
             for _, f in ipairs({ "N", "E", "S", "W" }) do
-                local lit = next((Objects.applyOrb({ outputs = outs }, { [f] = R }))) ~= nil
+                local lit = next((Solver.through("ORB", { outputs = outs }, { [f] = R }))) ~= nil
                 assert(lit == not isOut[f], table.concat(outs) .. " with light from " .. f)
             end
         end
@@ -209,7 +131,7 @@ describe("Objects.applyOrb", function()
 
     it("the mix leans towards the stronger beam, and looks like it", function()
         local function mix(r, b)
-            local out = Objects.applyOrb({ outputs = { "E" } }, { W = { r = r, g = 0, b = 0 }, S = { r = 0, g = 0, b = b } }).E
+            local out = Solver.through("ORB", { outputs = { "E" } }, { W = { r = r, g = 0, b = 0 }, S = { r = 0, g = 0, b = b } }).E
             return out, Style.light(out.r, out.g, out.b)
         end
         local out, reddish = mix(2, 0.5)
@@ -225,59 +147,249 @@ describe("Objects.applyOrb", function()
 
     it("works the same in the solver", function()
         local function solve(dir, x, y)
-            return (Solver.solve({ cells = {
+            local beams = Solver.solve({ cells = {
                 [x .. "," .. y] = { type = "SOURCE", config = { color = "R", dir = dir } },
-                ["5,5"] = { type = "ORB", config = { outputs = { "N", "E" } } } }, gridW = 16, gridH = 20, minX = 1, minY = 1 }, 2))
+                ["5,5"] = { type = "ORB", config = { outputs = { "N", "E" } } } }, gridW = 16, gridH = 20, minX = 1, minY = 1 }, 2)
+            return Solver.intensity(beams["5,5,E"]) > 0
         end
-        assert(solve("N", 5, 8)["5,5,E"] and solve("E", 3, 5)["5,5,E"], "both flat sides")
-        assert(not solve("S", 5, 3)["5,5,E"], "not against an arrow")
-    end)
-
-    it("reports its load, and survives having no arrows", function()
-        local _, rho = Objects.applyOrb({ outputs = { "N" } }, { W = { r = 6, g = 0, b = 0 } })
-        assert(rho > 1)
-        assert(not next((Objects.applyOrb({ outputs = {} }, { W = R }))))
+        assert(solve("N", 5, 8) and solve("E", 3, 5), "both flat sides")
+        assert(not solve("S", 5, 3), "not against an arrow")
     end)
 
 end)
 
--- ── Objects.applyBooster ──────────────────────────────────────────────────────
-
-describe("Objects.applyBooster", function()
+describe("Boosters", function()
 
     local BOOST = { feedFace = "N", passFace = "W", exitFace = "E" }
-    local function boost(beam, power) return Objects.applyBooster(BOOST, { W = { r = beam, g = 0, b = 0 }, N = { r = 0, g = 0, b = power } }) end
+    local function beam(r, g, b) return { r = r, g = g, b = b } end
+    local function through(light, glass) return Solver.through("BOOSTER", BOOST, { W = light }, glass).E or beam(0, 0, 0) end
+    -- Glass after `time` seconds of side light with a beam of brightness I going through
+    local function filled(side, I, time, glass)
+        glass = glass or beam(0, 0, 0)
+        for _ = 1, time * 30 do Objects.fillGlass(glass, side.r, side.g, side.b, I, 1 / 30) end
+        return glass
+    end
+    local CLEAR = beam(0, 0, 0)
 
-    it("power as bright as the beam doubles it, at any brightness", function()
-        for _, I in ipairs({ 0.1, 1, 8 }) do
-            local out, _, share = boost(I, I)
-            assert(approx(out.E.r, 2 * I) and approx(out.E.b, 0) and approx(share, 1), "at " .. I)
+    it("clear glass and white glass change nothing", function()
+        for _, glass in ipairs({ CLEAR, beam(1 / 3, 1 / 3, 1 / 3) }) do
+            local out = through(beam(1, 0.5, 0.2), glass)
+            assert(approx(out.r, 1) and approx(out.g, 0.5) and approx(out.b, 0.2))
         end
     end)
 
-    it("adds weaker power as it is, and never more than doubles", function()
-        assert(approx(boost(1, 0.25).E.r, 1.25))
-        assert(approx(boost(1, 5).E.r, 2))
-        assert(approx(boost(1, 0).E.r, 1))
-        assert(approx(boost(0, 1).E.r, 0), "power alone makes no beam")
+    it("its own color makes a beam up to 3 times brighter, another one weakens it to nothing", function()
+        assert(approx(through(beam(1, 0, 0), beam(1, 0, 0)).r, 3))
+        assert(approx(through(beam(1, 0, 0), beam(0, 1, 0)).r, 0))
+        local more, less = 1, 1
+        for i = 1, 10 do
+            local up, down = through(beam(1, 0, 0), beam(i / 10, 0, 0)).r, through(beam(1, 0, 0), beam(0, 0, i / 10)).r
+            assert(up > more and down < less, "each bit of fill should count")
+            more, less = up, down
+        end
     end)
 
-    it("shows in the width of the beam at every power level of a run", function()
-        for _, gamma in ipairs({ 0.5, 1, 2, 3, 4 }) do
-            local beams = Solver.solve({ cells = {
-                ["1,5"] = { type = "SOURCE", config = { color = "G", dir = "E" } },
-                ["3,5"] = { type = "BOOSTER", config = BOOST },
-                ["3,3"] = { type = "SOURCE", config = { color = "R", dir = "S" } } }, gridW = 16, gridH = 20, minX = 1, minY = 1 }, gamma)
-            local before, after = Style.beamWidth(Solver.intensity(beams["2,5,E"])), Style.beamWidth(Solver.intensity(beams["3,5,E"]))
-            assert(after > before * 1.3, "power " .. gamma .. ": " .. before .. " to " .. after)
+    it("shifts the color of a mixed beam", function()
+        local out = through(beam(1, 1, 0), beam(0.5, 0, 0))
+        assert(out.r > 1.5 and out.g < 0.6, "red glass makes yellow redder")
+    end)
+
+    it("fills with side light, faster when it is brighter", function()
+        local dim, bright = filled(beam(0.05, 0, 0), 0, 1), filled(beam(0.2, 0, 0), 0, 1)
+        assert(dim.r > 0 and bright.r > dim.r * 3 and bright.g == 0)
+        local full = filled(beam(5, 0, 0), 0, 5)
+        assert(approx(full.r, 1), "and no fuller than full")
+    end)
+
+    it("full glass takes on a new color", function()
+        local g = filled(beam(0, 1.3, 0), 1.3, 4, beam(1, 0, 0))
+        assert(g.g > 0.9 and g.r < 0.05)
+    end)
+
+    it("the beam washes it clear, faster when it is brighter; with no beam it drains very slowly", function()
+        local slow, fast = filled(CLEAR, 0.5, 1, beam(1, 0, 0)), filled(CLEAR, 2, 1, beam(1, 0, 0))
+        assert(fast.r < slow.r and slow.r < 0.9)
+        assert(filled(CLEAR, 0, 10, beam(1, 0, 0)).r > 0.75)
+        CLEAR = beam(0, 0, 0)
+    end)
+
+    it("fills the same whatever the frame rate", function()
+        local a, b = beam(0, 0, 0), beam(0, 0, 0)
+        for _ = 1, 10 do Objects.fillGlass(a, 0.1, 0.05, 0, 1, 0.1) end
+        for _ = 1, 100 do Objects.fillGlass(b, 0.1, 0.05, 0, 1, 0.01) end
+        assert(approx(a.r, b.r) and approx(a.g, b.g))
+    end)
+
+    it("changes nothing below half the brightness limit, and never passes it", function()
+        assert(approx(Objects.limit(Objects.BRIGHTEST / 2), 1))
+        local last = 0
+        for I = 1, 200 do
+            local out = I * Objects.limit(I)
+            assert(out <= Objects.BRIGHTEST + 1e-9 and out >= last - 1e-9)
+            last = out
         end
     end)
 
 end)
 
--- ── Objects.applyPrism ────────────────────────────────────────────────────────
+describe("Machines", function()
 
-describe("Objects.applyPrism", function()
+    local function src(color, dir) return { type = "SOURCE", config = { color = color, dir = dir } } end
+    local function mirror(orient) return { type = "MIRROR", config = { orient = orient } } end
+    local function boost(pass, feed, exit) return { type = "BOOSTER", config = { passFace = pass, feedFace = feed, exitFace = exit } } end
+    local function compile(cells) return Solver.compile({ cells = cells, gridW = 16, gridH = 20, minX = 1, minY = 1 }) end
+    local function run(m, seconds, step)
+        step = step or 1 / 30
+        for _ = 1, seconds / step do m:step(step) end
+    end
+    -- Two boosters whose beams each weaken the other
+    local function memory()
+        return { ["3,5"] = src("R", "E"), ["4,5"] = boost("W", "S", "E"), ["7,5"] = mirror("NE"),
+                 ["8,8"] = src("G", "W"), ["7,8"] = boost("E", "N", "W"), ["4,8"] = mirror("SW") }
+    end
+    local function red(m) return Solver.intensity(m.beams["4,5,E"]) end
+    local function green(m) return Solver.intensity(m.beams["7,8,W"]) end
+
+    it("two colors weakening each other remember which one won, until nudged", function()
+        local cells = memory()
+        cells["4,5"].glass, cells["7,8"].glass = { r = 0, g = 0, b = 0 }, { r = 1, g = 0, b = 0 }
+        local m = compile(cells)
+        run(m, 120)
+        assert(red(m) > 1 and green(m) < 0.05, "red should have stayed")
+        -- Take the red light away for two seconds
+        local lamp = cells["3,5"]
+        cells["3,5"] = nil
+        run(compile(cells), 2)
+        cells["3,5"] = lamp
+        m = compile(cells)
+        run(m, 120)
+        assert(green(m) > 1 and red(m) < 0.05, "green should have taken over and stayed")
+    end)
+
+    -- Three in a circle, each weakening the next. `far` is how far away the lights are.
+    local function beat(far, step)
+        local m = compile({ [(4 - far) .. ",6"] = src("R", "E"), ["4,6"] = boost("W", "S", "E"),
+            ["7," .. (6 - far)] = src("G", "S"), ["7,6"] = boost("N", "W", "S"),
+            [(7 + far) .. ",9"] = src("B", "W"), ["7,9"] = boost("E", "N", "W"), ["4,9"] = mirror("SW") })
+        step = step or 1 / 30
+        run(m, 60, step)
+        local low, high, first, last, n, was = 9, 0, nil, nil, 0, nil
+        for i = 1, 120 / step do
+            m:step(step)
+            local now = Solver.intensity(m.beams["4,6,E"])
+            low, high = math.min(low, now), math.max(high, now)
+            if was and was < 0.4 and now >= 0.4 then
+                n, last = n + 1, i * step
+                first = first or last
+            end
+            was = now
+        end
+        return (last - first) / (n - 1), low, high
+    end
+
+    it("three colors chase each other for ever, faster when the lights are closer", function()
+        local near, low, high = beat(1)
+        assert(low < 0.1 and high > 0.7, "it should swing all the way")
+        assert(near > 1.5 and near < 8, "a beat every " .. near .. " s")
+        assert(beat(3) > near * 1.2)
+        assert(math.abs(beat(1, 1 / 60) - near) < near * 0.04, "same beat at a finer step")
+    end)
+
+    it("a booster in a loop with its own light works, and can't grow for ever", function()
+        local m = compile({ ["3,5"] = src("R", "E"), ["4,5"] = { type = "ORB", config = { outputs = { "E" } } },
+            ["5,5"] = boost("W", "N", "E"), ["5,4"] = src("R", "S"),
+            ["6,5"] = mirror("NE"), ["6,6"] = mirror("NW"), ["4,6"] = mirror("NE") })
+        run(m, 30)
+        local I = Solver.intensity(m.beams["5,5,E"])
+        assert(I > 4.5 and I <= Objects.BRIGHTEST, "brightness " .. I)
+        assert(m.settled)
+    end)
+
+    it("random boards stay within the limits and always settle", function()
+        math.randomseed(11)
+        local F, O, L = { "N", "E", "S", "W" }, { N = "S", S = "N", E = "W", W = "E" }, { N = "W", W = "S", S = "E", E = "N" }
+        for _ = 1, 150 do
+            local cells = {}
+            for x = 1, 8 do for y = 1, 8 do
+                local k, d = math.random(), F[math.random(4)]
+                local side = math.random() < 0.5 and L[d] or O[L[d]]
+                cells[x .. "," .. y] = k < 0.10 and src(({ "R", "G", "B" })[math.random(3)], d)
+                    or k < 0.25 and { type = "ORB", config = { outputs = math.random() < 0.5 and { d } or { d, side } } }
+                    or k < 0.42 and boost(O[d], side, d) or k < 0.55 and mirror(math.random() < 0.5 and "NW" or "NE") or nil
+            end end
+            local m = compile(cells)
+            assert(m.settled)
+            run(m, 2)
+            assert(m.settled)
+            for key, b in pairs(m.beams) do
+                local I = Solver.intensity(b)
+                assert(I == I and b.r >= 0 and b.g >= 0 and b.b >= 0 and I < 40, key)
+            end
+            for _, c in pairs(cells) do
+                if c.glass then assert(c.glass.r + c.glass.g + c.glass.b <= 1 + 1e-9) end
+            end
+        end
+    end)
+
+    it("a step makes no garbage", function()
+        local m = compile(memory())
+        run(m, 1)
+        collectgarbage(); collectgarbage("stop")
+        local before = collectgarbage("count")
+        run(m, 10)
+        local made = collectgarbage("count") - before
+        collectgarbage("restart")
+        assert(made < 1, made .. " KB in 10 seconds")
+    end)
+
+end)
+
+describe("Saving a board", function()
+
+    local function sample()
+        local g = Grid.new()
+        g:place(1, 1, { type = "SOURCE", config = { color = "B", dir = "S" } })
+        g:place(2, 1, { type = "MIRROR", config = { orient = "NE" } })
+        g:place(3, 1, { type = "ORB", config = { outputs = { "N", "E", "S" } } })
+        g:place(16, 20, { type = "PRISM", config = { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" } })
+        g:place(5, 1, { type = "BOOSTER", config = { passFace = "N", exitFace = "S", feedFace = "E" }, glass = { r = 0.25, g = 0, b = 0.5 } })
+        g:place(6, 1, { type = "WALL", config = {} })
+        g:place(7, 1, { type = "WALL", config = { look = "glass" } })
+        return g
+    end
+
+    it("brings back every piece, and the light in the glass", function()
+        local g, back = sample(), Grid.new()
+        Board.decode(Board.encode(g), back)
+        for key, cell in pairs(g.cells) do
+            assert.equal(cell.type, back.cells[key].type)
+            for k, was in pairs(cell.config) do
+                local now = back.cells[key].config[k]
+                assert.equal(type(was) == "table" and table.concat(was) or was, type(now) == "table" and table.concat(now) or now)
+            end
+        end
+        assert.same({ r = 0.25, g = 0, b = 0.5 }, back.cells["5,1"].glass)
+        assert.equal(Board.encode(g), Board.encode(back))
+    end)
+
+    it("leaves out whatever makes no sense", function()
+        local good = Board.encode(sample())
+        for _, bad in ipairs({ "", "2;1,1,WALL,steel", "1;99,1,WALL,steel", "1;1,1,WALL,wood", "1;1,1,ORB,NESW", "1;1,1,ORB,NN",
+                "1;1,1,BOOSTER,NES", "1;1,1,BOOSTER,NS", "1;1,1,SOURCE,XE", "1;1,1,PRISM,NNES", "1;1,1,ROCKET,N", "1;;;,,", "nonsense" }) do
+            local g = Grid.new()
+            Board.decode(bad, g)
+            assert(next(g.cells) == nil, bad)
+        end
+        Board.decode(nil, Grid.new()); Board.decode(1, Grid.new())
+        for i = 1, #good do Board.decode(good:sub(1, i), Grid.new()) end        -- cut short anywhere
+        local g = Grid.new()
+        Board.decode("1;1,1,BOOSTER,WEN,9,9,9", g)
+        assert(g:get(1, 1) and not g:get(1, 1).glass, "impossible glass is ignored")
+    end)
+
+end)
+
+describe("Prisms", function()
 
     it("white input splits to R, G, B outputs", function()
         local config = {
@@ -287,7 +399,7 @@ describe("Objects.applyPrism", function()
             outputB   = "S",
         }
         local inputs = { W = { r=1, g=1, b=1 } }
-        local outs, _ = Objects.applyPrism(config, inputs)
+        local outs = Solver.through("PRISM", config, inputs)
         assert(approx(outs["N"].r, 1), "R→N")
         assert(approx(outs["N"].g, 0))
         assert(approx(outs["E"].g, 1), "G→E")
@@ -296,7 +408,7 @@ describe("Objects.applyPrism", function()
 
     it("pure red input: only outputR face gets beam", function()
         local config = { inputFace="W", outputR="N", outputG="E", outputB="S" }
-        local outs, _ = Objects.applyPrism(config, { W = { r=2, g=0, b=0 } })
+        local outs = Solver.through("PRISM", config, { W = { r=2, g=0, b=0 } })
         assert(approx(outs["N"] and outs["N"].r or 0, 2), "red goes to N")
         assert(not outs["E"] or approx(outs["E"].g, 0), "no green out")
         assert(not outs["S"] or approx(outs["S"].b, 0), "no blue out")
@@ -305,7 +417,7 @@ describe("Objects.applyPrism", function()
     it("wrong input face: all output channels are zero", function()
         -- Prism creates output table entries for configured faces but intensity is zero.
         local config = { inputFace="W", outputR="N", outputG="E", outputB="S" }
-        local outs, _ = Objects.applyPrism(config, { N = { r=1, g=1, b=1 } })
+        local outs = Solver.through("PRISM", config, { N = { r=1, g=1, b=1 } })
         for _, face in ipairs({"N","E","S"}) do
             if outs[face] then
                 assert(approx(outs[face].r + outs[face].g + outs[face].b, 0),
@@ -395,138 +507,11 @@ describe("Scoring.matchInfo", function()
 
 end)
 
--- ── Session ───────────────────────────────────────────────────────────────────
 
-describe("Session.new", function()
 
-    it("starts with gamma=0.5 and elapsed=0", function()
-        local s = Session.new()
-        assert(approx(s.gamma, 0.5))
-        assert(approx(s.elapsed, 0))
-        assert(approx(s.totalScore, 0))
-        assert(not s.isOver)
-    end)
 
-end)
 
-describe("Session.update gamma ramp", function()
 
-    it("gamma increases linearly with time", function()
-        local s = Session.new()
-        Session.update(s, 10.0, 0, {})   -- advance 10 seconds, zero score
-        -- gamma = 0.5 + 0.02 * 10 = 0.70
-        assert(approx(s.gamma, 0.70, 1e-4),
-            "expected 0.70, got " .. tostring(s.gamma))
-    end)
-
-    it("elapsed accumulates correctly", function()
-        local s = Session.new()
-        Session.update(s, 1.0, 0, {})
-        Session.update(s, 2.5, 0, {})
-        assert(approx(s.elapsed, 3.5, 1e-4))
-    end)
-
-end)
-
-describe("Session.update score accumulation", function()
-
-    it("totalScore integrates rate over time", function()
-        local s = Session.new()
-        Session.update(s, 2.0, 5.0, {})  -- 5.0 rate × 2.0 dt = 10.0
-        assert(approx(s.totalScore, 10.0, 1e-4))
-    end)
-
-    it("peak score is tracked correctly", function()
-        local s = Session.new()
-        Session.update(s, 1.0, 3.0, {})
-        Session.update(s, 1.0, 7.0, {})
-        Session.update(s, 1.0, 5.0, {})
-        assert(approx(s.peakScore, 7.0, 1e-4), "peak should be 7")
-    end)
-
-end)
-
-describe("Session end detection", function()
-
-    it("does not end within 30-second grace period", function()
-        local s = Session.new()
-        -- Build a peak, then drop to zero before 30s
-        Session.update(s, 10.0, 10.0, {})
-        Session.update(s, 5.0, 0, {})
-        assert(not s.isOver, "should not end within grace period")
-    end)
-
-    it("isOver stays false when score is healthy after grace period", function()
-        local s = Session.new()
-        -- Advance past 30 second grace with healthy score
-        Session.update(s, 35.0, 10.0, {})
-        assert(not s.isOver)
-    end)
-
-end)
-
-describe("Session: runs really end", function()
-
-    -- Scores for a while, drops to `after`, and reports how long the run then lasts
-    local function lastsAfterDrop(goodFor, after, step)
-        local s = Session.new()
-        while s.elapsed < goodFor do Session.update(s, step(), 2, {}) end
-        local dropped = s.elapsed
-        while not s.isOver and s.elapsed < dropped + 60 do Session.update(s, step(), after, {}) end
-        return s.isOver and s.elapsed - dropped or nil
-    end
-
-    it("ten seconds after the light goes, at any frame rate", function()
-        math.randomseed(5)
-        local steps = {
-            function() return 1 / 60 end,
-            function() return 1 / 120 end,
-            function() return 1 / 60 + (math.random() - 0.5) * 0.006 end,
-            function() return 0.05 end,
-        }
-        for i, step in ipairs(steps) do
-            local t = lastsAfterDrop(40, 0, step)
-            assert(t and math.abs(t - 10) < 0.2, "frame pattern " .. i .. ": " .. tostring(t))
-        end
-    end)
-
-    it("also when a trickle of score is left", function()
-        assert(lastsAfterDrop(40, 0.1, function() return 1 / 60 end))
-        assert.is_nil(lastsAfterDrop(40, 0.5, function() return 1 / 60 end))
-    end)
-
-    it("also when the light went out during the first 30 seconds", function()
-        local t = lastsAfterDrop(12, 0, function() return 1 / 60 end)
-        assert(t and math.abs(t - 28) < 0.2, tostring(t))   -- 18s of grace left, then 10
-    end)
-
-    it("scoring again calls off the countdown", function()
-        local s = Session.new()
-        for _ = 1, 40 do Session.update(s, 1, 2, {}) end
-        assert.is_nil(Session.timeLeft(s))
-        for _ = 1, 9 do Session.update(s, 1, 0, {}) end
-        assert(approx(Session.timeLeft(s), 1, 1e-6))
-        Session.update(s, 1, 2, {})
-        assert.is_nil(Session.timeLeft(s))
-        assert(not s.isOver)
-    end)
-
-    it("never before anything has scored", function()
-        local s = Session.new()
-        for _ = 1, 300 do Session.update(s, 1, 0, {}) end
-        assert(not s.isOver)
-    end)
-
-end)
-
-describe("Session.isCollapsed", function()
-
-    it("returns false for vertex with no overload data", function()
-        local s = Session.new()
-        assert(not Session.isCollapsed(s, 1, 1))
-    end)
-
-end)
 
 -- ── Grid ──────────────────────────────────────────────────────────────────────
 
@@ -602,7 +587,7 @@ describe("Grid.generateHoles: every target can be scored", function()
     local function free(g, x, y) return g:isInBounds(x, y) and not g:getHole(x, y) end
 
     local function scores(g, hole, cells)
-        local _, _, delivered = Solver.solve({ cells = cells, holes = g.holes, gridW = 16, gridH = 20, minX = 1, minY = 1 }, 2)
+        local _, delivered = Solver.solve({ cells = cells, holes = g.holes, gridW = 16, gridH = 20, minX = 1, minY = 1 }, 2)
         return Scoring.scoreRate(delivered[hole], hole) > 0
     end
 
@@ -672,7 +657,7 @@ describe("Solver.solve basic layouts", function()
             },
             gridW = 16, gridH = 20,
         }
-        local beams, rhoMap = Solver.solve(layout, 1.0)
+        local beams = Solver.solve(layout, 1.0)
         -- Expect a beam segment at (5,5) going East
         local key = "5,5,E"
         assert(beams[key], "should have east beam at source cell")
@@ -720,9 +705,8 @@ describe("Solver.solve basic layouts", function()
             gridW = 16, gridH = 20,
         }
         -- solve() warns to stderr on non-convergence; for simple layouts it should converge
-        local beams, rhoMap = Solver.solve(layout, 0.5)
-        assert(type(beams) == "table")
-        assert(type(rhoMap) == "table")
+        local beams, _, settled = Solver.solve(layout, 0.5)
+        assert(type(beams) == "table" and settled)
     end)
 
     it("a target absorbs its light: nothing reaches a piece right behind it", function()
@@ -731,7 +715,7 @@ describe("Solver.solve basic layouts", function()
             local hole = { x = 8, y = 10, entryDir = dir, target = { r = 1, g = 0, b = 0 } }
             local side = dx ~= 0 and "N" or "E"
             local behind = (8 + dx) .. "," .. (10 + dy)
-            local beams, _, delivered = Solver.solve({
+            local beams, delivered = Solver.solve({
                 cells = {
                     [(8 - dx) .. "," .. (10 - dy)] = { type = "SOURCE", config = { color = "R", dir = dir } },
                     [behind] = { type = "ORB", config = { outputs = { side } } },
@@ -739,7 +723,7 @@ describe("Solver.solve basic layouts", function()
                 holes = { hole }, gridW = 16, gridH = 20, minX = 1, minY = 1,
             }, 2.0)
             assert(delivered[hole] and delivered[hole].r > 1, dir .. ": the target still gets its light")
-            assert(not beams[behind .. "," .. side], dir .. ": light leaked through the target")
+            assert(Solver.intensity(beams[behind .. "," .. side]) == 0, dir .. ": light leaked through the target")
         end
     end)
 
@@ -756,7 +740,7 @@ describe("Solver.solve basic layouts", function()
             holes = {}, gridW = 16, gridH = 20, minX = 1, minY = 1,
         }
         for _, gamma in ipairs({ 0.5, 4, 40 }) do
-            local beams, _, _, converged = Solver.solve(layout, gamma)
+            local beams, _, converged = Solver.solve(layout, gamma)
             assert(converged, "gamma " .. gamma)
             assert(beams["2,6,N"], "the loop closes")
             for key, b in pairs(beams) do assert(Solver.intensity(b) < gamma * 2.3, key .. " ran away") end
@@ -776,7 +760,7 @@ describe("Solver.solve basic layouts", function()
             holes = {}, gridW = 16, gridH = 20, minX = 1, minY = 1,
         }
         for _, gamma in ipairs({ 0.5, 4, 40 }) do
-            local beams, _, _, converged = Solver.solve(layout, gamma)
+            local beams, _, converged = Solver.solve(layout, gamma)
             assert(converged, "gamma " .. gamma)
             assert(beams["3,6,N"], "the ring closes")
             for key, b in pairs(beams) do assert(Solver.intensity(b) <= gamma * 1.5, key .. " ran away") end
@@ -855,14 +839,13 @@ local function newView()
     local grid = Grid.new()
     grid.holes = { { x = 9, y = 5, entryDir = "E", target = { r = 1, g = 0, b = 0 }, cos_min = 0.85, I_threshold = 1 } }
     return {
-        layout = layout, grid = grid, session = Session.new(), time = 1, configs = CONFIGS, anims = {},
-        cam = { x = 0, y = layout.play.y, cs = 24 }, beams = {}, rhoMap = {}, delivered = {},
-        rate = 0, best = 10, gameOver = false, gameOverTime = 0,
+        layout = layout, grid = grid, time = 1, configs = CONFIGS, anims = {},
+        cam = { x = 0, y = layout.play.y, cs = 24 }, beams = {}, delivered = {},
     }
 end
 
 local function solve(view, gamma)
-    view.beams, view.rhoMap, view.delivered = Solver.solve(view.grid:toLayout(), gamma or 1)
+    view.beams, view.delivered = Solver.solve(view.grid:toLayout(), gamma or 1)
 end
 
 local function hasText(pattern)
@@ -884,7 +867,7 @@ describe("Pieces: drawing", function()
         it(objType .. " draws and has a name and description", function()
             record()
             Pieces.draw(objType, CONFIGS[objType], 0, 0, 56)
-            Pieces.draw(objType, CONFIGS[objType], 0, 0, 24, { broken = true, alpha = 0.5, scale = 0.9, angle = 0.3 })
+            Pieces.draw(objType, CONFIGS[objType], 0, 0, 24, { glass = { r = 1, g = 0, b = 0 }, alpha = 0.5, scale = 0.9, angle = 0.3 })
             assert.equal(log.push, log.pop)
             local info = Pieces.INFO[objType]
             assert(info.label and info.name and info.text)
@@ -997,6 +980,23 @@ describe("Pieces carry the light that is really in them", function()
         Style.glowSpot = real
     end)
 
+    it("a booster's glass shows what it is filled with, more solidly the fuller it is", function()
+        local function fill(glass)
+            local found, real = nil, Glass.drawBody
+            local fade = 1
+            local realFade, realUnfade = Style.fade, Style.unfade
+            Style.fade = function(a) fade = a; return realFade(a) end
+            Glass.drawBody = function(shape, s, tint, lit) if lit then found = { tint, fade } end; return real(shape, s, tint, lit) end
+            record(); Pieces.draw("BOOSTER", CONFIGS.BOOSTER, 0, 0, 50, { glass = glass })
+            Glass.drawBody, Style.fade, Style.unfade = real, realFade, realUnfade
+            return found
+        end
+        assert(not fill({ r = 0, g = 0, b = 0 }) and not fill(nil), "empty glass is clear")
+        local half, full = fill({ r = 0, g = 0.5, b = 0 }), fill({ r = 0, g = 1, b = 0 })
+        assert.equal(GREEN, half[1]); assert.equal(GREEN, full[1])
+        assert(half[2] < full[2])
+    end)
+
     it("orbs, boosters and mirrors take the colour of their beam", function()
         for _, objType in ipairs({ "ORB", "BOOSTER", "MIRROR" }) do
             drawn({ { 5, 5, objType }, { 4, 5, "SOURCE", { color = "B", dir = "E" } } })
@@ -1004,7 +1004,7 @@ describe("Pieces carry the light that is really in them", function()
         end
     end)
 
-    it("a piece right behind a lit target stays dark and doesn't wait for more light", function()
+    it("a piece right behind a lit target stays dark", function()
         local view = newView()
         view.grid.holes = { { x = 5, y = 5, entryDir = "E", target = { r = 1, g = 0, b = 0 }, cos_min = 0.85, I_threshold = 1 } }
         view.grid:place(4, 5, { type = "SOURCE", config = { color = "R", dir = "E" } })
@@ -1014,16 +1014,6 @@ describe("Pieces carry the light that is really in them", function()
         record()
         Renderer.drawPieces(view)
         assert(not used(RED), "lit by light the target absorbed")
-        assert(not used(Style.warn, 0.3), "asking for a second beam")
-    end)
-
-    it("a broken piece goes dark", function()
-        local view = drawn({ { 5, 5, "ORB" }, { 4, 5, "SOURCE", { color = "B", dir = "E" } } })
-        view.grid:remove(4, 5)
-        view.session.vertexStates["5,5"] = { overloadTime = 5, collapsed = true }
-        record()
-        Renderer.drawPieces(view)
-        assert(not used(BLUE), "no light inside")
     end)
 
     it("light runs right up to a mirror from either side", function()
@@ -1212,6 +1202,21 @@ describe("Blocks", function()
         drawChecked(view)
     end)
 
+    it("made of glass glow in the color of all the light hitting them, and join nothing", function()
+        local GLASS = { look = "glass" }
+        local view = board({ 5, 5, "WALL", GLASS }, { 6, 5 }, { 3, 5, "SOURCE", CONFIGS.SOURCE }, { 5, 3, "SOURCE", { color = "G", dir = "S" } })
+        local shown = {}
+        local real = Glass.drawBody
+        Glass.drawBody = function(shape, s, tint, lit) if lit == 1 then shown[#shown + 1] = tint end; return real(shape, s, tint, lit) end
+        assert.equal(0, joins(view)["6,5"])
+        shown = {}
+        record(); Renderer.drawPieces(view)
+        Glass.drawBody = real
+        assert.equal(1, #shown)
+        assert.equal(Style.light(1, 1, 0), shown[1])
+        for face in pairs({ E = 1, S = 1 }) do assert(not view.beams["5,5," .. face], "it still stops light") end
+    end)
+
     it("pass heat on to the block next door", function()
         local function heated(...)
             local view = board({ 5, 5 }, { 3, 5, "SOURCE", CONFIGS.SOURCE }, ...)
@@ -1233,12 +1238,11 @@ describe("Pieces.ports matches the rules", function()
 
     it("light leaves through exactly the listed outputs", function()
         local lit = { r = 1, g = 1, b = 1 }
-        for objType, apply in pairs({ MIRROR = Objects.applyMirror, ORB = Objects.applyOrb,
-                PRISM = Objects.applyPrism, BOOSTER = Objects.applyBooster }) do
+        for _, objType in ipairs({ "MIRROR", "ORB", "PRISM", "BOOSTER" }) do
             local ins, outs = Pieces.ports(objType, CONFIGS[objType])
             local inputs = {}
             for _, f in ipairs(ins) do inputs[f] = lit end
-            local expected = apply(CONFIGS[objType], inputs)
+            local expected = Solver.through(objType, CONFIGS[objType], inputs)
             local n = 0
             for face in pairs(expected) do
                 n = n + 1
@@ -1339,28 +1343,6 @@ describe("Renderer.draw states", function()
         end
     end)
 
-    it("overload and broken pieces tell the player what to do", function()
-        local view = newView()
-        view.grid:place(5, 5, { type = "ORB", config = CONFIGS.ORB })
-        view.rhoMap = { ["5,5"] = { rho = 1.2, S = 10 } }
-        view.session.vertexStates["5,5"] = { overloadTime = 2, collapsed = false }
-        drawChecked(view)
-        assert(hasText("Overload"))
-        view.session.vertexStates["5,5"].collapsed = true
-        drawChecked(view)
-        assert(hasText("fix it"))
-    end)
-
-    it("shows one message at a time: hints wait while something is broken", function()
-        local view = newView()
-        view.grid:place(5, 5, { type = "ORB", config = CONFIGS.ORB })
-        drawChecked(view)
-        assert(hasText("Aim light"))
-        view.session.vertexStates["5,5"] = { overloadTime = 5, collapsed = true }
-        drawChecked(view)
-        assert(hasText("fix it") and not hasText("Aim light"))
-    end)
-
     it("a target sends out one halo when it lights up, unless motion is reduced", function()
         local function halos(view)
             local n, rad = 0, view.cam.cs * 0.38
@@ -1383,23 +1365,6 @@ describe("Renderer.draw states", function()
         end
     end)
 
-    it("warns with a countdown before the run ends", function()
-        local view = newView()
-        view.session.belowThresholdTime = 1
-        drawChecked(view)
-        assert(not hasText("Going dark"))
-        view.session.belowThresholdTime = 6.5
-        drawChecked(view)
-        assert(hasText("Going dark! 4 seconds left"))
-    end)
-
-    it("game over", function()
-        local view = newView()
-        view.gameOver, view.gameOverTime = true, 2
-        drawChecked(view)
-        assert(hasText("Play again"))
-    end)
-
     it("still draws when fonts and images are unavailable", function()
         -- Fonts are cached per module, so load a fresh copy of the visuals
         local names = { "style", "pieces", "ui", "renderer" }
@@ -1420,18 +1385,6 @@ end)
 
 describe("Renderer: cost and repeat effects", function()
 
-    it("zooming over a broken piece doesn't load a font per size", function()
-        local view = newView()
-        view.grid:place(5, 5, { type = "ORB", config = CONFIGS.ORB })
-        view.session.vertexStates["5,5"] = { overloadTime = 5, collapsed = true }
-        drawChecked(view)
-        local loads = 0
-        local font = love.graphics.newFont()
-        love.graphics.newFont = function() loads = loads + 1; return font end
-        for cs = 24, 90 do view.cam.cs = cs; Renderer.draw(view) end
-        assert.equal(0, loads)
-    end)
-
     it("beam glows share one blend mode change", function()
         local function switches(beams)
             local view = newView()
@@ -1445,21 +1398,6 @@ describe("Renderer: cost and repeat effects", function()
         local many = {}
         for x = 1, 16 do many[x .. ",3,E"] = { r = 1, g = 0, b = 0 } end
         assert.equal(switches({ ["1,3,E"] = { r = 1, g = 0, b = 0 } }), switches(many))
-    end)
-
-    it("a repaired piece throws sparks again if it breaks again", function()
-        local view = newView()
-        view.grid:place(5, 5, { type = "ORB", config = CONFIGS.ORB })
-        Renderer.update(view, 0.016)
-        for _ = 1, 2 do
-            Particles.clear()
-            view.session.vertexStates["5,5"] = { overloadTime = 5, collapsed = true }
-            Renderer.update(view, 0.016)
-            assert(Particles.count() > 0)
-            view.session.vertexStates["5,5"] = nil
-            Renderer.update(view, 0.016)
-        end
-        Particles.clear()
     end)
 
     it("a tiny window still has a usable play area", function()
@@ -1579,20 +1517,18 @@ describe("Accessibility", function()
         local function trace(time)
             local view = newView()
             view.prefs = { calm = true }
-            -- One of everything that can move: a settling piece, a selection, an
-            -- overload, a broken piece, a waiting port, an unlit and a shaken target
+            -- One of everything that can move: a settling piece, a selection, glass that
+            -- strengthens a beam, a lit wall, an unlit and a shaken target
             view.grid:place(5, 5, { type = "SOURCE", config = CONFIGS.SOURCE })
             view.grid:place(3, 8, { type = "ORB", config = CONFIGS.ORB })
             view.grid:place(5, 8, { type = "ORB", config = CONFIGS.ORB })
             view.grid:place(3, 11, { type = "SOURCE", config = CONFIGS.SOURCE })
-            view.grid:place(5, 11, { type = "BOOSTER", config = CONFIGS.BOOSTER })
+            view.grid:place(5, 11, { type = "BOOSTER", config = CONFIGS.BOOSTER, glass = { r = 0.7, g = 0, b = 0 } })
+            view.grid:place(7, 11, { type = "WALL", config = {} })
             view.grid.holes[1].entryDir = "N"
             view.anims["5,5"] = { dx = 0.4, dy = 0, scale = 1.3, angle = 1 }
             view.anims["9,5"] = { dx = time / 10, dy = 0, scale = 1, angle = 0 }
             solve(view, 2)
-            view.rhoMap["3,8"] = { rho = 1.3 }
-            view.session.vertexStates["3,8"] = { overloadTime = 2, collapsed = false }
-            view.session.vertexStates["5,8"] = { overloadTime = 5, collapsed = true }
             view.selected = { x = 5, y = 5 }
             view.time = time
             record()
@@ -1652,10 +1588,13 @@ describe("Overlays", function()
         view.prefs = { sound = true, shapes = false, calm = false, textScale = 1 }
         view.paused = "menu"
         for _ = 1, 12 do drawChecked(view) end
-        assert(hasText("Paused") and hasText("Reduce motion") and hasText("Resume"))
+        assert(hasText("Paused") and hasText("Reduce motion") and hasText("Resume") and hasText("Clear board"))
+        view.confirmClear = true
+        drawChecked(view)
+        assert(hasText("Tap again") and not hasText("Clear board"))
         view.paused = "help"
         drawChecked(view)
-        assert(hasText("How to play") and hasText("arrow side") and hasText("Pinch"))
+        assert(hasText("How to play") and hasText("flat side") and hasText("bolt") and hasText("Pinch"))
         view.paused, view.layout = nil, Layout.compute(844, 370, 16, 20)
         drawChecked(view)
         assert(hasText("Turn your phone"))
@@ -1677,7 +1616,7 @@ describe("Overlays", function()
         local first = plays(view)
         view.grid:place(3, 3, { type = "WALL", config = {} })
         local afterMove = plays(view)
-        view.grid:remove(3, 3); view.session.elapsed = 100
+        view.grid:remove(3, 3); view.built = true
         local emptiedLater = plays(view)
         Pieces.draw = real
         assert(first, "never played")
@@ -1700,8 +1639,8 @@ describe("Overlays", function()
     it("turning reduced motion off doesn't replay old sparks", function()
         local view = newView()
         view.prefs = { calm = true }
-        view.grid:place(5, 5, { type = "ORB", config = CONFIGS.ORB })
-        view.session.vertexStates["5,5"] = { overloadTime = 5, collapsed = true }
+        view.grid:place(7, 5, { type = "SOURCE", config = CONFIGS.SOURCE })
+        solve(view, 2)
         Renderer.update(view, 0.016)
         Particles.clear()
         view.prefs.calm = false
@@ -1788,13 +1727,13 @@ describe("Layout", function()
         for _, size in ipairs({ { 320, 568 }, { 375, 667 }, { 390, 766 }, { 430, 850 }, { 768, 1024 }, { 1024, 1366 } }) do
             local w, h = size[1], size[2]
             local L = Layout.compute(w, h, 16, 20)
-            local groups = { L.tray, { L.pause }, { L.again, L.exit }, { L.helpClose }, L.pauseMenu }
+            local groups = { L.tray, { L.pause }, { L.helpClose }, L.pauseMenu }
             for _, objType in ipairs(Layout.TRAY_TYPES) do
                 groups[#groups + 1] = Layout.inspectorButtons(L, objType)
             end
             local screen = { x = 0, y = 0, w = w, h = h }
             for _, r in ipairs(L.pauseMenu) do assert(inside(r, L.pausePanel), r.id .. " leaves its panel") end
-            assert(inside(L.pausePanel, screen) and inside(L.helpPanel, screen) and inside(L.panel, screen))
+            assert(inside(L.pausePanel, screen) and inside(L.helpPanel, screen))
             assert(inside(L.helpClose, L.helpPanel))
             for _, group in ipairs(groups) do
                 for i, r in ipairs(group) do

@@ -5,21 +5,19 @@
 
 local Grid     = require "game.chromatic.grid"
 local Solver   = require "game.chromatic.solver"
-local Scoring  = require "game.chromatic.scoring"
-local Session  = require "game.chromatic.session"
+local Board    = require "game.chromatic.board"
 local Layout   = require "game.chromatic.layout"
 local Camera   = require "game.chromatic.camera"
 local Gestures = require "game.chromatic.gestures"
 local Objects  = require "game.chromatic.objects"
 local Renderer = require "game.chromatic.renderer"
-local UI       = require "game.chromatic.ui"
 
 local CF = {}
 
 local GRID_W, GRID_H   = 16, 20
 local MAX_STEP         = 1 / 20
 local MAX_SIM_STEP     = 0.25   -- so coming back from a phone call doesn't skip ahead
-local SOLVE_INTERVAL   = 0.1
+local GLASS_STEP       = 1 / 30 -- glass changes in steps of this, so a machine runs the same on any phone
 
 local PICK_RADIUS      = 22
 local BUTTON_SLOP      = 8
@@ -40,14 +38,11 @@ local EDGE_RAMP        = 0.3
 local CATCH_SPEED      = 60     -- touching a board gliding faster than this only stops it
 
 local ANIM_TIME        = 0.6
-local GAME_OVER_DELAY  = 0.5
 local LEAVE_DELAY      = 0.06   -- see CF:_leave
-local AWAY_GAP         = 1      -- seconds between frames that mean the app was in the background
 
 local SOUNDS = {
     pickup = "hover", snap = "tick", drop = "release", rotate = "tap", reject = "denied",
-    delete = "drop", select = "tick", repair = "on", button = "tap",
-    fading = "warning", lit = "chime", allLit = "complete", overload = "warning", broken = "error",
+    delete = "drop", select = "tick", button = "tap",
 }
 
 local soundOn = true
@@ -83,6 +78,7 @@ end
 
 -- Stored as 1 / 0 because Settings.get can't tell a saved false from a missing value.
 local PREF_KEYS = { sound = "cf_sound", shapes = "cf_shapes", calm = "cf_reduce_motion" }
+local BOARD_KEY = "cf_board"
 
 local function loadPrefs()
     local prefs = {
@@ -102,28 +98,21 @@ function CF:load()
     local layout = Layout.compute(sw, sh, GRID_W, GRID_H)
 
     self.grid = Grid.new()
-    self.grid:generateHoles(4)
-    self.session  = Session.new()
+    Board.decode(setting(BOARD_KEY), self.grid)
     self.cam      = Camera.new(layout, GRID_W, GRID_H)
     self.gestures = Gestures.new(self)
 
     self.held           = nil    -- finger and lift state behind view.drag
     self.solverDirty    = true
-    self.sinceSolve     = 0
-    self.collapsedCount = 0
+    self.machine        = nil    -- the board as compiled by the solver
+    self.owed           = 0      -- time the glass hasn't caught up with yet
     self.lastSnapSound  = -1
-    self.started        = false  -- the clock waits for the first piece
-    self.litHoles       = {}
-    self.overloaded     = 0
-    self.fading         = false
     self.leaving        = nil
-    self.lastClock      = os.time()
     self:_hookFocus()
 
     self.view = {
         layout = layout, cam = self.cam, grid = self.grid,
-        beams = {}, rhoMap = {}, delivered = {},
-        session = self.session, time = 0,
+        beams = {}, delivered = {}, time = 0,
         configs = {
             SOURCE   = { color = "R", dir = "E" },
             MIRROR   = { orient = "NW" },
@@ -134,17 +123,15 @@ function CF:load()
         },
         selected = nil, armed = nil, pressed = nil, pressedCell = nil, drag = nil,
         anims = {},
-        rate = 0,
-        best = (_G.Settings and _G.Settings.get and _G.Settings.get("cf_best_score")) or 0,
-        gameOver = false, gameOverTime = 0,
+        built = next(self.grid.cells) ~= nil,   -- has the player placed anything yet?
         paused = nil,            -- "menu" | "help" while paused
+        confirmClear = false,    -- the next tap on Clear board does it
         prefs = loadPrefs(),
     }
 end
 
 function CF:unload()
     self.gestures:cancel()
-    self:_saveBest()
     self:_flush()
     if self.focusHook and love.focus == self.focusHook then love.focus = self.prevFocus end
     self.focusHook = nil
@@ -159,36 +146,32 @@ function CF:onResize(w, h)
     self.cam:resize(self.view.layout)
 end
 
-function CF:_saveBest()
-    local score = math.floor(self.session.totalScore)
-    if score > self.view.best then
-        self.view.best = score
-        if _G.Settings and _G.Settings.set then _G.Settings.set("cf_best_score", score) end
-    end
+function CF:_saveBoard()
+    if _G.Settings and _G.Settings.set then _G.Settings.set(BOARD_KEY, Board.encode(self.grid)) end
+end
+
+-- Writes everything now. Settings writes wait half a second, which the app may not
+-- have left, and the glass has changed since the last edit.
+function CF:_flush()
+    self:_saveBoard()
+    if _G.Settings and _G.Settings.save then _G.Settings.save() end
 end
 
 -- The engine also queues this touch as a TAP and delivers it a frame or two
 -- later, to whichever scene is on top by then. Leaving at once would press
 -- whatever menu item lies under the button.
-function CF:_flush()
-    -- Settings writes wait half a second, which the app may not have left
-    if _G.Settings and _G.Settings.save then _G.Settings.save() end
-end
-
 function CF:_leave()
     if self.leaving then return end
     self.gestures:cancel()
-    self:_saveBest()
     self.leaving = 0
 end
 
 function CF:_pause()
     local view = self.view
-    if view.paused or view.gameOver then return end
+    if view.paused then return end
     self.gestures:cancel()
     self.cam:stop()
-    view.paused = "menu"
-    self:_saveBest()
+    view.paused, view.confirmClear = "menu", false
     self:_flush()
 end
 
@@ -199,27 +182,21 @@ function CF:_togglePref(name)
     if _G.Settings and _G.Settings.set then _G.Settings.set(PREF_KEYS[name], prefs[name] and 1 or 0) end
 end
 
--- Pauses when a call, a notification or another app takes over. This has to be
--- the event: iOS can suspend the app before another update runs, and by the next
--- one the window has its focus back. main.lua doesn't use love.focus.
+-- Saves when a call, a notification or another app takes over. This has to be the
+-- event: iOS can suspend the app before another update runs, and may never bring it
+-- back. main.lua doesn't use love.focus.
 function CF:_hookFocus()
     if self.focusHook then return end
     local previous = love.focus
     self.prevFocus = previous
     self.focusHook = function(focused)
         if previous then previous(focused) end
-        if self.started then self:_pause() end
+        if not focused then
+            self.gestures:cancel()
+            self:_flush()
+        end
     end
     love.focus = self.focusHook
-end
-
--- A second way to notice time away. The wall clock is checked too, because the
--- frame timer can stand still while the phone is asleep.
-function CF:_watchGap(dt)
-    local now = os.time()
-    local away = dt > AWAY_GAP or now - self.lastClock > AWAY_GAP + 1
-    self.lastClock = now
-    if away and self.started then self:_pause() end
 end
 
 -- Raw input -------------------------------------------------------------------
@@ -246,7 +223,7 @@ end
 
 function CF:wheelmoved(_, dy)
     local view = self.view
-    if not dy or dy == 0 or view.gameOver or view.paused or view.layout.turned or self.leaving or not self.gestures:isIdle() then return end
+    if not dy or dy == 0 or view.paused or view.layout.turned or self.leaving or not self.gestures:isIdle() then return end
     local area = view.layout.play
     local x = self.mouseX or area.x + area.w / 2
     local y = self.mouseY or area.y + area.h / 2
@@ -259,8 +236,7 @@ function CF:onInput(action, pressed)
     if action ~= "UI_BACK" or not pressed or self.leaving then return end
     local view = self.view
     self.gestures:cancel()
-    if view.gameOver then self:_leave()
-    elseif view.paused == "help" then view.paused = "menu"
+    if view.paused == "help" then view.paused = "menu"
     elseif view.paused then view.paused = nil
     else self:_pause() end
 end
@@ -323,13 +299,6 @@ function CF:hit(x, y)
         if r then return "button", r end
         return nil
     end
-    if view.gameOver then
-        if view.gameOverTime < GAME_OVER_DELAY then return nil end
-        local r = rectAt({ L.again, L.exit }, x, y)
-        if r then return "button", r end
-        return nil
-    end
-
     if Layout.hit(L.play, x, y) then
         local gx, gy, crowded = self:_pieceAt(x, y)
         if gx then return "piece", { x = gx, y = gy, crowded = crowded } end
@@ -403,12 +372,7 @@ end
 
 function CF:_tapPiece(x, y)
     if not self.grid:get(x, y) then return end
-    if Session.isCollapsed(self.session, x, y) then
-        Session.restoreVertex(self.session, x, y)
-        self.solverDirty = true
-        self:_animate(x, y, { scale = 0.75 })
-        play("repair")
-    elseif sameCell(self.view.selected, x, y) then
+    if sameCell(self.view.selected, x, y) then
         self:_rotate(x, y)
     else
         self:_select(x, y)
@@ -460,7 +424,7 @@ function CF:dragStart(kind, data, x0, y0, x, y, isMouse)
     local cx, cy
     if kind == "piece" then
         local cell = self.grid:get(data.x, data.y)
-        drag.type, drag.config = cell.type, cell.config
+        drag.type, drag.config, drag.glass = cell.type, cell.config, cell.glass
         drag.from = { x = data.x, y = data.y }
         cx, cy = self.cam:cellCentre(data.x, data.y)
         view.anims[data.x .. "," .. data.y] = nil
@@ -633,26 +597,29 @@ function CF:_select(x, y)
     self.view.armed = nil
 end
 
-function CF:_place(x, y, objType, config)
+-- Call after every change to the board
+function CF:_edited()
     self.solverDirty = true
-    Session.restoreVertex(self.session, x, y)
+    self:_saveBoard()
+end
+
+function CF:_place(x, y, objType, config)
     self.grid:place(x, y, { type = objType, config = copyConfig(config) })
+    self.view.built = true
+    self:_edited()
 end
 
 function CF:_move(from, to)
     local cell = self.grid:get(from.x, from.y)
-    self.solverDirty = true
-    Session.restoreVertex(self.session, from.x, from.y)
-    Session.restoreVertex(self.session, to.x, to.y)
     self.grid:remove(from.x, from.y)
     self.grid:place(to.x, to.y, cell)
+    self:_edited()
     if not self.view.armed then self:_select(to.x, to.y) end
 end
 
 function CF:_delete(x, y)
-    self.solverDirty = true
-    Session.restoreVertex(self.session, x, y)
     self.grid:remove(x, y)
+    self:_edited()
     self.view.anims[x .. "," .. y] = nil
     if sameCell(self.view.selected, x, y) then self.view.selected = nil end
     play("delete")
@@ -660,9 +627,22 @@ end
 
 function CF:_configure(x, y, config)
     local cell = self.grid:get(x, y)
-    self.solverDirty = true
     cell.config = config
     self.view.configs[cell.type] = copyConfig(config)
+    self:_edited()
+end
+
+-- There is no way back from this, so the button has to be tapped twice
+function CF:_clear(confirmed)
+    local view = self.view
+    play(confirmed and "delete" or "button")
+    if not confirmed then
+        view.confirmClear = true
+        return
+    end
+    self.grid:clear()
+    view.selected, view.armed, view.anims, view.paused = nil, nil, {}, nil
+    self:_edited()
 end
 
 local ORIENT_CW = { NW = "NE", NE = "NW", SE = "NE", SW = "NW" }   -- a mirror has two positions
@@ -676,7 +656,7 @@ function CF._rotated(config)
             for i, d in ipairs(v) do v[i] = turn(d) end
         elseif k == "orient" then
             out[k] = ORIENT_CW[v]
-        elseif k ~= "color" and type(v) == "string" then
+        elseif k ~= "color" and k ~= "look" and type(v) == "string" then
             out[k] = turn(v)
         end
     end
@@ -716,6 +696,8 @@ end
 
 function CF:_button(id)
     local view = self.view
+    local confirmed = view.confirmClear
+    view.confirmClear = false
     local pref = id:match("^toggle_(%a+)$")
     if pref then
         self:_togglePref(pref)
@@ -737,10 +719,8 @@ function CF:_button(id)
         play("button")
         self:_leave()
         return
-    elseif id == "again" or id == "restart" then
-        play("button")
-        self:_saveBest()
-        self:load()
+    elseif id == "clear" then
+        self:_clear(confirmed)
         return
     end
 
@@ -758,6 +738,10 @@ function CF:_button(id)
         self:_configure(x, y, config)
         self:_animate(x, y, { scale = 0.85 })
         play("rotate")
+    elseif id == "look" and cell.type == "WALL" then
+        self:_configure(x, y, { look = cell.config.look ~= "glass" and "glass" or nil })
+        self:_animate(x, y, { scale = 0.85 })
+        play("button")
     elseif cell.type == "ORB" then
         local face = id:match("^out_([NESW])$")
         if face then
@@ -810,77 +794,18 @@ end
 
 -- Simulation --------------------------------------------------------------------------
 
-function CF:_countCollapsed()
-    local n = 0
-    for _, vs in pairs(self.session.vertexStates) do
-        if vs.collapsed then n = n + 1 end
-    end
-    return n
-end
-
-function CF:_solve()
-    local view = self.view
-    local layout = self.grid:toLayout()
-    self.collapsedCount = self:_countCollapsed()
-    if self.collapsedCount > 0 then
-        -- The solver sees collapsed pieces as walls; the grid keeps the real ones.
-        local cells = {}
-        for key, cell in pairs(layout.cells) do
-            local vs = self.session.vertexStates[key]
-            cells[key] = vs and vs.collapsed and { type = "WALL", config = {} } or cell
-        end
-        layout.cells = cells
-    end
-    view.beams, view.rhoMap, view.delivered = Solver.solve(layout, Session.getGamma(self.session))
-    view.rate = Scoring.totalScoreRate(view.delivered, self.grid:getHoles())
-    self.solverDirty = false
-    self.sinceSolve = 0
-end
-
--- Sounds for things that happen on their own, away from the player's finger.
-function CF:_announce()
-    local view, states = self.view, self.session.vertexStates
-    local newlyLit, lit, holes = false, 0, self.grid:getHoles()
-    for _, hole in ipairs(holes) do
-        local on = Scoring.scoreRate(view.delivered[hole], hole) > 0
-        if on then lit = lit + 1 end
-        if on and not self.litHoles[hole] then newlyLit = true end
-        self.litHoles[hole] = on
-    end
-    if newlyLit then play(lit == #holes and #holes > 1 and "allLit" or "lit") end
-
-    local over = 0
-    for _, vs in pairs(states) do
-        if not vs.collapsed and vs.overloadTime > 0 then over = over + 1 end
-    end
-    if self:_countCollapsed() > self.collapsedCount then play("broken")
-    elseif over > self.overloaded then play("overload") end
-    self.overloaded = over
-
-    local left = Session.timeLeft(self.session)
-    local fading = left ~= nil and left <= UI.WARN_LEFT
-    if fading and not self.fading then play("fading") end
-    self.fading = fading
-end
-
 function CF:_simulate(dt)
     local view = self.view
-    if not self.started then
-        self.started = next(self.grid.cells) ~= nil
-        if not self.started then return end
+    if self.solverDirty then
+        self.machine = Solver.compile(self.grid:toLayout())
+        view.beams, self.solverDirty = self.machine.beams, false
     end
-    self.sinceSolve = self.sinceSolve + dt
-    if self.solverDirty or self.sinceSolve >= SOLVE_INTERVAL - 1e-9 then self:_solve() end
-    Session.update(self.session, dt, view.rate, view.rhoMap)
-    self:_announce()
-    if self:_countCollapsed() ~= self.collapsedCount then self.solverDirty = true end
-
-    if self.session.isOver then
-        self.gestures:cancel()
-        view.gameOver, view.gameOverTime = true, 0
-        view.selected, view.armed = nil, nil
-        self:_saveBest()
+    self.owed = self.owed + dt
+    while self.owed >= GLASS_STEP - 1e-9 do
+        self.machine:step(GLASS_STEP)
+        self.owed = self.owed - GLASS_STEP
     end
+    if #self.grid.holes > 0 then view.delivered = self.machine:delivered() end
 end
 
 function CF:update(dt)
@@ -894,7 +819,6 @@ function CF:update(dt)
         end
         return
     end
-    if not view.gameOver then self:_watchGap(dt) end
     local frozen = view.paused or view.layout.turned
     if not frozen then view.time = view.time + dt end
 
@@ -903,8 +827,7 @@ function CF:update(dt)
     self:_updateDrag(step)
     self:_updateAnims(step)
 
-    if not view.gameOver and not frozen then self:_simulate(math.min(dt, MAX_SIM_STEP)) end
-    if view.gameOver then view.gameOverTime = view.gameOverTime + step end
+    if not frozen then self:_simulate(math.min(dt, MAX_SIM_STEP)) end
 
     if Renderer.update then Renderer.update(view, step) end
 end

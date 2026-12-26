@@ -2,15 +2,6 @@
 
 local Objects = {}
 
-local ObjType = {
-    SOURCE   = "SOURCE",
-    MIRROR   = "MIRROR",
-    ORB      = "ORB",
-    PRISM    = "PRISM",
-    BOOSTER  = "BOOSTER",
-    WALL     = "WALL",
-}
-
 local Dir = {
     N = "N",  -- up (decreasing y)
     E = "E",  -- right (increasing x)
@@ -61,47 +52,6 @@ local SLASH     = { N = "W", W = "N", S = "E", E = "S" }   -- enter N face, exit
 local BACKSLASH = { N = "E", E = "N", S = "W", W = "S" }
 local MIRROR_REDIRECT = { NW = SLASH, SE = SLASH, NE = BACKSLASH, SW = BACKSLASH }
 
-local MU = {
-    ORB      = 5.0,
-    PRISM    = 3.0,
-    BOOSTER  = 4.0,
-}
-
-function Objects.applySource(config, gamma)
-    gamma = gamma or 0
-    local beam = { r = 0, g = 0, b = 0 }
-    if config and config.color == "R" then beam.r = gamma
-    elseif config and config.color == "G" then beam.g = gamma
-    elseif config and config.color == "B" then beam.b = gamma
-    end
-    local outputs = {}
-    if config and config.dir then
-        outputs[config.dir] = beam
-    end
-    return outputs, 0
-end
-
-function Objects.applyMirror(config, inputs)
-    inputs = inputs or {}
-    local outputs = {}
-    local redirect = config and config.orient and MIRROR_REDIRECT[config.orient]
-    if redirect then
-        for face, beam in pairs(inputs) do
-            if beam then
-                local exitFace = redirect[face]
-                if exitFace then
-                    outputs[exitFace] = {
-                        r = beam.r or 0,
-                        g = beam.g or 0,
-                        b = beam.b or 0
-                    }
-                end
-            end
-        end
-    end
-    return outputs, 0
-end
-
 -- The sides of an orb that take light: every side without an arrow. The lists are
 -- shared, so callers must not change them.
 local BIT = { N = 1, E = 2, S = 4, W = 8 }
@@ -120,106 +70,65 @@ function Objects.orbInputs(config)
     return ins
 end
 
--- An orb adds up the light coming in and shares it equally between its arrows, so one
--- piece mixes, splits, or does both. Nothing is lost, and uneven beams just give an
--- uneven colour, which targets already score lower.
-function Objects.applyOrb(config, inputs)
-    inputs = inputs or {}
-    local r, g, b = 0, 0, 0
-    for _, face in ipairs(Objects.orbInputs(config)) do
-        local beam = inputs[face]
-        if beam then
-            r, g, b = r + (beam.r or 0), g + (beam.g or 0), b + (beam.b or 0)
-        end
-    end
-    local total, outputs = r + g + b, {}
-    local arrows = config and config.outputs or {}
-    if total > 0 then
-        for _, face in ipairs(arrows) do
-            outputs[face] = { r = r / #arrows, g = g / #arrows, b = b / #arrows }
-        end
-    end
-    return outputs, total / MU.ORB
+-- ── Boosters ─────────────────────────────────────────────────────────────────
+
+-- Side light fills the glass, the beam washes it clear, and it leaks very slowly.
+-- FILL is this much stronger than WASH, so a side light a quarter as bright as the beam
+-- is enough to keep the glass full. Per second, for light of brightness 1.
+Objects.WASH = 0.70
+Objects.FILL = 4 * Objects.WASH
+Objects.LEAK = 0.02
+
+-- glass: how full it is of each colour, 1 in all being full. r, g, b: side light.
+-- beam: brightness of the beam coming in. Exact for any dt while those stay the same.
+function Objects.fillGlass(glass, r, g, b, beam, dt)
+    local out = Objects.WASH * beam + Objects.LEAK
+    local keep = math.exp(-out * dt)
+    local add = Objects.FILL * (1 - keep) / out
+    r = glass.r * keep + r * add
+    g = glass.g * keep + g * add
+    b = glass.b * keep + b * add
+    -- Full glass has no room left, so new light pushes out what was there
+    local total = r + g + b
+    local k = total > 1 and 1 / total or 1
+    glass.r, glass.g, glass.b = r * k, g * k, b * k
 end
 
-function Objects.applyPrism(config, inputs)
-    inputs = inputs or {}
-    local inputFace = config and config.inputFace
-    local inBeam = inputFace and inputs[inputFace]
-    local r = inBeam and (inBeam.r or 0) or 0
-    local g = inBeam and (inBeam.g or 0) or 0
-    local b = inBeam and (inBeam.b or 0) or 0
-
-    local lambda_in = r + g + b
-    local rho = lambda_in / MU.PRISM
-
-    local outputs = {}
-    local function addOutput(dir, cr, cg, cb)
-        if not dir then return end
-        if not outputs[dir] then
-            outputs[dir] = { r = 0, g = 0, b = 0 }
-        end
-        outputs[dir].r = outputs[dir].r + cr
-        outputs[dir].g = outputs[dir].g + cg
-        outputs[dir].b = outputs[dir].b + cb
-    end
-
-    addOutput(config.outputR, r, 0, 0)
-    addOutput(config.outputG, 0, g, 0)
-    addOutput(config.outputB, 0, 0, b)
-
-    return outputs, rho
+local function smooth(x)
+    if x >= 1 then return 1 end
+    return x * x * (3 - 2 * x)
 end
 
--- Adds the power's brightness to the beam, in the beam's own colour whatever colour the
--- power is, up to twice the beam. Returns the power as a share of that, 0 to 1.
-function Objects.applyBooster(config, inputs, boosterInCycle)
-    inputs = inputs or {}
-    local feedBeam = config and config.feedFace and inputs[config.feedFace]
-    local I_feed = feedBeam and ((feedBeam.r or 0) + (feedBeam.g or 0) + (feedBeam.b or 0)) or 0
-
-    local passBeam = config and config.passFace and inputs[config.passFace]
-    local r_in = passBeam and (passBeam.r or 0) or 0
-    local g_in = passBeam and (passBeam.g or 0) or 0
-    local b_in = passBeam and (passBeam.b or 0) or 0
-    local I_in = r_in + g_in + b_in
-    local rho_feed = I_in > 0 and math.min(I_feed / I_in, 1.0) or 0
-
-    -- A booster in a loop with its own light would never settle
-    local inCycle = boosterInCycle or (config and config.boosterInCycle)
-    if inCycle then rho_feed = 0 end
-    local boost_factor = 1.0 + rho_feed
-
-    local out = {
-        r = r_in * boost_factor,
-        g = g_in * boost_factor,
-        b = b_in * boost_factor
-    }
-
-    local rho_booster = (I_in * boost_factor) / MU.BOOSTER
-
-    local outputs = {}
-    if config and config.exitFace then
-        outputs[config.exitFace] = out
-    end
-
-    return outputs, rho_booster, rho_feed
+-- How much one colour of the beam is multiplied by: its own colour in the glass
+-- strengthens it, up to 3 times, and the others weaken it, down to nothing. Equal
+-- amounts of all three cancel out, so white does neither.
+local function gain(own, other1, other2)
+    local x = own - (other1 + other2) / 2
+    if x >= 0 then return 1 + 2 * smooth(x) end
+    return 1 - smooth(-2 * x)
 end
 
-function Objects.applyWall(inputs)
-    return {}, 0
+function Objects.boostGains(glass)
+    local r, g, b = glass.r, glass.g, glass.b
+    return gain(r, g, b), gain(g, b, r), gain(b, r, g)
+end
+
+-- Glass can only carry so much light. Up to half the limit nothing changes; above that
+-- it levels off, so light going round and round can't grow for ever.
+Objects.BRIGHTEST = 8
+function Objects.limit(brightness)
+    local half = Objects.BRIGHTEST / 2
+    if brightness <= half then return 1 end
+    return (half + half * (1 - math.exp(-(brightness - half) / half))) / brightness
 end
 
 return {
-    Type = ObjType,
     Dir  = Dir,
-    MU   = MU,
-    applySource   = Objects.applySource,
-    applyMirror   = Objects.applyMirror,
-    applyOrb      = Objects.applyOrb,
-    orbInputs     = Objects.orbInputs,
-    applyPrism    = Objects.applyPrism,
-    applyBooster  = Objects.applyBooster,
-    applyWall     = Objects.applyWall,
+    orbInputs   = Objects.orbInputs,
+    fillGlass   = Objects.fillGlass,
+    boostGains  = Objects.boostGains,
+    limit       = Objects.limit,
+    BRIGHTEST   = Objects.BRIGHTEST,
     MIRROR_REDIRECT = MIRROR_REDIRECT,
+    Rules = Objects,        -- FILL, WASH and LEAK
 }

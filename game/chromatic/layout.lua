@@ -27,7 +27,7 @@ local function pausePanel(L)
         rect(ix, y + 166, iw, 46, "toggle_sound"),
         rect(ix, y + 212, iw, 46, "toggle_shapes"),
         rect(ix, y + 258, iw, 46, "toggle_calm"),
-        rect(ix, y + 314, (iw - 8) / 2, 46, "restart"),
+        rect(ix, y + 314, (iw - 8) / 2, 46, "clear"),
         rect(ix + (iw + 8) / 2, y + 314, (iw - 8) / 2, 46, "exit"),
     }
     local hh = math.min(L.sh - 16, 452)
@@ -61,13 +61,6 @@ function Layout.compute(sw, sh, gridW, gridH)
     -- Whole board visible at this cell size
     L.fitCell = math.min(L.play.w / gridW, L.play.h / gridH)
 
-    -- Game-over panel
-    local pw, ph = math.min(sw - 48, 320), 296
-    local px, py = (sw - pw) / 2, L.play.y + (L.play.h - ph) / 2
-    L.panel = rect(px, py, pw, ph, "panel")
-    L.again = rect(px + 20, py + ph - 116, pw - 40, 48, "again")
-    L.exit  = rect(px + 20, py + ph - 60,  pw - 40, 44, "exit")
-
     pausePanel(L)
     return L
 end
@@ -95,14 +88,15 @@ end
 
 -- Buttons shown in the dock while a piece is selected (they replace the tray).
 -- ids: color_R/G/B (SOURCE), out_N/E/S/W (ORB: arrow or not on that side), rotate,
---      flip (BOOSTER: power from the other side), delete
+--      flip (BOOSTER: side light from the other side), look (WALL: steel or glass), delete
+local FLEX = { rotate = true, flip = true, look = true }       -- these share the width that is left
 function Layout.inspectorButtons(L, objType)
     if objType == "ORB" then return orbButtons(L) end
     local ids = {}
     if objType == "SOURCE" then
         ids = { "color_R", "color_G", "color_B", "rotate", "delete" }
     elseif objType == "WALL" then
-        ids = { "delete" }
+        ids = { "look", "delete" }
     elseif objType == "BOOSTER" then
         ids = { "rotate", "flip", "delete" }
     else
@@ -114,7 +108,7 @@ function Layout.inspectorButtons(L, objType)
     local y = L.dock.y + 68
     local nFixed, nFlex = 0, 0
     for _, id in ipairs(ids) do
-        if id == "rotate" or id == "flip" then nFlex = nFlex + 1 else nFixed = nFixed + 1 end
+        if FLEX[id] then nFlex = nFlex + 1 else nFixed = nFixed + 1 end
     end
     local flexW = 0
     if nFlex > 0 then
@@ -123,8 +117,7 @@ function Layout.inspectorButtons(L, objType)
 
     local out, x = {}, pad
     for _, id in ipairs(ids) do
-        local w = (id == "rotate" or id == "flip") and flexW or fixed
-        if #ids == 1 then x = L.sw - pad - w end
+        local w = FLEX[id] and flexW or fixed
         out[#out + 1] = rect(x, y, w, h, id)
         x = x + w + gap
     end
