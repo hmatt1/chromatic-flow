@@ -437,6 +437,14 @@ describe("Playing levels", function()
         assert.same({ color = "R", dir = "E" }, s.grid:get(1, 6).config)
     end)
 
+    it("a board saved on an older map of a level starts fresh", function()
+        local s = new_scene("level:yourlight")
+        settings.board_level_yourlight = "1;1,5,SOURCE,RE;2,5,ORB,E;4,5,ORB,NE;7,7,SOURCE,GN;4,8,SOURCE,BN"     -- one that was at 7,7 is at 2,4 now
+        s = load()
+        assert.is_nil(s.grid:get(7, 7)); assert.is_nil(s.grid:get(4, 8)); assert.equal(1, s.view.level.left.SOURCE)
+        frames(s, 0.1); assert.is_false(s.view.canReset)
+    end)
+
     it("Home opens levels that are unlocked, and the sandbox", function()
         local s = new_scene("level:first"); close(s)
         local function go(r) frames(s, 0.25); tap(s, centre(r)); frames(s, 0.25) end

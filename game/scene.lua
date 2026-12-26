@@ -159,7 +159,7 @@ function CF:load()
             if Levels.read(self.level).give[t] then self.types[#self.types + 1] = t end
         end
         Levels.lay(self.level, self.grid)
-        Levels.fill(self.level, self.grid, self.changed and saved or nil)
+        self.changed = Levels.fill(self.level, self.grid, self.changed and saved or nil)
     else
         Board.decode(self.changed and saved or self.example and self.example.board, self.grid)
     end
@@ -659,10 +659,10 @@ function CF:hit(x, y)
     return nil
 end
 
--- Is something else of the player's or the level's under the finger, squarely?
+-- Is another piece or a ring under the finger, squarely?
 function CF:_touchesOther(s, x, y)
     local gx, gy = self.cam:toCell(x, y)
-    if (gx == s.x and gy == s.y) or not self.grid:get(gx, gy) then return false end
+    if (gx == s.x and gy == s.y) or not (self.grid:get(gx, gy) or self.grid:getHole(gx, gy)) then return false end
     local px, py = self.cam:cellCentre(gx, gy)
     return (px - x) ^ 2 + (py - y) ^ 2 < (TOUCHES_PIECE * self.cam.cs) ^ 2
 end
@@ -798,7 +798,7 @@ function CF:_tapBoard(x, y)
     if not view.armed then
         -- A near miss of a turning arrow doesn't take the arrows away, and trying again works
         local _, _, missed = self:_gripAt(x, y)
-        if missed and not self.grid:get(gx, gy) then
+        if missed and not self.grid:get(gx, gy) and not self.grid:getHole(gx, gy) then
             local last, s = view.nudge, view.selected
             view.nudge = { way = missed, t = view.time }
             if last and last.way == missed and view.time - last.t <= ARROW_AGAIN then
@@ -987,6 +987,7 @@ function CF:_adjustMove(x, y)
     end
     if not sameOutputs(want, self.grid:get(a.x, a.y).config) then
         self:_configure(a.x, a.y, copyConfig(want))
+        a.changed = true
         if a.id == "bolt" then play("flip")
         elseif face then play(table.concat(want.outputs):find(face) and "open" or "close")
         else play("color", want.color) end
@@ -998,7 +999,7 @@ function CF:_adjustEnd()
     self.view.adjust = nil
     local now = self.grid:get(a.x, a.y).config
     if sameOutputs(now, a.config) then
-        if a.far < TWITCH_DIST then self:_handle(a.id) end          -- the finger slipped during a tap
+        if a.far < TWITCH_DIST and not a.changed then self:_handle(a.id) end     -- the finger slipped during a tap
         return
     end
     self:_learnHandle(a.id, a.config, now)

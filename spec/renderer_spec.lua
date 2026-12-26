@@ -1962,9 +1962,9 @@ describe("Beams", function()
     end)
     -- What the beams of a board are drawn with: key -> how bright the other one is, how far
     -- around it, how much further with every cell
-    local function strands(board, shapes)
+    local function strands(board, shapes, holes)
         local view, found, real = newView(), {}, Style.beam
-        view.grid.holes = {}
+        view.grid.holes = holes or {}
         view.prefs = { shapes = shapes }
         Board.decode(board, view.grid)
         solve(view, Solver.LAMP)
@@ -2008,6 +2008,11 @@ describe("Beams", function()
         local pair = "1;2,5,SOURCE,RE;9,5,SOURCE,GW"
         local a, b = strands(pair), strands(pair .. ";5,9,SOURCE,BN;12,2,SOURCE,RS;1,5,WALL,steel")
         for key, was in pairs(a) do assert.equal(was.turn, b[key].turn, key); assert.equal(was.rate, b[key].rate, key) end
+    end)
+
+    it("don't make way for light that ends in a ring between them", function()
+        local s = strands("1;4,5,SOURCE,RE;6,5,SOURCE,GW", nil, { { x = 5, y = 5, entryDir = "E", target = { r = 1, g = 0, b = 0 } } })
+        for key, b in pairs(s) do assert.equal(0, b.against, key) end
     end)
 
     it("don't twist alone, and not at all without Renderer.TWIST", function()

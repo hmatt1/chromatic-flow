@@ -191,11 +191,21 @@ function Levels.lay(level, grid)
 end
 
 -- Puts the player's pieces there: from a saved board if there is one, or else the ones a
--- level starts with. Pieces the level doesn't give (any more) are left out.
+-- level starts with. Pieces the level doesn't give (any more) are left out. Returns whether it is
+-- the saved one: a board from an older map of the level isn't used.
 function Levels.fill(level, grid, saved)
     local l = Levels.read(level)
     local from = { cells = {}, place = function(self, x, y, cell) self.cells[x .. "," .. y] = cell end }
-    Board.decode(saved or level.start, from)
+    if saved then
+        Board.decode(saved, from)
+        for key, own in pairs(l.fixed) do
+            if not from.cells[key] or from.cells[key].type ~= own.type then saved = nil end
+        end
+    end
+    if not saved then
+        from.cells = {}
+        Board.decode(level.start, from)
+    end
     local left = Levels.left(level, grid)
     for key, cell in pairs(from.cells) do
         local x, y = key:match("^(%d+),(%d+)$")
@@ -206,6 +216,7 @@ function Levels.fill(level, grid, saved)
             left[cell.type] = left[cell.type] - 1
         end
     end
+    return saved ~= nil
 end
 
 -- How many of each piece the player still has

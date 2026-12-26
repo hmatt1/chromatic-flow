@@ -136,8 +136,10 @@ end
 local ONE_CELL = math.exp(-0.15)          -- how much light is left after a cell
 local function against(p, view)
     if view.grid:getHole(p.x, p.y) then return 0 end
-    -- Light leaving a piece meets what comes from the next cell
+    -- Light leaving a piece meets what comes from the next cell, unless that ends in a ring there
     local leaving = view.grid.cells[p.cell]
+    local ahead = leaving and parseKey(p.ahead)
+    if ahead and view.grid:getHole(ahead.x, ahead.y) then return 0 end
     local I = intensity(view.beams[leaving and p.aheadAgainst or p.against])
     if I <= 0.012 then return 0 end
     return leaving and I * ONE_CELL or I

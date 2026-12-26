@@ -165,6 +165,27 @@ describe("Chromatic controls: tapping pieces", function()
         assert.is_nil(next(s.view.flick.exits))                                   -- no light, no flick
     end)
 
+    it("a ring next to a selected piece keeps its tap", function()
+        local s = new_scene(); put(s, 6, 5, "ORB", { outputs = { "E", "S" } })
+        s.grid.holes = { { x = 7, y = 5, entryDir = "E", target = { r = 1, g = 0, b = 0 } } }; s:_edited()
+        for _, cs in ipairs({ 36, 49, 60 }) do
+            local x, y = at(s, 6, 5); s.cam:zoomAt(x, y, cs, 0.1); frames(s, 40); s:_select(6, 5); frames(s, 2)
+            tapCell(s, 7, 5)
+            assert.same({ "E", "S" }, s.grid:get(6, 5).config.outputs); assert.equal(s.grid.holes[1], s.view.look and s.view.look.ring)
+        end
+    end)
+
+    it("a side of an Orb pulled out and put back is as it was", function()
+        local s = new_scene(); put(s, 6, 6, "ORB", { outputs = { "E" } }); s:_edited(); s:_select(6, 6); frames(s, 2)
+        for _, h in ipairs(Layout.gripOf(s.view).handles) do
+            if h.id == "out_N" then
+                s:touchpressed(1, h.x, h.y); s:touchmoved(1, h.x, h.y - 6); s:touchmoved(1, h.x, h.y - 13); frames(s, 1)
+                s:touchmoved(1, h.x, h.y); frames(s, 1); s:touchreleased(1, h.x, h.y)
+            end
+        end
+        assert.same({ "E" }, s.grid:get(6, 6).config.outputs)
+    end)
+
     it("a mirror lit from both sides catches both colors", function()
         local s = new_scene(); s.grid.holes = {}
         put(s, 2, 9, "SOURCE", { color = "G", dir = "E" }); put(s, 12, 9, "SOURCE", { color = "R", dir = "W" }); put(s, 8, 9)
