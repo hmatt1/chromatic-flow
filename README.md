@@ -11,7 +11,8 @@ Made with [LÖVE](https://love2d.org) for the iPhone, in portrait. It runs on a 
 - **iPhone:** clone this repository with Working Copy and open it with the LÖVE app, as before
   with love2d-iphone. What was played there comes along the first time, if it is on the same phone
   under its old name. Settings shows the build number at the top right.
-- **Computer:** `love .`. Escape goes back, Delete removes the selected piece.
+- **Windows:** double-click `play.bat`. Every level is open there. A click is a finger, the wheel
+  zooms, Escape goes back, Delete removes the selected piece.
 
 It is made for LÖVE 12, which isn't released yet: `tools/build-love.ps1` builds it from source for
 Windows. It still runs on 11.5 too, the LÖVE app of the App Store. The places that care are in

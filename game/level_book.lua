@@ -138,7 +138,7 @@ function Levels.solvedIn(chapter, solved)
 end
 
 function Levels.chapterOpen(chapter, solved)
-    if chapter == 1 or Levels.solvedIn(chapter - 1, solved) >= ENOUGH then return true end
+    if Levels.allOpen or chapter == 1 or Levels.solvedIn(chapter - 1, solved) >= ENOUGH then return true end
     -- Never close one that somebody has been in
     for later = chapter, #Levels.CHAPTERS do
         if Levels.solvedIn(later, solved) > 0 then return true end
@@ -147,7 +147,7 @@ function Levels.chapterOpen(chapter, solved)
 end
 
 function Levels.isOpen(n, solved)
-    if solved[Levels.LIST[n].id] then return true end
+    if Levels.allOpen or solved[Levels.LIST[n].id] then return true end
     local chapter, before = Levels.chapterOf(n), 0
     if not Levels.chapterOpen(chapter, solved) then return false end
     for i = (chapter - 1) * Levels.PER_CHAPTER + 1, n - 1 do

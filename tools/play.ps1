@@ -8,7 +8,9 @@ if (-not $Love) {             # the one from build-love.ps1, or else the install
     $Love = Join-Path (Split-Path $root) "love\install\lovec.exe"
     if (-not (Test-Path $Love)) { $Love = "C:\Program Files\LOVE\lovec.exe" }
 }
-$out = Join-Path ([IO.Path]::GetTempPath()) "chromatic-flow-play"
+# Every copy of the repo has its own pictures and its own save, so several can play at once
+$env:PLAY_NAME = "$(Split-Path $root -Leaf)-play"
+$out = Join-Path ([IO.Path]::GetTempPath()) $env:PLAY_NAME
 Remove-Item -Recurse -Force $out -ErrorAction SilentlyContinue
 New-Item -ItemType Directory $out | Out-Null
 $env:PLAY_W, $env:PLAY_H = $(if ($Small) { 375, 667 } else { 390, 844 })

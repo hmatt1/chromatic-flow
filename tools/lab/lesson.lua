@@ -5,6 +5,7 @@
 local Levels = require "game.level_book"
 local S = require "sim"
 local toSim = require("check").toSim
+local Spare = require "spare"
 
 return function(a)
     local level = Levels.get(a[2])
@@ -13,7 +14,12 @@ return function(a)
     local want = {}
     for t, n in pairs(bag) do want[t] = n end
     local _, list, complete, nodes = S.search(b, bag, tonumber(a[3]), 1e6)
-    local byCount, without, weak, shown = {}, 0, 0, {}
+    list = Spare.needed(list)                 -- only those in which every piece does something
+    local byCount, without, weak, shown, ideas, n = {}, 0, 0, {}, {}, 0
+    for _, s in ipairs(list) do
+        local k = Spare.idea(s.s)
+        if not ideas[k] then ideas[k], n = true, n + 1 end
+    end
     for _, s in ipairs(list) do
         byCount[s.n] = (byCount[s.n] or 0) + 1
         local has, prisms = {}, {}
@@ -45,6 +51,6 @@ return function(a)
     end
     local counts = {}
     for n = 0, 12 do if byCount[n] then counts[#counts + 1] = n .. " pieces: " .. byCount[n] end end
-    print(("%-10s %d solutions%s, %d nodes; %s; missing a piece: %d, Prism wasted: %d  %s"):format(level.id, #list,
+    print(("%-10s %d ideas, %d solutions%s, %d nodes; %s; missing a piece: %d, Prism wasted: %d  %s"):format(level.id, n, #list,
         complete and "" or " (search cut off)", nodes, table.concat(counts, ", "), without, weak, table.concat(shown, " ; ")))
 end

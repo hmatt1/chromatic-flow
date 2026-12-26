@@ -34,7 +34,7 @@ local function idea(solution)
     return table.concat(parts, " ")
 end
 
-return function(a)
+return setmetatable({ needed = needed, idea = idea }, { __call = function(_, a)
     for i, level in ipairs(Levels.LIST) do
         local flashes = level.steps ~= nil
         for _, r in ipairs(Levels.read(level).rings) do flashes = flashes or r.flashes ~= nil end
@@ -57,4 +57,4 @@ return function(a)
             print(("%2d %-10s ideas/solutions:  %s"):format(i, level.id, table.concat(out, "  |  ")))
         end
     end
-end
+end })
