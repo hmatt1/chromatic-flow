@@ -648,7 +648,7 @@ Levels.LEVELS = {
     .    .    .    B^   .    .    .    .
   ]] },
 
-{ id = "round", name = "Round they go",
+{ id = "round", name = "Round they go", spare = { MIRROR = 1, ORB = 1 },
   learn = "Rebuild the circle: each one acts on the next.",
   hint = "Which path should affect the next one?",
   map = [[
@@ -695,7 +695,7 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "loud", name = "Loud and clear", bright = 0.6,
+{ id = "loud", name = "Loud and clear", bright = 0.6, spare = { MIRROR = 1, ORB = 1 },
   learn = "A machine's output can be boosted.",
   hint = "Are the flashes strong enough?",
   map = [[
@@ -712,17 +712,17 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .    .
   ]] },
 
-{ id = "onebeam", name = "One beam, three colors",
+{ id = "onebeam", name = "One beam, three colors", spare = { MIRROR = 2 },
   learn = "Colors that take turns can share one path and be split at the end.",
   hint = "Do the three need separate paths?",
   map = [[
-    .    .    .    .    .    .    .    .
-    .    .    *B^~ .    .    .    Gv   .
-    .    .    .    R>   +WS  @ES  +NW  .
-    *G<~ .    ?%E  .    .    ?@W  @SW  .
-    .    .    .    .    \    @WN  +EN  B<
-    .    .    *Rv~ .    .    .    .    .
-    .    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .    .    .
+    *B<~ .    ?\   .    .    .    .    Gv   .
+    .    .    .    .    R>   +WS  @ES  +NW  .
+    *G<~ .    ?%E  .    .    .    ?@W  @SW  .
+    .    .    .    .    .    \    @WN  +EN  B<
+    *R<~ .    ?/   .    .    .    .    .    .
+    .    .    .    .    .    .    .    .    .
   ]] },
 
 { id = "wake", name = "Wake it up", steps = {},
@@ -737,16 +737,18 @@ Levels.LEVELS = {
     .    *Rv~ @N   +ENB G<   .    .    .
     .    .    .    .    .    .    .    .
   ]] },
-{ id = "yours", name = "Your own rhythm",
+-- A circle only beats while it is short, a dozen squares or so all the way around. Lights further
+-- away hardly matter for that, so ours is as small as can be, and the room is around it.
+{ id = "yours", name = "Your own rhythm", spare = { MIRROR = 2, ORB = 1 },
   learn = "Build a whole machine from what you know.",
   hint = "How could the last path affect the first?",
   map = [[
+    .    .    .    .    Gv   .    .    .
     .    .    .    .    .    .    .    .
-    .    .    .    .    .    Gv   .    .
-    .    .    ?/   .    .    ?+NW .    .
-    .    .    .    .    .    ?@ES *G>~ .
-    .    *B<~ ?@NW .    .    .    .    .
-    .    .    ?+SE ?@SW .    ?+EN R<   .
+    .    .    ?/   .    ?+NW .    .    .
+    *B<~ .    ?@NW .    ?@ES .    *G>~ .
+    .    .    ?+SE ?@SW ?+EN .    .    R<
+    .    .    .    .    .    .    .    .
     .    .    B^   *Rv~ .    .    .    .
     .    .    .    .    .    .    .    .
   ]] },

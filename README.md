@@ -37,6 +37,7 @@ Windows. It still runs on 11.5 too, the LÖVE app of the App Store. The places t
 | `tools/build-love.ps1` | Builds LÖVE 12 |
 | `tools/play.ps1` | Plays the real game by script and puts pictures of it on a sheet |
 | `tools/lab/` | For making levels: finds every solution of a board, checks brightness |
+| `spec/own_ways.lua` | For each level with spare pieces, an answer that isn't ours; the tests play them |
 | `docs/vision.md` | Where the game is going |
 | `docs/visual-guide.md` | How it looks and moves, and what it never does |
 

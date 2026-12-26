@@ -86,7 +86,7 @@ local function own(chapter)
                 P.open("level:" .. level.id); P.shot(40)
                 for _, p in ipairs(P.Levels.pieces(ways[level.id])) do P.scene():_place(p.x, p.y, p.type, p.config) end
                 P.scene().view.selected = nil
-                for _ = 1, 40 do if not P.view().won then P.wait(30) end end
+                for _ = 1, 80 do if not P.view().won then P.wait(30) end end
                 P.shot()
                 P.check(P.view().won ~= nil, level.id .. " solved another way")
             end
