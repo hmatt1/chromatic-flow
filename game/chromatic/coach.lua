@@ -79,17 +79,6 @@ local function placed(view, kind)
     return any and cells, any
 end
 
--- Has the machine done what the piece that must come off again was put there for?
-function Coach.changed(view)
-    local goals = view.goals
-    for _, ring in ipairs(view.grid.holes) do
-        if ring.flashes then
-            if goals:count(ring) == 0 then return false end
-        elseif not goals.on[ring] then return false end
-    end
-    return true
-end
-
 local function intensity(b) return b and b.r + b.g + b.b or 0 end
 
 -- A beam goes through a booster of the player's, but nothing feeds it
@@ -102,21 +91,12 @@ local function unfed(view, key, cell)
     return intensity(view.beams[(x + dx) .. "," .. (y + dy) .. "," .. Objects.Dir.opposite(from)]) > 0.05
 end
 
--- What to teach now: { key, text, buttons = set of ids, cells = set of "x,y", now = don't wait
--- before pointing }, or nil. text may be nil, if pointing says enough.
+-- What to teach now: { key, text, buttons = set of ids, cells = set of "x,y" }, or nil. text may be nil, if pointing says enough.
 function Coach.next(view)
     local l, known, goals = view.level, view.known, view.goals
     if not l or not known or not goals or view.won or view.drag or view.turn or view.adjust or view.screen or view.confirm or view.armed then return nil end
     local def, left = l.def, l.left
 
-    if def.tidy then
-        local cells = placed(view)
-        if cells and Coach.changed(view) then
-            local buttons = {}                          -- its place in the tray
-            for key in pairs(cells) do buttons["tray_" .. view.grid.cells[key].type] = true end
-            return { key = "back", text = "Drag it back to the tray.", cells = cells, buttons = buttons, now = true }
-        end
-    end
     if def.start and not known.move_start then
         local cells = placed(view)
         if cells then return { key = "move", text = "You can move these.", cells = cells } end

@@ -4,6 +4,11 @@
 -- the way light travels as it goes in. match is how close the color must be. min is how
 -- bright it must be, if more than just visible. flashes is how many times it must light up
 -- by itself, for a ring that wants a rhythm, and within is how many seconds that may take.
+--
+-- A ring with an order, a list of targets, wants one color after the other. Each fills a part
+-- of it, and stays, whatever is changed on the board meanwhile: it is about what the board
+-- does from one change to the next. Its target is the color it has, or else the one it
+-- wants now.
 
 local Goals = {}
 Goals.__index = Goals
@@ -66,21 +71,31 @@ function Goals.beamAt(ring, beams) return beams and beams[keysFor(ring)[ring.ent
 -- satisfied together, if not the usual.
 function Goals.new(rings, hold)
     local self = setmetatable({ rings = rings, hold = hold or Goals.HOLD, times = {}, on = {} }, Goals)
-    self:reset()
+    self:reset(true)
     return self
 end
 
--- Called after every change to the board, so flashes can't be made by hand
-function Goals:reset()
+-- Called after every change to the board, so flashes can't be made by hand. all: everything
+-- starts over, rings with an order too. They also do once the level has been solved.
+function Goals:reset(all)
+    all = all or self.solved
     self.held, self.solved, self.clock = 0, false, 0
-    for _, ring in ipairs(self.rings) do self.times[ring], self.on[ring] = {}, nil end
+    for _, ring in ipairs(self.rings) do
+        if all or not ring.order then self.times[ring], self.on[ring] = {}, nil end
+        if all and ring.order then ring.target = ring.order[1] end
+    end
 end
 
--- How many flashes of a ring count so far
+-- What a ring wants next: a target, or nil if it only ever wants the one it has
+function Goals:wants(ring)
+    return ring.order and ring.order[math.min(#self.times[ring] + 1, #ring.order)] or nil
+end
+
+-- How many flashes or colors of a ring count so far
 function Goals:count(ring) return #self.times[ring] end
 
 function Goals:satisfied(ring)
-    if ring.flashes then return self:count(ring) >= ring.flashes end
+    if ring.flashes or ring.order then return self:count(ring) >= (ring.flashes or #ring.order) end
     return self.on[ring] == true
 end
 
@@ -92,6 +107,13 @@ function Goals:update(beams, dt, ready)
     for _, ring in ipairs(self.rings) do
         local lit = Goals.state(ring, beams) == "lit"
         local was = self.on[ring]
+        if ring.order and not lit then            -- has it gone over to the next color?
+            ring.target = self:wants(ring)
+            lit = Goals.state(ring, beams) == "lit"
+        end
+        if ring.order and lit and ring.target == self:wants(ring) and #self.times[ring] < #ring.order then
+            table.insert(self.times[ring], self.clock)
+        end
         if ring.flashes then
             -- A flash ends only once it is clearly darker, so flickering at the edge isn't many
             if was and not lit and intensity(Goals.beamAt(ring, beams)) > Goals.need(ring) * 0.6 then lit = true end

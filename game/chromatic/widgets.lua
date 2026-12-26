@@ -72,16 +72,18 @@ function W.miniRing(x, y, ring, color, thick, part)
     local a, r = GATE[ring.entryDir], 13
     Style.color(color)
     love.graphics.setLineWidth(thick and 5 or 2.2)
-    local n, gap = ring.flashes or 1, 0.22
+    local n, gap = ring.flashes or ring.order and #ring.order or 1, 0.22
     local each = (math.pi * 2 - 1.1 - gap * (n - 1)) / n
     for i = 0, n - 1 do
         local from = a + 0.55 + i * (each + gap)
+        if ring.order then Style.color(Style.light(ring.order[i + 1].r, ring.order[i + 1].g, ring.order[i + 1].b)) end
         love.graphics.arc("line", "open", x, y, r, from, from + each, 20)
     end
     if part then
         love.graphics.setLineWidth(2)
         love.graphics.arc("line", "open", x, y, 7.5, a + 0.55, a + 0.55 + (math.pi * 2 - 1.1) * math.min(1, part), 20)
     end
+    Style.color(color)
     local dx, dy = Style.dir(ring.entryDir)
     Style.arrow(x - dx * 9, y - dy * 9, dx, dy, 8, 6)
 end

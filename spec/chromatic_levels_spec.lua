@@ -26,12 +26,13 @@ local function board(level)
     return g
 end
 
--- Runs a board for some time. Returns when it was solved, or nil.
-local function play(level, g, seconds)
-    local goals, machine = Goals.new(g.holes, level.hold), Solver.compile(g:toLayout())
+-- Runs a board for some time. Returns when it was solved, or nil. goals: what was reached before
+local function play(level, g, seconds, goals)
+    local machine = Solver.compile(g:toLayout())
+    if goals then goals:reset() else goals = Goals.new(g.holes, level.hold) end
     for i = 1, seconds / STEP do
         machine:step(STEP)
-        if goals:update(machine.beams, STEP, Levels.ready(level, g)) then return i * STEP end
+        if goals:update(machine.beams, STEP) then return i * STEP end
     end
 end
 
@@ -53,7 +54,7 @@ describe("Levels", function()
             assert(not level.goal and not level.tip, "the board says what it wants")
             for line in level.hint:gmatch("[^\n]+") do assert(#line <= 45, level.id .. ": a hint is one short line") end
             assert(level.hint:sub(-1) == "?", level.id .. ": a first hint is a question")
-            assert.equal(level.tidy ~= nil, level.after ~= nil)
+            if level.steps then assert.equal(math.max(1, #level.steps), #Levels.read(level).solution) end
             assert.equal(i, Levels.number(level)); assert.equal(level, Levels.get(level.id))
         end
     end)
@@ -75,26 +76,54 @@ describe("Levels", function()
     for _, level in ipairs(Levels.LIST) do
         it(level.name .. ": not solved yet, and the solution solves it", function()
             assert.is_nil(play(level, board(level), 30))
+            if level.steps then return end
             local g = board(level)
             put(level, g)
             for kind, left in pairs(Levels.left(level, g)) do assert(left == 0, "the solution leaves over a " .. kind) end
-            if level.tidy then
-                assert.is_nil(play(level, g, 5))
-                for _, p in ipairs(Levels.read(level).solution) do g:remove(p.x, p.y) end
-            end
             local t = play(level, g, 60)
             assert(t, "the solution doesn't work")
             assert(t < 32, "takes " .. t .. " seconds")
         end)
 
         it(level.name .. ": every piece of the solution is needed", function()
-            if level.tidy then return end
+            if level.steps then return end
             for _, p in ipairs(Levels.read(level).solution) do
                 local g = board(level)
                 put(level, g); g:remove(p.x, p.y)
                 assert(not play(level, g, 30), "works without the " .. p.type .. " at " .. p.x .. "," .. p.y)
             end
         end)
+    end
+
+    -- In these, a Block changes what the board remembers. The board itself has to see to it that
+    -- the Block can't stay, and nothing but the right squares may do
+    for _, level in ipairs(Levels.LIST) do
+        if level.steps then
+            it(level.name .. ": is solved by taking the Block off again, and only from the right squares", function()
+                local l = Levels.read(level)
+                local g, goals = board(level), Goals.new(Levels.read(level).rings, level.hold)
+                assert.is_nil(play(level, g, 8, goals))
+                for i, p in ipairs(l.solution) do
+                    assert.equal(p, Levels.step(level, goals))
+                    g:place(p.x, p.y, { type = p.type, config = {} }); assert.is_nil(play(level, g, 9, goals))
+                    assert.equal(i, math.max(1, goals:count(l.rings[1])))            -- nothing happens while it is there
+                    g:remove(p.x, p.y)
+                    local t = play(level, g, 30, goals)
+                    assert.equal(i == #l.solution, t ~= nil)
+                end
+                for y = 1, l.h do for x = 1, l.w do
+                    local first = l.solution[1]
+                    if (x ~= first.x or y ~= first.y) and not g:get(x, y) and not g:getHole(x, y) then
+                        local other = board(level)
+                        goals = Goals.new(other.holes, level.hold)
+                        play(level, other, 6, goals)
+                        other:place(x, y, { type = "WALL", config = {} }); assert.is_nil(play(level, other, 9, goals))
+                        other:remove(x, y); assert.is_nil(play(level, other, 9, goals))
+                        assert(goals:count(l.rings[1]) <= 1, "a Block at " .. x .. "," .. y .. " does it too")
+                    end
+                end end
+            end)
+        end
     end
 
     it("use a Prism only to split light, with at least two of its colors needed", function()
@@ -285,7 +314,14 @@ describe("Playing levels", function()
             local function hint() tap(s, centre(s.view.layout.hint)) end
             hint()
             assert.equal(level.hint, s.view.level.text); assert.equal(0, #s.view.level.shown)     -- and nothing on the board
-            local needed = #Levels.read(level).solution
+            local needed = level.steps and 0 or #Levels.read(level).solution
+            for _ = 1, level.steps and #Levels.read(level).solution or 0 do      -- one after the other, and off again
+                frames(s, 6); hint(); hint()
+                local p = s.view.level.shown[1]
+                s:_place(p.x, p.y, p.type, p.config); assert(s.view.level.text:find("lift"))
+                frames(s, 9); assert.is_nil(s.view.won)
+                s:_delete(p.x, p.y); assert.is_nil(s.view.level.text); assert.equal(0, #s.view.level.shown)
+            end
             for i = 1, needed do
                 hint(); hint()                             -- asking again shows nothing new until it is placed
                 assert.equal(i, #s.view.level.shown)
@@ -295,14 +331,6 @@ describe("Playing levels", function()
                 s:_place(p.x, p.y, p.type, p.config)
                 assert.is_true(p.done)
                 frames(s, 0.1)
-            end
-            if level.tidy then
-                frames(s, 6)
-                assert.equal("back", Coach.next(s.view).key)
-                assert.is_nil(s.view.won)
-                local p = s.view.level.shown[1]
-                s:_delete(p.x, p.y)
-                assert.equal(level.after, s.view.level.text)      -- and not "put it back"
             end
             for _ = 1, 35 do if not s.view.won then frames(s, 1) end end
             assert(s.view.won, level.id .. " isn't solved")
@@ -318,19 +346,6 @@ describe("Playing levels", function()
         assert.same({ "N", "S" }, s.view.level.picture.to.config.outputs)
         s:_configure(4, 5, { outputs = { "S", "N" } })
         assert.is_nil(s.view.level.picture)
-    end)
-
-    it("where a piece has to come off again, a hint never asks for it back while all is well", function()
-        local s = new_scene("level:memory"); frames(s, 0.1)
-        local function hint() tap(s, centre(s.view.layout.hint)) end
-        hint(); hint(); s:_place(5, 3, "WALL", {}); frames(s, 0.1)
-        hint(); assert.equal("Let it run.", s.view.note.text)
-        frames(s, 6); hint(); assert.equal("Drag it back to the tray.", s.view.note.text)
-        s:_delete(5, 3); frames(s, 0.5); assert.is_nil(s.view.won)
-        for _ = 1, 2 do
-            hint(); assert.equal(s.level.after, s.view.level.text); assert.is_true(s.view.level.shown[1].over)
-        end
-        frames(s, 4); assert.is_not_nil(s.view.won)
     end)
 
     it("saves of older versions keep their credit and what was learned", function()
@@ -535,16 +550,6 @@ describe("The coach", function()
         s:_open("level:below"); place(s, "BOOSTER", 4, 3)
         assert.is_true(now(s).buttons.bolt); change(s, "bolt")
         assert.equal("fill", now(s).key)                             -- nothing is on the bolt yet
-    end)
-
-    it("says when the piece should come off again", function()
-        local s = new_scene("level:memory")
-        s:_place(5, 3, "WALL", {}); frames(s, 0.2)
-        assert.equal(NONE, now(s))
-        frames(s, 5)
-        assert.equal("back", now(s).key); assert.is_true(now(s).cells["5,3"])
-        s:_delete(5, 3); frames(s, 0.1); assert.equal(NONE, now(s))
-        frames(s, 5); assert.is_not_nil(s.view.won)
     end)
 
     it("shows every source that can be moved", function()

@@ -320,14 +320,15 @@ function Renderer.drawHoles(view)
         -- fills up as far as the light is bright enough.
         local start, span = GATE[hole.entryDir] + 0.46, math.pi * 2 - 0.92
         local thin, full = math.max(1.2, cs * 0.052), cs * 0.13
-        local parts, done, times = hole.flashes or 1, lit and 1 or 0, nil
-        if hole.flashes then
+        local parts, done, times = hole.flashes or hole.order and #hole.order or 1, lit and 1 or 0, nil
+        if parts > 1 then
             done, times = view.goals and view.goals:count(hole) or 0, view.goals and view.goals.times[hole]
         elseif state == "faint" then done = intensity(beam) / Goals.need(hole) end
         local gap = parts > 1 and 0.20 or 0
         local each = (span - gap * (parts - 1)) / parts
         for i = 0, parts - 1 do
-            local a = start + i * (each + gap)
+            local a, c = start + i * (each + gap), c
+            if hole.order then c = Style.light(hole.order[i + 1].r, hole.order[i + 1].g, hole.order[i + 1].b) end
             if hole.min then
                 Style.color(c, 0.32)
                 arc(cx, cy, rad, a, a + each, full)
@@ -459,7 +460,7 @@ function Renderer.drawHints(view)
     local calm = view.prefs and view.prefs.calm
     local k = calm and 0.5 or 0.5 + 0.5 * math.sin((view.time or 0) * 3.5)
     for _, p in ipairs(hints) do
-        if not p.done and not p.over then
+        if not p.done then
             local cx, cy = center(cam, p.x, p.y)
             Style.color(Style.white, 0.05 + 0.05 * k)
             love.graphics.rectangle("fill", cx - cs / 2, cy - cs / 2, cs, cs, cs * 0.12, cs * 0.12)

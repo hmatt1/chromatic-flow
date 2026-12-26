@@ -6,12 +6,15 @@
 --   o     a glass block                    +WN   a Boost: the side the beam goes in by, the side with the bolt
 --   *Y>   a target ring: its color and the way light must travel into it. After it, ! is
 --         a ring that needs bright light (level.bright) and ~ one that must flash (level.flashes,
---         and level.within for how many seconds that may take)
+--         and level.within for how many seconds that may take). Several colors, as in *RGR^,
+--         have to come one after the other
 --   ?     in front of a piece: not on the board, but part of the solution
 --
 -- The player gets exactly the pieces of the solution, unless level.give says otherwise.
 -- level.start puts some of them on the board to begin with, written the way board.lua does.
--- level.tidy means the player's pieces must all be back in the tray at the end.
+-- level.steps means that the pieces of the solution are put there one after the other, and each
+-- is taken off again. It lists the colors that this brings to the ring, or is empty if there is
+-- only one.
 
 local Objects = require "game.chromatic.objects"
 local Goals   = require "game.chromatic.goals"
@@ -65,14 +68,20 @@ local function parse(level)
             if x == 0 then out.h = out.h + 1 end
             x = x + 1
             local y = out.h
-            local color, way, kind = token:match("^%*(%u)([%^>v<])([!~]*)$")
+            local color, way, kind = token:match("^%*(%u+)([%^>v<])([!~]*)$")
             if color then
+                local order
+                if #color > 1 then
+                    order = {}
+                    for c in color:gmatch(".") do order[#order + 1] = COLORS[c] end
+                    color = color:sub(1, 1)
+                end
                 out.rings[#out.rings + 1] = {
                     x = x, y = y, entryDir = WAY[way], target = COLORS[color],
                     min = kind:find("!") and (level.bright or Goals.BRIGHT) or nil,
                     flashes = kind:find("~") and (level.flashes or 3) or nil,
                     within = kind:find("~") and level.within or nil,
-                    match = MATCH[color],
+                    match = MATCH[color], order = order,
                 }
             elseif token ~= "." then
                 local mine = token:sub(1, 1) == "?"
@@ -196,12 +205,12 @@ function Levels.left(level, grid)
     return left
 end
 
--- Has the player done what the level wants, besides lighting the rings?
-function Levels.ready(level, grid)
-    if not level.tidy then return true end
-    local fixed = Levels.read(level).fixed
-    for key in pairs(grid.cells) do if not fixed[key] then return false end end
-    return true
+-- The piece of the solution whose turn it is, in a level with steps
+function Levels.step(level, goals)
+    local l = Levels.read(level)
+    local want = goals:wants(l.rings[1])
+    for i, color in ipairs(level.steps) do if COLORS[color] == want then return l.solution[i] end end
+    return l.solution[1]
 end
 
 function Levels.isFixed(level, x, y) return Levels.read(level).fixed[x .. "," .. y] ~= nil end

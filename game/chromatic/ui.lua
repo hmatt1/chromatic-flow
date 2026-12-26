@@ -67,7 +67,7 @@ function UI.update(view, dt)
     lessonT = lessonT + dt
     -- Two gentle pulses, then a steady outline
     pulse = calm(view) and 1 or lessonT - POINT_DELAY < 1.7 and 0.5 - 0.5 * math.cos((lessonT - POINT_DELAY) / 0.85 * 2 * math.pi) or 0.65
-    view.lesson = lesson and (lesson.now or lessonT > POINT_DELAY) and lesson or nil
+    view.lesson = lesson and lessonT > POINT_DELAY and lesson or nil
     view.pulse = pulse
 end
 
@@ -94,20 +94,6 @@ local function drawStopwatch(x, y, left, color, still)
     end
 end
 
--- A piece on its way back into the tray. home: it is there
-local function drawReturn(x, y, s, color, home)
-    Style.color(color)
-    love.graphics.setLineWidth(math.max(1.6, s * 0.08))
-    love.graphics.line(x - s * 0.5, y + s * 0.12, x - s * 0.5, y + s * 0.42, x + s * 0.5, y + s * 0.42, x + s * 0.5, y + s * 0.12)
-    if home then
-        love.graphics.rectangle("fill", x - s * 0.20, y - s * 0.06, s * 0.40, s * 0.40, s * 0.08, s * 0.08)
-    else
-        love.graphics.rectangle("line", x - s * 0.48, y - s * 0.46, s * 0.36, s * 0.36, s * 0.08, s * 0.08)
-        love.graphics.arc("line", "open", x, y - s * 0.04, s * 0.24, -math.pi / 2, 0, 12)
-        Style.arrow(x + s * 0.24, y + s * 0.20, 0, 1, s * 0.24, s * 0.17)
-    end
-end
-
 local function drawCheck(x, y, s, color)
     Style.color(color)
     love.graphics.setLineWidth(s * 0.14)
@@ -117,11 +103,6 @@ end
 -- Next to the level's number: what is asked for besides lighting the rings
 local function drawExtraGoal(view, x, y)
     local l, goals = view.level, view.goals
-    if l.def.tidy then
-        local home = Levels.ready(l.def, view.grid)
-        drawReturn(x + 12, y, 22, home and Coach.changed(view) and Style.glyph or Style.silver, home and l.tried)
-        return
-    end
     for _, ring in ipairs(view.grid:getHoles()) do
         if ring.within and goals then
             local first, n = goals.times[ring][1], goals:count(ring)
@@ -216,9 +197,9 @@ end
 -- Both have the same three bars, so the difference is there to be seen.
 local function drawLook(view)
     local ring = view.look.ring
-    local want, beam, from = ring.target, nil, nil
+    local want, beam, from = view.goals and view.goals:wants(ring) or ring.target, nil, nil
     local state, way = Goals.state(ring, view.beams)
-    if state ~= "idle" and state ~= "lit" then
+    if state ~= "idle" and (state ~= "lit" or want ~= ring.target) then
         beam, from = view.beams[ring.x .. "," .. ring.y .. "," .. way], way
     end
     local many = ring.within and ring.flashes .. " flashes"
@@ -262,12 +243,12 @@ local function words(view)
     local l, n = view.level, noteText(view)
     if n then return n end
     if l and l.text and l.asked > 1 then return l.text end
-    local delay = lesson and lesson.key == "back" and 2 or TALK_DELAY
+    local delay = TALK_DELAY
     if demoMove(view) and not calm(view) then delay = DEMO_START + DEMO_EVERY * DEMOS - 1 end
     if lesson and lesson.text and lessonT > delay then
         local shown = false                     -- a hint is showing a piece: that is what to look at now
         for _, p in ipairs(l and l.shown or {}) do shown = shown or not p.done end
-        if not shown and not (l and l.text) or lesson.key == "back" then return lesson.text end
+        if not shown and not (l and l.text) then return lesson.text end
     end
     if l and l.text then return l.text end
     if view.armed and view.known and not view.known.place then return "Tap a square." end
@@ -346,7 +327,7 @@ local function drawTray(view)
             if armed then plate(math.min(w - 4, 72), h, Style.tile_hi, 12, Style.glyph) end
             pointAt(view, r.id, math.min(w - 10, 72), h - 8, 14)
             Pieces.draw(r.type, view.configs[r.type], 0, 0, size, { alpha = left == 0 and 0.22 or 1 })
-            if l and (left > 0 or not l.def.tidy) then  -- how many are left, on a badge
+            if l then                               -- how many are left, on a badge
                 local x, y = size * 0.5 + 4, -size * 0.46 - 2
                 Style.color(Style.dock)
                 love.graphics.circle("fill", x, y, 12, 24)
@@ -411,8 +392,7 @@ local function drawDropZone(view)
     local existing = d.from ~= nil
     local hot = d.overTrash
     local x, y, w, h = L.margin + 12, L.dock.y + 8, L.sw - L.margin * 2 - 24, L.dock.h - 16
-    local back = existing and view.level and view.level.def.tidy       -- it has to go back: that is the goal
-    local c = back and Style.glyph or existing and Style.danger or Style.mute
+    local c = existing and Style.danger or Style.mute
     Style.color(c, hot and 0.22 or 0.07)
     love.graphics.rectangle("fill", x, y, w, h, 18, 18)
     Style.color(c, hot and 1 or 0.7)
@@ -420,8 +400,7 @@ local function drawDropZone(view)
     love.graphics.rectangle("line", x, y, w, h, 18, 18)
     Style.color(c)
     local cx, cy = L.sw / 2, y + h / 2
-    if back then drawReturn(cx, cy, 40, c)
-    elseif existing then Style.icon("delete", cx, cy, 38)
+    if existing then Style.icon("delete", cx, cy, 38)
     else                                       -- a new one, not wanted after all
         love.graphics.setLineWidth(3)
         love.graphics.line(cx - 10, cy - 10, cx + 10, cy + 10)

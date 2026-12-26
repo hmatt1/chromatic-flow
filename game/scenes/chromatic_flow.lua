@@ -9,7 +9,6 @@ local Board    = require "game.chromatic.board"
 local Examples = require "game.chromatic.examples"
 local Levels   = require "game.chromatic.level_book"
 local Goals    = require "game.chromatic.goals"
-local Coach    = require "game.chromatic.coach"
 local TurnArrow = require "game.chromatic.turn_arrow"
 local Layout   = require "game.chromatic.layout"
 local Camera   = require "game.chromatic.camera"
@@ -321,20 +320,17 @@ function CF:_hint()
     play("hint")
     -- The question goes when the player tries something. Asking again brings it back; only a tap
     -- while it is there asks for more
-    if #l.shown == 0 and l.text ~= def.hint then
+    if #l.shown == 0 and l.text ~= def.hint and not (def.steps and l.asked > 1) then
         l.asked, l.text = 1, def.hint
         return
     end
     l.asked = l.asked + 1
-    -- The piece has been taken off again. While it still looks good there is nothing to do but
-    -- watch; after that it didn't work out, so the piece is shown once more
-    local over = false
-    for _, p in ipairs(l.shown) do over = over or p.over end
-    if over and Levels.ready(def, self.grid) and Coach.changed(view) then
-        l.text = def.after
+    if def.steps then
+        local p = Levels.step(def, self.goals)
+        l.shown = { { x = p.x, y = p.y, type = p.type, config = p.config } }
+        self:_stepState()
         return
     end
-    for _, p in ipairs(l.shown) do p.over = false end
     self:_checkShown()
     local waiting, next, dark = false, nil, nil
     for _, p in ipairs(Levels.read(def).solution) do
@@ -359,23 +355,30 @@ function CF:_hint()
 end
 
 function CF:_checkShown()
-    for _, p in ipairs(self.view.level.shown) do
-        local was = p.done
-        p.done = Levels.same(p, self.grid:get(p.x, p.y))
-        -- Where the pieces must come off again, one that has been there has done its job
-        if self.level.tidy then p.over = not p.done and (was or p.over) or false end
-    end
+    for _, p in ipairs(self.view.level.shown) do p.done = Levels.same(p, self.grid:get(p.x, p.y)) end
+end
+
+-- The same in a level where a piece does its job and is taken off again: once it has been
+-- where the hint showed it, the hint is over
+function CF:_stepState()
+    local l = self.view.level
+    local p = l.shown[1]
+    if not p then return end
+    p.done = Levels.same(p, self.grid:get(p.x, p.y))
+    l.text = p.done and "Wait for the color to change, then lift it." or nil
+    if p.wasThere and not p.done then l.shown = {} end
+    p.wasThere = p.done
 end
 
 -- What goes with the pieces a hint has shown. Mostly nothing: the board shows them. asked is
 -- whether the player just asked, or only changed something.
 function CF:_hintState(asked)
     local l = self.view.level
-    local open, over, right, needed = nil, false, 0, Levels.read(self.level).solution
+    if self.level.steps then return self:_stepState() end
+    local open, right, needed = nil, 0, Levels.read(self.level).solution
     l.text, l.picture = nil, nil
     for _, p in ipairs(l.shown) do
-        if p.over then over = true
-        elseif not p.done then open = open or p end
+        if not p.done then open = open or p end
     end
     local belongs = {}
     for _, p in ipairs(needed) do
@@ -386,10 +389,6 @@ function CF:_hintState(asked)
         local there = self.grid:get(open.x, open.y)
         if there and there.type == open.type then l.picture = { from = there, to = open }
         elseif there then l.text = "Make room here." end
-    elseif over then
-        l.text = self.level.after
-    elseif asked and right == #needed and self.level.tidy then
-        self:_note(Coach.changed(self.view) and "Drag it back to the tray." or "Let it run.")
     elseif asked and right == #needed then
         local extra = nil
         for key in pairs(self.grid.cells) do
@@ -1358,7 +1357,6 @@ function CF:_place(x, y, objType, config)
     self.grid:place(x, y, { type = objType, config = copyConfig(config) })
     self:_edited()
     self:_learn("place")
-    if self.level then self.view.level.tried = true end
     self:_learn("place_" .. objType)
 end
 
@@ -1400,7 +1398,8 @@ function CF:_reset()
             Levels.fill(self.level, self.grid)
             local l = view.level
             l.left, l.text, l.picture, l.shown, l.asked = Levels.left(self.level, self.grid), nil, nil, {}, 0
-            view.note, l.tried = nil, nil
+            view.note = nil
+            self.goals:reset(true)
         else
             Board.decode(self.example.board, self.grid)
         end
@@ -1512,7 +1511,7 @@ function CF:_button(id)
         for key, cell in pairs(self.grid.cells) do
             if cell.type == kind and not view.level.fixed[key] then cells[key] = true end
         end
-        self:_note(self.level.tidy and "Drag the Block back here." or "Move one already on the board.", nil, cells)
+        self:_note("Move one already on the board.", nil, cells)
         return
     elseif id == "about" then
         play("button")
@@ -1605,7 +1604,7 @@ function CF:_simulate(dt)
         self.machine:step(GLASS_STEP)
         self.owed = self.owed - GLASS_STEP
         local won = self.level and self.goals:update(view.beams, GLASS_STEP,
-            not view.drag and not view.turn and not view.adjust and Levels.ready(self.level, self.grid))
+            not view.drag and not view.turn and not view.adjust)
         if ownSounds then
             Sounds.observe(self.grid, self.goals, self.touched and not won and not view.won and not view.drag and not view.turn and not view.adjust)
         end

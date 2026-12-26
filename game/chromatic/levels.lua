@@ -4,8 +4,7 @@
 -- it wants, and trying things out has to show how it works. learn is for us: the one thing
 -- this level is there for. If a level has none, it shouldn't be here. hint is what the first
 -- tap on Hint asks: a question that points at the idea, not at the answer. After that, the
--- game shows the solution piece by piece. after is what a hint says once the player has taken
--- their piece off the board again. name is only for talking about a level; it is never shown.
+-- game shows the solution piece by piece. name is only for talking about a level; it is never shown.
 --
 -- Chapters are about ideas, not pieces:
 --   Paths      where can a beam go?
@@ -607,20 +606,16 @@ Levels.LEVELS = {
 
 -- ── Machines ─────────────────────────────────────────────────────────────
 
-{ id = "memory", name = "It remembers", tidy = true, hold = 3,
-  learn = "A board can remember: the winner stays after you let go.",
-  hint = "Finish with the Block back in the tray.\nWhat keeps the ring dark?",
-  after = "Does it stay on by itself?",
+{ id = "memory", name = "It remembers", steps = { "G", "R" }, give = { WALL = 1 },
+  learn = "A board can remember, either way: the winner stays after you let go.",
+  hint = "What if the Block doesn't stay?",
   map = [[
-    .    .    .    .    .    .    .    .
-    .    .    .    o    .    .    .    .
-    .    R>   +WS  @EN  ?#   .    \    .
-    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .
-    .    .    \    .    .    @WS  +ENR G<
-    .    .    .    .    .    .    .    .
-    .    .    .    .    .    *Gv  .    .
+    .    .    .    *RGR^ .   .    .
+    .    /    .    @N   .    \    .
+    .    .    .    .    Gv   .    .
+    R>   ?#   +WS  @ES  ?#   /    .
+    .    \    @WN  +ENR /    .    .
+    .    .    .    .    .    .    .
   ]] },
 
 { id = "heartbeat", name = "Heartbeat",
@@ -729,23 +724,17 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .    .
   ]] },
 
-{ id = "wake", name = "Wake it up", tidy = true,
+{ id = "wake", name = "Wake it up", steps = {},
   learn = "A machine that remembers can switch another one on.",
-  hint = "Finish with the Block back in the tray.\nWhat connects the two machines?",
-  after = "Will it keep going on its own?",
+  hint = "What connects the two machines?",
   map = [[
-    .    .    .    *R^~ .    .    .    .
-    .    .    .    .    .    Gv   .    .
-    .    R>   +WS  @EN  .    +NW  .    .
+    .    /    .    .    \    .    Gv   .
+    .    .    R>   +WSB @EN  .    +NW  .
     .    .    .    .    .    .    .    .
-    .    .    \    @W   .    +EN  B<   .
+    .    .    .    \    @W   .    +EN  B<
+    B>   ?#   +WS  @ES  /    .    .    .
+    .    *Rv~ @N   +ENB G<   .    .    .
     .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .
-    .    B>   +WS  @EN  ?#   .    \    .
-    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .
-    .    .    \    .    .    @WS  +ENB G<
-    .    .    .    .    .    o    .    .
   ]] },
 { id = "yours", name = "Your own rhythm",
   learn = "Build a whole machine from what you know.",
