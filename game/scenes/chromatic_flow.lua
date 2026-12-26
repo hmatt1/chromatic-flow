@@ -14,6 +14,7 @@ local Camera   = require "game.chromatic.camera"
 local Gestures = require "game.chromatic.gestures"
 local Objects  = require "game.chromatic.objects"
 local Pieces   = require "game.chromatic.pieces"
+local Sounds   = require "game.chromatic.sounds"
 local Renderer = require "game.chromatic.renderer"
 
 local CF = {}
@@ -67,20 +68,26 @@ local CATCH_SPEED      = 60     -- touching a board gliding faster than this onl
 local ANIM_TIME        = 0.6
 local LEAVE_DELAY      = 0.06   -- see CF:_leave
 
-local SOUNDS = {
-    pickup = "hover", snap = "tick", drop = "release", rotate = "tap", reject = "denied",
-    delete = "drop", select = "tick", button = "tap",
-    lit = "ping", solved = "success", hint = "chime", unlock = "sparkle",
+-- The game has its own sounds, in sounds.lua. These are Foley's, for when those can't be made.
+local PLAIN = {
+    pickup = "hover", snap = "tick", drop = "release", rotate = "tap", ratchet = "tap", reject = "denied",
+    delete = "drop", select = "tick", deselect = "tick", button = "tap", flip = "switch", open = "on",
+    close = "off", color = "tap", look = "switch", lit = "ping", solved = "success", hint = "chime", unlock = "sparkle",
 }
 
-local soundOn = true
+local soundOn, ownSounds = true, false
 
 local function setting(key)
     return _G.Settings and _G.Settings.get and _G.Settings.get(key)
 end
 
-local function play(name)
-    if soundOn and (setting("sfxVolume") or 1) > 0 and _G.Foley and _G.Foley.play then _G.Foley.play(SOUNDS[name]) end
+local function syncVolume() Sounds.setVolume(soundOn and tonumber(setting("sfxVolume")) or soundOn and 1 or 0) end
+
+-- kind, config: the piece it is about, or the color for "color"
+local function play(name, kind, config)
+    if not soundOn then return end
+    if ownSounds then Sounds.play(name, kind, config)
+    elseif (setting("sfxVolume") or 1) > 0 and _G.Foley and _G.Foley.play and PLAIN[name] then _G.Foley.play(PLAIN[name]) end
 end
 
 local function copyConfig(c)
@@ -204,6 +211,9 @@ function CF:load()
         card = nil, demo = nil,  -- the piece on the "new piece" card, and a small board showing it at work
     }
     self.view.known = self.known
+    ownSounds = Sounds.init(_G.Foley)
+    Sounds.board()
+    syncVolume()
     if self.level then self:_beginLevel() end
 end
 
@@ -433,7 +443,10 @@ end
 function CF:_togglePref(name)
     local prefs = self.view.prefs
     prefs[name] = not prefs[name]
-    if name == "sound" then soundOn = prefs.sound end
+    if name == "sound" then
+        soundOn = prefs.sound
+        syncVolume()
+    end
     store(PREF_KEYS[name], prefs[name] and 1 or 0)
 end
 
@@ -448,6 +461,7 @@ function CF:_hookFocus()
         if previous then previous(focused) end
         if not focused then
             self.gestures:cancel()
+            Sounds.stop()
             self:_flush()
         end
     end
@@ -702,7 +716,7 @@ function CF:_tapPiece(x, y)
     if sameCell(self.view.selected, x, y) then
         self.view.selected = nil
         self:_learn("tray")
-        play("select")
+        play("deselect")
     else
         self:_select(x, y)
         play("select")
@@ -754,10 +768,11 @@ function CF:_tapBoard(x, y)
     if self:_left(view.armed) == 0 then
         view.armed = nil
     elseif self:_isFree(gx, gy) then
-        self:_place(gx, gy, view.armed, view.configs[view.armed])
+        local kind = view.armed
+        self:_place(gx, gy, kind, view.configs[kind])
         self:_animate(gx, gy, { scale = 0.5 })
-        if self:_left(view.armed) == 0 then view.armed = nil end
-        play("drop")
+        if self:_left(kind) == 0 then view.armed = nil end
+        play("drop", kind, view.configs[kind])
     else
         self:_animate(gx, gy, { shake = 0.12 })
         play("reject")
@@ -826,7 +841,7 @@ function CF:_quarter(way)
     local t = self.view.turn
     t.quarters = t.quarters + way
     self:_turnConfig(t.x, t.y, way)
-    play("rotate")
+    play("ratchet")
 end
 
 -- Remembers where the finger was over the last moments, to know a flick from a stop
@@ -894,7 +909,7 @@ function CF:dragStart(kind, data, x0, y0, x, y, isMouse)
         since = 0, sure = nil,   -- since when the target is what it is, and the one before if it was meant
     }
     self:_aimDrag(true)
-    play("pickup")
+    play("pickup", drag.type, drag.config)
 end
 
 function CF:dragMove(x, y)
@@ -967,7 +982,7 @@ function CF:_aimDrag(silent)
         drag.cell = { x = bx, y = by }
         if drag.valid and not silent and view.time - self.lastSnapSound > 0.04 then
             self.lastSnapSound = view.time
-            play("snap")
+            play("snap", drag.type, drag.config)
         end
     end
 end
@@ -1055,17 +1070,17 @@ function CF:dragEnd()
             self:_place(cell.x, cell.y, drag.type, drag.config)
             self.view.selected = nil
             self:_glideFrom(drag, cell.x, cell.y)
-            play("drop")
+            play("drop", drag.type, drag.config)
         end
     elseif drag.overTrash then
         self:_delete(from.x, from.y)
     elseif not drag.valid or sameCell(from, cell.x, cell.y) then
         self:_glideFrom(drag, from.x, from.y)
-        play(drag.valid and "drop" or "reject")
+        play(drag.valid and "drop" or "reject", drag.type, drag.config)
     else
         self:_move(from, cell)
         self:_glideFrom(drag, cell.x, cell.y)
-        play("drop")
+        play("drop", drag.type, drag.config)
     end
 end
 
@@ -1090,6 +1105,7 @@ end
 -- Call after every change to the board
 function CF:_edited()
     self.solverDirty, self.changed, self.touched = true, true, true
+    Sounds.edited()
     self:_saveBoard()
     if self.level then
         local view = self.view
@@ -1158,6 +1174,7 @@ function CF:_clear(confirmed)
         end
         store(self:_boardKey(), "")
         self.changed = false
+        Sounds.board()
     end
 end
 
@@ -1306,11 +1323,11 @@ function CF:_button(id)
         self:_configure(x, y, config)
         self:_learn("flip")
         self:_animate(x, y, { scale = 0.85 })
-        play("rotate")
+        play("flip")
     elseif id == "look" and cell.type == "WALL" then
         self:_configure(x, y, { look = cell.config.look ~= "glass" and "glass" or nil })
         self:_animate(x, y, { scale = 0.85 })
-        play("button")
+        play("look", cell.type, cell.config)
     elseif cell.type == "ORB" then
         local face = id:match("^out_([NESW])$")
         if face then
@@ -1324,7 +1341,7 @@ function CF:_button(id)
                 self:_note("Light goes in at flat sides, out at arrows")
             end
             self:_animate(x, y, { scale = 0.88 })
-            play("button")
+            play(had and "close" or "open")
         end
     elseif cell.type == "SOURCE" then
         local colour = id:match("^color_([RGB])$")
@@ -1334,7 +1351,7 @@ function CF:_button(id)
             self:_configure(x, y, config)
             self:_learn("color")
             self:_animate(x, y, { scale = 0.85 })
-            play("button")
+            play("color", colour)
         end
     end
 end
@@ -1382,14 +1399,17 @@ function CF:_simulate(dt)
     while self.owed >= GLASS_STEP - 1e-9 do
         self.machine:step(GLASS_STEP)
         self.owed = self.owed - GLASS_STEP
-        if self.level and self.goals:update(view.beams, GLASS_STEP, not view.drag and not view.turn and Levels.ready(self.level, self.grid)) then
-            self:_win()
+        local won = self.level and self.goals:update(view.beams, GLASS_STEP,
+            not view.drag and not view.turn and Levels.ready(self.level, self.grid))
+        if ownSounds then
+            Sounds.observe(self.grid, self.goals, self.touched and not won and not view.won and not view.drag and not view.turn)
         end
+        if won then self:_win() end
     end
-    if self.level then self:_hearRings() end
+    if self.level and not ownSounds then self:_hearRings() end
 end
 
--- A steady ring makes a sound when it lights up. Flashing ones would never be quiet.
+-- Without sounds of its own the game just makes one when a steady ring lights up
 function CF:_hearRings()
     local lit, more = 0, false
     for _, ring in ipairs(self.grid.holes) do
@@ -1404,6 +1424,7 @@ function CF:update(dt)
     local view = self.view
     local step = math.min(dt, MAX_STEP)
     self.guard = math.max(0, self.guard - dt)
+    Sounds.update(dt)
     if self.leaving then
         local due = self.leaving < LEAVE_DELAY
         self.leaving = self.leaving + step
