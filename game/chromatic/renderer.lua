@@ -8,6 +8,7 @@ local Particles = require "game.chromatic.particles"
 local Goals     = require "game.chromatic.goals"
 local Layout    = require "game.chromatic.layout"
 local UI        = require "game.chromatic.ui"
+local TurnArrow = require "game.chromatic.turn_arrow"
 
 local Renderer = {}
 
@@ -591,18 +592,15 @@ function Renderer.drawPieces(view)
     end
 end
 
--- The arrows that turn the selected piece: two pieces of a circle around it
-local function turnArrow(cx, cy, r, a, way, strength)
-    local from, to = a - way * 0.40, a + way * 0.20
-    local tx, ty = cx + math.cos(a + way * 0.42) * r, cy + math.sin(a + way * 0.42) * r
-    local along = a + way * (0.31 + math.pi / 2)              -- the way the tip points
-    local dx, dy = math.cos(along), math.sin(along)
-    for pass = 1, 2 do                                        -- a dark edge first, to stand out on light
-        Style.color(pass == 1 and Style.bg or Style.white, pass == 1 and 0.85 or strength)
-        love.graphics.setLineWidth(pass == 1 and 9 or 3.5)
-        love.graphics.arc("line", "open", cx, cy, r, math.min(from, to), math.max(from, to), 14)
-        if pass == 1 then Style.arrow(tx + dx * 3, ty + dy * 3, dx, dy, 18, 11.5)
-        else Style.arrow(tx, ty, dx, dy, 12, 8) end
+-- The two arrows that turn the selected piece. How far each is pressed, 0 to 1
+local arrowPush = { [1] = 0, [-1] = 0 }
+local PRESS_TIME, RELEASE_TIME, MISS_TIME = 0.065, 0.110, 0.28
+
+local function updateArrows(view, dt)
+    for way in pairs(arrowPush) do
+        local held = view.turn and view.turn.way == way or view.pressed == (way > 0 and "turn_cw" or "turn_ccw")
+        local step = view.prefs and view.prefs.calm and 1 or dt / (held and PRESS_TIME or RELEASE_TIME)
+        arrowPush[way] = math.max(0, math.min(1, arrowPush[way] + (held and step or -step)))
     end
 end
 
@@ -615,19 +613,26 @@ function Renderer.drawTurnArrows(view)
     local cx, cy = center(cam, s.x, s.y)
     local r, cw, ccw = Layout.turnArrows(view.layout, cam, view.grid, s.x, s.y)
     local turned = view.turn and view.turn.total or 0
+    local calm = view.prefs and view.prefs.calm
     if view.turn then                                         -- the circle to follow
-        Style.color(Style.white, 0.20)
+        Style.color(Style.white, 0.18)
         love.graphics.setLineWidth(1.5)
-        love.graphics.circle("line", cx, cy, r, 48)
+        love.graphics.circle("line", cx, cy, r, 64)
     end
-    local lesson = view.lesson and view.lesson.buttons and view.lesson.buttons.turn
-    local pulse = lesson and view.pulse or 1
+    local lesson = view.lesson and view.lesson.buttons and view.lesson.buttons.turn and not view.turn
+    local pulse = lesson and (view.pulse or 1) or 0
     for way, a in pairs({ [1] = cw, [-1] = ccw }) do
-        local pressed = view.pressed == (way > 0 and "turn_cw" or "turn_ccw")
-        -- Only just missed: it lights up, to show where it is
-        local missed = view.nudge and view.nudge.way == way and (view.time or 0) - view.nudge.t < 0.35
-        if missed then turnArrow(cx, cy, r + 4, a + turned, way, 1) end
-        turnArrow(cx, cy, r + (lesson and 3 * pulse or 0) - (pressed and 3 or 0), a + turned, way, lesson and 0.45 + 0.55 * pulse or 0.92)
+        local push = arrowPush[way]
+        local glow, weight = lesson and (calm and 0.18 or 0.20 * pulse) or 0, nil
+        -- Only just missed: it lights up once, to show where it is
+        local since = view.nudge and view.nudge.way == way and (view.time or 0) - view.nudge.t or MISS_TIME
+        if since < MISS_TIME then
+            local k = calm and 1 or 1 - since / MISS_TIME
+            glow, weight = math.max(glow, 0.30 * k), 1 + 0.15 * k
+        end
+        -- It gives a little when pressed, but stays under the finger while it is dragged
+        local move = calm and 0 or 2 * pulse - (view.turn and 0 or 1.5 * push)
+        TurnArrow.draw(cx, cy, r + move, r, a + turned, way, push, glow, weight)
     end
 end
 
@@ -707,6 +712,7 @@ function Renderer.update(view, dt)
         UI.reset()
     end
     UI.update(view, dt)
+    updateArrows(view, dt)
     if view.paused or view.layout.turned then return end
     Particles.update(dt)
     -- Still tracked with reduced motion, so turning it off doesn't replay everything

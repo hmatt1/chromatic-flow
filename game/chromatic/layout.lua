@@ -214,7 +214,6 @@ end
 -- other pieces and rings, above it if that makes no difference.
 -- Returns the radius and the angles of the clockwise and the counterclockwise one.
 local FACING = { -math.pi / 2, math.pi / 2, 0, math.pi }
-Layout.ARROW_BACK, Layout.ARROW_TIP = 0.40, 0.42      -- how far an arrow reaches from its middle, in radians
 
 -- How far a point, in cells from the middle of (gx, gy), is from anything else on the board
 local function clearance(grid, gx, gy, x, y)
@@ -233,7 +232,7 @@ end
 function Layout.turnArrows(L, cam, grid, gx, gy)
     local cs, p, turn = cam.cs, L.play, math.pi / 4
     local cx, cy = cam.x + (gx - 0.5) * cs, cam.y + (gy - 0.5) * cs
-    local r = math.max(cs * 0.94, 48)
+    local r = math.max(cs * 0.94, 48) + 6
     local best, facing = -1, FACING[1]
     for _, a in ipairs(FACING) do
         local room = 1

@@ -565,7 +565,7 @@ local function drawInspector(view)
                     love.graphics.setLineWidth(2.5)
                     love.graphics.circle("line", 0, 0, 20)
                 end
-            elseif r.id == "delete" and view.level then       -- nothing is lost in a level
+            elseif r.id == "delete" and view.level and view.level.def.tidy then      -- the goal, not a loss
                 drawReturn(0, -1, 24, Style.glyph)
             elseif r.id == "delete" then
                 Style.color(Style.danger)
@@ -590,7 +590,7 @@ local function drawDropZone(view)
     local existing = d.from ~= nil
     local hot = d.overTrash
     local x, y, w, h = L.margin + 12, L.dock.y + 14, L.sw - L.margin * 2 - 24, L.dock.h - 28
-    local back = existing and view.level          -- in a level pieces only go back to the tray
+    local back = existing and view.level and view.level.def.tidy       -- it has to go back: that is the goal
     local c = back and Style.glyph or existing and Style.danger or Style.mute
     Style.color(c, hot and 0.22 or 0.07)
     love.graphics.rectangle("fill", x, y, w, h, 18, 18)
@@ -713,7 +713,7 @@ local HELP = {
             Pieces.draw("MIRROR", { orient = "NW" }, x, y - 3, 36)
             fingertip(x + 6, y + 9)
         end },
-        { "Tap a piece. Tap or drag an arrow to turn it.", function(x, y)
+        { "Tap a piece, then tap again or drag an arrow to turn it.", function(x, y)
             Pieces.draw("MIRROR", { orient = "NW" }, x, y + 5, 30)
             Style.color(Style.white)
             love.graphics.setLineWidth(2)
@@ -723,7 +723,10 @@ local HELP = {
         { "Tap a side of an Orb to change it.", function(x, y)
             Pieces.draw("ORB", { outputs = { "N", "E" } }, x, y, 40)
         end },
-        { "Drag a piece back to the tray to remove it.", function(x, y) drawReturn(x, y, 28, Style.glyph) end },
+        { "Drag a piece to the bottom to delete it.", function(x, y)
+            Style.color(Style.danger)
+            Style.icon("delete", x, y, 28)
+        end },
         { "Pinch or double-tap to zoom.", function(x, y)
             fingertip(x - 10, y + 7)
             fingertip(x + 10, y - 7)

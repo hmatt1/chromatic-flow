@@ -10,6 +10,7 @@ local Examples = require "game.chromatic.examples"
 local Levels   = require "game.chromatic.level_book"
 local Goals    = require "game.chromatic.goals"
 local Coach    = require "game.chromatic.coach"
+local TurnArrow = require "game.chromatic.turn_arrow"
 local Layout   = require "game.chromatic.layout"
 local Camera   = require "game.chromatic.camera"
 local Gestures = require "game.chromatic.gestures"
@@ -45,9 +46,9 @@ local HOME_TIME        = 0.10   -- for this long goes home; it leaves again beyo
 local HOME_LEAVE       = 18
 local TRASH_DEPTH      = 22     -- how far into the dock a piece must be to be deleted,
 local TRASH_TIME       = 0.18   -- or for how long
-local ARROW_REACH      = 18     -- a touch this near to a turning arrow is on it,
-local ARROW_MIDDLE     = 26     -- or this near to its middle
-local ARROW_MISS       = 34     -- a tap this near to its middle was meant for it
+local ARROW_REACH      = 21     -- a touch this near to a turning arrow is on it,
+local ARROW_MIDDLE     = 29     -- or this near to its middle
+local ARROW_MISS       = 37     -- a tap this near to its middle was meant for it
 local ARROW_AGAIN      = 0.35   -- and the second one in this time turns the piece
 local TOUCHES_PIECE    = 0.32   -- but this near to another piece, in cells, it is that piece
 local TAP_TURN_TIME    = 0.16   -- a drag of an arrow shorter than this and TWITCH_DIST is a tap
@@ -641,7 +642,7 @@ function CF:_turnArrowAt(x, y)
         local middle = math.sqrt((cx + math.cos(a) * r - x) ^ 2 + (cy + math.sin(a) * r - y) ^ 2)
         -- The nearest point of the curve itself
         local off = (math.atan2(y - cy, x - cx) - a + math.pi) % (2 * math.pi) - math.pi
-        off = w * math.max(-Layout.ARROW_BACK, math.min(Layout.ARROW_TIP, w * off))
+        off = w * math.max(-TurnArrow.BACK, math.min(TurnArrow.TIP, w * off))
         local curve = math.sqrt((cx + math.cos(a + off) * r - x) ^ 2 + (cy + math.sin(a + off) * r - y) ^ 2)
         if (curve <= ARROW_REACH or middle <= ARROW_MIDDLE) and curve < best then best, way = curve, w end
         if middle <= ARROW_MISS then missed = missed or w end
@@ -724,7 +725,11 @@ end
 
 function CF:_tapPiece(x, y)
     if not self.grid:get(x, y) then return end
-    if sameCell(self.view.selected, x, y) then
+    -- Once selected, tapping it turns it; tapping anywhere else lets go of it. One that can't
+    -- be turned has nothing else to do, so tapping it lets go too.
+    if sameCell(self.view.selected, x, y) and self:_turnable() then
+        self:_rotate(x, y)
+    elseif sameCell(self.view.selected, x, y) then
         self.view.selected = nil
         self:_learn("tray")
         play("deselect")
