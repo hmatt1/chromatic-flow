@@ -46,7 +46,7 @@ end
 
 local function title(L, str)
     Style.color(Style.glyph)
-    Style.textC(str, L.sw / 2, L.homeTop / 2, 18)
+    Style.textC(str, L.sw / 2, L.homeTop / 2, Style.fitSize(str, 18, L.sw - 2 * (L.games.x + L.games.w)))
 end
 
 -- The tile of the board that is open stands out, and settles into its place
@@ -194,17 +194,18 @@ local HELP = {
             Pieces.draw("MIRROR", { orient = "NW" }, x, y - 3, 36)
             fingertip(x + 6, y + 9)
         end },
-        { "Tap a piece, then tap again or drag an arrow to turn it.", function(x, y)
-            Pieces.draw("MIRROR", { orient = "NW" }, x, y + 5, 30)
-            Style.color(Style.white)
-            love.graphics.setLineWidth(2)
-            love.graphics.arc("line", "open", x, y + 5, 21, -math.pi * 0.42, -math.pi * 0.17, 10)
-            Style.arrow(x + 20, y - 1, 0.45, 0.89, 8, 5)
+        { "Tap a selected piece to turn or flip it.", function(x, y)
+            Pieces.draw("MIRROR", { orient = "NW" }, x, y, 34)
+            fingertip(x, y)
         end },
-        { "Tap a side of an Orb to change it.", function(x, y)
-            Pieces.draw("ORB", { outputs = { "N", "E" } }, x, y, 40)
+        { "Tap or drag the controls around a piece.", function(x, y)
+            Pieces.draw("ORB", { outputs = { "N", "E" } }, x - 5, y + 4, 34)
+            Style.color(Style.glyph)
+            love.graphics.setLineWidth(1.5)
+            love.graphics.circle("fill", x + 19, y + 4, 6, 24)
+            love.graphics.circle("fill", x - 5, y - 20, 6, 24)
         end },
-        { "Drag a piece to the bottom to delete it.", function(x, y)
+        { "Drag a piece down to delete it.", function(x, y)
             Style.color(Style.danger)
             Style.icon("delete", x, y, 28)
         end },
@@ -216,26 +217,21 @@ local HELP = {
             W.miniRing(x, y, { entryDir = "E" }, Style.G)
         end },
     },
+    -- These start with the piece's name
     pieces = {
-        { "Both sides turn a beam.", function(x, y) Pieces.draw("MIRROR", { orient = "NW" }, x, y, 40) end },
-        { "Flat sides let beams in. Arrows share the mix.", function(x, y) Pieces.draw("ORB", { outputs = { "N", "E" } }, x, y, 42) end },
+        { "Beams fade with distance.", function(x, y) Pieces.draw("SOURCE", { color = "R", dir = "E" }, x, y, 40) end, "Source" },
+        { "Both sides turn a beam.", function(x, y) Pieces.draw("MIRROR", { orient = "NW" }, x, y, 38) end, "Mirror" },
+        { "Flat sides let beams in. Arrows share the mix.", function(x, y) Pieces.draw("ORB", { outputs = { "N", "E" } }, x, y, 40) end, "Orb" },
         { "Each color has its own way out.", function(x, y)
-            Pieces.draw("PRISM", { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" }, x, y, 42)
-        end },
+            Pieces.draw("PRISM", { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" }, x, y, 40)
+        end, "Prism" },
         { "The bolt fills the glass. Matching colors grow stronger. Others fade.", function(x, y)
-            Pieces.draw("BOOSTER", { passFace = "W", feedFace = "N", exitFace = "E" }, x, y, 42, { glass = { r = 0, g = 0.8, b = 0 } })
-        end },
-        { "Beams fade with distance.", function(x, y)
-            local n = 24
-            for i = 0, n - 1 do
-                Style.color(Style.R, 1 - 0.85 * i / n)
-                local h = 9 * (1 - 0.75 * i / n)
-                love.graphics.rectangle("fill", x - 20 + 40 * i / n, y - h / 2, 40 / n, h)
-            end
-        end },
+            Pieces.draw("BOOSTER", { passFace = "W", feedFace = "N", exitFace = "E" }, x, y, 40, { glass = { r = 0, g = 0.8, b = 0 } })
+        end, "Boost" },
+        { "Stops a beam.", function(x, y) Pieces.draw("WALL", {}, x, y, 38) end, "Block" },
         { "Each flash fills one part. Changes restart the count.", function(x, y)
             W.miniRing(x, y, { entryDir = "E", flashes = 3 }, Style.B)
-        end },
+        end, "Flashing ring" },
     },
 }
 
@@ -262,9 +258,15 @@ local function drawSettings(view)
     for i, row in ipairs(rows) do
         local cy, w = area.y + (i - 0.5) * rowH, area.w - 70
         row[2](area.x + 26, cy)
-        local size, lines, lineH = W.twoLines(row[1], 15, w)
-        Style.color(Style.glyph, 0.92)
-        Style.textWrap(row[1], area.x + 66, cy - lines * lineH / 2, w, size)
+        local size, lines, lineH = W.twoLines(row[1], row[3] and 13 or 15, w)
+        local top = cy - (lines * lineH + (row[3] and 18 or 0)) / 2
+        if row[3] then
+            Style.color(Style.glyph)
+            Style.textL(row[3], area.x + 66, top + 8, 15)
+            top = top + 18
+        end
+        Style.color(row[3] and Style.silver or Style.glyph, 0.92)
+        Style.textWrap(row[1], area.x + 66, top, w, size)
     end
 end
 

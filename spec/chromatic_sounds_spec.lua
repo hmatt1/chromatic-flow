@@ -123,10 +123,10 @@ describe("Sounds", function()
     it("turning clicks once per quarter, opening and closing an Orb differ, and colors have their note", function()
         local s = scene("mine")
         put(s, 5, 5, "ORB", { outputs = { "N", "E" } }); s:_select(5, 5); run(s, 0.2); heard = {}
-        s:_button("out_E"); run(s, 0.2); s:_button("out_S"); run(s, 0.2)
+        s:_handle("out_E"); run(s, 0.2); s:_handle("out_S"); run(s, 0.2)
         assert.equal("close", heard[1].name); assert.equal("open", heard[2].name)
         put(s, 8, 8, "SOURCE", { color = "R", dir = "E" }); s:_select(8, 8); heard = {}
-        for _, c in ipairs({ "G", "B", "R" }) do s:_button("color_" .. c); run(s, 0.2) end
+        for _, c in ipairs({ "G", "B", "R" }) do s:_handle("color_" .. c); run(s, 0.2) end
         assert.same({ 1.25, 1.5, 1 }, { heard[1].pitch, heard[2].pitch, heard[3].pitch })
         heard = {}; for _ = 1, 4 do s:_rotate(8, 8); run(s, 0.1) end
         assert.equal(4, count("pawl"))

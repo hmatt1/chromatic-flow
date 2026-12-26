@@ -221,9 +221,11 @@ local function close(s)
 end
 local function place(s, kind, x, y) press(s, s.view.layout.tray, "tray_" .. kind); tapCell(s, x, y) end
 local function cells(s) local n = 0; for _ in pairs(s.grid.cells) do n = n + 1 end; return n end
-local function inspector(s, id)
-    local cell = s:_selectedPiece()
-    press(s, Layout.inspectorButtons(s.view.layout, cell.type, s.level ~= nil), id)
+-- "again": a tap on the selected piece. Or a handle around it
+local function change(s, id)
+    if id == "again" then return tapCell(s, s.view.selected.x, s.view.selected.y) end
+    for _, h in ipairs(Layout.gripOf(s.view).handles) do if h.id == id then tap(s, h.x, h.y); return frames(s, 0.5) end end
+    error("no handle " .. id)
 end
 
 describe("Playing levels", function()
@@ -245,12 +247,11 @@ describe("Playing levels", function()
         assert.is_not_nil(s.view.won); assert.is_true(s.view.won.quiet); assert.equal(0, #sounds)
     end)
 
-    it("a level's own pieces can be looked at, but not moved, turned or deleted", function()
+    it("a level's own pieces show a lock, and can't be moved, turned or deleted", function()
         local s = new_scene("level:first"); close(s)
         tapCell(s, 1, 6)
-        assert.equal(1, s.view.selected.x)
+        assert.is_nil(s.view.selected); assert.equal(1, s.view.lockMark.x)
         tapCell(s, 1, 6); assert.equal("E", s.grid:get(1, 6).config.dir)
-        for _, r in ipairs(Layout.inspectorButtons(s.view.layout, "SOURCE")) do tap(s, centre(r)) end
         assert.same({ color = "R", dir = "E" }, s.grid:get(1, 6).config)
         local x, y = s.cam:cellCentre(1, 6)
         s:touchpressed(1, x, y); s:touchmoved(1, x + 60, y - 60); assert.is_nil(s.view.drag); s:touchreleased(1, x + 60, y - 60)
@@ -264,7 +265,7 @@ describe("Playing levels", function()
         local x, y = centre(s.view.layout.tray[1])
         s:touchpressed(1, x, y); s:touchmoved(1, x, y - 200); assert.is_nil(s.view.drag); s:touchreleased(1, x, y - 200)
         tap(s, x, y); assert.is_nil(s.view.armed); assert.equal(2, cells(s))
-        tapCell(s, 2, 2); inspector(s, "delete")
+        s:_delete(2, 2)
         assert.equal(1, s.view.level.left.MIRROR)
     end)
 
@@ -345,6 +346,8 @@ describe("Playing levels", function()
         local s = new_scene("level:detour"); frames(s, 0.1)
         tap(s, centre(s.view.layout.hint)); assert.is_not_nil(s.view.level.text)
         place(s, "MIRROR", 5, 5); assert.is_nil(s.view.level.text); s.view.armed = nil
+        tap(s, centre(s.view.layout.hint))               -- the question again, not a piece of the answer
+        assert.equal(s.level.hint, s.view.level.text); assert.equal(0, #s.view.level.shown)
         for _ = 1, 9 do
             tap(s, centre(s.view.layout.hint))
             local p = s.view.level.shown[#s.view.level.shown]
@@ -394,7 +397,7 @@ describe("Playing levels", function()
         local cs = s.cam.cs
         local x, y = s.cam:cellCentre(1, 6)
         tap(s, x, y); tap(s, x, y); frames(s, 1)
-        assert.equal(cs, s.cam.cs); assert.is_not_nil(s.view.selected)
+        assert.equal(cs, s.cam.cs); assert.is_not_nil(s.view.lockMark)
     end)
 
     it("work is kept per level, and Reset brings it back as it came", function()
@@ -459,7 +462,8 @@ describe("Playing levels", function()
     it("placing quickly, tapping and dragging mixed, never uses more pieces than there are", function()
         local s = new_scene("level:corner"); close(s)
         local x, y = centre(s.view.layout.tray[1])
-        tap(s, x, y); tapCell(s, 2, 2); tapCell(s, 3, 2); tapCell(s, 5, 2)
+        for _, cx in ipairs({ 2, 3, 5 }) do tap(s, x, y); tapCell(s, cx, 2) end
+        tap(s, x, y); tapCell(s, 6, 2)
         s:touchpressed(1, x, y); s:touchmoved(1, x, y - 60); s:update(1 / 60)
         local px, py = s.cam:cellCentre(6, 4)
         for _ = 1, 20 do s:touchmoved(1, px, py + 44); s:update(1 / 60) end
@@ -473,8 +477,8 @@ describe("Playing levels", function()
         place(s, "MIRROR", 4, 6); frames(s, 2)
         press(s, s.view.layout.won, "stay")
         assert.is_nil(s.view.won); frames(s, 3); assert.is_nil(s.view.won)
-        tapCell(s, 4, 6); inspector(s, "rotate"); frames(s, 2); assert.is_nil(s.view.won)
-        inspector(s, "rotate"); frames(s, 2); assert.is_not_nil(s.view.won)
+        tapCell(s, 4, 6); change(s, "again"); frames(s, 2); assert.is_nil(s.view.won)
+        change(s, "again"); frames(s, 2); assert.is_not_nil(s.view.won)
     end)
 end)
 
@@ -486,16 +490,16 @@ describe("The coach", function()
         local s = new_scene("level:share"); frames(s, 0.1)
         assert.is_true(now(s).buttons.tray_ORB)
         place(s, "ORB", 4, 5)
-        assert.equal("select_ORB", now(s).key); assert.is_true(now(s).cells["4,5"])
-        tapCell(s, 4, 5)
-        assert.equal("arrow_off", now(s).key)
+        assert.equal("arrow_off", now(s).key)                  -- it is selected already
+        tapCell(s, 2, 2); assert.equal("select_ORB", now(s).key); assert.is_true(now(s).cells["4,5"])
+        tapCell(s, 4, 5); assert.equal("arrow_off", now(s).key)
         local b = now(s).buttons; assert(b.out_N and b.out_E and not b.out_S and not b.out_W)
-        for _ = 1, 4 do inspector(s, "rotate") end
+        for _ = 1, 4 do change(s, "again") end
         assert.equal("arrow_off", now(s).key)                  -- turning it isn't it
-        inspector(s, "out_E")
+        change(s, "out_E")
         assert.equal("arrow_on", now(s).key)
         b = now(s).buttons; assert(not b.out_N and b.out_E and b.out_S and b.out_W)
-        inspector(s, "out_S")
+        change(s, "out_S")
         assert.equal(NONE, now(s))
         frames(s, 2); assert.is_not_nil(s.view.won)
         s = load(); s:_reset(); assert.equal(NONE, now(s))  -- learned once is learned for good
@@ -511,27 +515,26 @@ describe("The coach", function()
 
     it("points at both sides when the one across changes too, and says why once", function()
         local s = new_scene("level:share")
-        place(s, "ORB", 4, 5); tapCell(s, 4, 5)
-        inspector(s, "out_N"); inspector(s, "out_E")
+        place(s, "ORB", 4, 5)
+        change(s, "out_N"); change(s, "out_E")
         assert.equal("Keep one way in and one way out.", s.view.note.text)
         assert.is_true(s.view.note.buttons.out_E and s.view.note.buttons.out_W)
-        inspector(s, "out_W"); assert.is_nil(s.view.note.text); assert.is_true(s.view.note.buttons.out_E)
+        change(s, "out_W"); assert.is_nil(s.view.note.text); assert.is_true(s.view.note.buttons.out_E)
     end)
 
-    it("teaches turning once for all pieces, the way back to the tray, colors and flipping", function()
+    it("teaches flipping a mirror, turning, colors and moving the bolt", function()
         local s = new_scene("level:first")
-        place(s, "MIRROR", 2, 6); assert.is_nil(now(s).buttons)      -- the first level needs no turning
+        place(s, "MIRROR", 2, 6); assert.equal(NONE, now(s))         -- the first level needs no flipping
         s:_open("level:turns")
-        place(s, "MIRROR", 4, 2); s.view.armed = nil
-        assert.equal("select_MIRROR", now(s).key); tapCell(s, 4, 2)
-        assert.is_true(now(s).buttons.turn); inspector(s, "rotate")
-        assert.equal("tray", now(s).key); tapCell(s, 2, 5); assert.equal(NONE, now(s))
+        place(s, "MIRROR", 4, 2)
+        assert.equal("mirror", now(s).key); assert.is_true(now(s).cells["4,2"]); change(s, "again")
+        assert.equal(NONE, now(s))
         s:_open("level:yourlight"); s:_learn("place_PRISM"); s:_learn("ring")
-        assert.is_true(now(s).buttons.tray_SOURCE); place(s, "SOURCE", 4, 7); tapCell(s, 4, 7)
-        assert.is_true(now(s).buttons.color_B); inspector(s, "color_G"); assert.is_nil(now(s).buttons)
-        s:_open("level:below"); place(s, "BOOSTER", 4, 3); tapCell(s, 4, 3)
-        assert.is_true(now(s).buttons.flip); inspector(s, "flip"); assert.is_nil(now(s).buttons)
-        s.view.selected = nil; assert.equal("fill", now(s).key)      -- nothing is on the bolt yet
+        assert.is_true(now(s).buttons.tray_SOURCE); place(s, "SOURCE", 4, 7)
+        assert.is_true(now(s).buttons.color_B); change(s, "color_G"); assert.is_nil(now(s).buttons and now(s).buttons.color_B)
+        s:_open("level:below"); place(s, "BOOSTER", 4, 3)
+        assert.is_true(now(s).buttons.bolt); change(s, "bolt")
+        assert.equal("fill", now(s).key)                             -- nothing is on the bolt yet
     end)
 
     it("says when the piece should come off again", function()

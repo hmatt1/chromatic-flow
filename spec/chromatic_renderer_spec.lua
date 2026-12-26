@@ -851,13 +851,11 @@ end
 describe("Pieces: drawing", function()
 
     for _, objType in ipairs(Layout.TRAY_TYPES) do
-        it(objType .. " draws and has a name and description", function()
+        it(objType .. " draws", function()
             record()
             Pieces.draw(objType, CONFIGS[objType], 0, 0, 56)
             Pieces.draw(objType, CONFIGS[objType], 0, 0, 24, { glass = { r = 1, g = 0, b = 0 }, alpha = 0.5, scale = 0.9, angle = 0.3 })
             assert.equal(log.push, log.pop)
-            local info = Pieces.INFO[objType]
-            assert(info.name and (not info.text or info.known))
         end)
     end
 
@@ -1325,23 +1323,34 @@ describe("Renderer.draw states", function()
         drawChecked(view)
     end)
 
-    it("selected piece shows its inspector", function()
+    it("a selected piece has its controls around it, wherever it is, and the tray stays", function()
+        local at = {}
         for _, objType in ipairs(Layout.TRAY_TYPES) do
-            local view = newView()
-            view.grid:place(3, 3, { type = objType, config = CONFIGS[objType] })
-            view.selected = { x = 3, y = 3 }
-            view.pressed = "delete"
-            drawChecked(view)
-            drawChecked(view)
-            assert(hasText(Pieces.INFO[objType].name))
+            for _, c in ipairs({ { 3, 3 }, { 1, 1 } }) do
+                for _, calm in ipairs({ false, true }) do
+                    local view = newView()
+                    view.prefs = { calm = calm }
+                    view.grid:place(c[1], c[2], { type = objType, config = CONFIGS[objType] })
+                    view.selected, view.time = { x = c[1], y = c[2] }, 1
+                    for _ = 1, 8 do drawChecked(view) end
+                    local g = Layout.gripOf(view)
+                    if g then
+                        view.pressed = g.handles[1] and g.handles[1].id; drawChecked(view)
+                        view.turn = { x = c[1], y = c[2], angle = 0.3, total = 0.3, way = 1, grip = g }; if g.cw then drawChecked(view) end
+                        view.turn = nil
+                        if g.handles[1] then view.adjust = { id = g.handles[1].id, dx = 3, dy = 4, grip = g }; drawChecked(view) end
+                    end
+                    at[objType] = g and #g.handles or -1
+                end
+            end
         end
+        assert.same({ SOURCE = 3, MIRROR = -1, ORB = 4, PRISM = 0, BOOSTER = 1, WALL = -1 }, at)
     end)
 
-    it("a stale selection falls back to the tray", function()
-        local view = newView()
-        view.selected = { x = 3, y = 3 }
-        drawChecked(view)
-        assert(hasText("Mirror"))
+    it("a tapped piece of the level shows its lock for a moment", function()
+        local view = newView(); view.time = 1
+        view.lockMark = { x = 3, y = 3, t = 1 }; drawChecked(view)
+        local n = #log.texts; view.time = 3; drawChecked(view); assert.equal(n - 1, #log.texts)
     end)
 
     it("dragging: valid, invalid, over the dock, from the tray and from the board", function()
@@ -1360,7 +1369,6 @@ describe("Renderer.draw states", function()
             view.drag = d
             drawChecked(view)
             drawChecked(view)
-            assert(hasText(d.from and "elete" or "Cancel"))
         end
     end)
 
@@ -1813,9 +1821,6 @@ describe("Layout", function()
                 groups[#groups + 1] = all
                 groups[#groups + 1] = level.won
                 assert(level.play.y + level.play.h <= level.strip.y + 0.01 and level.strip.y + level.strip.h <= level.dock.y + 0.01)
-            end
-            for _, objType in ipairs(Layout.TRAY_TYPES) do
-                groups[#groups + 1] = Layout.inspectorButtons(L, objType)
             end
             local screen = { x = 0, y = 0, w = w, h = h }
             assert(inside(L.card, screen) and inside(L.cardClose, L.card) and inside(L.cardBoard, L.card))

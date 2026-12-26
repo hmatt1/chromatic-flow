@@ -4,11 +4,12 @@
 
 local Examples = require "game.chromatic.examples"
 local Levels   = require "game.chromatic.level_book"
+local TurnArrow = require "game.chromatic.turn_arrow"
 
 local Layout = {}
 
 Layout.HUD_H    = 56
-Layout.DOCK_H   = 138
+Layout.DOCK_H   = 96
 Layout.CELL_MAX = 72
 Layout.MAX_W    = 560    -- controls stay together on wide screens
 Layout.STRIP_H  = 52     -- in a level: room for tips between the board and the dock
@@ -91,7 +92,7 @@ local function cardPanel(L)
     L.cardClose = rect(x + 20, y + h - 66, w - 40, 50, "card_close")
 end
 
--- types: the pieces in the tray of a level, which also gets a hint button; nil in the sandbox
+-- types: the pieces in the tray of a level, which also has hints; nil in the sandbox
 function Layout.compute(sw, sh, gridW, gridH, types)
     -- A phone on its side leaves no room for the board, so the player is asked to turn it
     local turned = sw > sh and sh < 480
@@ -107,27 +108,27 @@ function Layout.compute(sw, sh, gridW, gridH, types)
 
     L.home = rect(L.margin + 8, 4, 48, 48, "home")
     L.reset = rect(sw - L.margin - 56, 4, 48, 48, "reset")
+    L.hint = types and rect(L.reset.x - 48, 4, 48, 48, "hint") or nil
     L.about = rect(L.margin + 64, 4, sw - L.margin * 2 - 128, 48, "about")     -- the name of an example
 
     -- Tray slots (shown when nothing is selected)
     L.tray = {}
     local pad = L.margin + 6
     local slots = types or Layout.TRAY_TYPES
-    local n = #slots + (types and 1 or 0)
+    local n = #slots
     local slotW = (sw - pad * 2) / n
     if types then slotW = math.min(slotW, 84) end
     local x = (sw - n * slotW) / 2
     for i, t in ipairs(slots) do
-        local r = rect(x + (i - 1) * slotW, L.dock.y + 14, slotW, 92, "tray_" .. t)
+        local r = rect(x + (i - 1) * slotW, L.dock.y + 8, slotW, 80, "tray_" .. t)
         r.type = t
         L.tray[i] = r
     end
     local bw = math.min(sw - 32, 360)
-    local bx, by = (sw - bw) / 2, L.dock.y + 62
+    local bx, by = (sw - bw) / 2, L.dock.y + 38
     L.confirm = { rect(bx, by, bw / 2 - 4, 50, "cancel"), rect(bx + bw / 2 + 4, by, bw / 2 - 4, 50, "reset_yes") }
     if types then
-        L.hint = rect(x + #slots * slotW, L.dock.y + 14, slotW, 92, "hint")
-        L.won = { rect(bx, by, bw * 0.4 - 4, 50, "stay"), rect(bx + bw * 0.4 + 4, by, bw * 0.6 - 4, 50, "next") }
+                L.won = { rect(bx, by, bw * 0.4 - 4, 50, "stay"), rect(bx + bw * 0.4 + 4, by, bw * 0.6 - 4, 50, "next") }
     end
 
     -- Whole board visible at this cell size
@@ -138,71 +139,24 @@ function Layout.compute(sw, sh, gridW, gridH, types)
     return L
 end
 
--- An orb's side buttons sit around a small copy of it, each on the side it changes
-local SIDE, MIDDLE = 44, 44
-function Layout.orbCross(L)
-    return rect(L.margin + 12, L.dock.y + 3, SIDE * 2 + MIDDLE, SIDE * 2 + MIDDLE, "orbCross")
-end
+-- ?? The grip ?????????????????????????????????????????????????????????????????
 
-local function orbButtons(L)
-    local c = Layout.orbCross(L)
-    local mid, far = (c.w - SIDE) / 2, c.w - SIDE
-    local x, y, h, del = c.x + c.w + 16, L.dock.y + 68, 50, 50
-    local w = L.sw - L.margin - 16 - x
-    return {
-        rect(c.x + mid, c.y, SIDE, SIDE, "out_N"),
-        rect(c.x + far, c.y + mid, SIDE, SIDE, "out_E"),
-        rect(c.x + mid, c.y + far, SIDE, SIDE, "out_S"),
-        rect(c.x, c.y + mid, SIDE, SIDE, "out_W"),
-        rect(x, y, w - del - 8, h, "rotate"),
-        rect(x + w - del, y, del, h, "delete"),
-    }
-end
-
--- Buttons shown in the dock while a piece is selected (they replace the tray).
--- ids: color_R/G/B (SOURCE), out_N/E/S/W (ORB: arrow or not on that side), rotate,
---      flip (BOOSTER: the bolt on the other side), look (WALL: steel or glass, only in the
---      sandbox), delete
-local FLEX = { rotate = true, flip = true, look = true }       -- these share the width that is left
-function Layout.inspectorButtons(L, objType, inLevel)
-    if objType == "ORB" then return orbButtons(L) end
-    local ids = {}
-    if objType == "SOURCE" then
-        ids = { "color_R", "color_G", "color_B", "rotate", "delete" }
-    elseif objType == "WALL" then
-        ids = inLevel and { "delete" } or { "look", "delete" }
-    elseif objType == "BOOSTER" then
-        ids = { "rotate", "flip", "delete" }
-    else
-        ids = { "rotate", "delete" }
-    end
-
-    local pad, gap, h = L.margin + 16, 8, 50
-    local fixed = 50                       -- swatches and delete are square
-    local y = L.dock.y + 68
-    local nFixed, nFlex = 0, 0
-    for _, id in ipairs(ids) do
-        if FLEX[id] then nFlex = nFlex + 1 else nFixed = nFixed + 1 end
-    end
-    local flexW = 0
-    if nFlex > 0 then
-        flexW = (L.sw - pad * 2 - gap * (#ids - 1) - nFixed * fixed) / nFlex
-    end
-
-    local out, x = {}, pad
-    for _, id in ipairs(ids) do
-        local w = FLEX[id] and flexW or fixed
-        out[#out + 1] = rect(x, y, w, h, id)
-        x = x + w + gap
-    end
-    return out
-end
-
--- The two arrows for turning a selected piece, on a circle around it. They sit on the
--- diagonals, where no beam runs, on the side of the piece where they are furthest from
--- other pieces and rings, above it if that makes no difference.
--- Returns the radius and the angles of the clockwise and the counterclockwise one.
+-- What a selected piece can be changed with sits around the piece itself: two arrows to turn
+-- it, on a circle around it, and round handles: one on every side of an Orb, one where the bolt
+-- of a Boost is, three with the colors of a Source. A Mirror and a Block need none, a tap on
+-- them is enough.
+--
+-- The arrows sit on the diagonals, where no beam runs, on the side of the piece where they are
+-- furthest from other pieces and rings, above it if that makes no difference.
+--
+-- Where there is no room for all of it, at an edge or on a board seen from far away, it goes
+-- around a larger copy of the piece next to it.
 local FACING = { -math.pi / 2, math.pi / 2, 0, math.pi }
+local ANGLE  = { N = -math.pi / 2, E = 0, S = math.pi / 2, W = math.pi }
+local SMALLEST = 34                       -- cells smaller than this always get the copy
+Layout.HANDLE = 17                        -- radius of a handle
+Layout.COPY, Layout.COPY_RIM = 52, 84     -- size of the copy, and the radius of the disc it is on
+local COPY_AWAY = 128
 
 -- How far a point, in cells from the middle of (gx, gy), is from anything else on the board
 local function clearance(grid, gx, gy, x, y)
@@ -218,23 +172,90 @@ local function clearance(grid, gx, gy, x, y)
     return best
 end
 
-function Layout.turnArrows(L, cam, grid, gx, gy)
+local function handle(g, id, a)
+    g.handles[#g.handles + 1] = { id = id, a = a, x = g.x + math.cos(a) * g.reach, y = g.y + math.sin(a) * g.reach }
+end
+
+local function addHandles(g, cell, facing)
+    g.handles = {}
+    if cell.type == "ORB" then
+        for _, f in ipairs({ "N", "E", "S", "W" }) do handle(g, "out_" .. f, ANGLE[f]) end
+    elseif cell.type == "BOOSTER" then
+        handle(g, "bolt", ANGLE[cell.config.feedFace])
+    elseif cell.type == "SOURCE" then
+        handle(g, "color_R", facing + math.pi * 4 / 3)
+        handle(g, "color_G", facing + math.pi)
+        handle(g, "color_B", facing + math.pi * 2 / 3)
+    end
+end
+
+local function within(p, x, y, m)
+    return x >= p.x + m and x <= p.x + p.w - m and y >= p.y + m and y <= p.y + p.h - m
+end
+
+-- The grip of the piece at a cell, or nil if it has none or can't be seen:
+-- x, y: its middle. r: radius of the circle the arrows are on. cw, ccw: the angles of the
+-- clockwise and the counterclockwise one, nil without arrows. handles: { id, a, x, y }, with
+-- the ids out_N/E/S/W, bolt and color_R/G/B. reach: how far out they are. copy: is it around a copy?
+function Layout.grip(L, cam, grid, gx, gy)
+    local cell = grid:get(gx, gy)
+    if not cell or cell.type == "MIRROR" or cell.type == "WALL" then return nil end
     local cs, p, turn = cam.cs, L.play, math.pi / 4
     local cx, cy = cam.x + (gx - 0.5) * cs, cam.y + (gy - 0.5) * cs
-    local r = math.max(cs * 0.94, 48) + 6
-    local best, facing = -1, FACING[1]
-    for _, a in ipairs(FACING) do
-        local room = 1
-        for way = -1, 1, 2 do
-            local dx, dy = math.cos(a + way * turn) * r, math.sin(a + way * turn) * r
-            local x, y = cx + dx, cy + dy
-            if x < p.x + 14 or x > p.x + p.w - 14 or y < p.y + 14 or y > p.y + p.h - 14 then room = -1
-            elseif room >= 0 then room = math.min(room, clearance(grid, gx, gy, dx / cs, dy / cs)) end
+    if not within(p, cx, cy, 0) then return nil end
+
+    local g = { x = cx, y = cy, r = math.max(cs * 0.94, 48) + 6, reach = math.max(cs * 1.04, 60), copy = false }
+    -- The arrows of a Boost begin next to the bolt, or opposite it: that way they can stay
+    -- where they are when the bolt goes to the other side. It is a little further out.
+    local boost = cell.type == "BOOSTER"
+    local upright = boost and (cell.config.feedFace == "N" or cell.config.feedFace == "S")
+    if boost then g.reach = g.reach + 8 end
+    local best, facing = -1, nil
+    if cs >= SMALLEST then
+        for i, a in ipairs(FACING) do
+            local room = 1
+            for way = -1, 1, 2 do
+                if cell.type ~= "ORB" then
+                    local dx, dy = math.cos(a + way * turn) * g.r, math.sin(a + way * turn) * g.r
+                    local tip = a + way * (turn + TurnArrow.TIP)
+                    if not within(p, cx + dx, cy + dy, 14)
+                        or not within(p, cx + math.cos(tip) * g.r, cy + math.sin(tip) * g.r, 9) then room = -1
+                    elseif room >= 0 then room = math.min(room, clearance(grid, gx, gy, dx / cs, dy / cs)) end
+                end
+            end
+            addHandles(g, cell, a)
+            if boost then           -- there must be room for the bolt on every side, for when it is turned
+                for _, f in pairs(ANGLE) do handle(g, "bolt", f) end
+                if (i <= 2) ~= upright then room = -1 end
+            end
+            for _, h in ipairs(g.handles) do
+                if not within(p, h.x, h.y, Layout.HANDLE + 1) then room = -1 end
+            end
+            if room > best + 0.05 then best, facing = room, a end
         end
-        if room > best + 0.05 then best, facing = room, a end
     end
-    return r, facing + turn, facing - turn
+    if not facing then
+        local rim = Layout.COPY_RIM + 12
+        local above = cy - p.y > p.y + p.h - cy
+        g.copy, facing = true, boost and not upright and FACING[3] or FACING[1]
+        g.x = math.max(p.x + rim, math.min(p.x + p.w - rim, cx))
+        g.y = math.max(p.y + rim, math.min(p.y + p.h - rim, cy + (above and -COPY_AWAY or COPY_AWAY)))
+        g.r, g.reach = 55, boost and 64 or 60
+    end
+    if cell.type ~= "ORB" then g.cw, g.ccw = facing + turn, facing - turn end
+    addHandles(g, cell, facing)
+    return g
 end
+
+-- The grip on the screen now. It stays as it was while a finger is working it.
+function Layout.gripOf(view)
+    local held = view.turn or view.adjust
+    if held then return held.grip end
+    local s = view.selected
+    if not s or view.drag or view.level and view.level.fixed[s.x .. "," .. s.y] then return nil end
+    return Layout.grip(view.layout, view.cam, view.grid, s.x, s.y)
+end
+
 -- slop grows the rect on every side, for generous touch targets
 function Layout.hit(r, x, y, slop)
     slop = slop or 0

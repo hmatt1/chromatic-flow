@@ -55,19 +55,6 @@ function W.primary(r, label)
     end)
 end
 
--- Icon and label centred together; just the icon if both don't fit
-function W.iconLabel(icon, label, w, size)
-    local f = Style.font(size)
-    local tw = f and f:getWidth(label) or 0
-    if tw + 30 + 16 <= w then
-        Style.icon(icon, -(tw + 30) / 2 + 11, 0, 22)
-        Style.textL(label, -(tw + 30) / 2 + 30, 0, size)
-    else
-        Style.icon(icon, 0, 0, 24)
-    end
-end
-
-
 -- The largest size, up to `size`, at which str takes no more than two lines
 function W.twoLines(str, size, w)
     while true do

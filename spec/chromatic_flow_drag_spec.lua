@@ -50,12 +50,9 @@ local function centre(r) return r.x + r.w / 2, r.y + r.h / 2 end
 local function slot(s, t)
     for _, r in ipairs(s.view.layout.tray) do if r.type == t then return r end end
 end
-local function button(s, id)
-    local sel = s.view.selected
-    local cell = s.grid:get(sel.x, sel.y)
-    for _, r in ipairs(Layout.inspectorButtons(s.view.layout, cell.type)) do
-        if r.id == id then return r end
-    end
+local function handle(s, id)
+    for _, h in ipairs(Layout.gripOf(s.view).handles) do if h.id == id then return h.x, h.y end end
+    error("no handle " .. id)
 end
 -- Taps a button on Home, in the settings or in the dock, once it can be touched
 local function go(s, r) frames(s, 15); tap(s, centre(r)); frames(s, 15) end
@@ -65,11 +62,9 @@ local function pick(s, list, id)
 end
 -- Where a turning arrow of the selected piece is: way 1 clockwise, -1 the other
 local function arrowAt(s, way, turned)
-    local sel = s.view.selected
-    local x, y = at(s, sel.x, sel.y)
-    local r, cw, ccw = Layout.turnArrows(s.view.layout, s.cam, s.grid, sel.x, sel.y)
-    local a = (way > 0 and cw or ccw) + (turned or 0)
-    return x + math.cos(a) * r, y + math.sin(a) * r
+    local g = Layout.gripOf(s.view)
+    local a = (way > 0 and g.cw or g.ccw) + (turned or 0)
+    return g.x + math.cos(a) * g.r, g.y + math.sin(a) * g.r
 end
 local function tapArrow(s, way) tap(s, arrowAt(s, way)) end
 -- Drags the clockwise arrow round the piece by an angle
@@ -79,7 +74,14 @@ local function turnBy(s, angle, keep)
     for i = 1, 40 do x, y = arrowAt(s, 1, angle * i / 40); s:touchmoved(1, x, y); frames(s, 1) end
     if not keep then s:touchreleased(1, x, y) end
 end
-local function tapButton(s, id) tap(s, centre(button(s, id))) end
+local function tapHandle(s, id) tap(s, handle(s, id)) end
+-- Pulls a handle along by some points
+local function pull(s, id, dx, dy, keep)
+    local x, y = handle(s, id)
+    s:touchpressed(1, x, y)
+    for i = 1, 10 do s:touchmoved(1, x + dx * i / 10, y + dy * i / 10); frames(s, 1) end
+    if not keep then s:touchreleased(1, x + dx, y + dy) end
+end
 -- Picks a piece up, waits for the lift, and holds it over a cell.
 local function hold(s, x0, y0, gx, gy)
     s:touchpressed(1, x0, y0)
@@ -94,6 +96,11 @@ local function dragTo(s, fx, fy, gx, gy)
     local x, y = at(s, fx, fy)
     local ex, ey = hold(s, x, y, gx, gy)
     s:touchreleased(1, ex, ey)
+end
+local function remove(s, x, y)
+    local px, py = at(s, x, y)
+    s:touchpressed(1, px, py); s:touchmoved(1, px, py - 12); frames(s, 40)
+    s:touchmoved(1, px, s.view.layout.dock.y + 60); frames(s, 1); s:touchreleased(1, px, s.view.layout.dock.y + 60)
 end
 local function near(a, b, eps)
     assert(math.abs(a - b) <= (eps or 0.01), "Expected " .. tostring(a) .. ", got " .. tostring(b))
@@ -126,22 +133,21 @@ describe("Chromatic controls: tapping pieces", function()
         clean(s)
     end)
 
-    it("selects, turns with the arrows, a tap on it turns it too, and one on the board deselects", function()
-        local s = new_scene(); put(s, 5, 5)
-        tapCell(s, 5, 5)
-        assert.equal(5, s.view.selected.x)
-        assert.equal("NW", s.grid:get(5, 5).config.orient)
-        tapArrow(s, 1)
-        assert.equal("NE", s.grid:get(5, 5).config.orient)
+    it("a tap selects, another one changes the piece, one elsewhere lets go of it", function()
+        local s = new_scene(); put(s, 5, 5); put(s, 9, 9, "PRISM", { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" })
+        local function orient() return s.grid:get(5, 5).config.orient end
+        tapCell(s, 5, 5); assert.equal(5, s.view.selected.x); assert.equal("NW", orient())
+        assert.is_nil(Layout.gripOf(s.view))                      -- a mirror needs nothing around it
+        tapCell(s, 5, 5); assert.equal("NE", orient()); assert.equal(5, s.view.selected.x)
         near(-math.pi / 2, s.view.anims["5,5"].angle)
         assert.equal("NE", s.view.configs.MIRROR.orient)
-        tapArrow(s, -1); near(math.pi / 2 - math.pi / 2, s.view.anims["5,5"].angle, 0.01)
-        assert.equal("NW", s.grid:get(5, 5).config.orient)
-        tapCell(s, 5, 5); assert.equal("NE", s.grid:get(5, 5).config.orient); assert.equal(5, s.view.selected.x)
-        tapCell(s, 10, 12)
-        assert.is_nil(s.view.selected)
-        isAt(s, 5, 5, "MIRROR")
-        assert.is_nil(s.grid:get(10, 12))
+        tapCell(s, 5, 5); assert.equal("NW", orient())
+        tapCell(s, 9, 9); assert.equal(9, s.view.selected.x)
+        local function side() return s.grid:get(9, 9).config.inputFace end
+        assert.equal("W", side()); tapArrow(s, 1); assert.equal("N", side()); tapArrow(s, -1); tapArrow(s, -1); assert.equal("S", side())
+        tapCell(s, 9, 9); assert.equal("W", side())
+        tapCell(s, 3, 14)
+        assert.is_nil(s.view.selected); assert.equal(2, count(s))
     end)
 
     it("dragging an arrow turns the piece with the finger, to the nearest quarter", function()
@@ -161,18 +167,37 @@ describe("Chromatic controls: tapping pieces", function()
         assert.is_nil(s.view.turn); assert.equal("E", dir()); clean(s)
     end)
 
-    it("the arrows are always on the board and never in the way of the piece", function()
-        for _, c in ipairs({ { 1, 1 }, { 16, 1 }, { 1, 20 }, { 16, 20 }, { 8, 1 }, { 8, 20 }, { 1, 9 }, { 16, 9 }, { 8, 9 } }) do
-            local s = new_scene(); s.grid.holes = {}; put(s, c[1], c[2])
-            tapCell(s, c[1], c[2]); assert.equal(c[1], s.view.selected.x)
-            for way = -1, 1, 2 do
-                local x, y = arrowAt(s, way)
-                assert(Layout.hit(s.view.layout.play, x, y), "arrow outside at " .. c[1] .. "," .. c[2])
+    it("everything around a piece can be reached wherever it is, and the piece itself too", function()
+        for _, zoom in ipairs({ false, true }) do
+            for _, c in ipairs({ { 1, 1 }, { 16, 1 }, { 1, 20 }, { 16, 20 }, { 8, 1 }, { 8, 20 }, { 1, 9 }, { 16, 9 }, { 8, 9 } }) do
+                for _, t in ipairs({ "PRISM", "ORB", "BOOSTER", "SOURCE" }) do
+                    local s = new_scene(); s.grid.holes = {}
+                    put(s, c[1], c[2], t, s.view.configs[t])
+                    if zoom then local x, y = at(s, c[1], c[2]); s.cam:zoomAt(x, y, 48, 0.01); frames(s, 5) end
+                    local where = t .. " at " .. c[1] .. "," .. c[2]
+                    tapCell(s, c[1], c[2]); assert.equal(c[1], s.view.selected.x)
+                    local g, p = Layout.gripOf(s.view), s.view.layout.play
+                    assert.equal(t == "ORB", g.cw == nil)
+                    if not zoom then assert.is_true(g.copy) elseif c[1] == 8 and c[2] == 9 then assert.is_false(g.copy) end
+                    for i, h in ipairs(g.handles) do
+                        assert(h.x - 17 >= p.x and h.x + 17 <= p.x + p.w and h.y - 17 >= p.y and h.y + 17 <= p.y + p.h, where .. ": " .. h.id .. " is off")
+                        local kind, data = s:hit(h.x, h.y); assert.equal("handle", kind); assert.equal(h.id, data.id)
+                        for j = i + 1, #g.handles do
+                            local o = g.handles[j]
+                            assert((h.x - o.x) ^ 2 + (h.y - o.y) ^ 2 > 44 ^ 2, where .. ": too close together")
+                        end
+                    end
+                    for way = -1, g.cw and 1 or -2, 2 do
+                        local x, y = arrowAt(s, way)
+                        assert(Layout.hit(p, x, y), where .. ": arrow outside")
+                        for _, off in ipairs({ -0.35, 0, 0.38 }) do
+                            local kind, data = s:hit(arrowAt(s, way, off * way)); assert.equal("turn", kind); assert.equal(way, data.way)
+                        end
+                    end
+                    local kind = s:hit(at(s, c[1], c[2])); assert.equal("piece", kind)
+                end
             end
-            tapArrow(s, 1); assert.equal("NE", s.grid:get(c[1], c[2]).config.orient)
         end
-        local s = new_scene(); put(s, 5, 5, "WALL", {}); tapCell(s, 5, 5)
-        assert.is_nil(s:_turnArrowAt(arrowAt(s, 1)))
     end)
 
     it("6pt of wobble taps, 8pt picks up", function()
@@ -251,9 +276,9 @@ describe("Chromatic controls: dragging pieces", function()
         dragTo(s, 5, 5, 9, 12)
         isAt(s, 9, 12, "MIRROR")
         assert.is_nil(s.grid:get(5, 5))
-        assert.is_nil(s.view.selected)              -- moving a piece doesn't open its buttons
-        tapCell(s, 9, 12); dragTo(s, 9, 12, 4, 4)
-        assert.equal(4, s.view.selected.x)          -- but they stay open if they were
+        assert.equal(9, s.view.selected.x)          -- what was just moved is selected
+        dragTo(s, 9, 12, 4, 4)
+        assert.equal(4, s.view.selected.x)          
         clean(s)
     end)
 
@@ -305,10 +330,11 @@ describe("Chromatic controls: dragging pieces", function()
         local s = new_scene(); put(s, 5, 5)
         local x, y = at(s, 5, 5)
         s:touchpressed(1, x, y); s:touchmoved(1, x, y - 10); frames(s, 40)
-        s:touchmoved(1, x, 800); frames(s, 1)
+        local down = s.view.layout.dock.y + 56           -- the finger; the piece is 44pt above it
+        s:touchmoved(1, x, down); frames(s, 1)
         assert.is_true(s.view.drag.overTrash)
         assert.is_nil(s.view.drag.cell)
-        s:touchreleased(1, x, 800)
+        s:touchreleased(1, x, down)
         assert.equal(0, count(s))
         clean(s)
     end)
@@ -382,8 +408,7 @@ describe("Chromatic controls: tray", function()
         local c = isAt(s, 6, 6, "SOURCE")
         assert.equal("B", c.config.color)
         assert.not_equal(s.view.configs.SOURCE, c.config)
-        assert.is_nil(s.view.selected)
-        tapCell(s, 6, 6); assert.equal(6, s.view.selected.x)
+        assert.equal(6, s.view.selected.x)
         tapCell(s, 12, 12); assert.is_nil(s.view.selected)
     end)
 
@@ -397,20 +422,25 @@ describe("Chromatic controls: tray", function()
         clean(s)
     end)
 
-    it("tap arms, places repeatedly, and tapping the slot again disarms", function()
+    it("a tap on the tray and one on the board place a piece, which is selected then", function()
         local s = new_scene()
         local x, y = centre(slot(s, "WALL"))
         tap(s, x, y)
         assert.equal("WALL", s.view.armed)
-        tapCell(s, 4, 4); tapCell(s, 5, 4)
-        isAt(s, 4, 4, "WALL"); isAt(s, 5, 4, "WALL")
-        assert.equal("WALL", s.view.armed)
-        tapCell(s, 16, 1)
-        assert.equal(2, count(s))
-        tap(s, x, y)
-        assert.is_nil(s.view.armed)
+        tapCell(s, 4, 4); isAt(s, 4, 4, "WALL"); assert.is_nil(s.view.armed); assert.equal(4, s.view.selected.x)
+        tapCell(s, 5, 9); assert.equal(1, count(s)); assert.is_nil(s.view.selected)       -- only one
+        tapCell(s, 4, 4); tap(s, x, y); assert.is_nil(s.view.selected); assert.equal("WALL", s.view.armed)
+        tap(s, x, y); assert.is_nil(s.view.armed)
         tapCell(s, 10, 10)
-        assert.equal(2, count(s))
+        assert.equal(1, count(s))
+    end)
+
+    it("a mirror just put down flips with one tap", function()
+        local s = new_scene()
+        local x, y = centre(slot(s, "MIRROR"))
+        s:touchreleased(1, hold(s, x, y, 6, 6)); isAt(s, 6, 6, "MIRROR"); assert.equal(6, s.view.selected.x)
+        tapCell(s, 6, 6); assert.equal("NE", s.grid:get(6, 6).config.orient)
+        for _, r in ipairs(s.view.layout.tray) do assert.equal("tray", (s:hit(centre(r)))) end       -- the tray is always there
     end)
 
     it("an armed tap on a piece selects it and disarms", function()
@@ -423,33 +453,34 @@ describe("Chromatic controls: tray", function()
     end)
 end)
 
-describe("Chromatic controls: inspector", function()
-    it("colour, rotate and delete act on the selected piece", function()
+describe("Chromatic controls: handles", function()
+    it("the colors of a source, by tapping one or going over them", function()
         local s = new_scene(); put(s, 5, 5, "SOURCE", { color = "R", dir = "E" })
         tapCell(s, 5, 5)
-        tapButton(s, "color_G"); tapButton(s, "rotate")
+        tapHandle(s, "color_G"); tapCell(s, 5, 5)
         assert.same({ color = "G", dir = "S" }, s.grid:get(5, 5).config)
         assert.same({ color = "G", dir = "S" }, s.view.configs.SOURCE)
-        tapButton(s, "delete")
-        assert.equal(0, count(s))
-        assert.is_nil(s.view.selected)
+        local x, y = handle(s, "color_R"); local bx, by = handle(s, "color_B")
+        pull(s, "color_R", bx - x, by - y, true); assert.equal("B", s.grid:get(5, 5).config.color)
+        s:onInput("UI_BACK", true); assert.equal("G", s.grid:get(5, 5).config.color); assert.is_nil(s.view.screen)     -- called off
+        pull(s, "color_R", bx - x, by - y); assert.equal("B", s.grid:get(5, 5).config.color); clean(s)
     end)
 
     it("each side of an orb switches between arrow and input", function()
         local s = new_scene(); put(s, 5, 5, "ORB", { outputs = { "N", "E" } })
         tapCell(s, 5, 5)
         local function out() return table.concat(s.grid:get(5, 5).config.outputs) end
-        tapButton(s, "out_S"); assert.equal("NES", out())
-        tapButton(s, "out_W"); assert.equal("NSW", out())       -- needs an input, so the side across becomes one
-        tapButton(s, "out_N"); assert.equal("SW", out())
-        tapButton(s, "out_S"); assert.equal("W", out())
-        tapButton(s, "out_W"); assert.equal("E", out())         -- needs an arrow, so it moves across
+        tapHandle(s, "out_S"); assert.equal("NES", out())
+        tapHandle(s, "out_W"); assert.equal("NSW", out())       -- needs an input, so the side across becomes one
+        tapHandle(s, "out_N"); assert.equal("SW", out())
+        tapHandle(s, "out_S"); assert.equal("W", out())
+        tapHandle(s, "out_W"); assert.equal("E", out())         -- needs an arrow, so it moves across
         math.randomseed(7)
         local seen = {}
         for _ = 1, 400 do
             local face = ({ "N", "E", "S", "W" })[math.random(4)]
             local had = out():find(face) ~= nil
-            tapButton(s, "out_" .. face)
+            tapHandle(s, "out_" .. face)
             local now = out()
             assert((now:find(face) ~= nil) ~= had, "the side that was tapped must change")
             assert(#now >= 1 and #now <= 3, "arrows: " .. now)
@@ -462,25 +493,32 @@ describe("Chromatic controls: inspector", function()
 
     it("rotating an orb turns all its arrows", function()
         local s = new_scene(); put(s, 5, 5, "ORB", { outputs = { "N", "S", "W" } })
-        tapCell(s, 5, 5); tapButton(s, "rotate")
+        tapCell(s, 5, 5); tapCell(s, 5, 5)
         assert.equal("EWN", table.concat(s.grid:get(5, 5).config.outputs))
     end)
 
-    it("an orb's buttons sit on the sides they change", function()
-        for _, width in ipairs({ 320, 390, 1024 }) do
-            local L = Layout.compute(width, 844, 16, 20)
-            local c = Layout.orbCross(L)
-            local mx, my = centre(c)
-            local want = { out_N = { 0, -1 }, out_E = { 1, 0 }, out_S = { 0, 1 }, out_W = { -1, 0 } }
-            for _, r in ipairs(Layout.inspectorButtons(L, "ORB")) do
-                assert(r.y >= L.dock.y and r.y + r.h <= L.dock.y + L.dock.h, r.id .. " leaves the dock")
-                if want[r.id] then
-                    local x, y = centre(r)
-                    local reach = (c.w - r.w) / 2
-                    assert(math.abs(x - mx - want[r.id][1] * reach) < 0.01 and math.abs(y - my - want[r.id][2] * reach) < 0.01, r.id)
-                end
-            end
-        end
+    it("a side of an orb is pulled out to be an arrow, and pushed in to be flat", function()
+        local s = new_scene(); s.grid.holes = {}; put(s, 8, 9, "ORB", { outputs = { "N" } })
+        s.cam:zoomAt(195, 380, 48, 0.01); frames(s, 5); tapCell(s, 8, 9); assert.is_false(Layout.gripOf(s.view).copy)
+        local function out() return table.concat(s.grid:get(8, 9).config.outputs) end
+        pull(s, "out_E", 20, 0); assert.equal("NE", out())
+        pull(s, "out_E", 20, 0); assert.equal("NE", out())           -- it is one already
+        pull(s, "out_E", -20, 0); assert.equal("N", out())
+        pull(s, "out_S", 0, 20, true); assert.equal("NS", out())
+        s:touchmoved(1, handle(s, "out_S")); assert.equal("N", out())       -- back again before letting go
+        s:touchreleased(1, handle(s, "out_S")); assert.equal("N", out()); clean(s)
+        pull(s, "out_W", 5, 6); assert.equal("NW", out())            -- a tap that slipped
+        isAt(s, 8, 9, "ORB")
+    end)
+
+    it("the bolt can be dragged across", function()
+        local s = new_scene(); s.grid.holes = {}; put(s, 8, 9, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" })
+        tapCell(s, 8, 9)
+        local function face() return s.grid:get(8, 9).config.feedFace end
+        pull(s, "bolt", 0, 40); assert.equal("N", face())             -- not far enough
+        pull(s, "bolt", 0, 80, true); assert.equal("S", face()); s:onInput("UI_BACK", true); assert.equal("N", face())
+        pull(s, "bolt", 0, 120); assert.equal("S", face()); clean(s)
+        pull(s, "bolt", 0, -120); assert.equal("N", face())
     end)
 
     it("flipping a booster moves its power to the other side, in all 8 arrangements", function()
@@ -490,35 +528,27 @@ describe("Chromatic controls: inspector", function()
         for _ = 1, 4 do
             for _ = 1, 2 do
                 local was = s.grid:get(5, 5).config
-                tapButton(s, "flip")
+                tapHandle(s, "bolt")
                 local c = s.grid:get(5, 5).config
                 assert.equal(was.passFace, c.passFace); assert.equal(was.exitFace, c.exitFace)
                 assert.equal(OPP[was.feedFace], c.feedFace)
                 local key = c.passFace .. c.exitFace .. c.feedFace
                 if not seen[key] then seen[key], n = true, n + 1 end
             end
-            tapButton(s, "rotate")
+            tapCell(s, 5, 5)
         end
         assert.equal(8, n)
         -- The next one placed starts out the same way round
-        tapButton(s, "flip")
+        tapHandle(s, "bolt")
         assert.same(s.grid:get(5, 5).config, s.view.configs.BOOSTER)
     end)
 
     it("a block switches between steel and glass", function()
         local s = new_scene(); put(s, 5, 5, "WALL", {})
-        tapCell(s, 5, 5)
-        tapButton(s, "look"); assert.equal("glass", s.grid:get(5, 5).config.look)
+        tapCell(s, 5, 5); assert.is_nil(s.grid:get(5, 5).config.look)
+        tapCell(s, 5, 5); assert.equal("glass", s.grid:get(5, 5).config.look)
         assert.equal("glass", s.view.configs.WALL.look)
-        tapButton(s, "look"); assert.is_nil(s.grid:get(5, 5).config.look)
-    end)
-
-    it("only a booster has a flip button", function()
-        for _, t in ipairs(Layout.TRAY_TYPES) do
-            local has = false
-            for _, r in ipairs(Layout.inspectorButtons(Layout.compute(390, 844, 16, 20), t)) do has = has or r.id == "flip" end
-            assert.equal(t == "BOOSTER", has)
-        end
+        tapCell(s, 5, 5); assert.is_nil(s.grid:get(5, 5).config.look)
     end)
 
     it("every piece rotates clockwise", function()
@@ -530,15 +560,14 @@ describe("Chromatic controls: inspector", function()
     end)
 
     it("sliding off a button cancels it", function()
-        local s = new_scene(); put(s, 5, 5)
-        tapCell(s, 5, 5)
-        local x, y = centre(button(s, "delete"))
+        local s = new_scene()
+        local x, y = centre(s.view.layout.home)
         s:touchpressed(1, x, y)
-        assert.equal("delete", s.view.pressed)
-        s:touchmoved(1, x, y - 80)
+        assert.equal("home", s.view.pressed)
+        s:touchmoved(1, x, y + 80)
         assert.is_nil(s.view.pressed)
-        s:touchreleased(1, x, y - 80)
-        isAt(s, 5, 5, "MIRROR")
+        s:touchreleased(1, x, y + 80)
+        assert.is_nil(s.view.screen)
     end)
 end)
 
@@ -577,7 +606,7 @@ describe("Chromatic controls: forgiveness", function()
         s:touchmoved(1, x + 5, y + 3); frames(s, 8)
         assert.same({ x = 5, y = 5 }, s.view.drag.cell)
         s:touchreleased(1, x + 5, y + 3)
-        isAt(s, 5, 5, "MIRROR"); assert.equal(1, count(s)); assert.is_nil(s.view.selected)
+        isAt(s, 5, 5, "MIRROR"); assert.equal(1, count(s))
         -- A quick round trip is no tap either
         s = new_scene(); put(s, 5, 5)
         s:touchpressed(1, x, y); s:touchmoved(1, x + 80, y); s:touchmoved(1, x, y - 2); s:touchreleased(1, x, y - 2)
@@ -586,43 +615,38 @@ describe("Chromatic controls: forgiveness", function()
 
     it("deletes only well inside the dock, or after a moment there", function()
         local s = new_scene(); local dock = s.view.layout.dock.y
-        for _, case in ipairs({ { 5, 3, 1 }, { 30, 1, 0 }, { 5, 14, 0 } }) do
+        for _, case in ipairs({ { 4, 3, 1 }, { 14, 1, 0 }, { 4, 14, 0 } }) do
             s = pickUp()
             local x = at(s, 5, 5)
             s:touchmoved(1, x, dock + case[1] + 44); frames(s, case[2]); s:touchreleased(1, x, dock + case[1] + 44)
             assert.equal(case[3], count(s))
         end
-        s = new_scene(); put(s, 5, 5); tapCell(s, 5, 5)
-        local r = button(s, "delete")
-        tap(s, r.x + r.w / 2, r.y - 5); assert.equal(1, count(s))
-        tap(s, centre(r)); assert.equal(0, count(s))
     end)
 
     it("just missing a turning arrow keeps it there, and trying again turns the piece", function()
-        local s = new_scene(); s.grid.holes = {}; put(s, 8, 9)
+        local s = new_scene(); s.grid.holes = {}; put(s, 8, 9, "SOURCE", { color = "R", dir = "E" })
+        s.cam:zoomAt(195, 380, 48, 0.01); frames(s, 5)
         tapCell(s, 8, 9)
         local px, py = at(s, 8, 9)
         local x, y = arrowAt(s, 1)
         local r = math.sqrt((x - px) ^ 2 + (y - py) ^ 2)
-        local mx, my = px + (x - px) * (r + 30) / r, py + (y - py) * (r + 30) / r
-        tap(s, mx, my); assert.equal(8, s.view.selected.x); assert.equal("NW", s.grid:get(8, 9).config.orient)
-        frames(s, 8); tap(s, mx, my); assert.equal("NE", s.grid:get(8, 9).config.orient)
-        frames(s, 40); tapCell(s, 2, 2); assert.is_nil(s.view.selected)
-    end)
-
-    it("every bit of a turning arrow can be hit", function()
-        local s = new_scene(); s.grid.holes = {}; put(s, 8, 9); tapCell(s, 8, 9)
-        for _, off in ipairs({ -0.35, 0, 0.4 }) do assert.equal(1, (s:_turnArrowAt(arrowAt(s, 1, off)))) end
+        local mx, my = px + (x - px) * (r + 33) / r, py + (y - py) * (r + 33) / r
+        local function dir() return s.grid:get(8, 9).config.dir end
+        tap(s, mx, my); assert.equal(8, s.view.selected.x); assert.equal("E", dir())
+        frames(s, 8); tap(s, mx, my); assert.equal("S", dir())
+        frames(s, 40); tap(s, 40, 640); assert.is_nil(s.view.selected)
     end)
 
     it("the arrows keep out of the way of other pieces, which can be picked up all the same", function()
         local s = new_scene(); s.grid.holes = {}
-        put(s, 8, 9, "ORB", { outputs = { "N", "E" } }); tapCell(s, 8, 9)
-        for _, c in ipairs({ { 6, 7 }, { 7, 7 }, { 9, 7 }, { 10, 7 }, { 6, 8 }, { 10, 8 } }) do put(s, c[1], c[2]) end
+        put(s, 8, 9, "PRISM", { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" })
+        s.cam:zoomAt(195, 380, 40, 0.01); frames(s, 5); tapCell(s, 8, 9)
+        for _, c in ipairs({ { 7, 8 }, { 9, 8 } }) do put(s, c[1], c[2]) end
         for way = -1, 1, 2 do local _, y = arrowAt(s, way); local _, py = at(s, 8, 9); assert(y > py, "should be below") end
         for x = 5, 11 do for y = 6, 12 do if not s.grid:get(x, y) then put(s, x, y) end end end
         for x = 5, 11 do for y = 6, 12 do
-            if x ~= 8 or y ~= 9 then local kind = s:hit(at(s, x, y)); assert.equal("piece", kind) end
+            local px, py = at(s, x, y)
+            if (x ~= 8 or y ~= 9) and Layout.hit(s.view.layout.play, px, py) then assert.equal("piece", (s:hit(px, py))) end
         end end
     end)
 
@@ -784,7 +808,7 @@ describe("Chromatic: pausing", function()
         assert.equal(1, saves)
         love.focus(true)
         assert.equal(1, saves); assert.equal(2, #heard)
-        assert.is_nil(s.view.paused)
+        assert.is_nil(s.view.screen)
         local again = setmetatable({}, { __index = CF })
         again:load()
         near(full(), again.grid:get(7, 5).glass.r, 1e-4)
@@ -795,13 +819,11 @@ describe("Chromatic: pausing", function()
 
     it("the board is saved on every edit and is back the next time", function()
         local s = new_scene()
-        tap(s, centre(slot(s, "ORB"))); tapCell(s, 3, 3)
-        tap(s, centre(slot(s, "ORB")))
-        tapCell(s, 3, 3); tapButton(s, "rotate")
+        tap(s, centre(slot(s, "ORB"))); tapCell(s, 3, 3); tapCell(s, 3, 3)
         local again = setmetatable({}, { __index = CF })
         again:load()
         assert.equal("ES", table.concat(again.grid:get(3, 3).config.outputs))
-        dragTo(s, 3, 3, 9, 9); tapButton(s, "delete")
+        dragTo(s, 3, 3, 9, 9); remove(s, 9, 9)
         again:load()
         assert.equal(0, count(again))
     end)
@@ -840,7 +862,7 @@ describe("Chromatic: pausing", function()
         assert.is_nil(s.view.screen); assert.equal("Rhythm", s.view.example.name)
         assert.equal(13, count(s))
         -- Changes to it are kept while visiting other boards
-        tapCell(s, 6, 8); tapButton(s, "delete")
+        remove(s, 6, 8)
         open("open_memory")
         assert.equal(10, count(s))
         open("open_rhythm")
@@ -1108,7 +1130,7 @@ describe("Chromatic: leaving", function()
     it("only uses sounds that exist", function()
         local f = assert(io.open("engine/audio/foley.lua")); local src = f:read("*a"); f:close()
         local s = new_scene(); put(s, 5, 5)
-        dragTo(s, 5, 5, 9, 9); tapCell(s, 9, 9); tapArrow(s, 1); tapButton(s, "delete")
+        dragTo(s, 5, 5, 9, 9); tapCell(s, 9, 9); remove(s, 9, 9)
         assert(#sounds > 4, "expected sounds")
         for _, n in ipairs(sounds) do assert(src:find("\n    " .. n .. "%s*= { spec"), "no such cue: " .. n) end
     end)

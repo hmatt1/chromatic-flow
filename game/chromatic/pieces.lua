@@ -1,12 +1,12 @@
 -- How each Chromatic Flow piece is drawn and described. The board, the tray, the
--- dragged piece and the inspector all use this, so a piece looks the same everywhere.
+-- dragged piece and the grip all use this, so a piece looks the same everywhere.
 --
 -- Pieces are solid chunks of glass, and their outline says how they work: light goes in
 -- at a flat side and comes out at a point. Nothing happens at a round side.
 --
 -- On the board, pieces carry the light that is really in them (opts.light): unlit
 -- parts are grey, and lit ones take the colour of their beam. In the tray and the
--- inspector there is no light, so the whole piece is drawn in white.
+-- grip there is no light, so the whole piece is drawn in white.
 
 local Style   = require "game.chromatic.style"
 local Objects = require "game.chromatic.objects"
@@ -18,16 +18,6 @@ local Pieces = {}
 -- Follows the "Shapes on light" setting: lights and prisms then show their colours'
 -- shapes too
 Pieces.shapes = false
-
--- text: said in the edit menu until the player has found out
-Pieces.INFO = {
-    SOURCE  = { name = "Source" },
-    MIRROR  = { name = "Mirror" },
-    ORB     = { name = "Orb",   text = "Flat sides in. Arrows out.", known = "arrow_on" },
-    PRISM   = { name = "Prism" },
-    BOOSTER = { name = "Boost", text = "The bolt fills the glass.", known = "fill" },
-    WALL    = { name = "Block" },
-}
 
 local FACES = { "N", "E", "S", "W" }
 local PRISM_OUT = { { "R", "outputR" }, { "G", "outputG" }, { "B", "outputB" } }
@@ -457,7 +447,7 @@ local function buildCap()
     cap:setVertexMap(map)
 end
 
-local function bolt(cx, cy, k)
+function Pieces.bolt(cx, cy, k)
     love.graphics.polygon("fill", cx + k * 0.036, cy - k * 0.108, cx - k * 0.078, cy + k * 0.022, cx + k * 0.020, cy + k * 0.022)
     love.graphics.polygon("fill", cx - k * 0.036, cy + k * 0.108, cx + k * 0.078, cy - k * 0.022, cx - k * 0.020, cy - k * 0.022)
 end
@@ -500,18 +490,18 @@ local function drawCap(face, exit, s, light)
     local x, y = dx * s * 0.340, dy * s * 0.340
     if beam then
         Style.color(Style.bg)
-        bolt(x, y, s * 1.42)
+        Pieces.bolt(x, y, s * 1.42)
         Style.glowSpot(x, y, s * (0.25 + 0.03 * math.sin(light.time * 6)), hue(beam), 0.25 + 0.40 * Style.beamAlpha(intensity(beam)))
         Style.color(hue(beam))
-        bolt(x, y, s * 1.02)
+        Pieces.bolt(x, y, s * 1.02)
         Style.color(Style.hot(hue(beam)))
-        bolt(x, y, s * 0.55)
+        Pieces.bolt(x, y, s * 0.55)
     else
         -- Cut into the steel, so its lower edge catches the light
         Style.color(Style.white, light and 0.25 or 0.55)
-        bolt(x, y + s * 0.012, s)
+        Pieces.bolt(x, y + s * 0.012, s)
         Style.color(Style.bg)
-        bolt(x, y, s)
+        Pieces.bolt(x, y, s)
     end
 end
 

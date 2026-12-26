@@ -1,4 +1,4 @@
--- Everything around the board: the top bar, the dock (tray / edit menu / the way back / solved),
+-- Everything around the board: the top bar, the dock (tray / drop zone / solved / reset?),
 -- the line for hints, the card about flashing rings and the turn-your-phone screen. The menus
 -- are in home.lua.
 --
@@ -33,13 +33,12 @@ function UI.reset()
     lesson, lessonT = nil, 0
 end
 
-local calm, button, plate, primary, iconLabel, twoLines, miniRing =
-    W.calm, W.button, W.plate, W.primary, W.iconLabel, W.twoLines, W.miniRing
+local calm, button, plate, primary, twoLines, miniRing =
+    W.calm, W.button, W.plate, W.primary, W.twoLines, W.miniRing
 
 local function wantedDock(view)
     if view.drag then return "drag" end
     if view.confirm then return "confirm" end
-    if view.selected and view.grid:get(view.selected.x, view.selected.y) then return "inspect" end
     if view.won then return "won" end
     return "tray"
 end
@@ -73,7 +72,7 @@ function UI.update(view, dt)
 end
 
 -- Is a button being pointed at, by a lesson or by a note?
-local function pointed(view, id)
+function UI.pointed(view, id)
     if view.lesson and view.lesson.buttons and view.lesson.buttons[id] then return true end
     local n = view.note
     return n and n.buttons and n.buttons[id] and (view.time or 0) - n.t < 1.2 or false
@@ -144,6 +143,12 @@ local function drawHud(view)
         Style.color(Style.glyph, view.canReset and 0.85 or 0.25)
         if view.level or view.example then Style.icon("reset", 0, 0, 25) else Style.icon("delete", 0, 0, 23) end
     end)
+    if L.hint then
+        button(L.hint, function()
+            Style.color(Style.glyph, view.won and 0.25 or 0.85)
+            Style.icon("hint", 0, 0, 25)
+        end)
+    end
     local y = Layout.HUD_H / 2
     Style.color(Style.glyph)
     if view.level then
@@ -168,7 +173,7 @@ end
 
 -- An outline around a button that is being pointed at
 local function pointAt(view, id, w, h, radius)
-    if not pointed(view, id) then return end
+    if not UI.pointed(view, id) then return end
     Style.color(Style.white, 0.20 + 0.80 * pulse)
     love.graphics.setLineWidth(2.5)
     local grow = 1 + 2 * pulse
@@ -337,38 +342,19 @@ local function drawTray(view)
         local armed = view.armed == r.type
         local size = math.min(r.w * 0.98, 52)
         local left = l and (l.left[r.type] or 0)
-        local dy = l and -4 or -13                -- in a level there are no names below
         button(r, function(w, h)
             if armed then plate(math.min(w - 4, 72), h, Style.tile_hi, 12, Style.glyph) end
-            pointAt(view, r.id, math.min(w - 10, 72), h - 14, 14)
-            Pieces.draw(r.type, view.configs[r.type], 0, dy, size, { alpha = left == 0 and 0.22 or 1 })
-            if not l then
-                Style.color(armed and Style.glyph or Style.silver)
-                local label = Pieces.INFO[r.type].name
-                Style.textC(label, 0, 30, Style.fitSize(label, 12, w - 2))
-            elseif left > 0 or not l.def.tidy then  -- how many are left, on a badge
-                local x, y = size * 0.5, dy - size * 0.46
+            pointAt(view, r.id, math.min(w - 10, 72), h - 8, 14)
+            Pieces.draw(r.type, view.configs[r.type], 0, 0, size, { alpha = left == 0 and 0.22 or 1 })
+            if l and (left > 0 or not l.def.tidy) then  -- how many are left, on a badge
+                local x, y = size * 0.5 + 4, -size * 0.46 - 2
+                Style.color(Style.dock)
+                love.graphics.circle("fill", x, y, 12, 24)
                 Style.color(left == 0 and Style.button or Style.glyph)
                 love.graphics.circle("fill", x, y, 10, 24)
                 Style.color(left == 0 and Style.mute or Style.bg)
                 Style.textC(tostring(left), x, y, 13)
             end
-        end)
-    end
-    local hint = view.layout.hint
-    if hint then
-        -- What the next tap shows is no surprise: a question, then pieces of the answer
-        local label = l.asked == 0 and "Hint" or "Show a piece"
-        button(hint, function(w)
-            Style.color(Style.button)
-            love.graphics.circle("fill", 0, -10, 23, 40)
-            Style.color(Style.button_edge)
-            love.graphics.setLineWidth(1.5)
-            love.graphics.circle("line", 0, -10, 23, 40)
-            Style.color(Style.glyph)
-            Style.icon("hint", 0, -10, 26)
-            Style.color(Style.silver)
-            Style.textC(label, 0, 27, Style.fitSize(label, 12, w - 2))
         end)
     end
 end
@@ -379,13 +365,13 @@ local function drawWon(view)
     local L, count = view.layout, 0
     for _, level in ipairs(Levels.LIST) do if view.solved[level.id] then count = count + 1 end end
     local all = count == #Levels.LIST
-    local cx, cy = L.sw / 2, L.dock.y + 32
+    local cx, cy = L.sw / 2, L.dock.y + 20
     local chapter = view.won.chapter
     view.won.t = view.won.t or view.time
     local wonT = view.time - view.won.t
     if all then
         Style.color(Style.glyph)
-        Style.textC("All 50 solved.", cx, cy, 21)
+        Style.textC("All 50 solved.", cx, cy, 18)
     elseif chapter then
         for i = 1, Levels.PER_CHAPTER do
             local t = Levels.read(Levels.LIST[(chapter - 1) * Levels.PER_CHAPTER + i]).rings[1].target
@@ -403,8 +389,8 @@ local function drawWon(view)
     else
         Style.color(Style.white, 0.9)
         love.graphics.setLineWidth(2.5)
-        love.graphics.circle("line", cx, cy, 17, 40)
-        drawCheck(cx, cy, 22, Style.white)
+        love.graphics.circle("line", cx, cy - 2, 11, 40)
+        drawCheck(cx, cy - 2, 15, Style.white)
     end
     for _, r in ipairs(L.won) do
         if r.id == "next" then
@@ -419,103 +405,12 @@ local function drawWon(view)
     end
 end
 
--- One side of an orb. Both states look switched on, because both do something: a solid
--- arrow away from the orb where light leaves, a flat edge against it where light goes in.
-local function sideToggle(config, face, w, h)
-    local on = false
-    for _, f in ipairs(config.outputs) do on = on or f == face end
-    local dx, dy = Style.dir(face)
-    if on then
-        plate(w - 4, h - 4, Style.glyph, 12)
-        Style.color(Style.bg)
-        love.graphics.setLineWidth(5)
-        love.graphics.line(-dx * 10, -dy * 10, dx * 4, dy * 4)
-        Style.arrow(dx * 14, dy * 14, dx, dy, 12, 10)
-    else
-        plate(w - 4, h - 4, Style.button, 12, Style.button_edge)
-        Style.color(Style.glyph)
-        love.graphics.setLineWidth(5)
-        love.graphics.line(-dx * 9 - dy * 11, -dy * 9 + dx * 11, -dx * 9 + dy * 11, -dy * 9 - dx * 11)
-    end
-end
-
-local function drawInspector(view)
-    local L, sel = view.layout, view.selected
-    local cell = view.grid:get(sel.x, sel.y)
-    if not cell then return end
-    local info = Pieces.INFO[cell.type]
-    local fixed = view.level and view.level.fixed[sel.x .. "," .. sel.y]
-    -- A line about it, until the player has found out
-    local text = info.text and not (view.known and view.known[info.known]) and info.text or nil
-    local isOrb = cell.type == "ORB" and not fixed
-    local tx, ty = L.margin + 76, L.dock.y + (text and 25 or 36)
-    if isOrb then
-        local c = Layout.orbCross(L)
-        tx, ty = c.x + c.w + 16, L.dock.y + (text and 20 or 34)
-    else
-        Pieces.draw(cell.type, cell.config, L.margin + 40, L.dock.y + 36, 48)
-    end
-    Style.color(Style.glyph)
-    Style.textL(info.name, tx, ty, 16)
-    if fixed then
-        local f = Style.font(16)
-        Style.color(Style.mute)
-        Style.icon("lock", tx + (f and f:getWidth(info.name) or 0) + 16, ty, 17)
-    end
-    if text then
-        Style.color(Style.silver)
-        Style.textL(text, tx, ty + 21, Style.fitSize(text, 14, L.sw - L.margin - 14 - tx))
-    end
-    if fixed then return end
-
-    for _, r in ipairs(Layout.inspectorButtons(L, cell.type, view.level ~= nil)) do
-        button(r, function(w, h)
-            local side = r.id:match("^out_(%a)$")
-            if side then
-                sideToggle(cell.config, side, w, h)
-                return pointAt(view, r.id, w - 4, h - 4, 13)
-            end
-            plate(w, h, Style.button, 14, Style.button_edge)
-            pointAt(view, r.id, w, h, 15)
-            local ch = r.id:match("^color_(%a)$")
-            if ch then
-                local on = (cell.config.color or "R") == ch
-                Style.color(Style[ch])
-                love.graphics.circle("fill", 0, 0, on and 16 or 13)
-                if view.prefs and view.prefs.shapes then
-                    Style.color(Style.bg)
-                    Style.symbol(ch, 0, 0, on and 7 or 5.5)
-                end
-                if on then
-                    Style.color(Style.white)
-                    love.graphics.setLineWidth(2.5)
-                    love.graphics.circle("line", 0, 0, 20)
-                end
-            elseif r.id == "delete" and view.level and view.level.def.tidy then      -- the goal, not a loss
-                drawReturn(0, -1, 24, Style.glyph)
-            elseif r.id == "delete" then
-                Style.color(Style.danger)
-                Style.icon("delete", 0, 0, 24)
-            else
-                Style.color(Style.glyph)
-                local label = r.id == "flip" and "Flip" or "Rotate"
-                if r.id == "look" then label = cell.config.look == "glass" and "Steel" or "Glass" end
-                iconLabel(r.id, label, w, 16)
-            end
-        end)
-    end
-    if isOrb then
-        local c = Layout.orbCross(L)
-        Pieces.draw(cell.type, cell.config, c.x + c.w / 2, c.y + c.h / 2, 46)
-    end
-end
-
 local function drawDropZone(view)
     local L, d = view.layout, view.drag
     if not d then return end
     local existing = d.from ~= nil
     local hot = d.overTrash
-    local x, y, w, h = L.margin + 12, L.dock.y + 14, L.sw - L.margin * 2 - 24, L.dock.h - 28
+    local x, y, w, h = L.margin + 12, L.dock.y + 8, L.sw - L.margin * 2 - 24, L.dock.h - 16
     local back = existing and view.level and view.level.def.tidy       -- it has to go back: that is the goal
     local c = back and Style.glyph or existing and Style.danger or Style.mute
     Style.color(c, hot and 0.22 or 0.07)
@@ -524,10 +419,14 @@ local function drawDropZone(view)
     love.graphics.setLineWidth(hot and 2.5 or 1.5)
     love.graphics.rectangle("line", x, y, w, h, 18, 18)
     Style.color(c)
-    if back then drawReturn(L.sw / 2, y + h / 2 - 14, 32, c)
-    elseif existing then Style.icon("delete", L.sw / 2, y + h / 2 - 12, 28) end
-    Style.textC(back and "Return to tray" or existing and (hot and "Release to delete" or "Delete") or "Cancel",
-        L.sw / 2, y + h / 2 + (existing and 18 or 0), 14)
+    local cx, cy = L.sw / 2, y + h / 2
+    if back then drawReturn(cx, cy, 40, c)
+    elseif existing then Style.icon("delete", cx, cy, 38)
+    else                                       -- a new one, not wanted after all
+        love.graphics.setLineWidth(3)
+        love.graphics.line(cx - 10, cy - 10, cx + 10, cy + 10)
+        love.graphics.line(cx - 10, cy + 10, cx + 10, cy - 10)
+    end
 end
 
 -- The way back to an empty board, or to how it was: asked down here, far from the button in
@@ -535,7 +434,7 @@ end
 local function drawConfirm(view)
     local L, mine = view.layout, not view.level and not view.example
     Style.color(Style.glyph)
-    Style.textC(mine and "Clear this board?" or view.level and "Reset this level?" or "Reset this example?", L.sw / 2, L.dock.y + 32, 18)
+    Style.textC(mine and "Clear this board?" or view.level and "Reset this level?" or "Reset this example?", L.sw / 2, L.dock.y + 19, 17)
     for _, r in ipairs(L.confirm) do
         button(r, function(w, h)
             local yes = r.id == "reset_yes"
@@ -568,7 +467,6 @@ local function drawDock(view)
     local mode = wantedDock(view)
     Style.withAlpha(mode == dockMode and ease or 0, function()
         if mode == "drag" then drawDropZone(view)
-        elseif mode == "inspect" then drawInspector(view)
         elseif mode == "won" then drawWon(view)
         elseif mode == "confirm" then drawConfirm(view)
         else drawTray(view) end

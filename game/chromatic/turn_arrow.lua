@@ -102,12 +102,11 @@ end
 -- Meshes are kept while the radius stays the same; it only changes while zooming
 local kept, keptR = {}, nil
 local function mesh(kind, r, weight, reach)
-    r = math.floor(r * 2 + 0.5) / 2
     if keptR ~= r then
-        for _, m in pairs(kept) do if m.release then m:release() end end
+        for _, m in pairs(kept) do if m and m.release then m:release() end end
         kept, keptR = {}, r
     end
-    weight = math.floor(weight * 50 + 0.5) / 50
+    weight = math.floor(weight * 20 + 0.5) / 20
     local key = kind .. weight
     if kept[key] == nil then
         local pixel = 1 / (love.graphics.getDPIScale and love.graphics.getDPIScale() or 1)
@@ -124,16 +123,20 @@ end
 function TurnArrow.draw(cx, cy, r, base, a, way, push, glow, weight)
     weight = weight or 1 + 0.10 * push
     local x, y = cx + math.cos(a) * (r - base), cy + math.sin(a) * (r - base)
+    -- The shape is made for steps of 4 points and stretched a little in between, so zooming
+    -- doesn't need a new one every frame
+    local made = math.floor(base / 4 + 0.5) * 4
+    local k = base / made
     local function put(m, color, alpha)
         if not m then return end
         Style.color(color, alpha)
-        love.graphics.draw(m, x, y, a, 1, way)
+        love.graphics.draw(m, x, y, a, k, k * way)
     end
-    if glow > 0.01 then put(mesh("glow", base, weight, 6), Style.white, glow * 1.6) end
-    put(mesh("edge", base, weight), Style.bg, EDGE_ALPHA * math.max(0, 1 - glow * 5))      -- not both
+    if glow > 0.01 then put(mesh("glow", made, weight, 6), Style.white, glow * 1.6) end
+    put(mesh("edge", made, weight), Style.bg, EDGE_ALPHA * math.max(0, 1 - glow * 5))      -- not both
     local lit = math.max(push, math.min(1, glow * 5))
     local g, w = Style.glyph, Style.white
-    put(mesh("fill", base, weight), { g[1] + (w[1] - g[1]) * lit, g[2] + (w[2] - g[2]) * lit, g[3] + (w[3] - g[3]) * lit }, 1)
+    put(mesh("fill", made, weight), { g[1] + (w[1] - g[1]) * lit, g[2] + (w[2] - g[2]) * lit, g[3] + (w[3] - g[3]) * lit }, 1)
 end
 
 return TurnArrow

@@ -143,9 +143,6 @@ end
 
 local iconFonts = {}
 Style.ICON = {
-    rotate  = "\xee\x90\x9a",
-    flip    = "\xee\x8f\xa8",
-    look    = "\xee\x90\x8a",
     delete  = "\xee\xa1\xb2",
     help    = "\xee\xa2\x87",
     reset   = "\xee\x81\x82",

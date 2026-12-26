@@ -15,10 +15,10 @@ local Coach = {}
 local ORDER = { "MIRROR", "ORB", "WALL", "PRISM", "SOURCE", "BOOSTER" }
 
 -- turn stands for the round arrows next to the piece
-local TURN, FLIP = { turn = true }, { flip = true }
+local TURN, BOLT = { turn = true }, { bolt = true }
 local COLORS = { color_R = true, color_G = true, color_B = true }
 
--- The buttons of an orb's sides that have an arrow, or that don't
+-- The handles of an orb's sides that have an arrow, or that don't
 local function sides(config, arrows)
     local out = { out_N = not arrows, out_E = not arrows, out_S = not arrows, out_W = not arrows }
     for _, f in ipairs(config.outputs) do out["out_" .. f] = arrows end
@@ -26,16 +26,17 @@ local function sides(config, arrows)
 end
 
 -- What there is to learn about each piece: its name in view.known, the words, the buttons
-local turning = { "turn", "Tap or drag to turn.", TURN }
+-- (without buttons it is about the piece itself)
+local turning = { "turn", "Tap or drag an arrow to turn.", TURN }
 local CONTROLS = {
-    MIRROR  = { turning },
+    MIRROR  = { { "mirror", "Tap the Mirror to flip it." } },
     ORB     = {
         { "arrow_off", "Tap an arrow to make it flat.", function(c) return sides(c, true) end },
         { "arrow_on", "Tap a flat side to add an arrow.", function(c) return sides(c, false) end },
     },
     PRISM   = { turning },
     SOURCE  = { { "color", "Choose a color.", COLORS }, turning },
-    BOOSTER = { { "flip", "Flip moves the bolt to the other side.", FLIP }, turning },
+    BOOSTER = { { "flip", "Tap or drag the bolt across.", BOLT }, turning },
 }
 
 -- Which controls the solution of a level takes, starting from pieces as they come out of the
@@ -50,7 +51,7 @@ local function needed(level)
     if level.start then return out end          -- pieces that are there already are set right
     for _, p in ipairs(Levels.read(level).solution) do
         local c, n = p.config, out[p.type]
-        if p.type == "MIRROR" then n.turn = n.turn or c.orient ~= "NW"
+        if p.type == "MIRROR" then n.mirror = n.mirror or c.orient ~= "NW"
         elseif p.type == "PRISM" then n.turn = n.turn or c.inputFace ~= "W"
         elseif p.type == "SOURCE" then
             n.color = n.color or c.color ~= "R"
@@ -105,13 +106,13 @@ end
 -- before pointing }, or nil. text may be nil, if pointing says enough.
 function Coach.next(view)
     local l, known, goals = view.level, view.known, view.goals
-    if not l or not known or not goals or view.won or view.drag or view.turn or view.screen or view.confirm or view.armed then return nil end
+    if not l or not known or not goals or view.won or view.drag or view.turn or view.adjust or view.screen or view.confirm or view.armed then return nil end
     local def, left = l.def, l.left
 
     if def.tidy then
         local cells = placed(view)
         if cells and Coach.changed(view) then
-            local buttons = { delete = true }           -- in the edit menu; else its place in the tray
+            local buttons = {}                          -- its place in the tray
             for key in pairs(cells) do buttons["tray_" .. view.grid.cells[key].type] = true end
             return { key = "back", text = "Drag it back to the tray.", cells = cells, buttons = buttons, now = true }
         end
@@ -130,7 +131,7 @@ function Coach.next(view)
         if n then
             local cells = placed(view, kind)
             if not cells then
-                if n > 0 and not known["place_" .. kind] and not sel then
+                if n > 0 and not known["place_" .. kind] then
                     return { key = "place_" .. kind, text = not known.place and "Drag a piece onto the board." or nil,
                         buttons = { ["tray_" .. kind] = true } }
                 end
@@ -140,7 +141,7 @@ function Coach.next(view)
                         if selCell and selCell.type == kind then
                             local buttons = control[3]
                             if type(buttons) == "function" then buttons = buttons(selCell.config) end
-                            return { key = control[1], text = control[2], buttons = buttons }
+                            return { key = control[1], text = control[2], buttons = buttons, cells = not buttons and { [selKey] = true } or nil }
                         elseif not sel then
                             return { key = "select_" .. kind, cells = cells,
                                 text = not known.select and "Tap a piece to see its controls." or nil }
@@ -151,20 +152,14 @@ function Coach.next(view)
         end
     end
 
-    -- The tray is behind the buttons of the selected piece
-    if sel and not known.tray then
-        for _, n in pairs(left) do
-            if n > 0 then return { key = "tray", text = "Tap an empty square to go back." } end
-        end
-    end
-    if not known.fill and not sel then
+    if not known.fill then
         for key, cell in pairs(view.grid.cells) do
             if cell.type == "BOOSTER" and not l.fixed[key] and unfed(view, key, cell) then
                 return { key = "fill", text = "The bolt fills the glass.", cells = { [key] = true } }
             end
         end
     end
-    if not known.ring and not sel then
+    if not known.ring then
         for _, ring in ipairs(view.grid.holes) do
             local state = Goals.state(ring, view.beams)
             if state == "wrong_color" or state == "wrong_side" then

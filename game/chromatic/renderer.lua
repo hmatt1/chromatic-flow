@@ -6,10 +6,9 @@ local Style     = require "game.chromatic.style"
 local Pieces    = require "game.chromatic.pieces"
 local Particles = require "game.chromatic.particles"
 local Goals     = require "game.chromatic.goals"
-local Layout    = require "game.chromatic.layout"
 local UI        = require "game.chromatic.ui"
 local Home      = require "game.chromatic.home"
-local TurnArrow = require "game.chromatic.turn_arrow"
+local Grip      = require "game.chromatic.grip"
 
 local Renderer = {}
 
@@ -593,48 +592,25 @@ function Renderer.drawPieces(view)
     end
 end
 
--- The two arrows that turn the selected piece. How far each is pressed, 0 to 1
-local arrowPush = { [1] = 0, [-1] = 0 }
-local PRESS_TIME, RELEASE_TIME, MISS_TIME = 0.065, 0.110, 0.28
-
-local function updateArrows(view, dt)
-    for way in pairs(arrowPush) do
-        local held = view.turn and view.turn.way == way or view.pressed == (way > 0 and "turn_cw" or "turn_ccw")
-        local step = view.prefs and view.prefs.calm and 1 or dt / (held and PRESS_TIME or RELEASE_TIME)
-        arrowPush[way] = math.max(0, math.min(1, arrowPush[way] + (held and step or -step)))
-    end
-end
-
-function Renderer.drawTurnArrows(view)
-    local s = view.selected
-    local cell = s and view.grid:get(s.x, s.y)
-    if not cell or cell.type == "WALL" or view.drag then return end
-    if view.level and view.level.fixed[s.x .. "," .. s.y] then return end
-    local cam = view.cam
-    local cx, cy = center(cam, s.x, s.y)
-    local r, cw, ccw = Layout.turnArrows(view.layout, cam, view.grid, s.x, s.y)
-    local turned = view.turn and view.turn.total or 0
-    local calm = view.prefs and view.prefs.calm
-    if view.turn then                                         -- the circle to follow
-        Style.color(Style.white, 0.18)
-        love.graphics.setLineWidth(1.5)
-        love.graphics.circle("line", cx, cy, r, 64)
-    end
-    local lesson = view.lesson and view.lesson.buttons and view.lesson.buttons.turn and not view.turn
-    local pulse = lesson and (view.pulse or 1) or 0
-    for way, a in pairs({ [1] = cw, [-1] = ccw }) do
-        local push = arrowPush[way]
-        local glow, weight = lesson and (calm and 0.18 or 0.20 * pulse) or 0, nil
-        -- Only just missed: it lights up once, to show where it is
-        local since = view.nudge and view.nudge.way == way and (view.time or 0) - view.nudge.t or MISS_TIME
-        if since < MISS_TIME then
-            local k = calm and 1 or 1 - since / MISS_TIME
-            glow, weight = math.max(glow, 0.30 * k), 1 + 0.15 * k
-        end
-        -- It gives a little when pressed, but stays under the finger while it is dragged
-        local move = calm and 0 or 2 * pulse - (view.turn and 0 or 1.5 * push)
-        TurnArrow.draw(cx, cy, r + move, r, a + turned, way, push, glow, weight)
-    end
+-- Tapped, though it belongs to the level: a little lock shows that it stays as it is
+local LOCK_TIME = 0.9
+function Renderer.drawLock(view)
+    local m = view.lockMark
+    local t = m and (view.time or 0) - m.t
+    if not m or t >= LOCK_TIME then return end
+    local cam, cs = view.cam, view.cam.cs
+    local a = math.min(1, (LOCK_TIME - t) / 0.25)
+    local x, y, inset, r = cam.x + (m.x - 1) * cs, cam.y + (m.y - 1) * cs, cs * 0.035, cs * 0.16
+    Style.color(Style.silver, 0.9 * a)
+    love.graphics.setLineWidth(2)
+    love.graphics.rectangle("line", x + inset, y + inset, cs - inset * 2, cs - inset * 2, r, r)
+    local p = view.layout.play
+    local bx = math.max(p.x + 14, math.min(p.x + p.w - 14, x + cs - 3))
+    local by = math.max(p.y + 14, math.min(p.y + p.h - 14, y + 3))
+    Style.color(Style.bg, a)
+    love.graphics.circle("fill", bx, by, 12.5, 32)
+    Style.color(Style.glyph, a)
+    Style.icon("lock", bx, by, 18)
 end
 
 -- Outlines around cells: what a lesson from coach.lua or a note is about
@@ -716,7 +692,7 @@ function Renderer.update(view, dt)
         UI.reset()
     end
     UI.update(view, dt)
-    updateArrows(view, dt)
+    Grip.update(view, dt)
     Home.update(view, dt)
     if view.screen or view.layout.turned then return end
     Particles.update(dt)
@@ -774,7 +750,8 @@ local function drawPlay(view)
     if not (view.prefs and view.prefs.calm) then Particles.draw(view.cam) end
     Renderer.drawHints(view)
     Renderer.drawLesson(view)
-    Renderer.drawTurnArrows(view)
+    Renderer.drawLock(view)
+    Grip.draw(view)
     Renderer.drawDrag(view)
     love.graphics.setScissor()
 

@@ -2,14 +2,14 @@
 -- into taps, drags, pans and pinches and knows nothing about the game.
 --
 -- The handler decides what a finger landed on and reacts:
---   hit(x, y) -> kind, data      kind: "board" | "piece" | "turn" | "tray" | "button" | nil (ignored)
+--   hit(x, y) -> kind, data      kind: "board" | "piece" | "turn" | "handle" | "tray" | "button" | nil (ignored)
 --   canPinch(x, y) -> bool       may a second finger landing here start a pinch
 --   press(kind, data) / unpress()          visual feedback for a held finger
 --   inside(kind, data, x, y) -> bool       is the finger still on a tray slot or button
 --   leftTray(x, y) -> bool
 --   tap(kind, data, x, y), doubleTap(x, y)
 --   dragStart(kind, data, x0, y0, x, y, isMouse), dragMove(x, y), dragEnd(x, y), dragCancel()
---   turnStart(data, x0, y0, x, y), turnMove(x, y), turnEnd(), turnCancel()
+--   turnStart(data, x0, y0, x, y), turnMove(x, y), turnEnd(), turnCancel()       for "turn" and "handle"
 --   panStart(x, y), panMove(dx, dy, x, y), panEnd()
 --   pinchStart(x1, y1, x2, y2), pinchMove(x1, y1, x2, y2), gestureCancel()
 
@@ -110,7 +110,7 @@ function Gestures:_movePress(t)
         return
     end
 
-    if t.kind == "turn" then
+    if t.kind == "turn" or t.kind == "handle" then
         if far then
             self.mode = "turn"
             self.lastTap = nil
