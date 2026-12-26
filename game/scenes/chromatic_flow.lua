@@ -6,6 +6,7 @@
 local Grid     = require "game.chromatic.grid"
 local Solver   = require "game.chromatic.solver"
 local Board    = require "game.chromatic.board"
+local Examples = require "game.chromatic.examples"
 local Layout   = require "game.chromatic.layout"
 local Camera   = require "game.chromatic.camera"
 local Gestures = require "game.chromatic.gestures"
@@ -78,7 +79,7 @@ end
 
 -- Stored as 1 / 0 because Settings.get can't tell a saved false from a missing value.
 local PREF_KEYS = { sound = "cf_sound", shapes = "cf_shapes", calm = "cf_reduce_motion" }
-local BOARD_KEY = "cf_board"
+local BOARD_KEY, OPEN_KEY = "cf_board", "cf_example"      -- the player's own board, and which one is open
 
 local function loadPrefs()
     local prefs = {
@@ -98,7 +99,10 @@ function CF:load()
     local layout = Layout.compute(sw, sh, GRID_W, GRID_H)
 
     self.grid = Grid.new()
-    Board.decode(setting(BOARD_KEY), self.grid)
+    self.example = Examples.get(setting(OPEN_KEY))
+    local saved = setting(self:_boardKey())
+    self.changed = type(saved) == "string" and saved ~= ""
+    Board.decode(self.changed and saved or self.example and self.example.board, self.grid)
     self.cam      = Camera.new(layout, GRID_W, GRID_H)
     self.gestures = Gestures.new(self)
 
@@ -124,7 +128,8 @@ function CF:load()
         selected = nil, armed = nil, pressed = nil, pressedCell = nil, drag = nil,
         anims = {},
         built = next(self.grid.cells) ~= nil,   -- has the player placed anything yet?
-        paused = nil,            -- "menu" | "help" while paused
+        paused = nil,            -- "menu" | "help" | "examples" while paused
+        example = self.example,  -- the example on the board, or nil for the player's own
         confirmClear = false,    -- the next tap on Clear board does it
         prefs = loadPrefs(),
     }
@@ -146,8 +151,23 @@ function CF:onResize(w, h)
     self.cam:resize(self.view.layout)
 end
 
+-- Every example keeps the player's changes under its own name, so trying one never
+-- touches the player's own board
+function CF:_boardKey()
+    return self.example and BOARD_KEY .. "_" .. self.example.id or BOARD_KEY
+end
+
+-- An example nobody has changed isn't saved, so it starts fresh every time
 function CF:_saveBoard()
-    if _G.Settings and _G.Settings.set then _G.Settings.set(BOARD_KEY, Board.encode(self.grid)) end
+    if self.example and not self.changed then return end
+    if _G.Settings and _G.Settings.set then _G.Settings.set(self:_boardKey(), Board.encode(self.grid)) end
+end
+
+-- Puts another board on the table: an example, or the player's own if id is nil
+function CF:_open(id)
+    self:_saveBoard()
+    if _G.Settings and _G.Settings.set then _G.Settings.set(OPEN_KEY, id or "") end
+    self:load()
 end
 
 -- Writes everything now. Settings writes wait half a second, which the app may not
@@ -166,12 +186,12 @@ function CF:_leave()
     self.leaving = 0
 end
 
-function CF:_pause()
+function CF:_pause(screen)
     local view = self.view
     if view.paused then return end
     self.gestures:cancel()
     self.cam:stop()
-    view.paused, view.confirmClear = "menu", false
+    view.paused, view.confirmClear = screen or "menu", false
     self:_flush()
 end
 
@@ -244,6 +264,11 @@ end
 -- Hit testing -----------------------------------------------------------------
 
 -- Exact rects win over slop, so neighbours can't steal each other's touches.
+local PAUSED_BUTTONS = {
+    menu     = function(L) return L.pauseMenu end,
+    help     = function(L) return { L.helpClose } end,
+    examples = function(L) return L.examplesList end,
+}
 local function rectAt(rects, x, y)
     for _, r in ipairs(rects) do
         if Layout.hit(r, x, y) then return r end
@@ -295,7 +320,7 @@ function CF:hit(x, y)
     local L = view.layout
     if L.turned or self.leaving then return nil end
     if view.paused then
-        local r = rectAt(view.paused == "help" and { L.helpClose } or L.pauseMenu, x, y)
+        local r = rectAt(PAUSED_BUTTONS[view.paused](L), x, y)
         if r then return "button", r end
         return nil
     end
@@ -304,7 +329,7 @@ function CF:hit(x, y)
         if gx then return "piece", { x = gx, y = gy, crowded = crowded } end
         return "board"
     elseif y < L.play.y then
-        local r = rectAt({ L.pause }, x, y)
+        local r = rectAt({ L.pause, L.examples }, x, y)
         if r then return "button", r end
     else
         local cell = self:_selectedPiece()
@@ -599,7 +624,7 @@ end
 
 -- Call after every change to the board
 function CF:_edited()
-    self.solverDirty = true
+    self.solverDirty, self.changed = true, true
     self:_saveBoard()
 end
 
@@ -632,7 +657,8 @@ function CF:_configure(x, y, config)
     self:_edited()
 end
 
--- There is no way back from this, so the button has to be tapped twice
+-- Empties the board, or resets an example. There is no way back from this, so the
+-- button has to be tapped twice.
 function CF:_clear(confirmed)
     local view = self.view
     play(confirmed and "delete" or "button")
@@ -643,6 +669,11 @@ function CF:_clear(confirmed)
     self.grid:clear()
     view.selected, view.armed, view.anims, view.paused = nil, nil, {}, nil
     self:_edited()
+    if self.example then                -- an example goes back to how it came
+        Board.decode(self.example.board, self.grid)
+        if _G.Settings and _G.Settings.set then _G.Settings.set(self:_boardKey(), "") end
+        self.changed = false
+    end
 end
 
 local ORIENT_CW = { NW = "NE", NE = "NW", SE = "NE", SW = "NW" }   -- a mirror has two positions
@@ -702,6 +733,15 @@ function CF:_button(id)
     if pref then
         self:_togglePref(pref)
         play("button")
+        return
+    elseif id:find("^open_") then
+        play("button")
+        local which = id:sub(6)
+        self:_open(which ~= "mine" and which or nil)
+        return
+    elseif id == "examples" then
+        play("button")
+        self:_pause("examples")
         return
     elseif id == "pause" then
         play("button")

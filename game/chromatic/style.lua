@@ -138,6 +138,7 @@ Style.ICON = {
     rotate  = "\xee\x90\x9a",
     flip    = "\xee\x8f\xa8",
     look    = "\xee\x90\x8a",
+    examples = "\xee\x97\x83",
     delete  = "\xee\xa1\xb2",
     fix     = "\xee\xa1\xa9",
     pause   = "\xee\x80\xb4",

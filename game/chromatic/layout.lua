@@ -2,6 +2,8 @@
 -- The scene hit-tests against these rects and the renderer draws them, so
 -- what you see and what you can touch can't drift apart.
 
+local Examples = require "game.chromatic.examples"
+
 local Layout = {}
 
 Layout.HUD_H    = 64
@@ -14,6 +16,23 @@ Layout.TRAY_TYPES = { "SOURCE", "MIRROR", "ORB", "PRISM", "BOOSTER", "WALL" }
 
 local function rect(x, y, w, h, id)
     return { x = x, y = y, w = w, h = h, id = id }
+end
+
+-- The list of boards: the player's own across the top, then the examples in two columns
+local function examplesPanel(L)
+    local rows = math.ceil(#Examples.LIST / 2)
+    local step = math.min(52, (L.sh - 16 - 56 - 54 - 62) / rows)
+    local w, h = math.min(L.sw - 24, 360), 56 + 54 + rows * step + 62
+    local x, y = (L.sw - w) / 2, math.max(8, (L.sh - h) / 2)
+    local ix, iw = x + 14, w - 28
+    L.examplesPanel = rect(x, y, w, h, "examplesPanel")
+    L.examplesList = { rect(ix, y + 52, iw, 46, "open_mine") }
+    local half = (iw - 8) / 2
+    for i, e in ipairs(Examples.LIST) do
+        local r = rect(ix + (i % 2 == 0 and half + 8 or 0), y + 106 + math.floor((i - 1) / 2) * step, half, step - 6, "open_" .. e.id)
+        L.examplesList[i + 1] = r
+    end
+    L.examplesList[#L.examplesList + 1] = rect(ix, y + h - 58, iw, 46, "resume")
 end
 
 local function pausePanel(L)
@@ -47,6 +66,7 @@ function Layout.compute(sw, sh, gridW, gridH)
     L.play = rect(0, Layout.HUD_H, sw, sh - Layout.HUD_H - Layout.DOCK_H, "play")
 
     L.pause = rect(L.margin + 8, 8, 48, 48, "pause")
+    L.examples = rect(sw - L.margin - 56, 8, 48, 48, "examples")
 
     -- Tray slots (shown when nothing is selected)
     L.tray = {}
@@ -62,6 +82,7 @@ function Layout.compute(sw, sh, gridW, gridH)
     L.fitCell = math.min(L.play.w / gridW, L.play.h / gridH)
 
     pausePanel(L)
+    examplesPanel(L)
     return L
 end
 

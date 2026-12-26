@@ -5,6 +5,7 @@ local Style   = require "game.chromatic.style"
 local Pieces  = require "game.chromatic.pieces"
 local Layout  = require "game.chromatic.layout"
 local Status  = require "game.chromatic.status"
+local Examples = require "game.chromatic.examples"
 
 local UI = {}
 
@@ -104,8 +105,23 @@ end
 -- ── Top bar ──────────────────────────────────────────────────────────────────
 
 local function drawHud(view)
+    local L = view.layout
     Style.color(Style.glyph, 0.85)
-    button(view.layout.pause, function() Style.icon("pause", 0, 0, 28) end)
+    button(L.pause, function() Style.icon("pause", 0, 0, 28) end)
+    button(L.examples, function() Style.icon("examples", 0, 0, 28) end)
+    local e = view.example
+    if not e then return end
+    local w = L.sw - L.margin * 2 - 124
+    Style.color(Style.glyph)
+    Style.textC(e.name, L.sw / 2, 14, Style.fitSize(e.name, 16, w))
+    -- As big as fits in two lines
+    local size, f = 13, nil
+    repeat
+        f = Style.font(size)
+        size = size - 1
+    until not f or not f.getWrap or #select(2, f:getWrap(e.text, w)) <= 2 or size * Style.textScale < Style.MIN_TEXT
+    Style.color(Style.silver)
+    Style.textWrap(e.text, (L.sw - w) / 2, 26, w, size + 1, "center")
 end
 
 -- ── Hints ────────────────────────────────────────────────────────────────────
@@ -368,9 +384,10 @@ local function drawPause(view)
         else
             button(r, function(w, h)
                 local sure = r.id == "clear" and view.confirmClear
+                local label = r.id == "clear" and view.example and "Reset" or LABELS[r.id][2]
                 plate(w, h, Style.button, 14, sure and Style.danger or Style.button_edge)
                 Style.color(sure and Style.danger or Style.glyph)
-                iconLabel(LABELS[r.id][1], sure and "Tap again" or LABELS[r.id][2], w, 15)
+                iconLabel(LABELS[r.id][1], sure and "Tap again" or label, w, 15)
             end)
         end
     end
@@ -429,6 +446,29 @@ local function drawHelp(view)
     primary(L.helpClose, "Got it")
 end
 
+local function drawExamples(view)
+    local L = view.layout
+    panel(L.examplesPanel)
+    Style.color(Style.glyph)
+    Style.textC("Examples", L.sw / 2, L.examplesPanel.y + 27, 20)
+    local open = view.example and view.example.id or "mine"
+    for _, r in ipairs(L.examplesList) do
+        local id = r.id:match("^open_(.+)$")
+        if id then
+            local e = Examples.get(id)
+            local label = e and e.name or "My board"
+            button(r, function(w, h)
+                local here = id == open
+                plate(w, h, here and Style.tile_hi or Style.button, 12, here and Style.glyph or Style.button_edge)
+                Style.color(Style.glyph)
+                Style.textC(label, 0, 0, Style.fitSize(label, 15, w - 12))
+            end)
+        else
+            primary(r, "Close")
+        end
+    end
+end
+
 local function drawTurn(view)
     local L = view.layout
     dim(view, 0.96)
@@ -455,7 +495,9 @@ function UI.drawOverlay(view)
         love.graphics.push()
         love.graphics.translate(0, (1 - ease) * 14)
         Style.withAlpha(ease, function()
-            if view.paused == "help" then drawHelp(view) else drawPause(view) end
+            if view.paused == "help" then drawHelp(view)
+            elseif view.paused == "examples" then drawExamples(view)
+            else drawPause(view) end
         end)
         love.graphics.pop()
     end

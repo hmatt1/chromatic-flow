@@ -53,6 +53,7 @@ local Scoring  = require "game.chromatic.scoring"
 local Grid     = require "game.chromatic.grid"
 local Solver   = require "game.chromatic.solver"
 local Board    = require "game.chromatic.board"
+local Examples = require "game.chromatic.examples"
 local Style    = require "game.chromatic.style"
 local Renderer = require "game.chromatic.renderer"
 
@@ -340,6 +341,148 @@ describe("Machines", function()
         local made = collectgarbage("count") - before
         collectgarbage("restart")
         assert(made < 1, made .. " KB in 10 seconds")
+    end)
+
+end)
+
+describe("Examples do what they say", function()
+
+    local function open(id)
+        local g = Grid.new()
+        Board.decode(Examples.get(id).board, g)
+        return g, Solver.compile(g:toLayout())
+    end
+    local function run(m, seconds) for _ = 1, seconds * 30 do m:step(1 / 30) end end
+    -- The light on the block at x,y
+    local function on(m, x, y)
+        local c = { r = 0, g = 0, b = 0 }
+        for _, d in ipairs({ { 0, 1, "N" }, { 0, -1, "S" }, { 1, 0, "W" }, { -1, 0, "E" } }) do
+            local b = m.beams[(x + d[1]) .. "," .. (y + d[2]) .. "," .. d[3]]
+            if b then
+                local fade = math.exp(-Solver.DECAY)
+                c.r, c.g, c.b = c.r + b.r * fade, c.g + b.g * fade, c.b + b.b * fade
+            end
+        end
+        return c, c.r + c.g + c.b
+    end
+    -- Seconds between flashes of the block at x,y, and its darkest and brightest
+    local function flashes(m, x, y, seconds)
+        local seen, low, high = {}, 99, 0
+        for i = 1, seconds * 30 do
+            m:step(1 / 30)
+            local _, I = on(m, x, y)
+            seen[i], low, high = I, math.min(low, I), math.max(high, I)
+        end
+        local mid, first, last, n = (low + high) / 2, nil, nil, 0
+        for i = 2, #seen do
+            if seen[i - 1] < mid and seen[i] >= mid then first, last, n = first or i, i, n + 1 end
+        end
+        return n > 1 and (last - first) / 30 / (n - 1) or 0, low, high
+    end
+    local function turn(g, key, dir)
+        g.cells[key].config = { color = g.cells[key].config.color, dir = dir }
+        return Solver.compile(g:toLayout())
+    end
+
+    it("every one loads whole and fits the board", function()
+        assert(#Examples.LIST >= 12)
+        for _, e in ipairs(Examples.LIST) do
+            local g, n = Grid.new(), 0
+            Board.decode(e.board, g)
+            for _ in pairs(g.cells) do n = n + 1 end
+            local _, entries = e.board:gsub(";", "")
+            assert.equal(entries, n, e.id)
+            assert.equal(e.board, Board.encode(g))
+            assert(#e.text <= 85, e.id .. " says too much")
+        end
+    end)
+
+    it("strong and weak, and color shift", function()
+        local _, m = open("strong")
+        run(m, 10)
+        local plain, strong, weak = on(m, 12, 6).r, on(m, 12, 10).r, on(m, 12, 14).r
+        assert(strong > plain * 2.5 and weak < plain * 0.05)
+        _, m = open("shift")
+        run(m, 10)
+        local a, b, c = on(m, 12, 6), on(m, 12, 10), on(m, 12, 14)
+        assert(approx(a.r, a.g) and b.r > b.g * 10 and c.g > c.r * 10)
+    end)
+
+    it("mix and split, and color by distance", function()
+        local _, m = open("split")
+        local r, g, b = on(m, 10, 7), on(m, 13, 10), on(m, 10, 13)
+        assert(r.r > 0.2 and r.g == 0 and r.b == 0 and g.g > 0.2 and g.r == 0 and b.b > 0.2 and b.r == 0)
+        _, m = open("distance")
+        local last
+        for y = 2, 18, 4 do
+            local c = on(m, 8, y)
+            local share = c.r / (c.r + c.b)
+            assert(not last or share < last - 0.05, "each one should be bluer")
+            last = share
+        end
+    end)
+
+    it("memory stays red, and turning the red light away for 3 seconds makes it green for good", function()
+        local g, m = open("memory")
+        run(m, 60)
+        assert(on(m, 6, 7).r > 0.3 and on(m, 8, 13).g < 0.05)
+        run(turn(g, "4,8", "W"), 3)
+        m = turn(g, "4,8", "E")
+        run(m, 60)
+        assert(on(m, 8, 13).g > 0.3 and on(m, 6, 7).r < 0.05)
+    end)
+
+    it("the rhythm, the wheel and the chase go on for ever", function()
+        for id, blocks in pairs({ rhythm = { { 7, 7 }, { 10, 9 }, { 8, 12 } }, chase = { { 7, 7 }, { 7, 9 }, { 9, 11 }, { 11, 11 }, { 9, 13 } } }) do
+            for _, b in ipairs(blocks) do
+                local _, m = open(id)
+                run(m, 120)
+                local every, low, high = flashes(m, b[1], b[2], 60)
+                assert(every > 2 and every < 12 and high > 0.25 and low < high * 0.2, id .. " " .. b[1] .. "," .. b[2])
+            end
+        end
+        local _, m = open("wheel")
+        run(m, 60)
+        local led = {}
+        for _ = 1, 600 do
+            m:step(1 / 30)
+            local c = on(m, 8, 10)
+            for _, k in ipairs({ "r", "g", "b" }) do if c[k] > 0.8 * (c.r + c.g + c.b) then led[k] = true end end
+        end
+        assert(led.r and led.g and led.b, "every color should have its turn")
+    end)
+
+    it("fast and slow, and exactly half time", function()
+        local _, m = open("tempo")
+        run(m, 60)
+        local fast = flashes(m, 8, 2, 90)
+        assert(flashes(m, 8, 13, 90) > fast * 1.4)
+        _, m = open("half")
+        run(m, 90)
+        local red = flashes(m, 7, 2, 120)
+        local blue, _, high = flashes(m, 7, 16, 120)
+        assert(math.abs(blue / red - 2) < 0.01, "ratio " .. blue / red)
+        assert(high > 0.1)
+    end)
+
+    it("stop and go stops and goes, and both needs both", function()
+        local g, m = open("stop")
+        run(m, 30)
+        assert(select(3, flashes(m, 7, 7, 30)) > 0.25)
+        m = turn(g, "7,14", "N")
+        run(m, 20)
+        assert(select(3, flashes(m, 7, 7, 30)) < 0.05, "it should be dark")
+        m = turn(g, "7,14", "S")
+        run(m, 20)
+        assert(select(3, flashes(m, 7, 7, 30)) > 0.25)
+        for _, c in ipairs({ { "N", "N", false }, { "S", "N", false }, { "N", "S", false }, { "S", "S", true } }) do
+            g = open("both")
+            turn(g, "5,7", c[1])
+            m = turn(g, "9,7", c[2])
+            run(m, 30)
+            local _, I = on(m, 10, 13)
+            assert((I > 0.3) == c[3] and (c[3] or I < 0.05), c[1] .. c[2] .. " gives " .. I)
+        end
     end)
 
 end)
@@ -1589,6 +1732,14 @@ describe("Overlays", function()
         view.paused = "menu"
         for _ = 1, 12 do drawChecked(view) end
         assert(hasText("Paused") and hasText("Reduce motion") and hasText("Resume") and hasText("Clear board"))
+        view.example = Examples.LIST[1]
+        drawChecked(view)
+        assert(hasText("Reset") and hasText(view.example.name) and hasText(view.example.text))
+        view.paused = "examples"
+        drawChecked(view)
+        for _, e in ipairs(Examples.LIST) do assert(hasText(e.name), e.id) end
+        assert(hasText("My board"))
+        view.paused, view.example = "menu", nil
         view.confirmClear = true
         drawChecked(view)
         assert(hasText("Tap again") and not hasText("Clear board"))
@@ -1727,13 +1878,14 @@ describe("Layout", function()
         for _, size in ipairs({ { 320, 568 }, { 375, 667 }, { 390, 766 }, { 430, 850 }, { 768, 1024 }, { 1024, 1366 } }) do
             local w, h = size[1], size[2]
             local L = Layout.compute(w, h, 16, 20)
-            local groups = { L.tray, { L.pause }, { L.helpClose }, L.pauseMenu }
+            local groups = { L.tray, { L.pause, L.examples }, { L.helpClose }, L.pauseMenu, L.examplesList }
+            for _, r in ipairs(L.examplesList) do assert(inside(r, L.examplesPanel), r.id .. " leaves its panel") end
             for _, objType in ipairs(Layout.TRAY_TYPES) do
                 groups[#groups + 1] = Layout.inspectorButtons(L, objType)
             end
             local screen = { x = 0, y = 0, w = w, h = h }
             for _, r in ipairs(L.pauseMenu) do assert(inside(r, L.pausePanel), r.id .. " leaves its panel") end
-            assert(inside(L.pausePanel, screen) and inside(L.helpPanel, screen))
+            assert(inside(L.pausePanel, screen) and inside(L.helpPanel, screen) and inside(L.examplesPanel, screen))
             assert(inside(L.helpClose, L.helpPanel))
             for _, group in ipairs(groups) do
                 for i, r in ipairs(group) do

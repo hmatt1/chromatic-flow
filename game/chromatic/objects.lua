@@ -73,10 +73,12 @@ end
 -- ── Boosters ─────────────────────────────────────────────────────────────────
 
 -- Side light fills the glass, the beam washes it clear, and it leaks very slowly.
--- FILL is this much stronger than WASH, so a side light a quarter as bright as the beam
--- is enough to keep the glass full. Per second, for light of brightness 1.
-Objects.WASH = 0.70
-Objects.FILL = 4 * Objects.WASH
+-- FILL is this much stronger than WASH, so a side light a sixth as bright as the beam is
+-- enough to keep the glass full. That leaves machines room for longer beams and for
+-- light tapped off along the way: at 4 times, a rhythm stopped with three bulbs on it.
+-- Much more would make a booster just on or off. Per second, for light of brightness 1.
+Objects.WASH = 0.60
+Objects.FILL = 6 * Objects.WASH
 Objects.LEAK = 0.02
 
 -- glass: how full it is of each colour, 1 in all being full. r, g, b: side light.

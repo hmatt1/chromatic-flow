@@ -640,7 +640,7 @@ local function drawPane(s, light)
             if beam then r, g, b = r + beam.r, g + beam.g, b + beam.b end
         end
     end
-    local lit = 1 - math.exp(-1.3 * (r + g + b))
+    local lit = 1 - math.exp(-2 * (r + g + b))       -- a faint flash should still show
     local c = Style.light(r, g, b)
     if lit > 0.01 then Style.glowSpot(0, 0, s * 0.85, c, 0.45 * lit) end
     Glass.drawBody(pane, s, light and Style.crystal_off or Style.crystal)
