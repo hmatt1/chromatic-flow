@@ -58,6 +58,17 @@ local function readPiece(s)
     end
 end
 
+-- Pieces with their squares, from "2,6 /   4,5 @E"
+function Levels.pieces(text)
+    local out = {}
+    for x, y, token in text:gmatch("(%d+),(%d+) (%S+)") do
+        local p = assert(readPiece(token), token)
+        p.x, p.y = tonumber(x), tonumber(y)
+        out[#out + 1] = p
+    end
+    return out
+end
+
 -- For the card about rings that flash: a source that goes on and off, and such a ring
 Levels.FLASHES = { id = "flashes", map = [[
     R>   .    .    .    *R>~ ]] }

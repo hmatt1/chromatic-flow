@@ -39,6 +39,7 @@ local function parseKey(key)
             p.behind = (p.x - dx) .. "," .. (p.y - dy)
             p.against = p.cell .. "," .. Style.opposite(d)
             p.aheadAgainst = p.ahead .. "," .. Style.opposite(d)
+            p.next, p.previous = p.ahead .. "," .. d, p.behind .. "," .. d
         else
             -- Where light arriving at each face of this cell comes from
             p.from, p.out = {}, {}
@@ -118,7 +119,7 @@ local function drawGlowsAround(view)
     end
 end
 
--- Beams that meet head-on run side by side, each keeping to its right, so both can be
+-- Beams that meet head-on twist around each other, so both stay in the middle and can be
 -- followed from end to end. How bright the other one is in the middle of this cell, or 0.
 local ONE_CELL = math.exp(-0.15)          -- how much light is left after a cell
 local function against(p, view)
@@ -128,6 +129,36 @@ local function against(p, view)
     local I = intensity(view.beams[leaving and p.aheadAgainst or p.against])
     if I <= 0.012 then return 0 end
     return leaving and I * ONE_CELL or I
+end
+
+-- Cells for one full turn of two beams around each other, about: from piece to piece there is
+-- always a whole number of turns, so at both ends each beam is on its right, and at a mirror
+-- the outer one stays the outer one. false: straight lanes, side by side.
+Renderer.TWIST = 3
+local boards = 0                          -- drawn so far
+-- How far around the other one a beam is in the middle of this cell, and how much further with
+-- every cell. It only depends on the two pieces the beams run between. Worked out once for
+-- each stretch on a board, for all of its cells.
+local function twist(p, view)
+    if not Renderer.TWIST then return nil end
+    if p.drawn == boards then return p.turn, p.rate end
+    local cells, grid = view.grid.cells, view.grid
+    local first = p
+    while not cells[first.cell] and grid:isInBounds(first.x, first.y) do first = parseKey(first.previous) end
+    local last, n = parseKey(first.next), 1
+    while not cells[last.cell] and grid:isInBounds(last.x, last.y) do last, n = parseKey(last.next), n + 1 end
+    -- Light meets at a mirror's middle, but at the edge of any other piece
+    local a, b = cells[first.cell], cells[last.cell]
+    local from = a and a.type == "MIRROR" and 0 or 0.5
+    local length = n - from - (b and b.type == "MIRROR" and 0 or 0.5)
+    local turns = math.floor(length / Renderer.TWIST + 0.5)
+    local rate = turns > 0 and turns * 2 * math.pi / length or 0
+    local q = first
+    for i = 0, n - 1 do
+        q.drawn, q.turn, q.rate = boards, (i - from) * rate % (2 * math.pi), rate
+        q = parseKey(q.next)
+    end
+    return p.turn, p.rate
 end
 
 function Renderer.drawBeams(view)
@@ -141,6 +172,7 @@ function Renderer.drawBeams(view)
     local phase = flow % 1
 
     local cells = grid.cells
+    boards = boards + 1
     -- Glows, then beams, then any shapes: each pass keeps to one kind of drawing,
     -- which LÖVE can send to the GPU in a few batches.
     for pass = 1, shapes and 3 or 2 do
@@ -186,15 +218,17 @@ function Renderer.drawBeams(view)
                 elseif pass == 2 then
                     -- Swells travelling along the beam show which way the light goes;
                     -- with shapes on, those do it instead
-                    -- Lanes open under the glass a beam comes from, and close again at a mirror
+                    -- Two beams part under the glass one comes from, and meet again at a mirror
                     local from, to = nil, nil
                     if t0 == 0 then from = cells[p.cell].type == "MIRROR" and 0 or 0.30 end
                     if t1 == 1 then to = 1
                     elseif t1 == 0.62 and intensity(beams[p.aheadAgainst]) > 0.012 then
                         t1 = 0.80               -- the point light comes out of is narrow, so go in deeper
                     end
+                    local other, turn, rate = against(p, view), nil, nil
+                    if other > 0 and not shapes then turn, rate = twist(p, view) end
                     Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c,
-                        not shapes and Style.flowAt(flow, p.x, p.y) or nil, 0, against(p, view), from, to)
+                        not shapes and Style.flowAt(flow, p.x, p.y) or nil, 0, other, from, to, turn, rate)
                 else
                     -- One shape per cell, taking turns between the colours in the
                     -- beam. The count is carried along so a shape keeps its form
@@ -223,6 +257,7 @@ function Renderer.drawBeams(view)
                         local more = count == 2 and (a1 > 1.5 * a2 and s1 or a2 > 1.5 * a1 and s2) or nil
                         local turn = (p.x * dx + p.y * dy - math.floor(flow)) % (more and 3 or count)
                         local ch = turn == 0 and s1 or turn == 1 and s2 or more or s3
+                        -- With shapes beams keep to straight lanes: each color stays on its side
                         local over = against(p, view) > 0 and Style.laneShift(I) or 0
                         local x, y = cx + (dx * u - dy * over) * cs, cy + (dy * u + dx * over) * cs
                         Style.color(Style.bg, 0.85 * room)

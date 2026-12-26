@@ -96,25 +96,35 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
 --
 -- Everything here repeats every 2 cells or a whole part of that, which is what keeps it
 -- unbroken round corners and through pieces: see Style.flowAt.
+--
+-- Two beams that meet head-on twist around each other. Each rectangle draws only its own
+-- strand, but works out where the other one is as well: where that passes in front, this one
+-- leaves room for it and a thin dark edge. So it doesn't matter which is drawn first, and the
+-- colours never lie over each other.
 CODE.beam = [[
 varying LOVE_HIGHP_OR_MEDIUMP vec4 path;
 varying LOVE_HIGHP_OR_MEDIUMP vec4 strength;
 varying LOVE_HIGHP_OR_MEDIUMP vec4 destination;
-varying LOVE_HIGHP_OR_MEDIUMP vec2 lanes;
+varying LOVE_HIGHP_OR_MEDIUMP vec3 lanes;
+varying LOVE_HIGHP_OR_MEDIUMP vec4 twist;
 
 #ifdef VERTEX
 layout (location = 3) in vec4 BeamPath;    // t, y, how far the swells have moved (negative: none), softness of the edge
 layout (location = 4) in vec4 BeamPower;   // brightness coming in and going out, where lanes and glow may start and end
 layout (location = 5) in vec4 BeamEnd;     // colour going out, brightness of a beam coming the other way
+layout (location = 6) in vec2 BeamTurn;    // how far the two have turned around each other (negative: straight lanes), and how much more with every cell
 
 vec4 position(mat4 transform_projection, vec4 vertex_position)
 {
     path = BeamPath;
     destination = BeamEnd;
-    lanes = BeamPower.zw;
+    lanes = vec3(BeamPower.zw, BeamTurn.y);
     // As in Style.beamWidth and Style.beamAlpha. Powers are costly, so not for every pixel.
     vec2 I = max(BeamPower.xy, vec2(0.0));
     strength = vec4(0.07 * pow(I, vec2(0.60)), 1.12 * pow(I, vec2(0.55)));
+    // How wide the other beam is, how bright this one, and how they compare
+    float other = max(BeamEnd.w, 0.0);
+    twist = vec4(BeamTurn.x, 0.07 * pow(other, 0.60), I.x, log(max(I.x, 0.001) / max(other, 0.001)));
     return transform_projection * vertex_position;
 }
 #endif
@@ -161,24 +171,61 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
     float ripple = moving * rippleAt(t, path.z) * (1.0 - 0.6 * swell);
     float radius = 0.5 * width * (1.0 + mix(0.60, 0.20, wide) * swell + mix(0.09, 0.05, wide) * ripple);
 
-    // Beams that meet head-on each keep to their right. The inner edge stays put and swells
-    // grow outwards, so the two never touch.
+    // Beams that meet head-on start and end on their right. In between they change sides, as
+    // seen from the side of a twist, and take turns in front: first the one that is closer to
+    // where it comes from. But one that is much brighter always passes in front, or a thread of
+    // light would seem to cut it up. Each makes way for the width of the other, so a thin one
+    // winds around a thick one. Only the outer edge moves with the swells, so the two don't
+    // touch where they are apart.
     float lane = 0.0;
+    float right = 1.0;            // 1 on the right of the middle, -1 on the left
+    float shift = 0.0;            // to the right, in cells
+    float hidden = 0.0;           // by the other beam, in front
+    float clear = 1.0;            // of the other beam, for the glow
     if (destination.w > 0.0)
     {
-        lane = smoothstep(0.014, 0.025, destination.w * exp(0.15 * t))
-             * smoothstep(lanes.x, lanes.x + 0.22, t) * (1.0 - smoothstep(lanes.y - 0.22, lanes.y, t));
+        float ends = smoothstep(lanes.x, lanes.x + 0.22, t) * (1.0 - smoothstep(lanes.y - 0.22, lanes.y, t));
+        float there = smoothstep(0.014, 0.025, destination.w * exp(0.15 * t));
+        lane = ends * there;
+        float narrow = mix(1.0, 0.62, lane);
+        float still = 0.5 * width * narrow;
+        radius *= narrow;
+        if (twist.x < 0.0) shift = lane * (0.012 + radius);
+        else
+        {
+            right = cos(twist.x);
+            right *= 1.5 - 0.5 * right * right;         // side by side for longer, crossing more quickly
+            float otherLane = ends * smoothstep(0.014, 0.025, twist.z * exp(-0.15 * t));
+            float otherWidth = 0.08 + twist.y / fade.x;
+            float otherStill = 0.5 * otherWidth * mix(1.0, 0.62, otherLane);
+            float otherSwell = moving * swellAt(fromCrest(-t, path.z));
+            float otherRipple = moving * rippleAt(-t, path.z) * (1.0 - 0.6 * otherSwell);
+            float otherWide = smoothstep(0.15, 0.30, otherWidth);
+            float otherRadius = otherStill * (1.0 + mix(0.60, 0.20, otherWide) * otherSwell + mix(0.09, 0.05, otherWide) * otherRipple);
+            shift = lane * right * (0.026 + otherStill + radius - still);
+            float otherEdge = abs(path.y + otherLane * right * (0.026 + still + otherRadius - otherStill)) - otherRadius;
+            clear = 1.0 - there * clamp(0.5 - otherEdge / (2.0 * path.w), 0.0, 1.0);
+            if (lanes.z > 0.0)
+            {
+                // The same all through a crossing, so it is settled by the light in its middle
+                float half_turn = floor(twist.x / 3.14159265);
+                float crossing = t + ((half_turn + 0.5) * 3.14159265 - twist.x) / lanes.z;
+                float brighter = twist.w - 0.30 * crossing;
+                float behind = abs(brighter) < 1.4 ? mod(half_turn, 2.0) : step(brighter, 0.0);     // 1.4: four times
+                float rim = max(0.020, 1.5 * path.w);
+                hidden = behind * there * clamp(0.5 - (otherEdge - rim) / (2.0 * path.w), 0.0, 1.0);
+            }
+        }
     }
-    radius *= mix(1.0, 0.62, lane);
-    float off = path.y - lane * (0.012 + radius);
+    float off = path.y - shift;
     float edge = abs(off) - radius;
-    float inside = clamp(0.5 - edge / (2.0 * path.w), 0.0, 1.0);
+    float inside = clamp(0.5 - edge / (2.0 * path.w), 0.0, 1.0) * (1.0 - hidden);
 
-    // The glow that travels with a crest. In a lane it only shows on the free side.
+    // The glow that travels with a crest. Next to another beam it only shows on the free side.
     float closeness = clamp(1.0 - max(0.0, edge) / (0.14 + 0.9 * width), 0.0, 1.0);
     float glow = 0.46 * moving * cometAt(x) * closeness * closeness * closeness
                * smoothstep(lanes.x, lanes.x + 0.35, t) * (1.0 - smoothstep(lanes.y - 0.35, lanes.y, t))
-               * (1.0 - lane * step(off, 0.0));
+               * clear * (1.0 - lane * (0.5 - 0.5 * right * (2.0 * step(0.0, off) - 1.0)));
     inside = max(inside, glow);
     return vec4(mix(color.rgb, destination.rgb, k), color.a * mix(solid.x, solid.y, k) * inside);
 }

@@ -67,7 +67,7 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "crossing", name = "Crossing",
+{ id = "crossing", name = "Crossing", spare = { MIRROR = 2 },
   learn = "Beams cross without touching.",
   hint = "Do the two paths need to avoid each other?",
   map = [[
@@ -97,34 +97,34 @@ Levels.LEVELS = {
     .    .    .    #    .    .    .
   ]] },
 
-{ id = "shared", name = "Shared corner",
+{ id = "shared", name = "Shared corner", spare = { MIRROR = 2 },
   learn = "One Mirror can serve two paths.",
   hint = "Could one corner do two jobs?",
   map = [[
-    .    .    .    .    Bv   .    .
-    .    R>   .    .    ?\   .    *B>
+    .    .    .    Bv   .    .    .
+    .    .    R>   ?\   .    .    *B>
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
-    .    .    .    .    ?\   .    *R>
+    .    .    .    ?\   .    .    *R>
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "detour", name = "Far from home",
-  learn = "Sharing a corner, with paths of very different length.",
+{ id = "detour", name = "Far from home", spare = { MIRROR = 2 },
+  learn = "Sharing a corner far from one of the rings.",
   hint = "What if you start at the rings and go back?",
   map = [[
     .    .    Rv   .    .    .    .
-    *G<  .    ?\   .    .    .    ?\
+    *G<  .    ?\   .    ?\   .    .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
+    .    .    .    #    .    .    .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
+    .    G>   ?/   .    *Rv  .    .
     .    .    .    .    .    .    .
-    .    .    .    .    .    .    *Rv
-    .    G>   ?/   .    .    .    .
   ]] },
 
 { id = "corner", name = "Wrong-way blue", spare = { MIRROR = 2 },
@@ -143,33 +143,33 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "three", name = "Three at once",
+{ id = "three", name = "Three at once", spare = { MIRROR = 2 },
   learn = "Three paths, more than one shared corner.",
   hint = "Which corners could be shared?",
   map = [[
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
     .    .    .    *B^  .    .    .
+    .    .    .    .    ?/   G<   .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
-    .    .    ?/   ?/   .    G<   .
+    .    *R<  .    ?\   ?\   *G>  .
     .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    .    *R<  .    ?\   .    *G>  .
-    .    .    .    .    .    .    .
-    .    .    B^   R^   .    .    .
+    .    .    .    R^   B^   .    .
   ]] },
 
-{ id = "tangle", name = "Tangle",
+{ id = "tangle", name = "Tangle", spare = { MIRROR = 2 },
   learn = "Everything about paths together: trace backwards, share, cross.",
   hint = "Where could two paths turn together?",
   map = [[
-    .    .    .    .    .    .    *B^
+    .    .    .    .    .    *B^  .
     .    .    .    .    .    .    .
     .    .    .    *R^  .    .    .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
     .    Bv   .    .    .    .    .
-    .    .    .    .    .    .    .
-    G>   ?\   .    .    .    .    ?/
+    .    .    #    .    .    .    .
+    G>   ?\   .    .    .    ?/   .
     .    ?\   .    ?\   R<   .    .
     .    .    .    .    .    .    .
     .    .    .    *Gv  .    .    .
@@ -206,20 +206,20 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "threeways", name = "Three ways",
+{ id = "threeways", name = "Three ways", spare = { MIRROR = 2 },
   learn = "The number of arrows is up to you.",
   hint = "Could there be another way out?",
   map = [[
     .    .    *R^  .    .    .    .
     *R<  .    .    ?\   .    .    .
-    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
     .    .    ?\   ?@NEW .   .    *R>
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
     .    .    .    R^   .    .    .
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "white", name = "White",
+{ id = "white", name = "White", spare = { MIRROR = 1, ORB = 1 },
   learn = "Three colors make a new one.",
   hint = "Can all three meet in the same place?",
   map = [[
@@ -234,19 +234,19 @@ Levels.LEVELS = {
     .    .    .    .    R^   .    .
   ]] },
 
-{ id = "twice", name = "Mix and share",
+{ id = "twice", name = "Mix and share", spare = { MIRROR = 2 },
   learn = "Mix once, use it twice.",
   hint = "Could both rings share the same mix?",
   map = [[
     .    .    .    Bv   .    .    .
-    .    .    R>   ?@ES .    ?\   .
+    .    .    .    .    .    .    .
+    .    R>   .    ?@ES .    ?\   .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    *M<  .    .    ?/   .    *Mv  .
-    .    .    .    .    .    .    .
+    *M<  .    .    ?/   .    .    .
+    .    .    .    .    .    *Mv  .
   ]] },
 
 { id = "keepout", name = "Keep out",
@@ -262,7 +262,7 @@ Levels.LEVELS = {
     .    .    .    G^   .    .    .
   ]] },
 
-{ id = "middle", name = "A delicate mix",
+{ id = "middle", name = "A delicate mix", spare = { MIRROR = 3 },
   learn = "Beams fade on their way, so distance changes a mix.",
   hint = "Do both paths travel equally far?",
   map = [[
@@ -275,7 +275,7 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .    .    .    .    .
   ]] },
 
-{ id = "passon", name = "Pass it on",
+{ id = "passon", name = "Pass it on", spare = { MIRROR = 3 },
   learn = "Share first, then mix one of the halves.",
   hint = "Which ring needs no mixing at all?",
   map = [[
@@ -291,19 +291,19 @@ Levels.LEVELS = {
     .    R>   .    .    ?/   B<   .
   ]] },
 
-{ id = "common", name = "In common",
+{ id = "common", name = "In common", spare = { MIRROR = 2 },
   learn = "Two different mixes can need the same color.",
   hint = "What do the two mixes have in common?",
   map = [[
     .    .    .    .    .    .    .    .    .    .
     *M<  .    ?@W  .    .    .    .    .    .    R<
     .    .    .    .    .    .    .    .    .    .
-    .    B>   ?@NS .    .    .    .    .    .    .
+    B>   .    ?@NS .    .    .    .    .    .    .
     .    .    .    .    .    .    .    .    .    .
     *C<  .    ?@W  .    .    .    .    .    .    G<
     .    .    .    .    .    .    .    .    .    .
   ]] },
-{ id = "crossroads", name = "Crossroads",
+{ id = "crossroads", name = "Crossroads", spare = { MIRROR = 3 },
   learn = "Mirrors carry mixes like anything else.",
   hint = "Can a beam and a mix share a corner?",
   map = [[
@@ -313,10 +313,9 @@ Levels.LEVELS = {
     .    .    /    ?@NW .    .    R<
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    *M<  .    ?/   ?\   B<   .    .
-    .    .    .    .    .    .    .
-    .    .    G^   *Gv  .    .    .
+    *M<  .    ?/   ?\   .    .    B<
+    .    .    .    G^   .    .    .
+    .    .    *Gv  .    .    .    .
   ]] },
 
 -- A Prism is there to split light: at least two of the colors it takes apart must be needed.
@@ -338,7 +337,7 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .    .
   ]] },
 
-{ id = "pair", name = "Inside yellow",
+{ id = "pair", name = "Inside yellow", spare = { MIRROR = 2 },
   learn = "A mix of two only has two colors in it.",
   hint = "What has to meet before it can split?",
   map = [[
@@ -346,12 +345,12 @@ Levels.LEVELS = {
     .    .    .    ?/   G<   .    .    .
     .    .    .    .    .    .    .    .
     .    .    .    .    .    .    .    .
-    R>   .    .    @E   .    ?%W  .    *G>
+    .    .    R>   @E   .    ?%W  .    *G>
     .    .    .    .    .    .    .    .
     .    .    .    .    .    .    .    .
   ]] },
 
-{ id = "recipe", name = "Share and split",
+{ id = "recipe", name = "Share and split", spare = { MIRROR = 2 },
   learn = "One half can stay a mix while the other is split.",
   hint = "Which ring wants the mix unchanged?",
   map = [[
@@ -366,7 +365,7 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "sieve", name = "Two Prisms",
+{ id = "sieve", name = "Two Prisms", spare = { MIRROR = 2 },
   learn = "The same mix can be split in two places.",
   hint = "Do both branches carry the same mix?",
   map = [[
@@ -381,23 +380,23 @@ Levels.LEVELS = {
     .    .    *Rv  .    .    .    .
   ]] },
 
-{ id = "order", name = "In another order",
+{ id = "order", name = "In another order", spare = { MIRROR = 2 },
   learn = "Choose what goes through the Prism and what goes around it.",
   hint = "Does every path need to be split?",
   map = [[
     .    .    .    .    *B^  .    .    .
     .    .    .    .    .    .    .    .
     .    .    .    .    .    .    .    Bv
-    .    .    .    .    ?%E  @W   .    ?/
-    .    .    .    .    .    .    .    .
+    .    .    .    #    ?%E  @W   .    ?/
+    .    .    .    .    *Rv  .    .    .
     R>   .    .    .    .    ?/   .    G<
     .    .    .    .    .    ?\   .    *G>
-    .    .    .    .    *Rv  .    .    .
+    .    .    .    .    .    .    .    .
     .    .    .    .    .    .    .    .
   ]] },
 
 
-{ id = "yourlight", name = "Your own Light",
+{ id = "yourlight", name = "Your own Light", spare = { MIRROR = 2 },
   learn = "Sources can be placed too, in any color and direction.",
   hint = "What's missing from the mix?",
   map = [[
@@ -412,7 +411,7 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .    .
   ]] },
 
-{ id = "orange", name = "Orange",
+{ id = "orange", name = "Orange", spare = { MIRROR = 2 },
   learn = "Unequal amounts make new colors.",
   hint = "Does the mix need equal amounts?",
   map = [[
@@ -427,7 +426,7 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .    .    .
   ]] },
 
-{ id = "nogreen", name = "Trade a color",
+{ id = "nogreen", name = "Trade a color", spare = { MIRROR = 2 },
   learn = "Split a mix, then give one part a new partner.",
   hint = "Which part can go straight to its ring?",
   map = [[
@@ -438,26 +437,26 @@ Levels.LEVELS = {
     *R<  .    .    ?%S  .    .    .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
-    .    B^   G>   @N   .    R<   .
+    .    B^   G>   @N   R<   .    .
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "twomix", name = "A second helping",
+{ id = "twomix", name = "A second helping", spare = { MIRROR = 2 },
   learn = "A mix can go to a ring and into another mix.",
   hint = "Can a finished mix be used again?",
   map = [[
-    .    *M^  .    .    .    Gv   .    .
-    .    .    .    .    .    .    .    .
+    .    *M^  .    .    .    .    .    .
+    .    .    .    .    .    Gv   .    .
     R>   ?@NE .    .    .    @S   .    .
-    .    .    .    .    .    ?%N  .    *R>
+    .    .    .    .    #    ?%N  .    *R>
     .    B^   .    .    .    .    .    .
-    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .
     .    .    .    .    .    ?\   .    *G>
+    .    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .    .
     .    .    .    .    .    .    .    .
   ]] },
 
-{ id = "takeout", name = "Magenta again",
+{ id = "takeout", name = "Magenta again", spare = { MIRROR = 1 },
   learn = "Split, leave one out, and put the rest back together.",
   hint = "How far does each part travel?",
   map = [[
@@ -488,12 +487,10 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "below", name = "From below",
+{ id = "below", name = "From below", spare = { MIRROR = 2 },
   learn = "The bolt's side and the beam's way are separate choices.",
   hint = "Can the bolt move while the path stays?",
   map = [[
-    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
     G>   .    .    ?+WS .    .    *G>!
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
@@ -501,7 +498,7 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "wash", name = "Wash it out",
+{ id = "wash", name = "Wash it out", spare = { MIRROR = 1 },
   learn = "Another color holds the beam back, and the beam washes the glass clear.",
   hint = "What keeps the glass full?",
   map = [[
@@ -514,16 +511,16 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "twocolors", name = "Two from one",
+{ id = "twocolors", name = "Two from one", bright = 1, spare = { MIRROR = 2 },
   learn = "A Boost keeps its own color and weakens the others.",
   hint = "What changes when you feed the other side?",
   map = [[
     .    .    Rv   .    .    .    Rv   .    .
+    .    .    .    .    .    .    .    .    .
     .    .    .    .    Rv   .    .    .    .
-    .    .    .    .    .    .    .    .    .
-    *R<  .    ?+EN .    @EW  .    ?+WS .    *G>
-    .    .    .    .    .    .    .    .    .
+    *R<! .    ?+EN .    @EW  .    ?+WS .    *G>!
     .    .    .    .    G^   .    .    .    .
+    .    .    .    .    .    .    .    .    .
     .    .    G^   .    .    .    G^   .    .
   ]] },
 
@@ -540,34 +537,34 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "strongred", name = "Strong red",
+{ id = "strongred", name = "Strong red", bright = 1.2, spare = { MIRROR = 2 },
   learn = "Use what is already there to feed a Boost.",
   hint = "Is there a spare path already?",
   map = [[
-    .    *G^  .    .    .    .    .
-    .    .    .    .    *R^! .    Gv
-    .    ?\   .    .    .    .    ?/
-    .    .    .    .    ?+SE .    @NEW
-    .    .    .    .    R^   .    .
-    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    .    .    .    .    .    .    R^
+    .    *G^  .    .    .    .    .    .
+    .    .    .    .    *R^! .    Gv   .
+    .    ?\   .    .    .    .    ?/   .
+    .    .    .    .    ?+SE .    @NEW .
+    .    .    .    .    .    .    R^   .
+    .    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .    .
+    .    .    .    .    R^   .    .    .
   ]] },
 
-{ id = "cyan", name = "Cool colors",
+{ id = "cyan", name = "Cool colors", bright = 1.2, spare = { MIRROR = 2 },
   learn = "A mix on the bolt keeps every color that is in it.",
   hint = "Can the bolt take a mix too?",
   map = [[
-    .    .    .    .    .    .    .    .
     .    .    G>   .    ?@S  .    .    B<
     .    .    .    .    .    .    .    .
-    .    Gv   .    .    .    .    .    .
-    R>   @E   .    .    ?+WN .    .    *C>
-    .    B^   .    .    .    .    .    .
     .    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .    .
+    .    Gv   .    .    .    .    .    .
+    R>   @E   .    .    ?+WN .    .    *C>!
+    .    B^   .    .    .    .    .    .
   ]] },
 
-{ id = "tight", name = "Too faint", bright = 0.18,
+{ id = "tight", name = "Too faint", bright = 0.18, spare = { MIRROR = 2 },
   learn = "Bring back a beam that got too weak on its way.",
   hint = "Where is the path losing strength?",
   map = [[
@@ -576,13 +573,13 @@ Levels.LEVELS = {
     .    .    .    .    #    .    .    .
     .    .    ?+SE .    .    .    .    ?\
     .    R>   ?\   .    .    .    .    @NEW
-    .    .    .    .    .    .    .    .
     .    .    .    .    .    .    .    B^
+    .    .    .    .    .    .    .    .
     .    .    .    .    .    .    .    .
     .    .    *Rv  .    .    .    .    .
   ]] },
 
-{ id = "evenmore", name = "Brighter still", bright = 3,
+{ id = "evenmore", name = "Brighter still", bright = 2.6, spare = { MIRROR = 1 },
   learn = "Boosts in a row add up.",
   hint = "Can you make it stronger more than once?",
   map = [[
@@ -596,7 +593,7 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .    .
   ]] },
 
-{ id = "letblue", name = "Let blue through",
+{ id = "letblue", name = "Let blue through", spare = { MIRROR = 2 },
   learn = "Hold back what holds you back.",
   hint = "What keeps the last glass full?",
   map = [[
@@ -606,7 +603,6 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
     G>   +WN  @S   +EN  G<   .    .
     B>   .    +WN  .    .    *B>  .
-    .    .    .    .    .    .    .
   ]] },
 
 -- ── Machines ─────────────────────────────────────────────────────────────

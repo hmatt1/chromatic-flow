@@ -1764,6 +1764,82 @@ describe("Beams", function()
             end
         end
     end)
+    -- What the beams of a board are drawn with: key -> how bright the other one is, how far
+    -- around it, how much further with every cell
+    local function strands(board, shapes)
+        local view, found, real = newView(), {}, Style.beam
+        view.grid.holes = {}
+        view.prefs = { shapes = shapes }
+        Board.decode(board, view.grid)
+        solve(view, Solver.LAMP)
+        Style.beam = function(cx, cy, dx, dy, _, _, cs, _, _, _, _, against, _, _, turn, rate)
+            local x, y = math.floor((cx - view.cam.x) / cs) + 1, math.floor((cy - view.cam.y) / cs) + 1
+            local d = dx == 1 and "E" or dx == -1 and "W" or dy == 1 and "S" or "N"
+            found[x .. "," .. y .. "," .. d] = { against = against, turn = turn, rate = rate }
+        end
+        record()
+        Renderer.drawBeams(view)
+        Style.beam = real
+        return found
+    end
+    local function whole(turn) return math.abs((turn + math.pi) % (2 * math.pi) - math.pi) < 1e-6 end
+
+    it("that meet twist without a break, and both agree where they are", function()
+        for x = 3, 16 do                -- the light on the right, 1 to 14 cells from the other
+            local s, n = strands("1;2,5,SOURCE,RE;" .. x .. ",5,SOURCE,GW"), x - 2
+            for i = 2, x - 1 do
+                local a, ahead = s[i .. ",5,E"], s[(i + 1) .. ",5,E"]
+                assert(a.rate == (n < 3 and 0 or a.rate) and a.rate >= 0)
+                if ahead and i + 1 < x then assert(whole(a.turn + a.rate / 2 - ahead.turn + ahead.rate / 2), n .. " cells: a break at " .. i) end
+                local b = s[i .. ",5,W"]
+                if b and i > 2 then assert(whole(a.turn + b.turn), n .. " cells: apart at " .. i) end
+            end
+            -- Side by side at both ends, each on its right
+            assert(whole(s["2,5,E"].turn + 0.5 * s["2,5,E"].rate), "start")
+            assert(whole(s[x .. ",5,W"].turn + 0.5 * s[x .. ",5,W"].rate), "end")
+            assert(n < 3 or math.abs(2 * math.pi / s["2,5,E"].rate - Renderer.TWIST) <= 1, n .. " cells: too tight or too long")
+        end
+    end)
+
+    it("that meet at mirrors are side by side there, on every way in and out", function()
+        local s = strands("1;2,2,SOURCE,RE;7,2,MIRROR,NE;7,9,MIRROR,NW;3,9,SOURCE,BE")
+        assert(whole(s["6,2,E"].turn + s["6,2,E"].rate) and whole(s["7,2,S"].turn))
+        assert(whole(s["7,8,S"].turn + s["7,8,S"].rate) and whole(s["7,9,W"].turn))
+        assert(whole(s["7,2,W"].turn) and whole(s["7,3,N"].turn + s["7,3,N"].rate))
+    end)
+
+    it("that meet stay as they are when something changes elsewhere", function()
+        local pair = "1;2,5,SOURCE,RE;9,5,SOURCE,GW"
+        local a, b = strands(pair), strands(pair .. ";5,9,SOURCE,BN;12,2,SOURCE,RS;1,5,WALL,steel")
+        for key, was in pairs(a) do assert.equal(was.turn, b[key].turn, key); assert.equal(was.rate, b[key].rate, key) end
+    end)
+
+    it("don't twist alone, and not at all without Renderer.TWIST", function()
+        for _, s in pairs(strands("1;2,5,SOURCE,RE;9,9,SOURCE,GW")) do assert(s.against == 0 and not s.turn) end
+        local before = Renderer.TWIST
+        Renderer.TWIST = false
+        local s = strands("1;2,5,SOURCE,RE;9,5,SOURCE,GW")
+        Renderer.TWIST = before
+        assert(s["5,5,E"].against > 0 and not s["5,5,E"].turn)
+    end)
+
+    it("keep to their sides when shapes are on: those are for telling colors apart", function()
+        local s = strands("1;2,5,SOURCE,RE;9,5,SOURCE,GW", true)
+        assert(s["5,5,E"].against > 0 and not s["5,5,E"].turn)
+    end)
+
+    it("that meet are as far apart in the shader as in the rest of the game", function()
+        local function read(name) local f = assert(io.open("game/" .. name)); local s = f:read("*a"); f:close(); return s end
+        local shader, style = read("shaders.lua"), read("style.lua")
+        local lane, gap = style:match("LANE, LANE_GAP = ([%d.]+), ([%d.]+)")
+        local twist = style:match("TWIST_GAP = ([%d.]+)")
+        local _, lanes = shader:gsub("mix%(1%.0, " .. lane:gsub("%.", "%%.") .. ", %a*[lL]ane%)", "")
+        local _, gaps = shader:gsub("%(" .. twist:gsub("%.", "%%.") .. " %+ ", "")
+        assert.equal(2, lanes); assert.equal(2, gaps)
+        assert(shader:find("lane * (" .. gap .. " + radius)", 1, true))
+        assert(shader:find("right *= 1.5 - 0.5 * right * right", 1, true))
+    end)
+
     it("beam colours stay distinguishable", function()
         local set = { Style.light(1,0,0), Style.light(0,1,0), Style.light(0,0,1),
                       Style.light(1,1,0), Style.light(1,0,1), Style.light(0,1,1) }

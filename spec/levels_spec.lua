@@ -451,21 +451,23 @@ describe("Playing levels", function()
         assert.equal("levels", s.view.screen); pick("levels", "level_1"); assert.equal("first", s.level.id)
     end)
 
-    it("spare Mirrors make room for ways of one's own, and may be left over", function()
-        local OWN = {
-            wall   = { { 2, 6, "/" }, { 2, 2, "/" }, { 5, 2, "\\" }, { 5, 3, "\\" }, { 6, 3, "\\" } },
-            corner = { { 1, 4, "\\" }, { 4, 4, "/" }, { 3, 6, "/" }, { 4, 1, "\\" }, { 3, 9, "/" } },
-            mix    = { { 3, 4, "/" }, { 4, 4, "/" }, { 3, 5 } },
-        }
-        for id, pieces in pairs(OWN) do
-            local s = new_scene("level:" .. id)
-            for _, p in ipairs(pieces) do
-                if p[3] then s:_place(p[1], p[2], "MIRROR", { orient = p[3] == "/" and "NW" or "NE" })
-                else s:_place(p[1], p[2], "ORB", { outputs = { "E" } }) end
+    it("spare pieces make room for ways of one's own, in which every piece counts", function()
+        local own = require "spec.own_ways"
+        for _, level in ipairs(Levels.LIST) do
+            assert.equal(level.spare ~= nil, own[level.id] ~= nil, level.id)
+            local pieces = own[level.id] and Levels.pieces(own[level.id]) or {}
+            local function wins(without)
+                local g = board(level)
+                for i, p in ipairs(pieces) do if i ~= without then assert(g:place(p.x, p.y, { type = p.type, config = p.config }), level.id) end end
+                for kind, left in pairs(Levels.left(level, g)) do assert(left >= 0, level.id .. " doesn't give that many " .. kind) end
+                return play(level, g, 40)
             end
-            frames(s, 3)
-            assert(s.view.won, id .. " takes only one answer")
+            if #pieces > 0 then assert(wins(), level.id .. " takes only one answer") end
+            for i, p in ipairs(pieces) do assert(not wins(i), level.id .. " works without " .. p.type .. " at " .. p.x .. "," .. p.y) end
         end
+    end)
+
+    it("spare pieces may be left over", function()
         local s = new_scene("level:wall"); put(s.level, s.grid); s:_edited(); frames(s, 3)
         assert.is_not_nil(s.view.won); assert.equal(2, s.view.level.left.MIRROR)
     end)
@@ -496,8 +498,8 @@ describe("Playing levels", function()
     it("placing quickly, tapping and dragging mixed, never uses more pieces than there are", function()
         local s = new_scene("level:detour"); close(s)
         local x, y = centre(s.view.layout.tray[1])
-        for _, cx in ipairs({ 2, 3, 5 }) do tap(s, x, y); tapCell(s, cx, 2) end
-        tap(s, x, y); tapCell(s, 6, 2)
+        for _, cx in ipairs({ 2, 3, 5, 6, 7 }) do tap(s, x, y); tapCell(s, cx, 2) end
+        tap(s, x, y); tapCell(s, 4, 2)
         s:touchpressed(1, x, y); s:touchmoved(1, x, y - 60); s:update(1 / 60)
         local px, py = s.cam:cellCentre(6, 4)
         for _ = 1, 20 do s:touchmoved(1, px, py + 44); s:update(1 / 60) end
@@ -566,7 +568,7 @@ describe("The coach", function()
         s:_open("level:yourlight"); s:_learn("place_PRISM"); s:_learn("ring")
         assert.is_true(now(s).buttons.tray_SOURCE); place(s, "SOURCE", 4, 7)
         assert.is_true(now(s).buttons.color_B); change(s, "color_G"); assert.is_nil(now(s).buttons and now(s).buttons.color_B)
-        s:_open("level:below"); place(s, "BOOSTER", 4, 3)
+        s:_open("level:below"); place(s, "BOOSTER", 4, 1)
         assert.is_true(now(s).buttons.bolt); change(s, "bolt")
         assert.equal("fill", now(s).key)                             -- nothing is on the bolt yet
     end)

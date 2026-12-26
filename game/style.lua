@@ -335,11 +335,12 @@ local BEAM_FORMAT = {
     { name = "BeamPath", format = "floatvec4", location = 3 },
     { name = "BeamPower", format = "floatvec4", location = 4 },
     { name = "BeamEnd", format = "floatvec4", location = 5 },
+    { name = "BeamTurn", format = "floatvec2", location = 6 },
 }
 if (love.getVersion and love.getVersion() or 12) < 12 then      -- LÖVE 11 has another way to say it
     BEAM_FORMAT = {
         { "VertexPosition", "float", 2 }, { "VertexColor", "byte", 4 },
-        { "BeamPath", "float", 4 }, { "BeamPower", "float", 4 }, { "BeamEnd", "float", 4 },
+        { "BeamPath", "float", 4 }, { "BeamPower", "float", 4 }, { "BeamEnd", "float", 4 }, { "BeamTurn", "float", 2 },
     }
 end
 local MANY = 256                         -- rectangles in one mesh for the board
@@ -416,17 +417,24 @@ local function nextRectangle()
 end
 
 -- I0, c0: brightness and colour coming in; I1, c1: going out. Both as they would be at t = 0.
--- against: brightness there of a beam coming the other way, or 0; the two then keep to lanes
--- between from and to.
-local function rectangle(cx, cy, dx, dy, t0, t1, cs, I0, c0, I1, c1, flow, against, from, to)
+-- against: brightness there of a beam coming the other way, or 0; the two then twist around
+-- each other between from and to. turn: how far around they are at t = 0, up to a full turn,
+-- and rate: how much further with every cell. Without turn they keep to straight lanes.
+local LANE, LANE_GAP = 0.62, 0.012       -- width next to another beam compared to usual; half the gap between two
+local TWIST_GAP = 0.026                  -- the same in a twist, where they are furthest apart
+local function rectangle(cx, cy, dx, dy, t0, t1, cs, I0, c0, I1, c1, flow, against, from, to, turn, rate)
     local moved, soft = flow and flow % SPACING or -1, 0.7 / (cs * pixels)
     -- Room for the beam at its widest, on top of a swell
     local widest = Style.beamWidth(math.max(I0, I1) * math.exp(-FADING * t0))
     local half = 0.85 * widest + soft
     local left, right = -half, against > 0 and half * 1.24 + 0.02 or half
+    if against > 0 and turn then
+        right = half + LANE / 2 * Style.beamWidth(against * math.exp(FADING * t1)) + TWIST_GAP
+        left = -right
+    end
     if collecting and flow then                 -- and for the glow
         local glow = 0.14 + 0.9 * widest
-        left, right = left - (against > 0 and 0 or glow), right + glow
+        left, right = left - (against > 0 and not turn and 0 or glow), right + glow
     end
     local mesh, v = nextRectangle()
     local r, g, b, R, G, B = c0[1], c0[2], c0[3], c1[1], c1[2], c1[3]
@@ -434,27 +442,28 @@ local function rectangle(cx, cy, dx, dy, t0, t1, cs, I0, c0, I1, c1, flow, again
     for i = 0, 1 do
         local t = i == 0 and t0 or t1
         local x, y = cx + dx * t * cs, cy + dy * t * cs
+        local around = turn and turn + 2 * math.pi + rate * t or -1        -- never negative by itself
         mesh:setVertex(v + i * 2, x + nx * left, y + ny * left, r, g, b, alphaMul,
-            t, left, moved, soft, I0, I1, from, to, R, G, B, against)
+            t, left, moved, soft, I0, I1, from, to, R, G, B, against, around, rate or 0)
         mesh:setVertex(v + i * 2 + 1, x + nx * right, y + ny * right, r, g, b, alphaMul,
-            t, right, moved, soft, I0, I1, from, to, R, G, B, against)
+            t, right, moved, soft, I0, I1, from, to, R, G, B, against, around, rate or 0)
     end
     if not collecting then drawBeams(mesh, 1) end
 end
 
 -- Draws a beam of brightness I and colour c from t0 to t1 along (dx, dy), measured in cells
 -- from (cx, cy). flow is from Style.flowAt; nil draws it without swells. I is its brightness
--- at at, 0 unless given. against, from, to: see rectangle.
-local LANE, LANE_GAP = 0.62, 0.012       -- width in a lane compared to usual; half the gap between two
--- How far to the right a beam moves over in its lane, in cells
+-- at at, 0 unless given. against, from, to, turn, rate: see rectangle. Without the shader beams
+-- that meet always keep to straight lanes: those need nothing cut out.
+-- How far to the right of the middle a beam is in its straight lane, in cells
 function Style.laneShift(I) return Style.beamWidth(I) * LANE / 2 + LANE_GAP end
-function Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c, flow, at, against, from, to)
+function Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c, flow, at, against, from, to, turn, rate)
     if t1 <= t0 then return end
     against = against or 0
     if shader then
         I = I * math.exp(FADING * (at or 0))
         -- No glow inside pieces: glass has its own
-        return rectangle(cx, cy, dx, dy, t0, t1, cs, I, c, I, c, flow, against, from or collecting and -2 or 8, to or 9)
+        return rectangle(cx, cy, dx, dy, t0, t1, cs, I, c, I, c, flow, against, from or collecting and -2 or 8, to or 9, turn, rate)
     end
     local lane = against > 0
     local over = lane and Style.laneShift(I) or 0
