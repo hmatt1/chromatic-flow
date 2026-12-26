@@ -25,6 +25,7 @@ Style.crystal_lit = { 0.38,  0.43,  0.55 }    -- darker, so a rainbow inside sta
 Style.asleep    = { 0.570, 0.625, 0.740 }    -- a piece on the board with no light in it
 Style.mute      = { 0.55,  0.60,  0.72 }
 Style.backing   = { 0.460, 0.510, 0.630 }
+Style.collar_off = { 0.330, 0.370, 0.470 }
 Style.dock      = { 0.066, 0.075, 0.114 }
 Style.button    = { 0.140, 0.160, 0.225 }
 Style.button_edge = { 0.400, 0.445, 0.560 }
@@ -255,17 +256,24 @@ function Style.beam(cx, cy, dx, dy, t0, t1, cs, width, c, a, flow, from)
     if t1 <= t0 then return end
     buildSwell()
     Style.color(c, a)
-    local textured, perCell, angle = swell and flow, SWELL_W / SPACING, math.atan2(dy, dx)
+    local perCell, angle = SWELL_W / SPACING, math.atan2(dy, dx)
     local steps = math.max(1, math.ceil((t1 - t0) * cs / STEP))
     local len = (t1 - t0) / steps
     for i = 0, steps - 1 do
         local t = t0 + i * len
         local w = width * math.exp(-TAPER * (t + len / 2 - (from or 0)))
         local x, y = cx + dx * t * cs, cy + dy * t * cs
-        if textured then
-            swellQuad:setViewport((t + 0.5 - flow) * perCell, 0, len * perCell, SWELL_H)
+        if swell then
+            local along = cs / perCell
+            if flow then
+                swellQuad:setViewport((t + 0.5 - flow) * perCell, 0, len * perCell, SWELL_H)
+            else
+                -- One column from between the swells, stretched
+                swellQuad:setViewport(SWELL_W * 0.9, 0, 1, SWELL_H)
+                along = len * cs
+            end
             love.graphics.draw(swell, swellQuad, x, y, angle,
-                cs / perCell, w * Style.SWELL / SWELL_FILL / SWELL_H, 0, SWELL_H / 2)
+                along, w * Style.SWELL / SWELL_FILL / SWELL_H, 0, SWELL_H / 2)
         else
             love.graphics.setLineWidth(w)
             love.graphics.line(x, y, x + dx * len * cs, y + dy * len * cs)
@@ -302,12 +310,15 @@ function Style.opposite(d) return OPP[d] end
 local LEFT = { N = "W", W = "S", S = "E", E = "N" }
 function Style.left(d) return LEFT[d] end
 
--- The shape that stands for a colour of light. mode is "fill" or "line".
-function Style.symbol(ch, x, y, r, mode)
+-- The shape that stands for a colour of light. mode is "fill" or "line". Triangles
+-- point up, or along (dx, dy) if given.
+function Style.symbol(ch, x, y, r, mode, dx, dy)
     mode = mode or "fill"
     if ch == "R" then
         local h = r * 1.22
-        love.graphics.polygon(mode, x, y - h, x + h * 0.95, y + h * 0.68, x - h * 0.95, y + h * 0.68)
+        dx, dy = dx or 0, dy or -1
+        local bx, by, w = x - dx * h * 0.68, y - dy * h * 0.68, h * 0.95
+        love.graphics.polygon(mode, x + dx * h, y + dy * h, bx - dy * w, by + dx * w, bx + dy * w, by - dx * w)
     elseif ch == "G" then
         local s = r * 0.90
         love.graphics.rectangle(mode, x - s, y - s, s * 2, s * 2)

@@ -139,12 +139,20 @@ local function drawHud(view)
         Style.color(Style.warn)
         Style.textC(msg, L.sw / 2, 48, Style.fitSize(msg, 14, room))
     else
-        local best = math.max(view.best or 0, math.floor(s.totalScore))
-        local str = string.format("+%.1f/s     Power %.1fx", view.rate or 0, s.gamma)
-        local full = str .. "     Best " .. best
-        if Style.textFits(full, 12, room) then str = full end
+        -- Power is what breaks pieces, so it has the middle and the brightest text; what
+        -- it earns is on its left, and the best score, which can wait, on its right.
+        local best = "Best " .. math.max(view.best or 0, math.floor(s.totalScore))
+        local rate, power = string.format("+%.1f/s", view.rate or 0), string.format("Power %.1fx", s.gamma)
+        local mid, gap = L.sw / 2, 12
+        local f = Style.font(14)
+        local half = f and f:getWidth(power) / 2 or 0
+        Style.color(Style.glyph)
+        Style.textC(power, mid, 48, 14)
+        local w = room / 2 - half - gap         -- space on each side of it
+        Style.color(Style.silver)
+        if Style.textFits(rate, 13, w) then Style.textC(rate, mid - half - gap - w / 2, 48, 13) end
         Style.color(Style.mute)
-        Style.textC(str, L.sw / 2, 48, Style.fitSize(str, 13, room))
+        if Style.textFits(best, 12, w) then Style.textC(best, mid + half + gap + w / 2, 48, 12) end
     end
 end
 
@@ -153,6 +161,7 @@ end
 local function hint(view)
     if view.gameOver or view.paused or view.drag then return nil end
     if view.armed then return "Tap a cell to place: " .. Pieces.INFO[view.armed].name end
+    if alert(view) then return nil end          -- one message at a time, the urgent one
     if next(view.grid.cells) == nil then
         return view.session.elapsed == 0 and "Drag a Light onto the board" or nil
     end
@@ -215,27 +224,29 @@ local function drawTray(view)
         button(r, function(w, h)
             if armed then plate(math.min(w - 4, 72), h, Style.tile_hi, 12, Style.glyph) end
             Pieces.draw(r.type, view.configs[r.type], 0, -13, size)
-            Style.color(armed and Style.glyph or Style.mute)
+            Style.color(armed and Style.glyph or Style.silver)
             Style.textC(label, 0, 30, Style.fitSize(label, 12, w - 2))
         end)
     end
 end
 
--- One side of an orb: an arrow if light leaves there, a flat edge if it goes in
+-- One side of an orb. Both states look switched on, because both do something: a solid
+-- arrow away from the orb where light leaves, a flat edge against it where light goes in.
 local function sideToggle(config, face, w, h)
     local on = false
     for _, f in ipairs(config.outputs) do on = on or f == face end
     local dx, dy = Style.dir(face)
     if on then
-        plate(w, h, Style.tile_hi, 14, Style.glyph)
+        plate(w - 4, h - 4, Style.glyph, 12)
+        Style.color(Style.bg)
+        love.graphics.setLineWidth(5)
+        love.graphics.line(-dx * 10, -dy * 10, dx * 4, dy * 4)
+        Style.arrow(dx * 14, dy * 14, dx, dy, 12, 10)
+    else
+        plate(w - 4, h - 4, Style.button, 12, Style.button_edge)
         Style.color(Style.glyph)
         love.graphics.setLineWidth(5)
-        love.graphics.line(-dx * 13, -dy * 13, dx * 5, dy * 5)
-        Style.arrow(dx * 16, dy * 16, dx, dy, 13, 11)
-    else
-        Style.color(Style.mute)
-        love.graphics.setLineWidth(4)
-        love.graphics.line(dx * 13 - dy * 10, dy * 13 + dx * 10, dx * 13 + dy * 10, dy * 13 - dx * 10)
+        love.graphics.line(-dx * 9 - dy * 11, -dy * 9 + dx * 11, -dx * 9 + dy * 11, -dy * 9 - dx * 11)
     end
 end
 
@@ -245,14 +256,27 @@ local function drawInspector(view)
     if not cell then return end
     local info = Pieces.INFO[cell.type]
     local x = L.margin
-    Pieces.draw(cell.type, cell.config, x + 40, L.dock.y + 36, 48)
-    Style.color(Style.glyph)
-    Style.textL(info.name, x + 76, L.dock.y + 25, 17)
-    Style.color(Style.mute)
-    Style.textL(info.text, x + 76, L.dock.y + 47, Style.fitSize(info.text, 14, L.sw - x * 2 - 76 - 12))
+    local isOrb = cell.type == "ORB"
+    if isOrb then
+        local c = Layout.orbCross(L)
+        local tx = c.x + c.w + 16
+        local w = L.sw - x - 14 - tx
+        Style.color(Style.glyph)
+        Style.textL(info.name, tx, L.dock.y + 16, 17)
+        Style.color(Style.silver)
+        Style.textWrap(info.text, tx, L.dock.y + 27, w, Style.fitSize(info.text, 13, w * 1.8))
+    else
+        Pieces.draw(cell.type, cell.config, x + 40, L.dock.y + 36, 48)
+        Style.color(Style.glyph)
+        Style.textL(info.name, x + 76, L.dock.y + 25, 17)
+        Style.color(Style.silver)
+        Style.textL(info.text, x + 76, L.dock.y + 47, Style.fitSize(info.text, 14, L.sw - x * 2 - 76 - 12))
+    end
 
     for _, r in ipairs(Layout.inspectorButtons(L, cell.type)) do
         button(r, function(w, h)
+            local side = r.id:match("^out_(%a)$")
+            if side then return sideToggle(cell.config, side, w, h) end
             plate(w, h, Style.button, 14, Style.button_edge)
             local ch = r.id:match("^color_(%a)$")
             if ch then
@@ -266,8 +290,6 @@ local function drawInspector(view)
                     love.graphics.setLineWidth(2.5)
                     love.graphics.circle("line", 0, 0, 20)
                 end
-            elseif r.id:find("^out_") then
-                sideToggle(cell.config, r.id:sub(5), w, h)
             elseif r.id == "delete" then
                 Style.color(Style.danger)
                 Style.icon("delete", 0, 0, 24)
@@ -276,6 +298,10 @@ local function drawInspector(view)
                 iconLabel("rotate", "Rotate", w, 16)
             end
         end)
+    end
+    if isOrb then
+        local c = Layout.orbCross(L)
+        Pieces.draw(cell.type, cell.config, c.x + c.w / 2, c.y + c.h / 2, 46)
     end
 end
 
@@ -332,6 +358,27 @@ local function panel(p)
     Style.color(Style.button_edge)
     love.graphics.setLineWidth(1.5)
     love.graphics.rectangle("line", p.x, p.y, p.w, p.h, 24, 24)
+    -- Light catching the top edge, as on the pieces
+    local x, w, n = p.x + 26, p.w - 52, 40
+    for i = 0, n - 1 do
+        local t = (i + 0.5) / n
+        Style.color(Style.white, 0.75 * math.sin(t * math.pi) * (1 - 0.6 * t))
+        love.graphics.rectangle("fill", x + w * i / n, p.y - 0.5, w / n, 1.25)
+    end
+end
+
+-- A light whose beam is running out
+local function fadingLight(cx, cy, color, k)
+    local x, n = cx - 52, 40
+    local c = Style[color]
+    Style.glowSpot(x, cy, 44, c, 0.55 * k)
+    for i = 0, n - 1 do
+        local t = i / n
+        Style.color(c, (1 - t) ^ 1.6 * k)
+        local h = 5.5 * (1 - 0.75 * t)
+        love.graphics.rectangle("fill", x + 18 + 104 * t, cy - h / 2, 104 / n, h)
+    end
+    Pieces.draw("SOURCE", { color = color, dir = "E" }, x, cy, 42, { alpha = 0.45 + 0.55 * k })
 end
 
 local function primary(r, label)
@@ -400,7 +447,7 @@ local HELP = {
           Style.symbol("R", x + 4, y, 5.5, "line")
           Style.arrow(x - 14, y, 1, 0, 8, 6)
       end },
-    { "Light goes into a piece at a flat side and comes out at an arrow.",
+    { "Light goes into a piece at a flat side and comes out at a point.",
       function(x, y) Pieces.draw("ORB", { outputs = { "N", "E" } }, x, y, 42) end },
     { "Tap a piece to select it. Tap again to rotate.",
       function(x, y) Pieces.draw("MIRROR", { orient = "NW" }, x, y, 42) end },
@@ -465,12 +512,14 @@ local function drawGameOver(view)
     love.graphics.translate(0, calm(view) and 0 or (1 - a) * 16)
     Style.withAlpha(a, function()
         panel(p)
-        Style.color(Style.mute)
-        Style.textC("The light went out", L.sw / 2, p.y + 30, 16)
+        local k = calm(view) and 0.6 or 0.35 + 0.65 * math.exp(-math.max(0, t - 0.6) * 0.9)
+        fadingLight(L.sw / 2, p.y + 36, view.configs.SOURCE.color or "R", k)
+        Style.color(Style.silver)
+        Style.textC("The light went out", L.sw / 2, p.y + 76, 16)
         Style.color(Style.white)
-        Style.textC(tostring(score), L.sw / 2, p.y + 70, 44)
+        Style.textC(tostring(score), L.sw / 2, p.y + 116, 44)
         Style.color(best and Style.glyph or Style.mute)
-        Style.textC(best and "New best!" or ("Best " .. (view.best or 0)), L.sw / 2, p.y + 110, 15)
+        Style.textC(best and "New best!" or ("Best " .. (view.best or 0)), L.sw / 2, p.y + 156, 15)
         primary(L.again, "Play again")
         button(L.exit, function()
             Style.color(Style.glyph, 0.85)

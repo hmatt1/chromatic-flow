@@ -5,7 +5,7 @@
 local Layout = {}
 
 Layout.HUD_H    = 64
-Layout.DOCK_H   = 132
+Layout.DOCK_H   = 138
 Layout.CELL_MAX = 72
 Layout.MAX_W    = 560    -- controls stay together on wide screens
 
@@ -63,7 +63,7 @@ function Layout.compute(sw, sh, gridW, gridH)
     L.fitCell = math.min(L.play.w / gridW, L.play.h / gridH)
 
     -- Game-over panel
-    local pw, ph = math.min(sw - 48, 320), 252
+    local pw, ph = math.min(sw - 48, 320), 296
     local px, py = (sw - pw) / 2, L.play.y + (L.play.h - ph) / 2
     L.panel = rect(px, py, pw, ph, "panel")
     L.again = rect(px + 20, py + ph - 116, pw - 40, 48, "again")
@@ -73,23 +73,42 @@ function Layout.compute(sw, sh, gridW, gridH)
     return L
 end
 
+-- An orb's side buttons sit around a small copy of it, each on the side it changes
+local SIDE, MIDDLE = 44, 44
+function Layout.orbCross(L)
+    return rect(L.margin + 12, L.dock.y + 3, SIDE * 2 + MIDDLE, SIDE * 2 + MIDDLE, "orbCross")
+end
+
+local function orbButtons(L)
+    local c = Layout.orbCross(L)
+    local mid, far = (c.w - SIDE) / 2, c.w - SIDE
+    local x, y, h, del = c.x + c.w + 16, L.dock.y + 68, 50, 50
+    local w = L.sw - L.margin - 16 - x
+    return {
+        rect(c.x + mid, c.y, SIDE, SIDE, "out_N"),
+        rect(c.x + far, c.y + mid, SIDE, SIDE, "out_E"),
+        rect(c.x + mid, c.y + far, SIDE, SIDE, "out_S"),
+        rect(c.x, c.y + mid, SIDE, SIDE, "out_W"),
+        rect(x, y, w - del - 8, h, "rotate"),
+        rect(x + w - del, y, del, h, "delete"),
+    }
+end
+
 -- Buttons shown in the dock while a piece is selected (they replace the tray).
 -- ids: color_R/G/B (SOURCE), out_N/E/S/W (ORB: arrow or not on that side), rotate, delete
 function Layout.inspectorButtons(L, objType)
+    if objType == "ORB" then return orbButtons(L) end
     local ids = {}
     if objType == "SOURCE" then
         ids = { "color_R", "color_G", "color_B", "rotate", "delete" }
-    elseif objType == "ORB" then
-        ids = { "out_W", "out_N", "out_E", "out_S", "rotate", "delete" }
     elseif objType == "WALL" then
         ids = { "delete" }
     else
         ids = { "rotate", "delete" }
     end
 
-    local pad, gap, h = L.margin + 16, #ids > 5 and 4 or 8, 50
-    -- Swatches, arrows and delete are square, and smaller if a narrow screen needs it
-    local fixed = math.min(50, (L.sw - pad * 2 - gap * (#ids - 1)) / #ids)
+    local pad, gap, h = L.margin + 16, 8, 50
+    local fixed = 50                       -- swatches and delete are square
     local y = L.dock.y + 68
     local nFixed, nFlex = 0, 0
     for _, id in ipairs(ids) do

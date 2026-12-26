@@ -108,9 +108,11 @@ end
 -- The colour in the tip of a glass point, fading back into clear glass, and the shaded
 -- side of its ridge. Points right, with its end near `tip`; slope is its half-width per
 -- step back from there.
-function Glass.tip(tip, slope)
+-- reach stretches the colour further back.
+function Glass.tip(tip, slope, reach)
     if not love.graphics.newMesh then return nil end
-    local rows = { { 0.045, 1 }, { 0.11, 1 }, { 0.17, 0.85 }, { 0.265, 0 } }
+    reach = reach or 1
+    local rows = { { 0.045, 1 }, { 0.11 * reach, 1 }, { 0.17 * reach, 0.85 }, { 0.265 * reach, 0 } }
     local function build(from)
         local vertices = {}
         for _, row in ipairs(rows) do

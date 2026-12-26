@@ -18,6 +18,8 @@ local FACES         = { "N", "E", "S", "W" }
 
 local lastSession = nil
 local litHoles, brokenCells = {}, {}
+local litAt = setmetatable({}, { __mode = "k" })     -- when each target last lit up
+local HALO_TIME = 0.35
 
 -- ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -32,6 +34,7 @@ local function parseKey(key)
             local dx, dy = Style.dir(d)
             p.cell = p.x .. "," .. p.y
             p.ahead = (p.x + dx) .. "," .. (p.y + dy)
+            p.behind = (p.x - dx) .. "," .. (p.y - dy)
         else
             -- Where light arriving at each face of this cell comes from
             p.from, p.out = {}, {}
@@ -166,8 +169,15 @@ function Renderer.drawBeams(view)
                     -- One shape per cell, taking turns between the colours in the
                     -- beam. The count is carried along so a shape keeps its form
                     -- as it crosses from cell to cell.
-                    local u = phase - 0.5
-                    if u >= t0 and u <= t1 then
+                    -- They keep clear of pieces and targets, so they can't be taken
+                    -- for the arrows there.
+                    local u, size = phase - 0.5, math.max(3, math.min(5, cs * 0.11))
+                    local clear = (size + 5) / cs
+                    local room = 1
+                    if cells[p.cell] or grid:getHole(p.x, p.y) then room = 0 end
+                    if cells[p.behind] then room = math.min(room, (u + 0.5 - clear) * 8) end
+                    if cells[p.ahead] or grid:getHole(p.x + dx, p.y + dy) then room = math.min(room, (0.5 - clear - u) * 8) end
+                    if room > 0 then
                         local r, g, b = beam.r or 0, beam.g or 0, beam.b or 0
                         local top = math.max(r, g, b) * 0.15
                         local s1 = r > top and "R" or nil
@@ -179,11 +189,11 @@ function Renderer.drawBeams(view)
                         local count = s3 and 3 or s2 and 2 or 1
                         local turn = (p.x * dx + p.y * dy - math.floor(flow)) % count
                         local ch = turn == 0 and s1 or turn == 1 and s2 or s3
-                        local x, y, r = cx + dx * u * cs, cy + dy * u * cs, math.max(3, cs * 0.125)
-                        Style.color(Style.bg)
-                        Style.symbol(ch, x, y, r * 1.5)
-                        Style.color(Style.white, math.max(0.6, a))
-                        Style.symbol(ch, x, y, r)
+                        local x, y = cx + dx * u * cs, cy + dy * u * cs
+                        Style.color(Style.bg, 0.85 * room)
+                        Style.symbol(ch, x, y, size + 1.3, "fill", dx, dy)
+                        Style.color(Style.white, math.max(0.7, a) * room)
+                        Style.symbol(ch, x, y, size, "fill", dx, dy)
                     end
                 end
             end
@@ -238,10 +248,17 @@ function Renderer.drawHoles(view)
 
         if lit then
             Style.glowSpot(cx, cy, cs * (0.95 + 0.06 * math.sin(time * 4)), c, 0.25 + 0.14 * info.strength)
+            local k = not calm and litAt[hole] and (time - litAt[hole]) / HALO_TIME or 1
+            if k >= 0 and k < 1 then
+                local out = 1 - (1 - k) ^ 2
+                Style.color(c, 0.9 * (1 - k))
+                love.graphics.setLineWidth(cs * 0.10 * (1 - 0.6 * k))
+                love.graphics.circle("line", cx, cy, rad * (1 + 0.8 * out), 40)
+            end
         end
         Style.color(Style.bg)
         love.graphics.circle("fill", cx, cy, rad)
-        Style.color(c, lit and 0.30 or 0.10)
+        Style.color(c, lit and 0.34 or 0.10)
         love.graphics.circle("fill", cx, cy, rad)
         -- The ring is open where light must come in; scoring fills the rest of it
         local start, span = GATE[hole.entryDir] + 0.46, math.pi * 2 - 0.92
@@ -254,6 +271,10 @@ function Renderer.drawHoles(view)
             Style.color(c)
             love.graphics.setLineWidth(cs * 0.13)
             love.graphics.arc("line", "open", cx, cy, rad, start, start + span * math.min(1, info.rate / 3), 36)
+            -- A closed bright rim: this one is done
+            Style.tint(c, 0.62)
+            love.graphics.setLineWidth(math.max(1.5, cs * 0.045))
+            love.graphics.circle("line", cx, cy, rad, 40)
         end
 
         -- Recipe: one shape per colour of light this target needs
@@ -375,6 +396,7 @@ function Renderer.drawPieces(view)
         local selected = view.selected and view.selected.x == p.x and view.selected.y == p.y and not view.drag
 
         if broken then
+            Style.glowSpot(cx, cy, cs * (0.75 + 0.20 * pulse), Style.warn, 0.35 + 0.35 * pulse)
             Pieces.draw(cell.type, cell.config, cx, cy, cs, o)
             Style.color(Style.warn, 0.35 + 0.4 * pulse)
             love.graphics.setLineWidth(math.max(1, cs * 0.045))
@@ -447,6 +469,7 @@ function Renderer.update(view, dt)
     for _, hole in ipairs(view.grid:getHoles()) do
         local lit = Scoring.scoreRate(view.delivered and view.delivered[hole], hole) > 0
         local c = Style.light(hole.target.r, hole.target.g, hole.target.b)
+        if lit and not litHoles[hole] then litAt[hole] = view.time end
         if lit and sparks and not litHoles[hole] then
             Particles.burst(hole.x - 0.5, hole.y - 0.5, c, 14, 3)
         elseif lit and sparks then

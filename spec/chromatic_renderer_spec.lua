@@ -207,6 +207,22 @@ describe("Objects.applyOrb", function()
         end
     end)
 
+    it("the mix leans towards the stronger beam, and looks like it", function()
+        local function mix(r, b)
+            local out = Objects.applyOrb({ outputs = { "E" } }, { W = { r = r, g = 0, b = 0 }, S = { r = 0, g = 0, b = b } }).E
+            return out, Style.light(out.r, out.g, out.b)
+        end
+        local out, reddish = mix(2, 0.5)
+        assert(approx(out.r, 2) and approx(out.b, 0.5))
+        local _, bluish = mix(0.5, 2)
+        local _, even = mix(1, 1)
+        assert(reddish[1] > even[1] - 0.01 and reddish[3] < even[3] - 0.25, "strong red with weak blue")
+        assert(bluish[3] > even[3] - 0.01 and bluish[1] < even[1] - 0.25, "strong blue with weak red")
+        -- Only the balance matters: twice as much of both is the same colour, brighter
+        local _, double = mix(4, 1)
+        for i = 1, 3 do assert(approx(double[i], reddish[i])) end
+    end)
+
     it("works the same in the solver", function()
         local function solve(dir, x, y)
             return (Solver.solve({ cells = {
@@ -1218,6 +1234,38 @@ describe("Renderer.draw states", function()
         assert(hasText("fix it"))
     end)
 
+    it("shows one message at a time: hints wait while something is broken", function()
+        local view = newView()
+        view.grid:place(5, 5, { type = "ORB", config = CONFIGS.ORB })
+        drawChecked(view)
+        assert(hasText("Aim light"))
+        view.session.vertexStates["5,5"] = { overloadTime = 5, collapsed = true }
+        drawChecked(view)
+        assert(hasText("fix it") and not hasText("Aim light"))
+    end)
+
+    it("a target sends out one halo when it lights up, unless motion is reduced", function()
+        local function halos(view)
+            local n, rad = 0, view.cam.cs * 0.38
+            record()
+            love.graphics.circle = function(mode, _, _, r) if mode == "line" and r > rad * 1.05 then n = n + 1 end end
+            Renderer.drawHoles(view)
+            return n
+        end
+        for _, calm in ipairs({ false, true }) do
+            local view = newView()
+            view.prefs = { calm = calm }
+            view.grid:place(7, 5, { type = "SOURCE", config = { color = "R", dir = "E" } })
+            solve(view, 2)
+            drawChecked(view)
+            view.time = view.time + 0.1
+            assert.equal(calm and 0 or 1, halos(view))
+            view.time = view.time + 1
+            Renderer.update(view, 0.016)
+            assert.equal(0, halos(view))
+        end
+    end)
+
     it("warns with a countdown before the run ends", function()
         local view = newView()
         view.session.belowThresholdTime = 1
@@ -1376,6 +1424,19 @@ describe("Accessibility", function()
         for x = 1, 8 do view.beams[x .. ",3,E"] = { r = 1, g = 1, b = 0 } end
         calls = {}; Renderer.drawBeams(view)
         assert(calls.R and calls.G and not calls.B, "beam")
+        -- They stay clear of pieces and targets, and triangles face the way light goes
+        view.cam.cs = 48
+        view.grid:place(1, 3, { type = "SOURCE", config = { color = "R", dir = "E" } })
+        view.grid:place(8, 3, { type = "WALL", config = {} })
+        for x = 1, 8 do view.beams[x .. ",3,E"] = x < 8 and { r = 1, g = 0, b = 0 } or nil end
+        Style.symbol = function(_, x, _, r, _, dx, dy)
+            local at = (x - view.cam.x) / view.cam.cs
+            assert(at - r / 48 > 1 and at + r / 48 < 7, "a shape touches a piece at " .. at)
+            assert(dx == 1 and dy == 0, "a shape faces the wrong way")
+            calls.near = true
+        end
+        for i = 0, 40 do view.time = i / 40; Renderer.drawBeams(view) end
+        assert(calls.near)
         Style.symbol = real
         Pieces.shapes = false
     end)

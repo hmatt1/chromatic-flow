@@ -425,15 +425,19 @@ describe("Chromatic controls: inspector", function()
         assert.equal("EWN", table.concat(s.grid:get(5, 5).config.outputs))
     end)
 
-    it("all the inspector's buttons fit side by side on a narrow phone", function()
-        for _, width in ipairs({ 320, 375, 430 }) do
-            for _, objType in ipairs(Layout.TRAY_TYPES) do
-                local right = 0
-                for _, r in ipairs(Layout.inspectorButtons(Layout.compute(width, 667, 16, 20), objType)) do
-                    assert(r.w >= 40 and r.x >= right, width .. " " .. objType .. " " .. r.id)
-                    right = r.x + r.w
+    it("an orb's buttons sit on the sides they change", function()
+        for _, width in ipairs({ 320, 390, 1024 }) do
+            local L = Layout.compute(width, 844, 16, 20)
+            local c = Layout.orbCross(L)
+            local mx, my = centre(c)
+            local want = { out_N = { 0, -1 }, out_E = { 1, 0 }, out_S = { 0, 1 }, out_W = { -1, 0 } }
+            for _, r in ipairs(Layout.inspectorButtons(L, "ORB")) do
+                assert(r.y >= L.dock.y and r.y + r.h <= L.dock.y + L.dock.h, r.id .. " leaves the dock")
+                if want[r.id] then
+                    local x, y = centre(r)
+                    local reach = (c.w - r.w) / 2
+                    assert(math.abs(x - mx - want[r.id][1] * reach) < 0.01 and math.abs(y - my - want[r.id][2] * reach) < 0.01, r.id)
                 end
-                assert(right <= width - 15, width .. " " .. objType .. " runs off the screen")
             end
         end
     end)
