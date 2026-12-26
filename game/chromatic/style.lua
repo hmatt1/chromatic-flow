@@ -16,6 +16,8 @@
 -- Colour is never the only cue. Each colour of light also has a shape: red is a
 -- triangle, green a square and blue a circle.
 
+local Shaders = require "game.chromatic.shaders"
+
 local Style = {}
 
 Style.bg        = { 0.027, 0.031, 0.051 }
@@ -296,12 +298,13 @@ local function buildSwell()
     swellQuad = love.graphics.newQuad(0, 0, SWELL_W, SWELL_H, SWELL_W, SWELL_H * ROWS)
 end
 
--- Draws a beam from t0 to t1 along (dx, dy), measured in cells from the cell centre
+-- The plain way to draw a beam, for a phone that can't compile the shader.
+-- Draws it from t0 to t1 along (dx, dy), measured in cells from the cell centre
 -- at (cx, cy). flow is how many cells the swells have moved, from Style.flowAt; nil
 -- draws an even beam. width is how wide it is at `from`, 0 unless given: light fades as
 -- it travels, so the beam narrows, in steps too small to see. scale makes it thinner.
 local FADING = 0.15                      -- the solver's, per cell
-function Style.beam(cx, cy, dx, dy, t0, t1, cs, width, c, a, flow, from, scale)
+local function plainBeam(cx, cy, dx, dy, t0, t1, cs, width, c, a, flow, from, scale)
     if t1 <= t0 then return end
     buildSwell()
     Style.color(c, a)
@@ -334,51 +337,142 @@ function Style.beam(cx, cy, dx, dy, t0, t1, cs, width, c, a, flow, from, scale)
     end
 end
 
--- A beam that changes on its way through a piece, from I0 to I1 in brightness and from c0
--- to c1 in colour, all in one stroke from t0 to t1. I1 = 0 lets it fade to nothing. Each
--- one drawn in a frame has its own small mesh, so none is changed while it is in use.
-local SECTIONS = 12
-local spans, spansUsed = {}, 0
-function Style.beginFrame() spansUsed = 0 end
+-- The usual way: every stretch of beam is a rectangle for the beam shader. Between
+-- Style.beginBeams and Style.endBeams they are collected and drawn together. Outside of
+-- that, inside pieces, each is drawn at once, because glass goes under and over it.
+local BEAM_FORMAT = {
+    { "VertexPosition", "float", 2 }, { "VertexColor", "byte", 4 },
+    { "BeamPath", "float", 4 }, { "BeamPower", "float", 4 }, { "BeamEnd", "float", 4 },
+}
+local MANY = 256                         -- rectangles in one mesh for the board
+local many, single = {}, {}              -- meshes; each is used once a frame, never changed while in use
+local manyUsed, singleUsed = 0, 0
+local shader, collecting, current, count = nil, false, nil, 0
+local pixels = 1                         -- per point
+local noMeshes = false
 
-local function smoothstep(x)
-    x = math.max(0, math.min(1, x))
-    return x * x * (3 - 2 * x)
+local function newBeamMesh(size)
+    local mesh, map = love.graphics.newMesh(BEAM_FORMAT, size * 4, "triangles", "stream"), {}
+    for i = 0, size - 1 do
+        local v = i * 4
+        for _, n in ipairs({ 1, 2, 3, 3, 2, 4 }) do map[#map + 1] = v + n end
+    end
+    mesh:setVertexMap(map)
+    return mesh
 end
 
-function Style.beamThrough(dx, dy, t0, t1, s, I0, c0, I1, c1, flow)
-    buildSwell()
-    if not (swell and love.graphics.newMesh) then
-        Style.beam(0, 0, dx, dy, t0, 0, s, s * Style.beamWidth(I0), c0, Style.beamAlpha(I0), flow, -1)
-        if I1 > 0 then Style.beam(0, 0, dx, dy, 0, t1, s, s * Style.beamWidth(I1), c1, Style.beamAlpha(I1), flow) end
-        return
+-- Once a frame, before anything with a beam in it is drawn
+function Style.beginFrame()
+    manyUsed, singleUsed, collecting, current, count = 0, 0, false, nil, 0
+    pixels = love.graphics.getDPIScale and love.graphics.getDPIScale() or 1
+    shader = not noMeshes and love.graphics.newMesh and love.graphics.setShader and Shaders.get("beam") or nil
+    if shader and not many[1] then
+        local ok, mesh = pcall(newBeamMesh, MANY)
+        if ok then many[1] = mesh else noMeshes, shader = true, nil end
     end
-    spansUsed = spansUsed + 1
-    local mesh = spans[spansUsed]
-    if not mesh then
-        mesh = love.graphics.newMesh(SECTIONS * 2, "strip", "stream")
-        mesh:setTexture(swell)
-        spans[spansUsed] = mesh
-    end
-    c1 = I1 > 0 and c1 or c0
-    local a0, a1 = Style.beamAlpha(I0) * alphaMul, (I1 > 0 and Style.beamAlpha(I1) or 0) * alphaMul
-    local widest = Style.beamWidth(math.max(I0, I1))
-    local row = math.floor(math.max(0, math.min(1, (widest - 0.15) / 0.15)) * (ROWS - 1) + 0.5)
-    local size = rowSwell(row) / SWELL_FILL / 2 * s
-    for i = 0, SECTIONS - 1 do
-        local t = t0 + (t1 - t0) * i / (SECTIONS - 1)
-        local k = smoothstep((t + 0.22) / 0.44)
-        local w0 = Style.beamWidth(I0 * math.exp(-FADING * (t + 1)))
-        local w1 = I1 > 0 and Style.beamWidth(I1 * math.exp(-FADING * t)) or w0 * 0.45
-        local half = (w0 + (w1 - w0) * k) * size
-        local r, g, b = c0[1] + (c1[1] - c0[1]) * k, c0[2] + (c1[2] - c0[2]) * k, c0[3] + (c1[3] - c0[3]) * k
-        local a, u = a0 + (a1 - a0) * k, flow and (t + 0.5 - flow) / SPACING or 0.9
-        local x, y = dx * t * s, dy * t * s
-        mesh:setVertex(i * 2 + 1, x + dy * half, y - dx * half, u, row / ROWS, r, g, b, a)
-        mesh:setVertex(i * 2 + 2, x - dy * half, y + dx * half, u, (row + 1) / ROWS, r, g, b, a)
-    end
+end
+
+local function drawBeams(mesh, n)
+    mesh:setDrawRange(1, n * 6)
+    local before = love.graphics.getShader()
+    love.graphics.setShader(shader)
     love.graphics.setColor(1, 1, 1, 1)
     love.graphics.draw(mesh)
+    love.graphics.setShader(before)
+end
+
+-- flow: how far the swells have moved, in cells, as given to Style.flowAt. still: with
+-- reduced motion.
+local TIDE = 8                           -- cells of flow in which swells change shape and back
+local CURRENT = 0.75                     -- how much faster ripples go than swells
+function Style.beginBeams(flow, still)
+    if not shader then return end
+    shader:send("tide", still and 0 or math.sin(flow % TIDE / TIDE * 2 * math.pi))
+    shader:send("current", still and 0 or flow * CURRENT % SPACING)
+    collecting = true
+end
+
+function Style.endBeams()
+    if current then drawBeams(current, count) end
+    collecting, current, count = false, nil, 0
+end
+
+-- The next free rectangle: its mesh and its first corner
+local function nextRectangle()
+    if not collecting then
+        singleUsed = singleUsed + 1
+        single[singleUsed] = single[singleUsed] or newBeamMesh(1)
+        return single[singleUsed], 1
+    end
+    if count == MANY then
+        drawBeams(current, count)
+        current, count = nil, 0
+    end
+    if not current then
+        manyUsed = manyUsed + 1
+        many[manyUsed] = many[manyUsed] or newBeamMesh(MANY)
+        current = many[manyUsed]
+    end
+    count = count + 1
+    return current, count * 4 - 3
+end
+
+-- I0, c0: brightness and colour coming in; I1, c1: going out. Both as they would be at t = 0.
+-- against: brightness there of a beam coming the other way, or 0; the two then keep to lanes
+-- between from and to.
+local function rectangle(cx, cy, dx, dy, t0, t1, cs, I0, c0, I1, c1, flow, against, from, to)
+    local moved, soft = flow and flow % SPACING or -1, 0.7 / (cs * pixels)
+    -- Room for the beam at its widest, on top of a swell
+    local widest = Style.beamWidth(math.max(I0, I1) * math.exp(-FADING * t0))
+    local half = 0.85 * widest + soft
+    local left, right = -half, against > 0 and half * 1.24 + 0.02 or half
+    if collecting and flow then                 -- and for the glow
+        local glow = 0.14 + 0.9 * widest
+        left, right = left - (against > 0 and 0 or glow), right + glow
+    end
+    local mesh, v = nextRectangle()
+    local r, g, b, R, G, B = c0[1], c0[2], c0[3], c1[1], c1[2], c1[3]
+    local nx, ny = -dy * cs, dx * cs          -- to the right of the way the light goes
+    for i = 0, 1 do
+        local t = i == 0 and t0 or t1
+        local x, y = cx + dx * t * cs, cy + dy * t * cs
+        mesh:setVertex(v + i * 2, x + nx * left, y + ny * left, r, g, b, alphaMul,
+            t, left, moved, soft, I0, I1, from, to, R, G, B, against)
+        mesh:setVertex(v + i * 2 + 1, x + nx * right, y + ny * right, r, g, b, alphaMul,
+            t, right, moved, soft, I0, I1, from, to, R, G, B, against)
+    end
+    if not collecting then drawBeams(mesh, 1) end
+end
+
+-- Draws a beam of brightness I and colour c from t0 to t1 along (dx, dy), measured in cells
+-- from (cx, cy). flow is from Style.flowAt; nil draws it without swells. I is its brightness
+-- at at, 0 unless given. against, from, to: see rectangle.
+local LANE, LANE_GAP = 0.62, 0.012       -- width in a lane compared to usual; half the gap between two
+-- How far to the right a beam moves over in its lane, in cells
+function Style.laneShift(I) return Style.beamWidth(I) * LANE / 2 + LANE_GAP end
+function Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c, flow, at, against, from, to)
+    if t1 <= t0 then return end
+    against = against or 0
+    if shader then
+        I = I * math.exp(FADING * (at or 0))
+        -- No glow inside pieces: glass has its own
+        return rectangle(cx, cy, dx, dy, t0, t1, cs, I, c, I, c, flow, against, from or collecting and -2 or 8, to or 9)
+    end
+    local lane = against > 0
+    local over = lane and Style.laneShift(I) or 0
+    plainBeam(cx - dy * over * cs, cy + dx * over * cs, dx, dy, t0, t1, cs, cs * Style.beamWidth(I), c,
+        Style.beamAlpha(I), flow, at, lane and LANE or nil)
+end
+
+-- A beam that changes on its way through a piece: brightness I0 and colour c0 coming in,
+-- measured a cell before, and I1 and c1 going out. I1 = 0 lets it fade to nothing.
+function Style.beamThrough(dx, dy, t0, t1, s, I0, c0, I1, c1, flow)
+    c1 = I1 > 0 and c1 or c0
+    if shader then
+        return rectangle(0, 0, dx, dy, t0, t1, s, I0 * math.exp(-FADING), c0, I1, c1, flow, 0, 8, 9)
+    end
+    plainBeam(0, 0, dx, dy, t0, math.min(0, t1), s, s * Style.beamWidth(I0), c0, Style.beamAlpha(I0), flow, -1)
+    if I1 > 0 then plainBeam(0, 0, dx, dy, 0, t1, s, s * Style.beamWidth(I1), c1, Style.beamAlpha(I1), flow) end
 end
 
 -- Round glow; same blend-mode rule as glowLine

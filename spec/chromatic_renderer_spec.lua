@@ -1265,6 +1265,24 @@ describe("Targets", function()
 
 end)
 
+describe("Targets: the arrow", function()
+
+    it("goes when light flows in, and stays while there is none", function()
+        local real, arrows = Style.arrow, 0
+        Style.arrow = function() arrows = arrows + 1 end
+        local view = newView()
+        record(); Renderer.drawHoles(view)
+        local dark = arrows
+        view.grid:place(7, 5, { type = "SOURCE", config = { color = "R", dir = "E" } })
+        solve(view, 2); arrows = 0
+        Renderer.drawHoles(view)
+        Style.arrow = real
+        assert.equal(1, dark); assert.equal(0, arrows)
+        assert.equal(log.push, log.pop)
+    end)
+
+end)
+
 describe("Renderer.draw states", function()
 
     it("empty board shows the first hint", function()
@@ -1666,13 +1684,25 @@ describe("Beams", function()
             local widths = {}
             record()
             love.graphics.setLineWidth = function(w) widths[#widths + 1] = w end
-            Style.beam(0, 0, 1, 0, -0.5, 0.5, 200, 200 * Style.beamWidth(I), { 1, 1, 1 }, 1)
+            Style.beam(0, 0, 1, 0, -0.5, 0.5, 200, I, { 1, 1, 1 })
             local first = #widths
-            Style.beam(200, 0, 1, 0, -0.5, 0.5, 200, 200 * Style.beamWidth(I * math.exp(-Solver.DECAY)), { 1, 1, 1 }, 1)
+            Style.beam(200, 0, 1, 0, -0.5, 0.5, 200, I * math.exp(-Solver.DECAY), { 1, 1, 1 })
             for i = 2, #widths do assert(widths[i] < widths[i - 1], "should narrow all along") end
             local step = widths[1] - widths[2]
             assert(widths[first] - widths[first + 1] < step * 1.5, "a jump between cells at " .. I)
         end
+    end)
+
+    it("the shader knows the same light as the rest of the game", function()
+        local f = assert(io.open("game/chromatic/shaders.lua")); local src = f:read("*a"); f:close()
+        local widthOf, widthTo, solidOf, solidTo = src:match("vec4%(([%d.]+) %* pow%(I, vec2%(([%d.]+)%)%), ([%d.]+) %* pow%(I, vec2%(([%d.]+)%)%)%)")
+        local fadeWidth, fadeSolid = src:match("exp%(vec2%(%-([%d.]+), %-([%d.]+)%) %* t%)")
+        local least = src:match("float width = ([%d.]+) %+")
+        for _, I in ipairs({ 0.02, 0.3, 1.5, 7 }) do
+            assert(approx(Style.beamWidth(I), least + widthOf * I ^ widthTo, 1e-6), "width at " .. I)
+            assert(approx(Style.beamAlpha(I), math.min(1, solidOf * I ^ solidTo), 1e-6), "dimness at " .. I)
+        end
+        assert(approx(fadeWidth, Solver.DECAY * widthTo, 1e-6) and approx(fadeSolid, Solver.DECAY * solidTo, 1e-6), "fading")
     end)
 
     it("look different at every brightness, faint ones too", function()

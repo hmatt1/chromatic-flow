@@ -63,7 +63,7 @@ end
 -- from: where it was as bright as `beam` says
 local function run(dx, dy, t0, t1, s, beam, flow, from)
     local I = intensity(beam)
-    Style.beam(0, 0, dx, dy, t0, t1, s, s * Style.beamWidth(I), hue(beam), Style.beamAlpha(I), flow, from)
+    Style.beam(0, 0, dx, dy, t0, t1, s, intensity(beam), hue(beam), flow, from)
 end
 
 -- Where the beam outside stops and the one inside a piece carries on, from the centre.

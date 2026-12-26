@@ -118,14 +118,15 @@ local function drawGlowsAround(view)
 end
 
 -- Beams that meet head-on run side by side, each keeping to its right, so both can be
--- followed from end to end. How far this one moves over, in cells, or nil.
-local LANE, LANE_GAP = 0.62, 0.012       -- their width compared to usual; half the gap between them
-local function laneOf(p, I, view)
-    if view.grid:getHole(p.x, p.y) then return nil end
+-- followed from end to end. How bright the other one is in the middle of this cell, or 0.
+local ONE_CELL = math.exp(-0.15)          -- how much light is left after a cell
+local function against(p, view)
+    if view.grid:getHole(p.x, p.y) then return 0 end
     -- Light leaving a piece meets what comes from the next cell
-    local other = view.beams[view.grid.cells[p.cell] and p.aheadAgainst or p.against]
-    if not other or intensity(other) <= 0.012 then return nil end
-    return Style.beamWidth(I) * LANE / 2 + LANE_GAP
+    local leaving = view.grid.cells[p.cell]
+    local I = intensity(view.beams[leaving and p.aheadAgainst or p.against])
+    if I <= 0.012 then return 0 end
+    return leaving and I * ONE_CELL or I
 end
 
 function Renderer.drawBeams(view)
@@ -144,6 +145,7 @@ function Renderer.drawBeams(view)
     for pass = 1, shapes and 3 or 2 do
         love.graphics.setBlendMode(pass == 1 and "add" or "alpha")
         if pass == 1 then drawGlowsAround(view) end
+        if pass == 2 then Style.beginBeams(flow, calm) end
         for key, beam in pairs(beams) do
             local I = intensity(beam)
             local p = I > 0.012 and parseKey(key)
@@ -183,10 +185,15 @@ function Renderer.drawBeams(view)
                 elseif pass == 2 then
                     -- Swells travelling along the beam show which way the light goes;
                     -- with shapes on, those do it instead
-                    local lane = laneOf(p, I, view)
-                    local ox, oy = -dy * (lane or 0) * cs, dx * (lane or 0) * cs
-                    Style.beam(cx + ox, cy + oy, dx, dy, t0, t1, cs, cs * Style.beamWidth(I), c, a,
-                        not shapes and Style.flowAt(flow, p.x, p.y) or nil, nil, lane and LANE or nil)
+                    -- Lanes open under the glass a beam comes from, and close again at a mirror
+                    local from, to = nil, nil
+                    if t0 == 0 then from = cells[p.cell].type == "MIRROR" and 0 or 0.30 end
+                    if t1 == 1 then to = 1
+                    elseif t1 == 0.62 and intensity(beams[p.aheadAgainst]) > 0.012 then
+                        t1 = 0.80               -- the point light comes out of is narrow, so go in deeper
+                    end
+                    Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c,
+                        not shapes and Style.flowAt(flow, p.x, p.y) or nil, 0, against(p, view), from, to)
                 else
                     -- One shape per cell, taking turns between the colours in the
                     -- beam. The count is carried along so a shape keeps its form
@@ -211,7 +218,8 @@ function Renderer.drawBeams(view)
                         local count = s3 and 3 or s2 and 2 or 1
                         local turn = (p.x * dx + p.y * dy - math.floor(flow)) % count
                         local ch = turn == 0 and s1 or turn == 1 and s2 or s3
-                        local x, y = cx + dx * u * cs, cy + dy * u * cs
+                        local over = against(p, view) > 0 and Style.laneShift(I) or 0
+                        local x, y = cx + (dx * u - dy * over) * cs, cy + (dy * u + dx * over) * cs
                         Style.color(Style.bg, 0.85 * room)
                         Style.symbol(ch, x, y, size + 1.3, "fill", dx, dy)
                         Style.color(Style.white, math.max(0.7, a) * room)
@@ -220,6 +228,7 @@ function Renderer.drawBeams(view)
                 end
             end
         end
+        if pass == 2 then Style.endBeams() end
     end
 end
 
@@ -289,6 +298,16 @@ function Renderer.drawHoles(view)
         love.graphics.circle("fill", cx, cy, rad)
         Style.color(arrived, lit and 0.34 or 0.10)
         love.graphics.circle("fill", cx, cy, rad)
+        -- Light that will do runs on through the opening and ends in the middle
+        local inside = (lit or state == "faint") and intensity(beam) or 0
+        if inside > 0 then
+            local dx, dy = Style.dir(hole.entryDir)
+            local flow = not shapes and Style.flowAt((calm and 0.5 or time * FLOW_SPEED), hole.x, hole.y) or nil
+            love.graphics.push()
+            love.graphics.translate(cx, cy)
+            Style.beamThrough(dx, dy, -0.38, 0.22, cs, inside * math.exp(0.15), Style.light(beam.r, beam.g, beam.b), 0, nil, flow)
+            love.graphics.pop()
+        end
 
         -- The ring is open where light must come in. One that wants flashes is cut into as
         -- many pieces, and each flash fills one. One that needs bright light is thick, and
@@ -352,12 +371,13 @@ function Renderer.drawHoles(view)
             love.graphics.line(x - k * 0.8, y + k * 0.8, x + k * 0.8, y - k * 0.8)
         end
 
-        -- Arrow on the side the light must come in from, pointing inwards
+        -- Arrow on the side the light must come in from, pointing inwards. It goes as light
+        -- starts to flow in, because then the light itself shows the way.
         local dx, dy = Style.dir(hole.entryDir)
-        local bob = lit and 0 or math.max(0, math.sin(time * 3.2)) * cs * 0.05
-        local tip = rad - cs * 0.02 + bob
-        if state ~= "wrong_color" then
-            Style.color(c, lit and 0.55 or 1)
+        local tip = rad - cs * 0.02 + math.max(0, math.sin(time * 3.2)) * cs * 0.05
+        local arrow = 1 - math.min(1, inside / Goals.FAINT)
+        if state ~= "wrong_color" and arrow > 0 then
+            Style.color(c, arrow)
             Style.arrow(cx - dx * tip, cy - dy * tip, dx, dy, cs * 0.19, cs * 0.16)
         end
     end
@@ -523,7 +543,6 @@ local function drawPiece(key, cell, view, pulse, part)
 end
 
 function Renderer.drawPieces(view)
-    Style.beginFrame()
     local calm = view.prefs and view.prefs.calm
     local time = view.time or 0
     local pulse = calm and 1 or 0.5 + 0.5 * math.sin(time * 5)
@@ -639,6 +658,7 @@ function Renderer.draw(view)
     if love.graphics.transformPoint then px, py = love.graphics.transformPoint(px, py) end
     love.graphics.setScissor(px, py, L.play.w, L.play.h)
 
+    Style.beginFrame()
     Renderer.drawBoard(view)
     Renderer.drawFixed(view)
     Renderer.drawBeams(view)
