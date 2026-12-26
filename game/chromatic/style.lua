@@ -83,14 +83,10 @@ function Style.hot(c)
 end
 
 -- How wide and how solid a beam is drawn, on the board and inside pieces alike
--- Width keeps growing with brightness at any level. A bright beam that gets twice as
--- bright is half as wide again. Below brightness 1 the width hardly changes and the
--- dimness tells: even the faintest beam is 0.08 cells wide, so it stays easy to see.
-local PLAIN = 0.11                          -- width at brightness 1, in cells
-local BRIGHT_POWER, FAINT_POWER = 0.6, 0.07
-function Style.beamWidth(intensity)
-    return math.min(0.34, PLAIN * intensity ^ (intensity < 1 and FAINT_POWER or BRIGHT_POWER))
-end
+-- Every brightness has its own width: the faintest beam is LEAST cells wide, so it stays
+-- easy to see, and a brighter one is always wider, with no upper limit.
+local LEAST, GROWTH, POWER = 0.08, 0.07, 0.6
+function Style.beamWidth(intensity) return LEAST + GROWTH * intensity ^ POWER end
 function Style.beamAlpha(intensity) return math.min(1, 1.12 * intensity ^ 0.55) end
 
 -- Displayed colour of a beam: hue from the channel ratio, lifted a little so
@@ -242,7 +238,7 @@ end
 -- the way the light goes. The outline is a repeating texture: sliding it along moves
 -- every swell seamlessly with one draw per stretch of beam.
 -- Thickness at the top of a swell, relative to the beam: for beams up to brightness 1, and
--- for the widest. A wide beam needs less of a swell to show it.
+-- from about brightness 7. A wide beam needs less of a swell to show it.
 Style.SWELL, Style.SWELL_WIDE = 1.6, 1.15
 
 -- Swells are two cells apart. Every step along a beam, whichever way it turns, flips
@@ -285,15 +281,15 @@ function Style.beam(cx, cy, dx, dy, t0, t1, cs, width, c, a, flow, from)
     buildSwell()
     Style.color(c, a)
     local perCell, angle = SWELL_W / SPACING, math.atan2(dy, dx)
-    local taper = FADING * (width < PLAIN * cs and FAINT_POWER or BRIGHT_POWER)
-    local row = math.max(0, math.min(1, (width / cs - PLAIN) / 0.15))
+    local bright = (math.max(0, width / cs - LEAST) / GROWTH) ^ (1 / POWER)      -- what beamWidth was given
+    local row = math.max(0, math.min(1, (width / cs - 0.15) / 0.15))
     row = math.floor(row * (ROWS - 1) + 0.5)
     local size = rowSwell(row)
     local steps = math.max(1, math.ceil((t1 - t0) * cs / STEP))
     local len = (t1 - t0) / steps
     for i = 0, steps - 1 do
         local t = t0 + i * len
-        local w = width * math.exp(-taper * (t + len / 2 - (from or 0)))
+        local w = cs * Style.beamWidth(bright * math.exp(-FADING * (t + len / 2 - (from or 0))))
         local x, y = cx + dx * t * cs, cy + dy * t * cs
         if swell then
             local along = cs / perCell

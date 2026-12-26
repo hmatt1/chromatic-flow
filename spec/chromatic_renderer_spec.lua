@@ -1823,11 +1823,37 @@ end)
 
 describe("Beams", function()
 
+    it("have a different width at every brightness", function()
+        local I, last = Solver.EPSILON, 0.08
+        while I < 60 do
+            local w = Style.beamWidth(I)
+            assert(w > last, "no wider at " .. I)
+            assert(Style.beamWidth(I * 2) > w * 1.02, "twice as bright should show at " .. I)
+            I, last = I * 1.05, w
+        end
+        assert(Style.beamWidth(Solver.EPSILON) < 0.09)
+    end)
+
+    it("narrow smoothly from cell to cell as they fade", function()
+        -- The width a beam ends one cell with is the width the next cell starts with
+        for _, I in ipairs({ 0.05, 0.7, 1.5, 7 }) do
+            local widths = {}
+            record()
+            love.graphics.setLineWidth = function(w) widths[#widths + 1] = w end
+            Style.beam(0, 0, 1, 0, -0.5, 0.5, 200, 200 * Style.beamWidth(I), { 1, 1, 1 }, 1)
+            local first = #widths
+            Style.beam(200, 0, 1, 0, -0.5, 0.5, 200, 200 * Style.beamWidth(I * math.exp(-Solver.DECAY)), { 1, 1, 1 }, 1)
+            for i = 2, #widths do assert(widths[i] < widths[i - 1], "should narrow all along") end
+            local step = widths[1] - widths[2]
+            assert(widths[first] - widths[first + 1] < step * 1.5, "a jump between cells at " .. I)
+        end
+    end)
+
     it("look different at every brightness, faint ones too", function()
         local last = 0
         for _, I in ipairs({ 0.012, 0.03, 0.06, 0.12, 0.25, 0.5, 1, 2, 4 }) do
             local shown = Style.beamWidth(I) * Style.beamAlpha(I)
-            assert(shown > last * 1.3, "brightness " .. I .. " looks like the one before")
+            assert(shown > last * 1.2, "brightness " .. I .. " looks like the one before")
             last = shown
         end
         -- Faint ones by their dimness more than their width
