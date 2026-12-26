@@ -122,6 +122,12 @@ function Camera:stop()
     self.vx, self.vy = 0, 0
 end
 
+-- Stops everything, a zoom on its way too, so the board stays put under a piece in hand
+function Camera:hold()
+    self:stop()
+    self.anim = nil
+end
+
 -- Panning -------------------------------------------------------------------
 
 function Camera:_sample()

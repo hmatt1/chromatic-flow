@@ -64,7 +64,7 @@ end
 local function arrowAt(s, way, turned)
     local sel = s.view.selected
     local x, y = at(s, sel.x, sel.y)
-    local r, cw, ccw = Layout.turnArrows(s.view.layout, x, y, s.cam.cs)
+    local r, cw, ccw = Layout.turnArrows(s.view.layout, s.cam, s.grid, sel.x, sel.y)
     local a = (way > 0 and cw or ccw) + (turned or 0)
     return x + math.cos(a) * r, y + math.sin(a) * r
 end
@@ -539,6 +539,121 @@ describe("Chromatic controls: inspector", function()
     end)
 end)
 
+describe("Chromatic controls: forgiveness", function()
+    -- Holds a piece from (5,5) with the finger placed so that the piece is drawn at (gx, gy), in cells
+    local function over(s, gx, gy)
+        local x, y = at(s, 1, 1)
+        x, y = x + (gx - 1) * s.cam.cs, y + (gy - 1) * s.cam.cs + 44
+        s:touchmoved(1, x, y)
+        return x, y
+    end
+    local function pickUp(s)
+        s = s or new_scene(); s.grid.holes = {}; put(s, 5, 5)
+        local x, y = at(s, 5, 5)
+        s:touchpressed(1, x, y); s:touchmoved(1, x, y - 12); frames(s, 40)
+        return s, x, y
+    end
+
+    it("a square held for a while counts, even if the finger rolls off as it lifts", function()
+        local s = pickUp(); over(s, 9, 12); frames(s, 18)
+        local x, y = over(s, 9.7, 12); frames(s, 2); s:touchreleased(1, x, y)
+        isAt(s, 9, 12, "MIRROR")
+        -- But a new square that was meant wins: hit squarely, or held
+        s = pickUp(); over(s, 9, 12); frames(s, 18)
+        x, y = over(s, 10, 12); s:touchreleased(1, x, y); isAt(s, 10, 12, "MIRROR")
+        s = pickUp(); over(s, 9, 12); frames(s, 18)
+        x, y = over(s, 9.7, 12); frames(s, 6); s:touchreleased(1, x, y); isAt(s, 10, 12, "MIRROR")
+        -- And one it only flew over never does
+        s = pickUp(); over(s, 9, 12); frames(s, 2)
+        x, y = over(s, 9.7, 12); s:touchreleased(1, x, y); isAt(s, 10, 12, "MIRROR")
+    end)
+
+    it("bringing a piece back to where it was picked up puts it back", function()
+        local s, x, y = pickUp()
+        s:touchmoved(1, x + 100, y - 60); frames(s, 10)
+        s:touchmoved(1, x + 5, y + 3); frames(s, 8)
+        assert.same({ x = 5, y = 5 }, s.view.drag.cell)
+        s:touchreleased(1, x + 5, y + 3)
+        isAt(s, 5, 5, "MIRROR"); assert.equal(1, count(s)); assert.is_nil(s.view.selected)
+        -- A quick round trip is no tap either
+        s = new_scene(); put(s, 5, 5)
+        s:touchpressed(1, x, y); s:touchmoved(1, x + 80, y); s:touchmoved(1, x, y - 2); s:touchreleased(1, x, y - 2)
+        assert.is_nil(s.view.selected)
+    end)
+
+    it("deletes only well inside the dock, or after a moment there", function()
+        local s = new_scene(); local dock = s.view.layout.dock.y
+        for _, case in ipairs({ { 5, 3, 1 }, { 30, 1, 0 }, { 5, 14, 0 } }) do
+            s = pickUp()
+            local x = at(s, 5, 5)
+            s:touchmoved(1, x, dock + case[1] + 44); frames(s, case[2]); s:touchreleased(1, x, dock + case[1] + 44)
+            assert.equal(case[3], count(s))
+        end
+        s = new_scene(); put(s, 5, 5); tapCell(s, 5, 5)
+        local r = button(s, "delete")
+        tap(s, r.x + r.w / 2, r.y - 5); assert.equal(1, count(s))
+        tap(s, centre(r)); assert.equal(0, count(s))
+    end)
+
+    it("just missing a turning arrow keeps it there, and trying again turns the piece", function()
+        local s = new_scene(); s.grid.holes = {}; put(s, 8, 9)
+        tapCell(s, 8, 9)
+        local px, py = at(s, 8, 9)
+        local x, y = arrowAt(s, 1)
+        local r = math.sqrt((x - px) ^ 2 + (y - py) ^ 2)
+        local mx, my = px + (x - px) * (r + 30) / r, py + (y - py) * (r + 30) / r
+        tap(s, mx, my); assert.equal(8, s.view.selected.x); assert.equal("NW", s.grid:get(8, 9).config.orient)
+        frames(s, 8); tap(s, mx, my); assert.equal("NE", s.grid:get(8, 9).config.orient)
+        frames(s, 40); tapCell(s, 2, 2); assert.is_nil(s.view.selected)
+    end)
+
+    it("every bit of a turning arrow can be hit", function()
+        local s = new_scene(); s.grid.holes = {}; put(s, 8, 9); tapCell(s, 8, 9)
+        for _, off in ipairs({ -0.35, 0, 0.4 }) do assert.equal(1, (s:_turnArrowAt(arrowAt(s, 1, off)))) end
+    end)
+
+    it("the arrows keep out of the way of other pieces, which can be picked up all the same", function()
+        local s = new_scene(); s.grid.holes = {}
+        put(s, 8, 9, "ORB", { outputs = { "N", "E" } }); tapCell(s, 8, 9)
+        for _, c in ipairs({ { 6, 7 }, { 7, 7 }, { 9, 7 }, { 10, 7 }, { 6, 8 }, { 10, 8 } }) do put(s, c[1], c[2]) end
+        for way = -1, 1, 2 do local _, y = arrowAt(s, way); local _, py = at(s, 8, 9); assert(y > py, "should be below") end
+        for x = 5, 11 do for y = 6, 12 do if not s.grid:get(x, y) then put(s, x, y) end end end
+        for x = 5, 11 do for y = 6, 12 do
+            if x ~= 8 or y ~= 9 then local kind = s:hit(at(s, x, y)); assert.equal("piece", kind) end
+        end end
+    end)
+
+    it("a flick of an arrow turns the piece, the same way slowly does not, and a wobble is a tap", function()
+        local function by(degrees, n)
+            local s = new_scene(); s.grid.holes = {}; put(s, 8, 9, "SOURCE", { color = "R", dir = "E" }); tapCell(s, 8, 9)
+            s:touchpressed(1, arrowAt(s, 1))
+            local x, y
+            for i = 1, n do x, y = arrowAt(s, 1, math.rad(degrees) * i / n); s:touchmoved(1, x, y); frames(s, 1) end
+            s:touchreleased(1, x, y)
+            return s.grid:get(8, 9).config.dir
+        end
+        assert.equal("S", by(42, 6)); assert.equal("E", by(42, 40))
+        assert.equal("N", by(-42, 6))
+        assert.equal("S", by(10, 3))
+    end)
+
+    it("four quick taps on an arrow are four turns, without winding up", function()
+        local s = new_scene(); s.grid.holes = {}; put(s, 8, 9, "SOURCE", { color = "R", dir = "E" }); tapCell(s, 8, 9)
+        for _, want in ipairs({ "S", "W", "N", "E" }) do
+            tapArrow(s, 1); assert.equal(want, s.grid:get(8, 9).config.dir)
+            assert(math.abs(s.view.anims["8,9"].angle) <= math.rad(136)); frames(s, 4)
+        end
+    end)
+
+    it("a zoom on its way stops when a piece is picked up", function()
+        local s = new_scene(); put(s, 5, 5)
+        s.cam:zoomAt(195, 388, 48, 0.28); frames(s, 4)
+        local x, y = at(s, 5, 5)
+        s:touchpressed(1, x, y); s:touchmoved(1, x + 10, y)
+        local cs = s.cam.cs; frames(s, 10); assert.equal(cs, s.cam.cs)
+    end)
+end)
+
 describe("Chromatic controls: guessing what was meant", function()
     -- Zoomed in, with row gy's centre at screen height sy
     local function rowAt(s, gy, sy)
@@ -553,7 +668,7 @@ describe("Chromatic controls: guessing what was meant", function()
         local x, y = at(s, 5, 10)
         s:mousepressed(x, y, 1, false)
         s:mousemoved(x, y + 10, 0, 10, false)
-        assert.is_true(s.view.drag.overTrash)
+        assert.is_false(s.view.drag.overTrash)      -- barely in there is not yet deleting
         s:mousereleased(x, y + 10, 1, false)
         isAt(s, 5, 10, "MIRROR")
         assert.equal(5, s.view.selected.x)

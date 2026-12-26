@@ -583,7 +583,7 @@ function Renderer.drawTurnArrows(view)
     if view.level and view.level.fixed[s.x .. "," .. s.y] then return end
     local cam = view.cam
     local cx, cy = center(cam, s.x, s.y)
-    local r, cw, ccw = Layout.turnArrows(view.layout, cx, cy, cam.cs)
+    local r, cw, ccw = Layout.turnArrows(view.layout, cam, view.grid, s.x, s.y)
     local turned = view.turn and view.turn.total or 0
     if view.turn then                                         -- the circle to follow
         Style.color(Style.white, 0.20)
@@ -595,6 +595,9 @@ function Renderer.drawTurnArrows(view)
     local pulse = lesson and not calm and 0.5 + 0.5 * math.sin((view.time or 0) * 5) or 1
     for way, a in pairs({ [1] = cw, [-1] = ccw }) do
         local pressed = view.pressed == (way > 0 and "turn_cw" or "turn_ccw")
+        -- Only just missed: it lights up, to show where it is
+        local missed = view.nudge and view.nudge.way == way and (view.time or 0) - view.nudge.t < 0.35
+        if missed then turnArrow(cx, cy, r + 4, a + turned, way, 1) end
         turnArrow(cx, cy, r + (lesson and 3 * pulse or 0) - (pressed and 3 or 0), a + turned, way, lesson and 0.45 + 0.55 * pulse or 0.92)
     end
 end

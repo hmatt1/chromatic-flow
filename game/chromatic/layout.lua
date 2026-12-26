@@ -204,22 +204,43 @@ function Layout.inspectorButtons(L, objType)
 end
 
 -- The two arrows for turning a selected piece, on a circle around it. They sit on the
--- diagonals, where no beam runs, above the piece or on another side if there is no room.
+-- diagonals, where no beam runs, on the side of the piece where they are furthest from
+-- other pieces and rings, above it if that makes no difference.
 -- Returns the radius and the angles of the clockwise and the counterclockwise one.
-Layout.HANDLE = 24                       -- how close to the middle of one a finger must be
 local FACING = { -math.pi / 2, math.pi / 2, 0, math.pi }
-function Layout.turnArrows(L, cx, cy, cs)
-    local r, p = math.max(cs * 0.94, 48), L.play
-    local function fits(a)
-        local x, y = cx + math.cos(a) * r, cy + math.sin(a) * r
-        return x >= p.x + 14 and x <= p.x + p.w - 14 and y >= p.y + 14 and y <= p.y + p.h - 14
+Layout.ARROW_BACK, Layout.ARROW_TIP = 0.40, 0.42      -- how far an arrow reaches from its middle, in radians
+
+-- How far a point, in cells from the middle of (gx, gy), is from anything else on the board
+local function clearance(grid, gx, gy, x, y)
+    local best = 1
+    local nx, ny = math.floor(x + 0.5), math.floor(y + 0.5)
+    for cy = ny - 1, ny + 1 do
+        for cx = nx - 1, nx + 1 do
+            if (cx ~= 0 or cy ~= 0) and (grid:get(gx + cx, gy + cy) or grid:getHole(gx + cx, gy + cy)) then
+                best = math.min(best, math.sqrt((cx - x) ^ 2 + (cy - y) ^ 2))
+            end
+        end
     end
-    for _, a in ipairs(FACING) do
-        if fits(a + math.pi / 4) and fits(a - math.pi / 4) then return r, a + math.pi / 4, a - math.pi / 4 end
-    end
-    return r, FACING[1] + math.pi / 4, FACING[1] - math.pi / 4
+    return best
 end
 
+function Layout.turnArrows(L, cam, grid, gx, gy)
+    local cs, p, turn = cam.cs, L.play, math.pi / 4
+    local cx, cy = cam.x + (gx - 0.5) * cs, cam.y + (gy - 0.5) * cs
+    local r = math.max(cs * 0.94, 48)
+    local best, facing = -1, FACING[1]
+    for _, a in ipairs(FACING) do
+        local room = 1
+        for way = -1, 1, 2 do
+            local dx, dy = math.cos(a + way * turn) * r, math.sin(a + way * turn) * r
+            local x, y = cx + dx, cy + dy
+            if x < p.x + 14 or x > p.x + p.w - 14 or y < p.y + 14 or y > p.y + p.h - 14 then room = -1
+            elseif room >= 0 then room = math.min(room, clearance(grid, gx, gy, dx / cs, dy / cs)) end
+        end
+        if room > best + 0.05 then best, facing = room, a end
+    end
+    return r, facing + turn, facing - turn
+end
 -- slop grows the rect on every side, for generous touch targets
 function Layout.hit(r, x, y, slop)
     slop = slop or 0

@@ -9,7 +9,7 @@
 --   leftTray(x, y) -> bool
 --   tap(kind, data, x, y), doubleTap(x, y)
 --   dragStart(kind, data, x0, y0, x, y, isMouse), dragMove(x, y), dragEnd(x, y), dragCancel()
---   turnStart(data, x0, y0, x, y), turnMove(x, y), turnEnd(), also when it is called off
+--   turnStart(data, x0, y0, x, y), turnMove(x, y), turnEnd(), turnCancel()
 --   panStart(x, y), panMove(dx, dy, x, y), panEnd()
 --   pinchStart(x1, y1, x2, y2), pinchMove(x1, y1, x2, y2), gestureCancel()
 
@@ -19,12 +19,17 @@ Gestures.__index = Gestures
 Gestures.SLOP        = 7
 Gestures.DOUBLE_TIME = 0.3
 Gestures.DOUBLE_DIST = 32
+Gestures.UP          = 18     -- a tray slot pulled up this far is picked up, however slanted the pull
+Gestures.SPREAD      = 8      -- fingers that come this much closer or further apart are pinching,
+Gestures.TOGETHER    = 6      -- and so are two that both move this far; a resting palm does neither
+Gestures.DOUBT       = 0.03   -- how long to wait for the second finger's move before deciding
 
 function Gestures.new(handler)
     return setmetatable({
         h = handler,
         mode = "idle",      -- idle | press | pan | pinch | drag | turn
         first = nil, second = nil,
+        waiting = nil,      -- a second finger that hasn't shown yet that it means to pinch
         clock = 0,
         lastTap = nil,
     }, Gestures)
@@ -39,12 +44,13 @@ function Gestures:update(dt)
 end
 
 function Gestures:_reset()
-    self.mode, self.first, self.second = "idle", nil, nil
+    self.mode, self.first, self.second, self.waiting, self.doubt = "idle", nil, nil, nil, nil
 end
 
 function Gestures:_find(id)
     if self.first and self.first.id == id then return self.first end
     if self.second and self.second.id == id then return self.second end
+    if self.waiting and self.waiting.id == id then return self.waiting end
     return nil
 end
 
@@ -64,15 +70,31 @@ function Gestures:down(id, x, y, isMouse)
         return
     end
 
-    local onBoard = self.mode == "pan"
-        or (self.mode == "press" and (self.first.kind == "board" or self.first.kind == "piece"))
-    if onBoard and self.h:canPinch(x, y) then
-        if self.mode == "press" then self.h:unpress() end
-        self.second = { id = id, x = x, y = y }
-        self.mode = "pinch"
-        self.lastTap = nil
-        self.h:pinchStart(self.first.x, self.first.y, x, y)
+    if self.waiting or not self.h:canPinch(x, y) then return end
+    if self.mode == "pan" then
+        self.waiting = { id = id, x = x, y = y, x0 = x, y0 = y }
+        self:_pinch(self.first.x, self.first.y)
+    elseif self.mode == "press" and (self.first.kind == "board" or self.first.kind == "piece") then
+        self.waiting = { id = id, x = x, y = y, x0 = x, y0 = y }
     end
+end
+
+-- Starts pinching with the waiting finger, from where the first one was at (x, y)
+function Gestures:_pinch(x, y)
+    local w = self.waiting
+    if self.mode == "press" then self.h:unpress() end
+    self.second, self.waiting = w, nil
+    self.mode, self.lastTap = "pinch", nil
+    self.h:pinchStart(x, y, w.x0, w.y0)
+end
+
+local function far(ax, ay, bx, by) return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2) end
+
+function Gestures:_meansToPinch()
+    local a, b = self.first, self.waiting
+    local spread = far(a.x, a.y, b.x, b.y) - far(a.x0, a.y0, b.x0, b.y0)
+    return math.abs(spread) >= Gestures.SPREAD
+        or far(a.x, a.y, a.x0, a.y0) >= Gestures.TOGETHER and far(b.x, b.y, b.x0, b.y0) >= Gestures.TOGETHER
 end
 
 function Gestures:_movePress(t)
@@ -101,7 +123,7 @@ function Gestures:_movePress(t)
     if t.kind == "piece" or t.kind == "tray" then
         local pickUp = far
         if t.kind == "tray" then
-            pickUp = far and (-dy > math.abs(dx) or self.h:leftTray(t.x, t.y))
+            pickUp = far and (-dy > math.abs(dx) or -dy >= Gestures.UP or self.h:leftTray(t.x, t.y))
         end
         if pickUp then
             self.mode = "drag"
@@ -126,8 +148,19 @@ function Gestures:move(id, x, y)
     local dx, dy = x - t.x, y - t.y
     t.x, t.y = x, y
 
-    if self.mode == "press" then
+    if self.mode == "press" and self.waiting and self:_meansToPinch() then
+        self:_pinch(self.first.x0, self.first.y0)
+        self.h:pinchMove(self.first.x, self.first.y, self.second.x, self.second.y)
+    elseif t == self.waiting then
+        return
+    elseif self.mode == "press" then
+        if self.waiting and far(t.x, t.y, t.x0, t.y0) > Gestures.SLOP then
+            self.doubt = self.doubt or self.clock
+            if self.clock - self.doubt < Gestures.DOUBT then return end
+        end
         self:_movePress(t)
+        if self.mode == "pan" and self.waiting then self:_pinch(t.x, t.y)
+        elseif self.mode ~= "press" then self.waiting = nil end
     elseif self.mode == "pan" then
         self.h:panMove(dx, dy, x, y)
     elseif self.mode == "drag" then
@@ -161,6 +194,11 @@ function Gestures:up(id, x, y)
     local t = self:_find(id)
     if not t then return end
     if x and y then self:move(id, x, y) end
+    if t == self.waiting then
+        self.waiting = nil
+        return
+    end
+    if self.mode == "press" and self.doubt then self:_movePress(t) end      -- it never became a pinch
     local mode = self.mode
 
     if mode == "pinch" then
@@ -193,7 +231,7 @@ function Gestures:cancel()
     elseif mode == "drag" then
         self.h:dragCancel()
     elseif mode == "turn" then
-        self.h:turnEnd()
+        self.h:turnCancel()
     elseif mode == "pan" or mode == "pinch" then
         self.h:gestureCancel()
     end

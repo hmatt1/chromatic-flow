@@ -187,7 +187,13 @@ local function press(s, list, id)
     error("no button " .. id)
 end
 local function tapCell(s, x, y) tap(s, s.cam:cellCentre(x, y)); frames(s, 0.5) end
-local function close(s) while s.view.paused == "card" do tap(s, centre(s.view.layout.cardClose)) end end
+local function close(s)
+    for _ = 1, 9 do
+        if s.view.paused ~= "card" then return end
+        frames(s, 0.2); tap(s, centre(s.view.layout.cardClose))
+    end
+    error("the cards never end")
+end
 local function place(s, kind, x, y) press(s, s.view.layout.tray, "tray_" .. kind); tapCell(s, x, y) end
 local function cells(s) local n = 0; for _ in pairs(s.grid.cells) do n = n + 1 end; return n end
 local function inspector(s, id)
@@ -393,6 +399,27 @@ describe("Playing levels", function()
         assert.equal("first", s:_nextLevel().id)
         for _, level in ipairs(Levels.LIST) do s.solved[level.id] = true end
         s:_button("next"); assert.equal("levels", s.view.paused)
+    end)
+
+    it("a tap in the moment a panel appears presses nothing", function()
+        local s = new_scene("level:first")
+        tap(s, centre(s.view.layout.cardClose)); assert.equal("card", s.view.paused); close(s)
+        place(s, "MIRROR", 4, 6)
+        for _ = 1, 200 do if not s.view.won then s:update(1 / 60) end end
+        press(s, s.view.layout.won, "next"); assert.equal("first", s.level.id)
+        frames(s, 0.2); press(s, s.view.layout.won, "next"); assert.equal("turns", s.level.id)
+    end)
+
+    it("placing quickly, tapping and dragging mixed, never uses more pieces than there are", function()
+        local s = new_scene("level:corner"); close(s)
+        local x, y = centre(s.view.layout.tray[1])
+        tap(s, x, y); tapCell(s, 2, 2); tapCell(s, 3, 2); tapCell(s, 5, 2)
+        s:touchpressed(1, x, y); s:touchmoved(1, x, y - 60); s:update(1 / 60)
+        local px, py = s.cam:cellCentre(6, 4)
+        for _ = 1, 20 do s:touchmoved(1, px, py + 44); s:update(1 / 60) end
+        s:touchreleased(1, px, py + 44)
+        assert.equal(0, s.view.level.left.MIRROR); assert.is_nil(s.view.armed)
+        tapCell(s, 2, 4); assert.equal(0, s.view.level.left.MIRROR)
     end)
 
     it("staying after a win brings the tray back, and an edit makes it winnable again", function()
