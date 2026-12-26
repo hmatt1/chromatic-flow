@@ -236,10 +236,12 @@ local function drawSettings(view)
     title(L, "Settings")
     local ok, version = pcall(require, "version")
     if ok then
-        local str = "Build " .. version.build
-        local f = Style.font(12)
+        local major, minor = 12, 0
+        if love.getVersion then major, minor = love.getVersion() end
+        local str = ("Build %d, LÖVE %d.%d"):format(version.build, major, minor)
+        local f = Style.font(11)
         Style.color(Style.mute)
-        Style.textL(str, L.gear.x + L.gear.w - 8 - (f and f:getWidth(str) or 0), L.homeTop / 2, 12)
+        Style.textL(str, L.gear.x + L.gear.w - 8 - (f and f:getWidth(str) or 0), L.homeTop / 2, 11)
     end
     for _, r in ipairs(L.toggles) do
         drawToggle(r, TOGGLES[r.id][1], view.prefs and view.prefs[TOGGLES[r.id][2]])

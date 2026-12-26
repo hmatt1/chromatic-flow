@@ -103,9 +103,9 @@ varying LOVE_HIGHP_OR_MEDIUMP vec4 destination;
 varying LOVE_HIGHP_OR_MEDIUMP vec2 lanes;
 
 #ifdef VERTEX
-attribute vec4 BeamPath;    // t, y, how far the swells have moved (negative: none), softness of the edge
-attribute vec4 BeamPower;   // brightness coming in and going out, where lanes and glow may start and end
-attribute vec4 BeamEnd;     // colour going out, brightness of a beam coming the other way
+layout (location = 3) in vec4 BeamPath;    // t, y, how far the swells have moved (negative: none), softness of the edge
+layout (location = 4) in vec4 BeamPower;   // brightness coming in and going out, where lanes and glow may start and end
+layout (location = 5) in vec4 BeamEnd;     // colour going out, brightness of a beam coming the other way
 
 vec4 position(mat4 transform_projection, vec4 vertex_position)
 {
@@ -188,7 +188,11 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
 local compiled = {}
 function Shaders.get(name)
     if compiled[name] == nil then
-        local ok, shader = pcall(function() return love.graphics.newShader(CODE[name]) end)
+        local code = CODE[name]
+        if (love.getVersion and love.getVersion() or 12) < 12 then       -- LÖVE 11 knows no locations
+            code = code:gsub("layout %(location = %d%) in", "attribute")
+        end
+        local ok, shader = pcall(function() return love.graphics.newShader(code) end)
         compiled[name] = ok and shader or false
         if not ok and love.graphics.newShader then print("[Chromatic Flow] no " .. name .. " shader: " .. tostring(shader)) end
     end

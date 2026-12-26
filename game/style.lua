@@ -328,10 +328,20 @@ end
 -- The usual way: every stretch of beam is a rectangle for the beam shader. Between
 -- Style.beginBeams and Style.endBeams they are collected and drawn together. Outside of
 -- that, inside pieces, each is drawn at once, because glass goes under and over it.
+-- The locations are those in the beam shader; the first ones are always the same in LÖVE
 local BEAM_FORMAT = {
-    { "VertexPosition", "float", 2 }, { "VertexColor", "byte", 4 },
-    { "BeamPath", "float", 4 }, { "BeamPower", "float", 4 }, { "BeamEnd", "float", 4 },
+    { name = "VertexPosition", format = "floatvec2", location = 0 },
+    { name = "VertexColor", format = "unorm8vec4", location = 2 },
+    { name = "BeamPath", format = "floatvec4", location = 3 },
+    { name = "BeamPower", format = "floatvec4", location = 4 },
+    { name = "BeamEnd", format = "floatvec4", location = 5 },
 }
+if (love.getVersion and love.getVersion() or 12) < 12 then      -- LÖVE 11 has another way to say it
+    BEAM_FORMAT = {
+        { "VertexPosition", "float", 2 }, { "VertexColor", "byte", 4 },
+        { "BeamPath", "float", 4 }, { "BeamPower", "float", 4 }, { "BeamEnd", "float", 4 },
+    }
+end
 local MANY = 256                         -- rectangles in one mesh for the board
 local many, single = {}, {}              -- meshes; each is used once a frame, never changed while in use
 local manyUsed, singleUsed = 0, 0

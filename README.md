@@ -11,7 +11,11 @@ Made with [LÖVE](https://love2d.org) for the iPhone, in portrait. It runs on a 
 - **iPhone:** clone this repository with Working Copy and open it with the LÖVE app, as before
   with love2d-iphone. What was played there comes along the first time, if it is on the same phone
   under its old name. Settings shows the build number at the top right.
-- **Computer:** `love .` with LÖVE 11.5 or 12. Escape goes back, Delete removes the selected piece.
+- **Computer:** `love .`. Escape goes back, Delete removes the selected piece.
+
+It is made for LÖVE 12, which isn't released yet: `tools/build-love.ps1` builds it from source for
+Windows. It still runs on 11.5 too, the LÖVE app of the App Store. The places that care are in
+`conf.lua`, `main.lua`, `style.lua` and `shaders.lua`; they can go once the phone is on 12.
 
 ## Where things are
 
@@ -29,6 +33,7 @@ Made with [LÖVE](https://love2d.org) for the iPhone, in portrait. It runs on a 
 | `game/sounds.lua`, `synth.lua` | Sounds, made from tones and noise when the game starts |
 | `game/save.lua`, `screen.lua` | Saving, and the part of the screen without a notch |
 | `spec/` | Tests: `lua spec/run_tests.lua` (or `luajit`), about a minute |
+| `tools/build-love.ps1` | Builds LÖVE 12 |
 | `tools/play.ps1` | Plays the real game by script and puts pictures of it on a sheet |
 | `tools/lab/` | For making levels: finds every solution of a board, checks brightness |
 | `docs/vision.md` | Where the game is going |

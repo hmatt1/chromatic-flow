@@ -8,7 +8,7 @@ local scene
 
 function love.load()
     if love.system.getOS() == "iOS" or love.system.getOS() == "Android" then
-        love.window.setMode(0, 0, { highdpi = true, resizable = true, usedpiscale = true, borderless = true })
+        love.window.setMode(0, 0, { resizable = true, usedpiscale = true, borderless = true, highdpi = love._version_major < 12 or nil })
     end
     love.graphics.setBackgroundColor(0.027, 0.031, 0.051)
     Screen.update()
