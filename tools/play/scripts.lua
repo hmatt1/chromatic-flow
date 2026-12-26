@@ -68,4 +68,12 @@ function S.memory(P)
     P.check(P.view().won ~= nil, "49 solved")
 end
 
+-- What happens when a mirror is flipped, frame by frame
+function S.flip(P)
+    P.knowsAll()
+    P.open("level:turns"); P.place("MIRROR", 4, 2); P.wait(60)
+    P.down(P.cell(4, 2)); P.wait(2); P.up(P.cell(4, 2))
+    for _ = 1, 9 do P.shot(1) end
+end
+
 return S

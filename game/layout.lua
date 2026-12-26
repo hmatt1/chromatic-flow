@@ -33,6 +33,7 @@ local function homeScreen(L)
     local bottom = L.sh - nav
     L.homeTop = top
     L.back = rect(x - margin + 8, (top - 48) / 2, 48, 48, "levels")
+    L.build = rect(x + w - 110, (top - 44) / 2, 110, 44, "build")
     L.gear = rect(x + w + margin - 56, (top - 48) / 2, 48, 48, "settings")
     local navH = small and 44 or 46
     L.nav = rect(x, bottom + 4, w, navH, "nav")

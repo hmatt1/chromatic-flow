@@ -722,6 +722,27 @@ function Renderer.update(view, dt)
 
 end
 
+-- A mirror that was just turned catches the light: along the new way of the beam a little more
+-- of its color opens up and is gone again. The beam itself is there at once and stays as it is.
+local FLICK_OPEN, FLICK_GONE = 0.08, 0.24
+local function drawFlick(view)
+    local f, effects = view.flick, view.prefs and view.prefs.effects or 1
+    local t = f and f.t and (view.time or 0) - f.t
+    if not t or t >= FLICK_GONE or effects <= 0 then return end
+    local cs = view.cam.cs
+    local cx, cy = center(view.cam, f.x, f.y)
+    local open = 1 - (1 - math.min(1, t / FLICK_OPEN)) ^ 3
+    local left = t <= FLICK_OPEN and 1 or (1 - (t - FLICK_OPEN) / (FLICK_GONE - FLICK_OPEN)) ^ 2
+    for d, exit in pairs(f.exits) do
+        local dx, dy = Style.dir(d)
+        local b, far = exit.beam, (0.18 + (exit.reach - 0.18) * open) * cs
+        local color, width = Style.light(b.r, b.g, b.b), (0.46 + 0.64 * open) * cs
+        local a = 0.75 * effects * left * Style.beamAlpha(intensity(b))
+        Style.glowLine(cx, cy, cx + dx * far, cy + dy * far, width, color, a, "out")
+        Style.glowLine(cx, cy, cx - dx * 0.25 * cs, cy - dy * 0.25 * cs, width, color, a, "out")     -- no hard edge
+    end
+end
+
 local function drawPlay(view)
     local L = view.layout
     -- Scissors ignore every transform: the safe area main.lua leaves free, and the board
@@ -736,6 +757,7 @@ local function drawPlay(view)
     Style.beginFrame()
     Renderer.drawBoard(view)
     Renderer.drawFixed(view)
+    drawFlick(view)
     Renderer.drawBeams(view)
     local d = view.drag
     if d and d.cell and d.valid and not d.overTrash then

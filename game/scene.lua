@@ -123,6 +123,7 @@ local function loadPrefs()
         sound  = Save.get(PREF_KEYS.sound) ~= 0,
         shapes = Save.get(PREF_KEYS.shapes) == 1,
         calm   = Save.get(PREF_KEYS.calm) == 1,
+        effects = Save.get("effects") or 1,          -- strength of what is only there to feel good
     }
     soundOn = prefs.sound
     return prefs
@@ -436,7 +437,7 @@ function CF:_goto(screen)
     if screen == view.screen then return end
     self:_letGo()
     self.cam:stop()
-    view.confirm, view.lock, view.armed = nil, nil, nil
+    view.confirm, view.lock, view.armed, view.flick = nil, nil, nil, nil
     if screen == "levels" or screen == "sandbox" then
         view.tab = screen
         self:_flush()
@@ -464,6 +465,7 @@ end
 function CF:_togglePref(name)
     local prefs = self.view.prefs
     prefs[name] = not prefs[name]
+    self.view.flick = nil
     if name == "sound" then
         soundOn = prefs.sound
         Sounds.setVolume(soundOn and 1 or 0)
@@ -560,7 +562,7 @@ end
 local SCREEN_BUTTONS = {
     levels   = function(L) return L.levels, L.gear, L.tabs[1], L.tabs[2] end,
     sandbox  = function(L) return L.boards, L.gear, L.tabs[1], L.tabs[2] end,
-    settings = function(L) return L.toggles, L.back, L.helpTabs[1], L.helpTabs[2] end,
+    settings = function(L) return L.toggles, L.build, L.back, L.helpTabs[1], L.helpTabs[2] end,
     card     = function(L) return {}, L.cardClose end,
 }
 local screenRects = {}
@@ -1277,6 +1279,7 @@ end
 -- Call after every change to the board
 function CF:_edited()
     self.solverDirty, self.changed, self.touched = true, true, true
+    self.view.flick = nil
     Sounds.edited()
     self:_saveBoard()
     if self.level then
@@ -1389,12 +1392,44 @@ function CF._withArrow(config, face)
     return { outputs = outputs }
 end
 
+-- The light leaving a piece: a set of directions, each with its beam
+function CF:_exits(x, y)
+    local out = {}
+    for _, d in ipairs({ "N", "E", "S", "W" }) do
+        local b = self.view.beams[x .. "," .. y .. "," .. d]
+        if b and b.r + b.g + b.b > 0.012 then out[d] = b end
+    end
+    return out
+end
+
+-- The ways light leaves a mirror since it was turned, and how far the flick may go: not over
+-- the next piece, ring or edge, and not where a beam comes the other way
+function CF:_aimFlick()
+    local f, grid = self.view.flick, self.grid
+    f.exits, f.t = {}, self.view.time
+    for d, beam in pairs(self:_exits(f.x, f.y)) do
+        local dx, dy = Objects.Dir.toVector(d)
+        local x, y = f.x + dx, f.y + dy
+        local against = self.view.beams[x .. "," .. y .. "," .. Objects.Dir.opposite(d)]
+        -- Lit from both sides, a mirror only swaps the two colors: that is a new way as well
+        local was = f.before[d]
+        local same = was and math.abs(was.r - beam.r) + math.abs(was.g - beam.g) + math.abs(was.b - beam.b) < 0.012
+        if not same and not (against and against.r + against.g + against.b > 0.012) then
+            local free = grid:isInBounds(x, y) and not grid:get(x, y) and not grid:getHole(x, y)
+            f.exits[d] = { beam = beam, reach = free and 1.25 or 0.48 }
+        end
+    end
+end
+
 -- way: 1 for clockwise, -1 for the other way
 function CF:_turnConfig(x, y, way)
     local cell = self.grid:get(x, y)
     local config = cell.config
     for _ = 1, way > 0 and 1 or 3 do config = CF._rotated(config) end
+    local before = cell.type == "MIRROR" and self:_exits(x, y)
     self:_configure(x, y, config)
+    -- It catches the light for a moment, see renderer.lua. Where to is known once the light is
+    if before and not self.view.prefs.calm then self.view.flick = { x = x, y = y, before = before } end
     self:_learn(cell.type == "MIRROR" and "mirror" or "turn")
 end
 
@@ -1462,6 +1497,12 @@ function CF:_button(id)
         play("button")
         self:_note(self.example.text)
         view.note.long = true
+        return
+    elseif id == "build" then           -- to compare: with the new effects, without, and half
+        play("button")
+        view.prefs.effects = ({ [1] = 0, [0] = 0.55 })[view.prefs.effects] or 1
+        view.showEffects = true
+        Save.set("effects", view.prefs.effects)
         return
     elseif id == "help_controls" or id == "help_pieces" then
         play("button")
@@ -1539,6 +1580,7 @@ function CF:_simulate(dt)
     if self.solverDirty then
         self.machine = Solver.compile(self.grid:toLayout())
         view.beams, self.solverDirty = self.machine.beams, false
+        if view.flick then self:_aimFlick() end
     end
     self.owed = self.owed + dt
     while self.owed >= GLASS_STEP - 1e-9 do

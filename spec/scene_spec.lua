@@ -150,6 +150,29 @@ describe("Chromatic controls: tapping pieces", function()
         assert.is_nil(s.view.selected); assert.equal(2, count(s))
     end)
 
+    it("a mirror catches the light when it is turned, on the new way only and for a moment", function()
+        local s = new_scene(); s.grid.holes = {}; put(s, 2, 9, "SOURCE", { color = "G", dir = "E" }); put(s, 8, 9); s:_edited(); frames(s, 5)
+        s:_select(8, 9); assert.is_nil(s.view.flick)
+        tapCell(s, 8, 9); frames(s, 1)
+        local n, way = 0, nil; for d, e in pairs(s.view.flick.exits) do n, way = n + 1, d; assert.equal(1.25, e.reach) end
+        assert.equal(1, n); local first = way
+        put(s, 8, way == "N" and 10 or 8, "WALL", {}); tapCell(s, 8, 9); frames(s, 1)                  -- the other way, onto a block
+        for d, e in pairs(s.view.flick.exits) do assert.not_equal(first, d); assert.equal(0.48, e.reach) end
+        put(s, 3, 3); s:_edited(); assert.is_nil(s.view.flick)                    -- any other change ends it
+        s.view.prefs.calm = true; tapCell(s, 8, 9); assert.is_nil(s.view.flick)
+        s.view.prefs.calm = false; put(s, 12, 12); s:_select(12, 12); tapCell(s, 12, 12); frames(s, 1)
+        assert.is_nil(next(s.view.flick.exits))                                   -- no light, no flick
+    end)
+
+    it("a mirror lit from both sides catches both colors", function()
+        local s = new_scene(); s.grid.holes = {}
+        put(s, 2, 9, "SOURCE", { color = "G", dir = "E" }); put(s, 12, 9, "SOURCE", { color = "R", dir = "W" }); put(s, 8, 9)
+        s:_edited(); frames(s, 5); s:_select(8, 9); tapCell(s, 8, 9); frames(s, 1)
+        local n, r, g = 0, 0, 0
+        for _, e in pairs(s.view.flick.exits) do n, r, g = n + 1, r + e.beam.r, g + e.beam.g end
+        assert.equal(2, n); assert(r > 0 and g > 0)
+    end)
+
     it("dragging an arrow turns the piece with the finger, to the nearest quarter", function()
         local s = new_scene(); put(s, 5, 5, "SOURCE", { color = "R", dir = "E" })
         tapCell(s, 5, 5)

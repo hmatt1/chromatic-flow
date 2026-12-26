@@ -239,9 +239,16 @@ local function drawSettings(view)
         local major, minor = 12, 0
         if love.getVersion then major, minor = love.getVersion() end
         local str = ("Build %d, LÖVE %d.%d"):format(version.build, major, minor)
-        local f = Style.font(11)
+        local prefs = view.prefs or {}
+        local show = view.showEffects or (prefs.effects or 1) ~= 1
+        local function right(text, y)
+            local f = Style.font(11)
+            Style.textL(text, L.build.x + L.build.w - 2 - (f and f:getWidth(text) or 0), y, 11)
+        end
+        W.button(L.build, function() end)
         Style.color(Style.mute)
-        Style.textL(str, L.gear.x + L.gear.w - 8 - (f and f:getWidth(str) or 0), L.homeTop / 2, 11)
+        right(str, L.homeTop / 2 - (show and 7 or 0))
+        if show then right(("Effects %d %%"):format((prefs.effects or 1) * 100), L.homeTop / 2 + 8) end
     end
     for _, r in ipairs(L.toggles) do
         drawToggle(r, TOGGLES[r.id][1], view.prefs and view.prefs[TOGGLES[r.id][2]])

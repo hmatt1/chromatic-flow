@@ -37,6 +37,7 @@ Windows. It still runs on 11.5 too, the LÖVE app of the App Store. The places t
 | `tools/play.ps1` | Plays the real game by script and puts pictures of it on a sheet |
 | `tools/lab/` | For making levels: finds every solution of a board, checks brightness |
 | `docs/vision.md` | Where the game is going |
+| `docs/visual-guide.md` | How it looks and moves, and what it never does |
 
 The Material Icons font is by Google (Apache License 2.0). Parts of `synth.lua` come from
 [foley.js](https://github.com/eakbulut/foley) (MIT).
