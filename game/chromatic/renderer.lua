@@ -233,6 +233,7 @@ local GATE = { E = math.pi, S = -math.pi / 2, W = 0, N = math.pi / 2 }
 function Renderer.drawHoles(view)
     local cam, cs = view.cam, view.cam.cs
     local calm = view.prefs and view.prefs.calm
+    local shapes = view.prefs and view.prefs.shapes
     for _, hole in ipairs(view.grid:getHoles()) do
         local cx, cy = center(cam, hole.x, hole.y)
         local shake = not calm and view.anims and view.anims[hole.x .. "," .. hole.y]
@@ -277,23 +278,29 @@ function Renderer.drawHoles(view)
             love.graphics.circle("line", cx, cy, rad, 40)
         end
 
-        -- Recipe: one shape per colour of light this target needs
-        local need = {}
-        if t.r > 0 then need[#need + 1] = "R" end
-        if t.g > 0 then need[#need + 1] = "G" end
-        if t.b > 0 then need[#need + 1] = "B" end
-        local dotR = cs * (#need > 1 and 0.112 or 0.165)
-        for i, ch in ipairs(need) do
-            local ox = (i - (#need + 1) / 2) * cs * 0.27
-            local got = beam and beam[ch:lower()] > 0.02
-            if got then
-                Style.color(Style[ch])
-                Style.symbol(ch, cx + ox, cy, dotR, "fill")
-            else
-                Style.color(Style[ch])
-                love.graphics.setLineWidth(math.max(1, cs * 0.05))
-                Style.symbol(ch, cx + ox, cy, dotR, "line")
+        if shapes then
+            -- Recipe: one shape per colour of light this target needs
+            local need = {}
+            if t.r > 0 then need[#need + 1] = "R" end
+            if t.g > 0 then need[#need + 1] = "G" end
+            if t.b > 0 then need[#need + 1] = "B" end
+            local dotR = cs * (#need > 1 and 0.112 or 0.165)
+            for i, ch in ipairs(need) do
+                local ox = (i - (#need + 1) / 2) * cs * 0.27
+                local got = beam and beam[ch:lower()] > 0.02
+                if got then
+                    Style.color(Style[ch])
+                    Style.symbol(ch, cx + ox, cy, dotR, "fill")
+                else
+                    Style.color(Style[ch])
+                    love.graphics.setLineWidth(math.max(1, cs * 0.05))
+                    Style.symbol(ch, cx + ox, cy, dotR, "line")
+                end
             end
+        elseif lit then
+            -- Filled with light, like the inside of a Light
+            Style.glowSpot(cx, cy, rad * 0.95, c, 0.9)
+            Style.glowSpot(cx, cy, rad * 0.50, Style.white, 0.7)
         end
 
         -- Light that arrives but can't score stops at a small cross

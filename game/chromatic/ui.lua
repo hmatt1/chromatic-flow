@@ -283,8 +283,10 @@ local function drawInspector(view)
                 local on = (cell.config.color or "R") == ch
                 Style.color(Style[ch])
                 love.graphics.circle("fill", 0, 0, on and 16 or 13)
-                Style.color(Style.bg)
-                Style.symbol(ch, 0, 0, on and 7 or 5.5)
+                if view.prefs and view.prefs.shapes then
+                    Style.color(Style.bg)
+                    Style.symbol(ch, 0, 0, on and 7 or 5.5)
+                end
                 if on then
                     Style.color(Style.white)
                     love.graphics.setLineWidth(2.5)
@@ -439,12 +441,11 @@ end
 
 -- Each row pairs a picture from the game with one short line
 local HELP = {
-    { "Send light into each ring from its arrow side. The shapes inside show which colors it needs.",
+    { "Send light of the same color into each ring, from its arrow side.",
       function(x, y)
           Style.color(Style.R)
           love.graphics.setLineWidth(2)
           love.graphics.circle("line", x + 4, y, 15)
-          Style.symbol("R", x + 4, y, 5.5, "line")
           Style.arrow(x - 14, y, 1, 0, 8, 6)
       end },
     { "Light goes into a piece at a flat side and comes out at a point.",

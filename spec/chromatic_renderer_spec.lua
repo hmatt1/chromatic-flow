@@ -1418,7 +1418,19 @@ describe("Accessibility", function()
         view = newView()
         view.grid.holes[1].target = { r = 0, g = 1, b = 1 }
         calls = {}; Renderer.drawHoles(view)
+        assert(not next(calls), "a target is a plain ring until shapes are switched on")
+        view.prefs = { shapes = true }
+        calls = {}; Renderer.drawHoles(view)
         assert(calls.G and calls.B and not calls.R, "target")
+        -- The colour buttons of a selected light follow the setting too
+        for _, shapes in ipairs({ false, true }) do
+            local v = newView()
+            v.grid.holes, v.prefs = {}, { shapes = shapes }
+            v.grid:place(3, 3, { type = "SOURCE", config = CONFIGS.SOURCE })
+            v.selected = { x = 3, y = 3 }
+            drawChecked(v); calls = {}; Renderer.draw(v)
+            assert((calls.G ~= nil) == shapes, "colour buttons")
+        end
         view.prefs = { shapes = true }
         view.beams = {}
         for x = 1, 8 do view.beams[x .. ",3,E"] = { r = 1, g = 1, b = 0 } end
