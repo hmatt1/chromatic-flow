@@ -204,9 +204,10 @@ function Renderer.drawBeams(view)
                     local u, size = phase - 0.5, math.max(3, math.min(5, cs * 0.11))
                     local clear = (size + 5) / cs
                     local room = 1
-                    if cells[p.cell] or grid:getHole(p.x, p.y) then room = 0 end
+                    if cells[p.cell] and cells[p.ahead] then u = 0.5         -- between two pieces side by side
+                    elseif cells[p.cell] or grid:getHole(p.x, p.y) then room = 0 end
                     if cells[p.behind] then room = math.min(room, (u + 0.5 - clear) * 8) end
-                    if cells[p.ahead] or grid:getHole(p.x + dx, p.y + dy) then room = math.min(room, (0.5 - clear - u) * 8) end
+                    if u < 0.5 and (cells[p.ahead] or grid:getHole(p.x + dx, p.y + dy)) then room = math.min(room, (0.5 - clear - u) * 8) end
                     if room > 0 then
                         local r, g, b = beam.r or 0, beam.g or 0, beam.b or 0
                         local top = math.max(r, g, b) * 0.15
@@ -217,8 +218,11 @@ function Renderer.drawBeams(view)
                         if not s1 then s1, s2, s3 = s2, s3, nil end
                         if not s2 then s2, s3 = s3, nil end
                         local count = s3 and 3 or s2 and 2 or 1
-                        local turn = (p.x * dx + p.y * dy - math.floor(flow)) % count
-                        local ch = turn == 0 and s1 or turn == 1 and s2 or s3
+                        -- Of two colors, the one there is clearly more of comes twice as often
+                        local a1, a2 = beam[s1:lower()], s2 and beam[s2:lower()] or 0
+                        local more = count == 2 and (a1 > 1.5 * a2 and s1 or a2 > 1.5 * a1 and s2) or nil
+                        local turn = (p.x * dx + p.y * dy - math.floor(flow)) % (more and 3 or count)
+                        local ch = turn == 0 and s1 or turn == 1 and s2 or more or s3
                         local over = against(p, view) > 0 and Style.laneShift(I) or 0
                         local x, y = cx + (dx * u - dy * over) * cs, cy + (dy * u + dx * over) * cs
                         Style.color(Style.bg, 0.85 * room)
@@ -315,8 +319,9 @@ function Renderer.drawHoles(view)
         -- fills up as far as the light is bright enough.
         local start, span = GATE[hole.entryDir] + 0.46, math.pi * 2 - 0.92
         local thin, full = math.max(1.2, cs * 0.052), cs * 0.13
-        local parts, done = hole.flashes or 1, lit and 1 or 0
-        if hole.flashes then done = view.goals and view.goals:count(hole) or 0
+        local parts, done, times = hole.flashes or 1, lit and 1 or 0, nil
+        if hole.flashes then
+            done, times = view.goals and view.goals:count(hole) or 0, view.goals and view.goals.times[hole]
         elseif state == "faint" then done = intensity(beam) / Goals.need(hole) end
         local gap = parts > 1 and 0.20 or 0
         local each = (span - gap * (parts - 1)) / parts
@@ -330,9 +335,26 @@ function Renderer.drawHoles(view)
             arc(cx, cy, hole.min and rad + full / 2 or rad, a, a + each, thin)
             local fill = math.min(1, math.max(0, done - i))
             if fill > 0 then
-                Style.color(c)
+                -- A flash that has to be followed by others soon fades as its time runs out
+                local age = times and times[i + 1] and view.goals.clock - times[i + 1]
+                local running = hole.within and age and done < parts
+                Style.color(c, running and math.max(0.25, 1 - 0.75 * age / hole.within) or 1)
                 arc(cx, cy, rad, a, a + each * fill, full)
+                if age and age < 0.20 and not calm then
+                    Style.color(c, 0.8 * (1 - age / 0.20))
+                    arc(cx, cy, rad + full * (0.5 + age * 4), a, a + each, full * 0.5)
+                end
             end
+        end
+        -- A flash that isn't bright enough to count shows how far it gets
+        if hole.flashes and hole.min and state == "faint" then
+            Style.color(c, 0.9)
+            arc(cx, cy, rad * 0.70, start, start + span * math.min(1, intensity(beam) / hole.min), math.max(1.5, cs * 0.045))
+        end
+        if view.look and view.look.ring == hole then
+            Style.color(Style.white, 0.85)
+            love.graphics.setLineWidth(1.5)
+            love.graphics.circle("line", cx, cy, rad + full * 0.5 + 4, 40)
         end
 
         if shapes then
@@ -342,9 +364,17 @@ function Renderer.drawHoles(view)
             for _ = 1, t.g do need[#need + 1] = "G" end
             for _ = 1, t.b do need[#need + 1] = "B" end
             local dotR = cs * (#need > 1 and 0.112 or 0.165)
+            -- How many of the shapes are there, going by the color that is furthest ahead: with
+            -- too little of one, its shape stays empty, even though there is some
+            local scale = 0
+            for _, ch in ipairs({ "r", "g", "b" }) do
+                if beam and t[ch] > 0 then scale = math.max(scale, beam[ch] / t[ch]) end
+            end
+            local seen = { R = 0, G = 0, B = 0 }
             for i, ch in ipairs(need) do
                 local ox = (i - (#need + 1) / 2) * cs * 0.27
-                local got = beam and beam[ch:lower()] > 0.02
+                seen[ch] = seen[ch] + 1
+                local got = scale > 0.02 and beam[ch:lower()] / scale > seen[ch] - 0.45
                 if got then
                     Style.color(Style[ch])
                     Style.symbol(ch, cx + ox, cy, dotR, "fill")
@@ -591,8 +621,7 @@ function Renderer.drawTurnArrows(view)
         love.graphics.circle("line", cx, cy, r, 48)
     end
     local lesson = view.lesson and view.lesson.buttons and view.lesson.buttons.turn
-    local calm = view.prefs and view.prefs.calm
-    local pulse = lesson and not calm and 0.5 + 0.5 * math.sin((view.time or 0) * 5) or 1
+    local pulse = lesson and view.pulse or 1
     for way, a in pairs({ [1] = cw, [-1] = ccw }) do
         local pressed = view.pressed == (way > 0 and "turn_cw" or "turn_ccw")
         -- Only just missed: it lights up, to show where it is
@@ -602,18 +631,26 @@ function Renderer.drawTurnArrows(view)
     end
 end
 
--- The piece coach.lua is talking about
-function Renderer.drawLesson(view)
-    local cell = view.lesson and view.lesson.cell
-    local p = cell and parseKey(cell)
-    if not p or not view.grid.cells[cell] then return end
+-- Outlines around cells: what a lesson from coach.lua or a note is about
+local function outline(view, key, strength, grow)
+    local p = parseKey(key)
     local cam, cs = view.cam, view.cam.cs
-    local k = view.prefs and view.prefs.calm and 1 or 0.5 + 0.5 * math.sin((view.time or 0) * 5)
     local cx, cy = center(cam, p.x, p.y)
-    local half = cs * (0.52 + 0.04 * k)
-    Style.color(Style.white, 0.25 + 0.75 * k)
+    local half = cs * (0.52 + 0.04 * grow)
+    Style.color(Style.white, strength)
     love.graphics.setLineWidth(math.max(2, cs * 0.045))
     love.graphics.rectangle("line", cx - half, cy - half, half * 2, half * 2, cs * 0.24, cs * 0.24)
+end
+
+function Renderer.drawLesson(view)
+    local k = view.pulse or 1
+    if view.lesson and view.lesson.cells then
+        for key in pairs(view.lesson.cells) do outline(view, key, 0.20 + 0.80 * k, k) end
+    end
+    local n = view.note
+    if n and n.cells and (view.time or 0) - n.t < 4 then
+        for key in pairs(n.cells) do outline(view, key, 0.85, 1) end
+    end
 end
 
 function Renderer.drawDrag(view)

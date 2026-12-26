@@ -185,11 +185,6 @@ function Style.fitSize(str, size, maxW)
     return size
 end
 
-function Style.textFits(str, size, maxW)
-    local f = Style.font(size)
-    return not f or f:getWidth(str) <= maxW
-end
-
 -- Left-aligned text wrapped to width w, starting at y
 function Style.textWrap(str, x, y, w, size, align)
     if not Style.font(size) then return end

@@ -857,7 +857,7 @@ describe("Pieces: drawing", function()
             Pieces.draw(objType, CONFIGS[objType], 0, 0, 24, { glass = { r = 1, g = 0, b = 0 }, alpha = 0.5, scale = 0.9, angle = 0.3 })
             assert.equal(log.push, log.pop)
             local info = Pieces.INFO[objType]
-            assert(info.label and info.name and info.text)
+            assert(info.name and (not info.text or info.known))
         end)
     end
 
@@ -1285,9 +1285,23 @@ end)
 
 describe("Renderer.draw states", function()
 
-    it("empty board shows the first hint", function()
-        drawChecked(newView())
-        assert(hasText("Drag a Light"))
+    it("a level shows its number and nothing to read", function()
+        local Levels = require "game.chromatic.level_book"
+        for _, level in ipairs(Levels.LIST) do
+            local view = newView()
+            Levels.lay(level, view.grid); Levels.fill(level, view.grid)
+            view.goals = Goals.new(view.grid.holes); view.known, view.solved = {}, {}
+            view.level = { def = level, number = Levels.number(level), fixed = Levels.read(level).fixed,
+                left = Levels.left(level, view.grid), shown = {}, asked = 0 }
+            view.layout = Layout.compute(390, 766, view.grid.gridW, view.grid.gridH, { "MIRROR", "ORB" })
+            view.cam.cellCentre = function(_, x, y) return x * 24, y * 24 end
+            solve(view, 1.5); drawChecked(view)
+            for _, s in ipairs(log.texts) do
+                -- Icons aside, all there is: the number, how many pieces are left, "Hint", and "14s"
+                assert(s:match("^%d+s?$") or s == "Hint" or s:byte() > 127 or s:match("^xe"), level.id .. " says " .. s)
+            end
+            assert(hasText(tostring(view.level.number)))
+        end
     end)
 
     it("every piece on a solved board", function()
@@ -1319,7 +1333,7 @@ describe("Renderer.draw states", function()
             view.pressed = "delete"
             drawChecked(view)
             drawChecked(view)
-            assert(hasText(Pieces.INFO[objType].text), objType .. " description missing")
+            assert(hasText(Pieces.INFO[objType].name))
         end
     end)
 
@@ -1346,7 +1360,7 @@ describe("Renderer.draw states", function()
             view.drag = d
             drawChecked(view)
             drawChecked(view)
-            assert(hasText(d.from and "delete" or "cancel"))
+            assert(hasText(d.from and "elete" or "Cancel"))
         end
     end)
 
@@ -1567,23 +1581,20 @@ describe("Goals: why a target isn't lit", function()
         assert.equal("wrong_side", state); assert.equal("N", dir)
         assert.equal("idle", (Goals.state(hole, {})))
         assert.equal("idle", (Goals.state(hole, nil)))
-        assert.equal("red + green", Goals.recipe(hole.target))
     end)
 
-    it("explains it after a moment, then stops repeating itself", function()
+    it("a ring that is looked at is compared with what arrives, bar by bar", function()
         local view = newView()
+        view.grid.holes[1].target = { r = 1, g = 1, b = 0 }
         view.grid:place(7, 5, { type = "SOURCE", config = { color = "G", dir = "E" } })
         solve(view, 2)
-        local function shows()
-            record(); Renderer.draw(view)
-            return hasText("needs red")
-        end
-        Renderer.update(view, 0.05)
-        assert(not shows(), "too early")
-        for _ = 1, 30 do Renderer.update(view, 0.05) end
-        assert(shows())
-        for _ = 1, 200 do Renderer.update(view, 0.05) end
-        assert(not shows(), "should stop after a while")
+        local calls, real = 0, Style.symbol
+        Style.symbol = function(...) calls = calls + 1; return real(...) end
+        view.look = { ring = view.grid.holes[1], t = view.time }
+        drawChecked(view); assert.equal(6, calls)            -- three for each side
+        view.beams = {}; calls = 0; drawChecked(view); assert.equal(3, calls)
+        view.time = view.time + 60; calls = 0; drawChecked(view); assert.equal(0, calls)
+        Style.symbol = real
     end)
 
 end)
@@ -1598,7 +1609,7 @@ describe("Overlays", function()
         assert(hasText("Paused") and hasText("Reduce motion") and hasText("Resume") and hasText("Clear board"))
         view.example = Examples.LIST[1]
         drawChecked(view)
-        assert(hasText("Reset") and hasText(view.example.name) and hasText(view.example.text))
+        assert(hasText("Reset") and hasText(view.example.name) and not hasText(view.example.text))
         view.paused = "examples"
         drawChecked(view)
         for _, e in ipairs(Examples.LIST) do assert(hasText(e.name), e.id) end
@@ -1609,7 +1620,9 @@ describe("Overlays", function()
         assert(hasText("Tap again") and not hasText("Clear board"))
         view.paused = "help"
         drawChecked(view)
-        assert(hasText("How to play") and hasText("flat side") and hasText("bolt") and hasText("Pinch"))
+        assert(hasText("How to play") and hasText("Pinch"))
+        view.helpPage = "pieces"; drawChecked(view)
+        assert(hasText("Flat sides") and hasText("bolt"))
         view.paused, view.layout = nil, Layout.compute(844, 370, 16, 20)
         drawChecked(view)
         assert(hasText("Turn your phone"))
@@ -1628,27 +1641,16 @@ describe("Overlays", function()
             return demos > 0
         end
         local view = newView()
+        view.known = {}
         local first = plays(view)
+        view.known.place = true
         view.grid:place(3, 3, { type = "WALL", config = {} })
         local afterMove = plays(view)
-        view.grid:remove(3, 3); view.built = true
+        view.grid:remove(3, 3)
         local emptiedLater = plays(view)
         Pieces.draw = real
         assert(first, "never played")
         assert(not afterMove and not emptiedLater, "played again")
-    end)
-
-    it("time behind the turn-your-phone screen doesn't use up hints", function()
-        local view = newView()
-        view.grid:place(7, 5, { type = "SOURCE", config = { color = "G", dir = "E" } })
-        solve(view, 2)
-        local upright = view.layout
-        view.layout = Layout.compute(844, 370, 16, 20)
-        for _ = 1, 400 do Renderer.update(view, 0.05) end
-        view.layout = upright
-        for _ = 1, 30 do Renderer.update(view, 0.05) end
-        record(); Renderer.draw(view)
-        assert(hasText("needs red"))
     end)
 
     it("turning reduced motion off doesn't replay old sparks", function()
@@ -1792,7 +1794,7 @@ describe("Layout", function()
         for _, size in ipairs({ { 320, 568 }, { 375, 667 }, { 390, 766 }, { 430, 850 }, { 768, 1024 }, { 1024, 1366 } }) do
             local w, h = size[1], size[2]
             local L = Layout.compute(w, h, 16, 20)
-            local groups = { L.tray, { L.pause, L.list }, { L.helpClose }, L.pauseMenu, L.examplesList, L.levelsList, { L.cardClose } }
+            local groups = { L.tray, { L.pause, L.list }, { L.helpClose, L.helpTabs[1], L.helpTabs[2] }, L.pauseMenu, L.examplesList, L.levelsList, { L.cardClose } }
             for _, r in ipairs(L.levelsList) do assert(inside(r, L.levelsPanel), r.id .. " leaves its panel") end
             for _, types in ipairs({ { "MIRROR" }, { "MIRROR", "ORB", "PRISM", "BOOSTER" }, Layout.TRAY_TYPES }) do
                 local level = Layout.compute(w, h, 7, 9, types)

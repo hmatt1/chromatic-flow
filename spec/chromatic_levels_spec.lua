@@ -42,32 +42,32 @@ end
 
 describe("Levels", function()
 
-    it("are 50, in chapters of equal size, with everything a player needs to read", function()
-        assert.equal(50, #Levels.LIST); assert.equal(0, #Levels.LIST % #Levels.CHAPTERS)
-        local ids, names = {}, {}
+    it("are 50, in chapters of equal size, and every one has something to discover", function()
+        assert.equal(50, #Levels.LIST); assert.equal(10, Levels.PER_CHAPTER)
+        local ids, names, lessons = {}, {}, {}
         for i, level in ipairs(Levels.LIST) do
-            assert(not ids[level.id] and not names[level.name], level.id .. " is there twice")
+            assert(not ids[level.id] and not names[level.name] and not lessons[level.learn], level.id .. " is there twice")
             assert(level.id:match("^[%w_]+$"), "saving needs a plain id")
-            ids[level.id], names[level.name] = true, true
-            assert(#level.name <= 22, level.id .. ": name")
-            assert(#level.goal > 10 and #level.goal <= 72, level.id .. ": goal is " .. #level.goal .. " long")
-            assert(#level.hint > 20 and #level.hint <= 105, level.id .. ": hint is " .. #level.hint .. " long")
-            assert(not level.tip or #level.tip <= 42, level.id .. ": tip")
+            ids[level.id], names[level.name], lessons[level.learn] = true, true, true
+            assert(#level.learn > 15, level.id .. " has nothing to learn")
+            assert(not level.goal and not level.tip, "the board says what it wants")
+            for line in level.hint:gmatch("[^\n]+") do assert(#line <= 45, level.id .. ": a hint is one short line") end
+            assert(level.hint:sub(-1) == "?", level.id .. ": a first hint is a question")
+            assert.equal(level.tidy ~= nil, level.after ~= nil)
             assert.equal(i, Levels.number(level)); assert.equal(level, Levels.get(level.id))
         end
     end)
 
-    it("give a piece only once it is unlocked, and unlock all six, one at a time", function()
-        local open, n = {}, 0
+    it("bring in one new piece at a time", function()
+        local met, n = {}, 0
         for _, level in ipairs(Levels.LIST) do
-            local l = Levels.read(level)
-            if level.unlock then
-                assert(not open[level.unlock] and l.give[level.unlock], level.id)
-                assert(Levels.DEMOS[level.unlock], "no card for " .. level.unlock)
-                open[level.unlock], n = true, n + 1
+            local l, new = Levels.read(level), 0
+            for kind, count in pairs(l.give) do
+                assert(count > 0)
+                if not met[kind] then met[kind], n, new = true, n + 1, new + 1 end
             end
-            for kind, count in pairs(l.give) do assert(count > 0 and open[kind], level.id .. " gives a locked " .. kind) end
-            assert(#l.rings > 0 and l.w <= 10 and l.h <= 13, level.id)
+            assert(new <= 1, level.id .. " brings " .. new .. " new pieces")
+            assert(#l.rings > 0 and l.w <= 11 and l.h <= 13, level.id)
         end
         assert.equal(#Layout.TRAY_TYPES, n)
     end)
@@ -119,14 +119,25 @@ describe("Levels", function()
         assert(found >= 11)
     end)
 
-    it("three unsolved ones are always open", function()
+    it("a hard one can wait: three are open in a chapter, and eight solved open the next", function()
         local solved = {}
-        local function open() local n = 0; for i = 1, 50 do if Levels.isOpen(i, solved) then n = n + 1 end end; return n end
-        assert.equal(3, open())
-        solved.turns = true
-        assert.is_true(Levels.isOpen(4, solved)); assert.is_false(Levels.isOpen(5, solved)); assert.equal(4, open())
-        for _, level in ipairs(Levels.LIST) do solved[level.id] = true end
-        assert.equal(50, open())
+        local function open()
+            local out = {}
+            for i = 1, 50 do if Levels.isOpen(i, solved) and not solved[Levels.LIST[i].id] then out[#out + 1] = i end end
+            return table.concat(out, " ")
+        end
+        local function solve(...) for _, i in ipairs({ ... }) do solved[Levels.LIST[i].id] = true end end
+        assert.equal("1 2 3", open())
+        solve(2); assert.equal("1 3 4", open())
+        solve(1, 4, 5, 6, 7, 8); assert.equal("3 9 10", open())
+        solve(9); assert.equal("3 10 11 12 13", open())
+        assert.equal(Levels.LIST[11], Levels.after(10, solved)); assert.equal(Levels.LIST[10], Levels.after(9, solved))
+        solve(11, 12, 13, 14, 15, 16, 17); assert.equal("3 10 18 19 20", open())
+        assert.is_nil(Levels.after(20, solved))                 -- the next chapter is still closed
+        -- Somebody who was further on under older rules stays there
+        solved = {}; solve(34); assert.equal("1 2 3 11 12 13 21 22 23 31 32 33", open())
+        for i = 1, 50 do solve(i) end
+        assert.is_nil(Levels.after(50, solved)); assert.equal("", open())
     end)
 end)
 
@@ -175,14 +186,6 @@ describe("Goals", function()
         end
     end)
 
-    it("says what is wrong with a color", function()
-        local yellow, red = { r = 1, g = 1, b = 0 }, { r = 1, g = 0, b = 0 }
-        assert.equal("more green", Goals.advice({ r = 1, g = 0, b = 0 }, yellow))
-        assert.equal("more red", Goals.advice({ r = 0.2, g = 1, b = 0 }, yellow))
-        assert.equal("no blue", Goals.advice({ r = 1, g = 1, b = 1 }, yellow))
-        assert.equal("no green", Goals.advice({ r = 0, g = 1, b = 0 }, red))
-        assert.equal("Needs bright yellow light from the left", Goals.describe({ target = yellow, entryDir = "E", min = 2 }))
-    end)
 end)
 
 -- ── Playing ──────────────────────────────────────────────────────────────────
@@ -220,7 +223,7 @@ local function place(s, kind, x, y) press(s, s.view.layout.tray, "tray_" .. kind
 local function cells(s) local n = 0; for _ in pairs(s.grid.cells) do n = n + 1 end; return n end
 local function inspector(s, id)
     local cell = s:_selectedPiece()
-    press(s, Layout.inspectorButtons(s.view.layout, cell.type), id)
+    press(s, Layout.inspectorButtons(s.view.layout, cell.type, s.level ~= nil), id)
 end
 
 describe("The level list", function()
@@ -238,12 +241,10 @@ end)
 
 describe("Playing levels", function()
 
-    it("someone new starts at level 1, sees the Mirror's card once, solves it and goes on", function()
+    it("someone new is in level 1 at once, solves it and goes on", function()
         local s = new_scene()
-        assert.equal("first", s.level.id); assert.equal("card", s.view.paused); assert.equal("MIRROR", s.view.card)
+        assert.equal("first", s.level.id); assert.is_nil(s.view.paused)
         assert.equal(1, #s.view.layout.tray)
-        frames(s, 0.5); assert(s.view.demo.time > 0.4)
-        close(s); assert.is_nil(s.view.paused)
         place(s, "MIRROR", 4, 6)
         assert.equal(0, s.view.level.left.MIRROR); assert.is_nil(s.view.armed)
         frames(s, 0.4); assert.is_nil(s.view.won)
@@ -280,10 +281,12 @@ describe("Playing levels", function()
         assert.equal(1, s.view.level.left.MIRROR)
     end)
 
-    it("tapping a ring says what it needs", function()
-        local s = new_scene("level:first"); close(s)
+    it("tapping a ring looks at it closer, and anything else on the board ends that", function()
+        local s = new_scene("level:first")
         tapCell(s, 4, 2)
-        assert.equal("Needs red light from below", s.view.note.text)
+        assert.equal(s.grid.holes[1], s.view.look.ring); assert.is_true(s.known.ring)
+        tapCell(s, 2, 4); assert.is_nil(s.view.look)
+        tapCell(s, 4, 2); place(s, "MIRROR", 2, 2); assert.is_nil(s.view.look)
     end)
 
     it("hints: words first, then one piece at a time, and following them solves any level", function()
@@ -293,21 +296,21 @@ describe("Playing levels", function()
             frames(s, 0.1)
             local function hint() tap(s, centre(s.view.layout.hint)) end
             hint()
-            assert.equal(level.hint, s.view.level.text); assert.equal(0, #s.view.level.shown)
+            assert.equal(level.hint, s.view.level.text); assert.equal(0, #s.view.level.shown)     -- and nothing on the board
             local needed = #Levels.read(level).solution
             for i = 1, needed do
                 hint(); hint()                             -- asking again shows nothing new until it is placed
                 assert.equal(i, #s.view.level.shown)
                 local p = s.view.level.shown[i]
                 assert.is_false(p.done)
-                assert(s.view.level.text:find("^Put a"), s.view.level.text)
+                assert.is_nil(s.view.level.text)            -- the board shows it
                 s:_place(p.x, p.y, p.type, p.config)
                 assert.is_true(p.done)
                 frames(s, 0.1)
             end
             if level.tidy then
-                assert(s.view.level.text:find("back to the tray"))
                 frames(s, 6)
+                assert.equal("back", Coach.next(s.view).key)
                 assert.is_nil(s.view.won)
                 local p = s.view.level.shown[1]
                 s:_delete(p.x, p.y)
@@ -318,34 +321,60 @@ describe("Playing levels", function()
         end
     end)
 
-    it("a hint about a piece that is there but set wrong says so", function()
-        local s = new_scene("level:share"); close(s)
+    it("a hint about a piece that is there but set wrong shows both", function()
+        local s = new_scene("level:share")
         frames(s, 0.1)
         place(s, "ORB", 4, 5); s.view.selected = nil
         tap(s, centre(s.view.layout.hint)); tap(s, centre(s.view.layout.hint))
-        assert(s.view.level.text:find("arrows"), s.view.level.text)
-        assert.is_false(s.view.level.shown[1].done)
+        assert.same({ "N", "E" }, s.view.level.picture.from.config.outputs)
+        assert.same({ "N", "S" }, s.view.level.picture.to.config.outputs)
         s:_configure(4, 5, { outputs = { "S", "N" } })
-        assert.is_true(s.view.level.shown[1].done)
+        assert.is_nil(s.view.level.picture)
     end)
 
-    it("a card comes up the first time a piece is met, in whatever order levels are played", function()
-        settings = nil
-        local s = new_scene("level:white")
-        local met = {}
-        while s.view.paused == "card" do met[#met + 1] = s.view.card; frames(s, 0.2); tap(s, centre(s.view.layout.cardClose)) end
-        assert.same({ "MIRROR", "ORB" }, met)
-        s:_open("level:share"); assert.is_nil(s.view.paused)
-        s:_open("level:heartbeat"); met = {}
-        while s.view.paused == "card" do met[#met + 1] = s.view.card; frames(s, 0.2); tap(s, centre(s.view.layout.cardClose)) end
-        assert.same({ "BOOSTER", "FLASH" }, met)
+    it("where a piece has to come off again, a hint never asks for it back while all is well", function()
+        local s = new_scene("level:memory"); frames(s, 0.1)
+        local function hint() tap(s, centre(s.view.layout.hint)) end
+        hint(); hint(); s:_place(5, 3, "WALL", {}); frames(s, 0.1)
+        hint(); assert.equal("Let it run.", s.view.note.text)
+        frames(s, 6); hint(); assert.equal("Drag it back to the tray.", s.view.note.text)
+        s:_delete(5, 3); frames(s, 0.5); assert.is_nil(s.view.won)
+        for _ = 1, 2 do
+            hint(); assert.equal(s.level.after, s.view.level.text); assert.is_true(s.view.level.shown[1].over)
+        end
+        frames(s, 4); assert.is_not_nil(s.view.won)
     end)
 
-    it("the machine on the card about flashing really flashes", function()
-        local g = Grid.new(); Levels.lay(Levels.DEMOS.FLASH, g)
-        local goals, machine = Goals.new(g.holes), Solver.compile(g:toLayout())
-        for _ = 1, 30 / STEP do machine:step(STEP); goals:update(machine.beams, STEP) end
-        assert.equal(3, goals:count(g.holes[1]))
+    it("saves of older versions keep their credit and what was learned", function()
+        local s = new_scene("level:leftover")
+        assert.equal("common", s.level.id)
+        settings.cf_solved, settings.cf_known = "first,leftover", "place_MIRROR,turn_MIRROR"
+        s = load()
+        assert.is_true(s.solved.common); assert.is_nil(s.solved.leftover)
+        assert.is_true(s.known.place and s.known.turn and s.known.select)
+    end)
+
+    it("the question goes once the player tries something, and pieces in the way are pointed out", function()
+        local s = new_scene("level:detour"); frames(s, 0.1)
+        tap(s, centre(s.view.layout.hint)); assert.is_not_nil(s.view.level.text)
+        place(s, "MIRROR", 5, 5); assert.is_nil(s.view.level.text); s.view.armed = nil
+        for _ = 1, 9 do
+            tap(s, centre(s.view.layout.hint))
+            local p = s.view.level.shown[#s.view.level.shown]
+            if p and not p.done then s:_place(p.x, p.y, p.type, p.config); frames(s, 0.05) end
+        end
+        assert.equal("Remove the marked pieces.", s.view.note.text); assert.is_true(s.view.note.cells["5,5"])
+    end)
+
+    it("only rings that flash get a card, once it is closed never again, and it really flashes", function()
+        for _, level in ipairs(Levels.LIST) do
+            local s = new_scene("level:" .. level.id)
+            assert.equal(Levels.flashes(level) and "card" or nil, s.view.paused)
+        end
+        local s, most = new_scene("level:heartbeat"), 0
+        for _ = 1, 60 * 5 do s:update(1 / 60); most = math.max(most, s.view.demo.goals:count(s.view.demo.grid.holes[1])) end
+        assert.equal(3, most)
+        close(s); s:_open("level:round"); assert.is_nil(s.view.paused)
     end)
 
     it("holding a piece doesn't stop the clock, so a slow machine stays too slow", function()
@@ -417,15 +446,14 @@ describe("Playing levels", function()
 
     it("after the last level the list opens; before that, the next unsolved one", function()
         local s = new_scene("level:yours"); close(s)
-        s.solved.yours = true
-        assert.equal("first", s:_nextLevel().id)
         for _, level in ipairs(Levels.LIST) do s.solved[level.id] = true end
         s:_button("next"); assert.equal("levels", s.view.paused)
     end)
 
     it("a tap in the moment a panel appears presses nothing", function()
-        local s = new_scene("level:first")
+        local s = new_scene("level:heartbeat")
         tap(s, centre(s.view.layout.cardClose)); assert.equal("card", s.view.paused); close(s)
+        s = new_scene("level:first")
         place(s, "MIRROR", 4, 6)
         for _ = 1, 200 do if not s.view.won then s:update(1 / 60) end end
         press(s, s.view.layout.won, "next"); assert.equal("first", s.level.id)
@@ -455,75 +483,85 @@ describe("Playing levels", function()
 end)
 
 describe("The coach", function()
-    local function says(s) return (Coach.next(s.view)) end
-    local function points(s) local _, buttons = Coach.next(s.view); return buttons or {} end
-    local function aims(s) local _, _, cell = Coach.next(s.view); return cell end
+    local NONE = {}
+    local function now(s) return Coach.next(s.view) or NONE end
 
     it("walks through changing the arrows of an Orb, without giving the answer", function()
-        local s = new_scene("level:share"); close(s); frames(s, 0.1)
-        assert.equal("Drag the Orb into the beam", says(s)); assert.is_true(points(s).tray_ORB)
+        local s = new_scene("level:share"); frames(s, 0.1)
+        assert.is_true(now(s).buttons.tray_ORB)
         place(s, "ORB", 4, 5)
-        assert.equal("Tap your Orb to see its buttons", says(s)); assert.equal("4,5", aims(s))
+        assert.equal("select_ORB", now(s).key); assert.is_true(now(s).cells["4,5"])
         tapCell(s, 4, 5)
-        assert.equal("Tap an arrow below to make it flat", says(s))
-        local b = points(s); assert(b.out_N and b.out_E and not b.out_S and not b.out_W)
-        inspector(s, "rotate"); assert.equal("Tap an arrow below to make it flat", says(s))
-        inspector(s, "rotate"); inspector(s, "rotate"); inspector(s, "rotate")
+        assert.equal("arrow_off", now(s).key)
+        local b = now(s).buttons; assert(b.out_N and b.out_E and not b.out_S and not b.out_W)
+        for _ = 1, 4 do inspector(s, "rotate") end
+        assert.equal("arrow_off", now(s).key)                  -- turning it isn't it
         inspector(s, "out_E")
-        assert.equal("Tap a flat side below to add an arrow", says(s))
-        b = points(s); assert(not b.out_N and b.out_E and b.out_S and b.out_W)
+        assert.equal("arrow_on", now(s).key)
+        b = now(s).buttons; assert(not b.out_N and b.out_E and b.out_S and b.out_W)
         inspector(s, "out_S")
-        assert.is_nil(says(s)); assert(s.view.note.text:find("flat sides"))
+        assert.equal(NONE, now(s))
         frames(s, 2); assert.is_not_nil(s.view.won)
-        -- Learned once is learned for good
-        s = load(); s:_clear(true); assert.is_nil(says(s))
+        s = load(); s:_clear(true); assert.equal(NONE, now(s))  -- learned once is learned for good
     end)
 
-    it("explains why the side across changes too", function()
-        local s = new_scene("level:share"); close(s)
+    it("only asks for what the level needs: three arrows need none removed", function()
+        local s = new_scene("level:threeways"); s:_learn("turn"); s:_learn("place_MIRROR")
+        s:_place(4, 5, "ORB", { outputs = { "N", "E" } }); s:_select(4, 5)
+        assert.equal("arrow_on", now(s).key)
+        s = new_scene("level:mix"); s:_place(4, 5, "ORB", { outputs = { "N", "E" } }); s:_select(4, 5)
+        assert.equal("arrow_off", now(s).key)
+    end)
+
+    it("points at both sides when the one across changes too, and says why once", function()
+        local s = new_scene("level:share")
         place(s, "ORB", 4, 5); tapCell(s, 4, 5)
         inspector(s, "out_N"); inspector(s, "out_E")
-        assert(s.view.note.text:find("a way in and a way out"))
+        assert.equal("Keep one way in and one way out.", s.view.note.text)
+        assert.is_true(s.view.note.buttons.out_E and s.view.note.buttons.out_W)
+        inspector(s, "out_W"); assert.is_nil(s.view.note.text); assert.is_true(s.view.note.buttons.out_E)
     end)
 
-    it("teaches turning, the way back to the tray, colors and flipping where they are needed", function()
-        local s = new_scene("level:first"); close(s)
-        place(s, "MIRROR", 2, 6); assert.is_nil(says(s))          -- the first level needs no turning
-        s:_open("level:turns"); assert.is_nil(says(s))
+    it("teaches turning once for all pieces, the way back to the tray, colors and flipping", function()
+        local s = new_scene("level:first")
+        place(s, "MIRROR", 2, 6); assert.is_nil(now(s).buttons)      -- the first level needs no turning
+        s:_open("level:turns")
         place(s, "MIRROR", 4, 2); s.view.armed = nil
-        assert.equal("Tap your Mirror to select it", says(s)); tapCell(s, 4, 2)
-        assert.equal("Tap or drag a round arrow to turn it", says(s)); assert.is_true(points(s).turn)
-        inspector(s, "rotate")
-        assert.equal("Tap an empty square to see the tray", says(s)); tapCell(s, 2, 5); assert.is_nil(says(s))
-        s:_open("level:yourlight"); close(s); s:_learn("place_PRISM")
-        assert.equal("Drag a Light onto the board", says(s)); place(s, "SOURCE", 4, 7); tapCell(s, 4, 7)
-        assert.is_true(points(s).color_B); inspector(s, "color_G"); assert.is_true(points(s).turn)
-        inspector(s, "rotate"); assert.is_nil(says(s))
-        s:_open("level:below"); close(s); place(s, "BOOSTER", 4, 3); tapCell(s, 4, 3)
-        assert.is_true(points(s).flip); inspector(s, "flip"); assert.is_nil(points(s).flip)
+        assert.equal("select_MIRROR", now(s).key); tapCell(s, 4, 2)
+        assert.is_true(now(s).buttons.turn); inspector(s, "rotate")
+        assert.equal("tray", now(s).key); tapCell(s, 2, 5); assert.equal(NONE, now(s))
+        s:_open("level:yourlight"); s:_learn("place_PRISM"); s:_learn("ring")
+        assert.is_true(now(s).buttons.tray_SOURCE); place(s, "SOURCE", 4, 7); tapCell(s, 4, 7)
+        assert.is_true(now(s).buttons.color_B); inspector(s, "color_G"); assert.is_nil(now(s).buttons)
+        s:_open("level:below"); place(s, "BOOSTER", 4, 3); tapCell(s, 4, 3)
+        assert.is_true(now(s).buttons.flip); inspector(s, "flip"); assert.is_nil(now(s).buttons)
+        s.view.selected = nil; assert.equal("fill", now(s).key)      -- nothing is on the bolt yet
     end)
 
-    it("says when to take the Block off again", function()
-        local s = new_scene("level:memory"); close(s)
+    it("says when the piece should come off again", function()
+        local s = new_scene("level:memory")
         s:_place(5, 3, "WALL", {}); frames(s, 0.2)
-        assert.is_nil(says(s))
+        assert.equal(NONE, now(s))
         frames(s, 5)
-        assert.equal("Drag your Block back to the tray", says(s)); assert.equal("5,3", aims(s))
-        s:_delete(5, 3); frames(s, 0.1); assert.is_nil(says(s))
+        assert.equal("back", now(s).key); assert.is_true(now(s).cells["5,3"])
+        s:_delete(5, 3); frames(s, 0.1); assert.equal(NONE, now(s))
         frames(s, 5); assert.is_not_nil(s.view.won)
     end)
 
-    it("shows which Lights can be moved", function()
+    it("shows every source that can be moved", function()
         local s = new_scene("level:faster"); close(s); frames(s, 0.1)
-        assert(says(s):find("can move")); assert.equal("SOURCE", s.grid.cells[aims(s)].type)
-        s:_move({ x = 1, y = 4 }, { x = 3, y = 4 }); assert.is_nil(says(s))
+        local n = 0; for key in pairs(now(s).cells) do n = n + 1; assert.equal("SOURCE", s.grid.cells[key].type) end
+        assert.equal(3, n)
+        s:_move({ x = 1, y = 4 }, { x = 3, y = 4 }); assert.equal(NONE, now(s))
     end)
 
-    it("never says more than fits on a line, and only in levels", function()
-        local s = new_scene("mine"); assert.is_nil(says(s))
-        local f = assert(io.open("game/chromatic/coach.lua")); local src = f:read("*a"); f:close()
-        for text in src:gmatch('"(%u%l*[^"]- [^"]-)"') do assert(#text <= 42, text) end
+    it("says it the first time a change costs a count", function()
+        local s = new_scene("level:heartbeat"); close(s); put(s.level, s.grid); s:_edited(); frames(s, 8)
+        s:_rotate(3, 3); assert.equal("Changes restart the count.", s.view.note.text)
+        s = load(); put(s.level, s.grid); s:_edited(); frames(s, 8); s:_rotate(3, 3); assert.is_nil(s.view.note)
     end)
+
+    it("keeps to the levels", function() assert.equal(NONE, now(new_scene("mine"))) end)
 end)
 
 package.loaded["game.chromatic.renderer"] = saved.renderer

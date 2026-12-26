@@ -7,7 +7,7 @@ local Levels   = require "game.chromatic.level_book"
 
 local Layout = {}
 
-Layout.HUD_H    = 64
+Layout.HUD_H    = 56
 Layout.DOCK_H   = 138
 Layout.CELL_MAX = 72
 Layout.MAX_W    = 560    -- controls stay together on wide screens
@@ -67,12 +67,12 @@ local function levelsPanel(L)
     L.levelsList[#L.levelsList + 1] = rect(x + ix + (iw + 8) / 2, y + h - 54, (iw - 8) / 2, 46, "resume")
 end
 
--- The card that introduces a new piece
+-- The card about rings that flash
 local function cardPanel(L)
-    local w, h = math.min(L.sw - 40, 330), 390
+    local w, h = math.min(L.sw - 40, 320), 262
     local x, y = (L.sw - w) / 2, math.max(8, (L.sh - h) / 2)
     L.card = rect(x, y, w, h, "card")
-    L.cardBoard = rect(x + 20, y + 74, w - 40, 160, "cardBoard")
+    L.cardBoard = rect(x + 20, y + 24, w - 40, 96, "cardBoard")
     L.cardClose = rect(x + 20, y + h - 66, w - 40, 50, "card_close")
 end
 
@@ -90,9 +90,13 @@ local function pausePanel(L)
         rect(ix, y + 314, (iw - 8) / 2, 46, "clear"),
         rect(ix + (iw + 8) / 2, y + 314, (iw - 8) / 2, 46, "exit"),
     }
-    local hh = math.min(L.sh - 16, 452)
+    local hh = math.min(L.sh - 16, 480)
     L.helpPanel = rect(x, (L.sh - hh) / 2, w, hh, "helpPanel")
-    L.helpClose = rect(ix, L.helpPanel.y + hh - 66, iw, 50, "help_close")
+    L.helpClose = rect(ix, L.helpPanel.y + hh - 62, iw, 48, "help_close")
+    L.helpTabs = {
+        rect(ix, L.helpPanel.y + 46, (iw - 8) / 2, 44, "help_controls"),
+        rect(ix + (iw + 8) / 2, L.helpPanel.y + 46, (iw - 8) / 2, 44, "help_pieces"),
+    }
 end
 
 -- types: the pieces in the tray of a level, which also gets a hint button; nil in the sandbox
@@ -109,8 +113,9 @@ function Layout.compute(sw, sh, gridW, gridH, types)
     L.play = rect(0, Layout.HUD_H, sw, sh - Layout.HUD_H - Layout.DOCK_H - strip, "play")
     L.strip = types and rect(0, L.dock.y - strip, sw, strip, "strip") or nil
 
-    L.pause = rect(L.margin + 8, 8, 48, 48, "pause")
-    L.list = rect(sw - L.margin - 56, 8, 48, 48, "list")
+    L.pause = rect(L.margin + 8, 4, 48, 48, "pause")
+    L.list = rect(sw - L.margin - 56, 4, 48, 48, "list")
+    L.about = rect(L.margin + 64, 4, sw - L.margin * 2 - 128, 48, "about")     -- the name of an example
 
     -- Tray slots (shown when nothing is selected)
     L.tray = {}
@@ -167,15 +172,16 @@ end
 
 -- Buttons shown in the dock while a piece is selected (they replace the tray).
 -- ids: color_R/G/B (SOURCE), out_N/E/S/W (ORB: arrow or not on that side), rotate,
---      flip (BOOSTER: side light from the other side), look (WALL: steel or glass), delete
+--      flip (BOOSTER: the bolt on the other side), look (WALL: steel or glass, only in the
+--      sandbox), delete
 local FLEX = { rotate = true, flip = true, look = true }       -- these share the width that is left
-function Layout.inspectorButtons(L, objType)
+function Layout.inspectorButtons(L, objType, inLevel)
     if objType == "ORB" then return orbButtons(L) end
     local ids = {}
     if objType == "SOURCE" then
         ids = { "color_R", "color_G", "color_B", "rotate", "delete" }
     elseif objType == "WALL" then
-        ids = { "look", "delete" }
+        ids = inLevel and { "delete" } or { "look", "delete" }
     elseif objType == "BOOSTER" then
         ids = { "rotate", "flip", "delete" }
     else

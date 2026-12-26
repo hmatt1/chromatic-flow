@@ -1,23 +1,30 @@
 -- The levels. How to read a map is at the top of level_book.lua.
 --
--- goal is what the player must do. tip is a fact about light that this level needs; how to
--- use the controls is taught by coach.lua. hint is a
--- nudge in the right direction; after that, the game shows the solution piece by piece.
--- unlock names a piece the player gets here for the first time. after is what a hint says
--- once the player has taken their Block off the board again.
+-- Players see a number, a board and a few pieces, and nothing else: the board has to say what
+-- it wants, and trying things out has to show how it works. learn is for us: the one thing
+-- this level is there for. If a level has none, it shouldn't be here. hint is what the first
+-- tap on Hint asks: a question that points at the idea, not at the answer. After that, the
+-- game shows the solution piece by piece. after is what a hint says once the player has taken
+-- their piece off the board again. name is only for talking about a level; it is never shown.
+--
+-- Chapters are about ideas, not pieces:
+--   Paths      where can a beam go?
+--   Mixing     what can be shared and combined?
+--   Splitting  what is inside a mix?
+--   Strength   how can one beam change another?
+--   Machines   what does a board do by itself?
 
 local Levels = {}
 
-Levels.CHAPTERS = { "Mirrors", "Orbs", "Prisms", "Boosts", "Living light" }
+Levels.CHAPTERS = { "Paths", "Mixing", "Splitting", "Strength", "Machines" }
 
 Levels.LEVELS = {
 
--- ── Mirrors ──────────────────────────────────────────────────────────────────
+-- ── Paths ──────────────────────────────────────────────────────────────────
 
-{ id = "first", name = "First light", unlock = "MIRROR",
-  goal = "Send the red light into the ring.",
-  tip = "Light enters where the ring opens",
-  hint = "The ring is open at the bottom. Put the Mirror right below it.",
+{ id = "first", name = "First light",
+  learn = "A Mirror turns a beam. The ring is open on one side.",
+  hint = "Which way does the ring open?",
   map = [[
     .    .    .    .    .    .
     .    .    .    *R^  .    .
@@ -29,8 +36,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "turns", name = "Two turns",
-  goal = "Light the green ring.",
-  hint = "One Mirror sends the light down, the other sends it across.",
+  learn = "Pieces can be turned. Two turns move a path sideways.",
+  hint = "Can you reach the ring's row first?",
   map = [[
     .    .    .    .    .    .
     G>   .    .    ?\   .    .
@@ -42,8 +49,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "sides", name = "Both sides",
-  goal = "Light both rings with one Mirror.",
-  hint = "Look straight down from the red ring and straight up from the blue one.",
+  learn = "A Mirror works on both sides.",
+  hint = "What happens on the other side?",
   map = [[
     .    .    .    .    .    .    .
     .    .    .    *R^  .    .    .
@@ -57,9 +64,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "crossing", name = "Crossing",
-  goal = "Light both rings.",
-  tip = "Beams cross without mixing",
-  hint = "Beams pass straight through each other, so let them cross.",
+  learn = "Beams cross without touching.",
+  hint = "Do the two paths need to avoid each other?",
   map = [[
     .    .    .    .    .    .    .
     .    .    .    .    .    *B^  .
@@ -73,9 +79,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "wall", name = "Over the wall",
-  goal = "Get the green light past the steel.",
-  tip = "Steel stops light",
-  hint = "Light can't go through steel. Go up, across and down again.",
+  learn = "Steel stops a beam. Plan a way around.",
+  hint = "Where does the wall end?",
   map = [[
     .    .    .    .    .    .    .
     .    .    ?/   .    .    ?\   .
@@ -89,8 +94,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "shared", name = "Shared corner",
-  goal = "Light both rings with two Mirrors.",
-  hint = "One Mirror has to turn both beams.",
+  learn = "One Mirror can serve two paths.",
+  hint = "Could one corner do two jobs?",
   map = [[
     .    .    .    .    Bv   .    .
     .    R>   .    .    ?\   .    *B>
@@ -104,8 +109,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "detour", name = "Far from home",
-  goal = "Light both rings.",
-  hint = "Put a Mirror right below the red Light. It can turn both beams.",
+  learn = "Sharing a corner, with paths of very different length.",
+  hint = "What if you start at the rings and go back?",
   map = [[
     .    .    Rv   .    .    .    .
     *G<  .    ?\   .    .    .    ?\
@@ -118,24 +123,9 @@ Levels.LEVELS = {
     .    G>   ?/   .    .    .    .
   ]] },
 
-{ id = "three", name = "Three at once",
-  goal = "Light all three rings.",
-  hint = "Two of the Mirrors turn two beams each. One of them is above the red Light.",
-  map = [[
-    .    .    .    *B^  .    .    .
-    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    .    .    ?/   ?/   .    G<   .
-    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    .    *R<  .    ?\   .    *G>  .
-    .    .    .    .    .    .    .
-    .    .    B^   R^   .    .    .
-  ]] },
-
 { id = "corner", name = "Wrong-way blue",
-  goal = "Light both rings.",
-  hint = "Blue goes down first. It meets red next to the red Light.",
+  learn = "A source can face away from its ring: plan a way back.",
+  hint = "How could the top path come back?",
   map = [[
     *B^  .    B>   ?\   .    .    .
     .    .    .    .    .    .    .
@@ -149,9 +139,24 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
+{ id = "three", name = "Three at once",
+  learn = "Three paths, more than one shared corner.",
+  hint = "Which corners could be shared?",
+  map = [[
+    .    .    .    *B^  .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    ?/   ?/   .    G<   .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    *R<  .    ?\   .    *G>  .
+    .    .    .    .    .    .    .
+    .    .    B^   R^   .    .    .
+  ]] },
+
 { id = "tangle", name = "Tangle",
-  goal = "Light all three rings.",
-  hint = "Follow each ring's light backwards. Which two beams could share a Mirror?",
+  learn = "Everything about paths together: trace backwards, share, cross.",
+  hint = "Where could two paths turn together?",
   map = [[
     .    .    .    .    .    .    *B^
     .    .    .    .    .    .    .
@@ -166,12 +171,11 @@ Levels.LEVELS = {
     .    .    .    *Gv  .    .    .
   ]] },
 
--- ── Orbs ─────────────────────────────────────────────────────────────────────
+-- ── Mixing ─────────────────────────────────────────────────────────────────────
 
-{ id = "share", name = "Share", unlock = "ORB",
-  goal = "Light both rings with one Light.",
-  tip = "Light goes in at flat sides, out at arrows",
-  hint = "Which two sides of the Orb have to send light out?",
+{ id = "share", name = "Share",
+  learn = "An Orb shares a beam between its arrows. Its sides can be changed.",
+  hint = "Which sides should let it out?",
   map = [[
     .    .    .    .    .    .
     .    .    .    *R^  .    .
@@ -185,8 +189,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "mix", name = "Mix",
-  goal = "Make yellow from red and green.",
-  hint = "Beams can cross without mixing. Which piece can bring them together?",
+  learn = "What enters an Orb together leaves as one mix.",
+  hint = "Where could the two become one?",
   map = [[
     .    .    .    .    .    .    .
     .    .    .    Gv   .    .    .
@@ -199,8 +203,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "threeways", name = "Three ways",
-  goal = "Light all three rings with one Light.",
-  hint = "Give the Orb three arrows. One of its beams already points at a ring.",
+  learn = "The number of arrows is up to you.",
+  hint = "Could there be another way out?",
   map = [[
     .    .    *R^  .    .    .    .
     *R<  .    .    ?\   .    .    .
@@ -212,8 +216,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "white", name = "White",
-  goal = "Make white from red, green and blue.",
-  hint = "Bring all three into one Orb. Red already points at the right spot.",
+  learn = "Three colors make a new one.",
+  hint = "Can all three meet in the same place?",
   map = [[
     .    .    G>   .    ?\   .    .
     .    .    .    .    .    .    .
@@ -227,8 +231,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "twice", name = "Mix and share",
-  goal = "Light both rings magenta.",
-  hint = "One Orb can mix two colors and send the mix two ways.",
+  learn = "Mix once, use it twice.",
+  hint = "Could both rings share the same mix?",
   map = [[
     .    .    .    Bv   .    .    .
     .    .    R>   ?@ES .    ?\   .
@@ -241,9 +245,9 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "keepout", name = "Keep out", unlock = "WALL",
-  goal = "Make the ring yellow, not white.",
-  hint = "Red and green make yellow. Which color is too much?",
+{ id = "keepout", name = "Keep out",
+  learn = "Taking a color away changes a mix too.",
+  hint = "Is there something extra in the mix?",
   map = [[
     .    .    .    Rv   .    .    .
     .    .    .    .    .    .    .
@@ -255,22 +259,21 @@ Levels.LEVELS = {
   ]] },
 
 { id = "middle", name = "A delicate mix",
-  goal = "Light the yellow ring.",
-  tip = "Light gets weaker as it travels",
-  hint = "Light fades on its way. Mix red and green where both are equally strong.",
+  learn = "Beams fade on their way, so distance changes a mix.",
+  hint = "Do both paths travel equally far?",
   map = [[
-    .    .    .    .    .    .    .    .    .
-    .    *Y<  .    .    ?\   .    .    .    .
-    .    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .    .
-    R>   .    .    .    ?@N  .    .    .    G<
-    .    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .    .    .    .    .
+    .    *Y<  .    .    .    ?\   .    .    .    .    .
+    .    .    .    .    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .    .    .    .    .
+    R>   .    .    .    .    ?@N  .    .    .    .    G<
+    .    .    .    .    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .    .    .    .    .
   ]] },
 
 { id = "passon", name = "Pass it on",
-  goal = "Light all three rings.",
-  hint = "Split the green light first, then add red to one half.",
+  learn = "Share first, then mix one of the halves.",
+  hint = "Which ring needs no mixing at all?",
   map = [[
     .    .    .    .    .    .    .
     .    *G^  .    .    *Y^  .    .
@@ -284,24 +287,21 @@ Levels.LEVELS = {
     .    R>   .    .    ?/   B<   .
   ]] },
 
-{ id = "leftover", name = "A little extra",
-  goal = "Light the blue ring and both magenta rings.",
-  hint = "Split the blue in two. One half goes up to a Mirror, the other goes left to the red.",
+{ id = "common", name = "In common",
+  learn = "Two different mixes can need the same color.",
+  hint = "What do the two mixes have in common?",
   map = [[
-    .    .    Rv   .    .    .    .
-    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    .    .    .    .    ?/   .    *B>
-    .    .    .    .    .    .    .
-    *M<  .    ?@SW .    ?@NW .    .
-    .    .    .    .    .    .    .
-    .    .    *Mv  .    B^   .    .
-    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .    .    .    .
+    *M<  .    ?@W  .    .    .    .    .    .    R<
+    .    .    .    .    .    .    .    .    .    .
+    .    B>   ?@NS .    .    .    .    .    .    .
+    .    .    .    .    .    .    .    .    .    .
+    *C<  .    ?@W  .    .    .    .    .    .    G<
+    .    .    .    .    .    .    .    .    .    .
   ]] },
-
 { id = "crossroads", name = "Crossroads",
-  goal = "Light all three rings.",
-  hint = "Use both sides of a Mirror to turn blue up and green down.",
+  learn = "Mirrors carry mixes like anything else.",
+  hint = "Can a beam and a mix share a corner?",
   map = [[
     .    .    .    *M^  .    .    .
     .    .    .    .    .    .    .
@@ -318,12 +318,11 @@ Levels.LEVELS = {
 -- A Prism is there to split light: at least two of the colors it takes apart must be needed.
 -- With a single color going in it would only be a Mirror in disguise. The tests check this.
 
--- ── Prisms ───────────────────────────────────────────────────────────────────
+-- ── Splitting ───────────────────────────────────────────────────────────────────
 
-{ id = "rainbow", name = "Taken apart", unlock = "PRISM",
-  goal = "Split white light into its three colors.",
-  tip = "Light enters the Prism at its flat side",
-  hint = "Light goes into a Prism at its flat side. Red, green and blue leave by the others.",
+{ id = "rainbow", name = "Taken apart",
+  learn = "A Prism undoes a mix: every color leaves by its own way.",
+  hint = "What is inside that single beam?",
   map = [[
     .    .    .    .    .    .    .    .
     .    .    .    .    .    *R^  .    .
@@ -336,9 +335,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "pair", name = "Inside yellow",
-  goal = "Split yellow light into red and green.",
-  tip = "Yellow is red and green together",
-  hint = "First bring green to the Orb to make yellow. Then the Prism can take it apart.",
+  learn = "A mix of two only has two colors in it.",
+  hint = "What has to meet before it can split?",
   map = [[
     .    .    .    .    .    *R^  .    .
     .    .    .    ?/   G<   .    .    .
@@ -350,8 +348,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "recipe", name = "Share and split",
-  goal = "Light the magenta ring, and split the rest into red and blue.",
-  hint = "Mix once and send it both ways. One half stays magenta, the other half goes through the Prism.",
+  learn = "One half can stay a mix while the other is split.",
+  hint = "Which ring wants the mix unchanged?",
   map = [[
     .    .    .    .    .    .    .
     .    .    .    Bv   .    .    .
@@ -365,8 +363,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "sieve", name = "Two Prisms",
-  goal = "Light all four rings.",
-  hint = "The Orb sends magenta both ways, and each half holds red and blue. One blue beam still needs a turn.",
+  learn = "The same mix can be split in two places.",
+  hint = "Do both branches carry the same mix?",
   map = [[
     .    .    .    .    Rv   .    .
     .    .    *B^  .    .    .    *R^
@@ -380,8 +378,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "order", name = "In another order",
-  goal = "Light all three rings.",
-  hint = "Only red and blue go through the Prism. Green gets to its ring by Mirrors alone.",
+  learn = "Choose what goes through the Prism and what goes around it.",
+  hint = "Does every path need to be split?",
   map = [[
     .    .    .    .    *B^  .    .    .
     .    .    .    .    .    .    .    .
@@ -395,9 +393,9 @@ Levels.LEVELS = {
   ]] },
 
 
-{ id = "yourlight", name = "Your own Light", unlock = "SOURCE",
-  goal = "Make white, and split it into its three colors.",
-  hint = "Yellow is already there. Which color makes it white? Shine it into the free side of the Orb.",
+{ id = "yourlight", name = "Your own Light",
+  learn = "Sources can be placed too, in any color and direction.",
+  hint = "What's missing from the mix?",
   map = [[
     .    .    .    .    .    .    .    .
     .    .    .    *W^  .    .    .    .
@@ -411,9 +409,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "orange", name = "Orange",
-  goal = "Split the white light, and turn its green part orange.",
-  tip = "Orange is red with half as much green",
-  hint = "Catch the green beam in an Orb and add red. A Light of your own is stronger than the split green.",
+  learn = "Unequal amounts make new colors.",
+  hint = "Does the mix need equal amounts?",
   map = [[
     .    .    .    .    .    .    .    .    .
     .    .    .    *R^  .    .    .    .    .
@@ -427,8 +424,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "nogreen", name = "Trade a color",
-  goal = "Split the yellow. Red has a ring, green must become cyan.",
-  hint = "Turn the Prism so that green goes straight on to an Orb. Blue can meet it there.",
+  learn = "Split a mix, then give one part a new partner.",
+  hint = "Which part can go straight to its ring?",
   map = [[
     .    .    .    .    .    .    .
     .    ?/   .    ?@NE .    .    *C>
@@ -442,8 +439,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "twomix", name = "A second helping",
-  goal = "Light the magenta, the red and the green ring.",
-  hint = "Mix magenta and share it. One half meets green on its way, and a Prism can take that mix apart.",
+  learn = "A mix can go to a ring and into another mix.",
+  hint = "Can a finished mix be used again?",
   map = [[
     .    *M^  .    .    .    Gv   .    .
     .    .    .    .    .    .    .    .
@@ -457,8 +454,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "takeout", name = "Magenta again",
-  goal = "Turn white light into magenta.",
-  hint = "Red and blue must travel equally far before they mix again. Count the squares.",
+  learn = "Split, leave one out, and put the rest back together.",
+  hint = "How far does each part travel?",
   map = [[
     .    .    .    Gv   .    .    .
     .    .    R>   @S   B<   .    .
@@ -472,12 +469,11 @@ Levels.LEVELS = {
     .    .    .    *Mv  .    .    .
   ]] },
 
--- ── Boosts ───────────────────────────────────────────────────────────────────
+-- ── Strength ───────────────────────────────────────────────────────────────────
 
-{ id = "brighter", name = "Brighter", unlock = "BOOSTER",
-  goal = "The thick ring needs bright light.",
-  tip = "Light on the bolt fills a Boost",
-  hint = "One beam has to go straight through. The other has to reach the bolt.",
+{ id = "brighter", name = "Brighter",
+  learn = "Color on the bolt fills a Boost, and the beam comes out stronger.",
+  hint = "What happens when a beam hits the bolt?",
   map = [[
     .    .    .    Rv   .    .    .
     .    .    .    .    .    .    .
@@ -489,9 +485,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "below", name = "From below",
-  goal = "Fill the Boost from the other side.",
-  tip = "The bolt must face the light that fills it",
-  hint = "The lower Light can fill the Boost. Which way must the bolt face?",
+  learn = "The bolt's side and the beam's way are separate choices.",
+  hint = "Can the bolt move while the path stays?",
   map = [[
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
@@ -503,9 +498,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "wash", name = "Wash it out",
-  goal = "Clear the blue out of the Boost and light the red ring.",
-  tip = "A beam slowly washes a Boost clear",
-  hint = "The red beam washes blue away. What keeps the Boost blue?",
+  learn = "Another color holds the beam back, and the beam washes the glass clear.",
+  hint = "What keeps the glass full?",
   map = [[
     .    .    .    Bv   .    .    .
     .    .    .    .    .    .    .
@@ -517,8 +511,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "twocolors", name = "Two from one",
-  goal = "Turn yellow into red on the left and green on the right.",
-  hint = "Yellow is red and green. Each Boost can keep one and weaken the other.",
+  learn = "A Boost keeps its own color and weakens the others.",
+  hint = "What changes when you feed the other side?",
   map = [[
     .    .    Rv   .    .    .    Rv   .    .
     .    .    .    .    Rv   .    .    .    .
@@ -530,8 +524,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "itself", name = "One little Light", bright = 0.75,
-  goal = "One Light is enough for a bright ring.",
-  hint = "Split off some of the light and use it to fill the Boost.",
+  learn = "A beam can feed the Boost it goes through.",
+  hint = "Could one source do both jobs?",
   map = [[
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
@@ -543,8 +537,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "strongred", name = "Strong red",
-  goal = "Light the green ring, and the red one brightly.",
-  hint = "The Orb on the right already sends red to the left. That can fill the Boost.",
+  learn = "Use what is already there to feed a Boost.",
+  hint = "Is there a spare path already?",
   map = [[
     .    *G^  .    .    .    .    .
     .    .    .    .    *R^! .    Gv
@@ -557,8 +551,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "cyan", name = "Cool colors",
-  goal = "Turn white light into cyan.",
-  hint = "Cyan is green mixed with blue. What could you shine onto the bolt?",
+  learn = "A mix on the bolt keeps every color that is in it.",
+  hint = "Can the bolt take a mix too?",
   map = [[
     .    .    .    .    .    .    .    .
     .    .    G>   .    ?@S  .    .    B<
@@ -570,8 +564,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "tight", name = "Too faint", bright = 0.18,
-  goal = "Light both rings, the thick one brightly.",
-  hint = "One Mirror turns red down and blue up. The blue is too faint, so fill a Boost with blue as well.",
+  learn = "Bring back a beam that got too weak on its way.",
+  hint = "Where is the path losing strength?",
   map = [[
     .    .    *B^! .    .    .    .    .
     .    .    .    .    .    .    .    Gv
@@ -585,8 +579,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "evenmore", name = "Brighter still", bright = 3,
-  goal = "This ring needs more than one Boost.",
-  hint = "Both Boosts need light on their bolts, but only one Light shines from above.",
+  learn = "Boosts in a row add up.",
+  hint = "Can you make it stronger more than once?",
   map = [[
     .    .    Rv   .    .    .    .    .
     .    .    .    .    .    .    .    .
@@ -599,8 +593,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "letblue", name = "Let blue through",
-  goal = "Green is holding blue back. Set blue free.",
-  hint = "Blue shines once both green beams are dimmed. Red on their bolts does that.",
+  learn = "Hold back what holds you back.",
+  hint = "What keeps the last glass full?",
   map = [[
     .    .    .    .    .    .    .
     R>   ?@ES .    ?\   .    .    .
@@ -611,12 +605,12 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
--- ── Living light ─────────────────────────────────────────────────────────────
+-- ── Machines ─────────────────────────────────────────────────────────────
 
 { id = "memory", name = "It remembers", tidy = true, hold = 3,
-  goal = "Make green win, then take your Block away.",
-  hint = "Red keeps green dark. Block the red beam for a few seconds, then drag the Block back.",
-  after = "Watch the green ring. Does it stay lit without the Block?",
+  learn = "A board can remember: the winner stays after you let go.",
+  hint = "Finish with the Block back in the tray.\nWhat keeps the ring dark?",
+  after = "Does it stay on by itself?",
   map = [[
     .    .    .    .    .    .    .    .
     .    .    .    o    .    .    .    .
@@ -630,8 +624,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "heartbeat", name = "Heartbeat",
-  goal = "Make each ring flash three times.",
-  hint = "Follow blue from its Orb. Which color should it switch off?",
+  learn = "Three that hold each other back never come to rest.",
+  hint = "What could make each path take a turn?",
   map = [[
     .    .    .    .    .    .    .    .
     .    .    .    *R^~ .    Gv   .    .
@@ -644,8 +638,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "stuck", name = "Stuck",
-  goal = "Get this machine going again: the red ring must flash 3 times.",
-  hint = "The lowest blue Light never lets red shine. Keep it out.",
+  learn = "One steady beam can stop a whole machine.",
+  hint = "Is anything holding the machine still?",
   map = [[
     .    .    .    .    .    .    .    .
     .    .    .    *R^~ .    Gv   .    .
@@ -659,8 +653,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "round", name = "Round they go",
-  goal = "Make all three rings flash, one after the other.",
-  hint = "Red dims green, green dims blue, and blue has to get back to red.",
+  learn = "Rebuild the circle: each one acts on the next.",
+  hint = "Which path should affect the next one?",
   map = [[
     .    .    .    .    .    .    .    .
     .    .    .    *R^~ .    Gv   .    .
@@ -673,9 +667,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "faster", name = "Faster", flashes = 4, within = 14,
-  goal = "Make the red ring flash 4 times in 14 seconds.",
-  tip = "Every change restarts the count",
-  hint = "Brighter light fills and clears a Boost faster. Bring the Lights closer.",
+  learn = "Stronger beams make a machine run faster.",
+  hint = "4 flashes in 14 seconds.\nWhat makes the glass fill faster?",
   start = "1;1,4,SOURCE,RE;7,1,SOURCE,GS;10,8,SOURCE,BW",
   map = [[
     .    .    .    .    .    .    .    .    .    .
@@ -692,8 +685,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "five", name = "Five in a circle",
-  goal = "Make all five rings flash.",
-  hint = "Two Lights have no Boost yet. Which beam should reach each bolt?",
+  learn = "The circle works with five as well.",
+  hint = "Can you follow it all the way around?",
   map = [[
     .    .    .    .    .    .    .
     .    .    *R^~ Gv   .    .    .
@@ -707,8 +700,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "loud", name = "Loud and clear", bright = 0.6,
-  goal = "Make the thick ring flash brightly.",
-  hint = "First get the machine going, then boost the beam on its way to the ring.",
+  learn = "A machine's output can be boosted.",
+  hint = "Are the flashes strong enough?",
   map = [[
     .    .    .    .    .    .    .    .
     .    .    .    *R^~! .   .    .    .
@@ -724,8 +717,8 @@ Levels.LEVELS = {
   ]] },
 
 { id = "onebeam", name = "One beam, three colors",
-  goal = "Make all three rings flash.",
-  hint = "The three colors take turns. Could they share one way to the rings?",
+  learn = "Colors that take turns can share one path and be split at the end.",
+  hint = "Do the three need separate paths?",
   map = [[
     .    .    .    .    .    .    .    .
     .    .    *B^~ .    .    .    Gv   .
@@ -737,9 +730,9 @@ Levels.LEVELS = {
   ]] },
 
 { id = "wake", name = "Wake it up", tidy = true,
-  goal = "Start the upper machine, then take your Block away.",
-  hint = "The lower blue beam keeps red off. Help green take over in the lower machine.",
-  after = "Watch the red ring. Let the upper machine run",
+  learn = "A machine that remembers can switch another one on.",
+  hint = "Finish with the Block back in the tray.\nWhat connects the two machines?",
+  after = "Will it keep going on its own?",
   map = [[
     .    .    .    *R^~ .    .    .    .
     .    .    .    .    .    Gv   .    .
@@ -755,8 +748,8 @@ Levels.LEVELS = {
     .    .    .    .    .    o    .    .
   ]] },
 { id = "yours", name = "Your own rhythm",
-  goal = "Build a machine that makes all three rings flash.",
-  hint = "Each Orb sends light to a ring and on to the next Boost. Make a loop.",
+  learn = "Build a whole machine from what you know.",
+  hint = "How could the last path affect the first?",
   map = [[
     .    .    .    .    .    .    .    .
     .    .    .    .    .    Gv   .    .

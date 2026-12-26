@@ -54,39 +54,9 @@ local function readPiece(s)
     end
 end
 
--- For the cards that introduce something new: small boards that show it at work
-Levels.DEMOS = {
-    MIRROR  = { id = "mirror", map = [[
-        .    .    .    .    .
-        R>   .    /    .    B<
-        .    .    .    .    . ]] },
-    ORB     = { id = "orb", map = [[
-        .    .    .    .    .
-        R>   .    @NE  .    .
-        .    .    B^   .    . ]] },
-    WALL    = { id = "wall", map = [[
-        .    .    .    .    .
-        B>   .    #    .    .
-        .    .    .    .    . ]] },
-    PRISM   = { id = "prism", map = [[
-        .    Gv   .    .    .
-        R>   @E   .    %W   .
-        .    B^   .    .    . ]] },
-    SOURCE  = { id = "light", map = [[
-        .    R>   .    .    .
-        G>   .    .    .    .
-        .    .    B>   .    . ]] },
-    FLASH   = { id = "flash", speed = 2, map = [[
-        .    .    *R^~ .    Gv   .
-        R>   +WS  @EN  .    +NW  .
-        .    .    .    .    .    .
-        .    \    .    .    +EN  B< ]] },
-    BOOSTER = { id = "boost", map = [[
-        .    .    Rv   .    .
-        R>   .    +WN  .    .
-        .    .    .    .    . ]] },
-}
-
+-- For the card about rings that flash: a source that goes on and off, and such a ring
+Levels.FLASHES = { id = "flashes", map = [[
+    R>   .    .    .    *R>~ ]] }
 local function parse(level)
     local out = { fixed = {}, rings = {}, solution = {}, give = {}, w = 0, h = 0 }
     for line in level.map:gmatch("[^\n]+") do
@@ -137,13 +107,51 @@ for i, level in ipairs(Levels.LIST) do index[level.id] = i end
 function Levels.get(id) return id and Levels.LIST[index[id]] end
 function Levels.number(level) return index[level.id] end
 
--- Three unsolved levels are open at any time, so a hard one never stops the player.
--- solved: set of ids
+-- ── Getting on ───────────────────────────────────────────────────────────────
+
+-- In every chapter that is open, the first three unsolved levels can be played, and solving
+-- eight of its ten opens the next one. So a hard level can wait for days without holding
+-- anything else up, and there is no need for a way to skip it.
+-- solved is a set of ids.
+local AT_ONCE, ENOUGH = 3, 8
+Levels.PER_CHAPTER = #Levels.LIST / #Levels.CHAPTERS
+
+function Levels.chapterOf(n) return math.ceil(n / Levels.PER_CHAPTER) end
+
+function Levels.solvedIn(chapter, solved)
+    local count = 0
+    for i = (chapter - 1) * Levels.PER_CHAPTER + 1, chapter * Levels.PER_CHAPTER do
+        if solved[Levels.LIST[i].id] then count = count + 1 end
+    end
+    return count
+end
+
+function Levels.chapterOpen(chapter, solved)
+    if chapter == 1 or Levels.solvedIn(chapter - 1, solved) >= ENOUGH then return true end
+    -- Never close one that somebody has been in
+    for later = chapter, #Levels.CHAPTERS do
+        if Levels.solvedIn(later, solved) > 0 then return true end
+    end
+    return false
+end
+
 function Levels.isOpen(n, solved)
     if solved[Levels.LIST[n].id] then return true end
-    local before = 0
-    for i = 1, n - 1 do if not solved[Levels.LIST[i].id] then before = before + 1 end end
-    return before < 3
+    local chapter, before = Levels.chapterOf(n), 0
+    if not Levels.chapterOpen(chapter, solved) then return false end
+    for i = (chapter - 1) * Levels.PER_CHAPTER + 1, n - 1 do
+        if not solved[Levels.LIST[i].id] then before = before + 1 end
+    end
+    return before < AT_ONCE
+end
+
+-- What to play after level n: the next one in its chapter, or else the first in the next
+-- chapter. nil if that isn't open yet, or if there is nothing left.
+function Levels.after(n, solved)
+    local chapter = Levels.chapterOf(n)
+    for i = n + 1, math.min(#Levels.LIST, (chapter + 1) * Levels.PER_CHAPTER) do
+        if not solved[Levels.LIST[i].id] and Levels.isOpen(i, solved) then return Levels.LIST[i] end
+    end
 end
 
 local function place(grid, p)
@@ -198,18 +206,9 @@ end
 
 function Levels.isFixed(level, x, y) return Levels.read(level).fixed[x .. "," .. y] ~= nil end
 
--- What a player meets in this level, by the names of its cards: pieces, and flashing rings
-function Levels.news(level)
-    local l, out = Levels.read(level), {}
-    for kind in pairs(l.give) do out[#out + 1] = kind end
-    table.sort(out)
-    for _, ring in ipairs(l.rings) do
-        if ring.flashes then
-            out[#out + 1] = "FLASH"
-            break
-        end
-    end
-    return out
+function Levels.flashes(level)
+    for _, ring in ipairs(Levels.read(level).rings) do if ring.flashes then return true end end
+    return false
 end
 
 function Levels.solve(level, grid)

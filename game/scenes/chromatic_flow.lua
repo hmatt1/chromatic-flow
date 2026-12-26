@@ -9,6 +9,7 @@ local Board    = require "game.chromatic.board"
 local Examples = require "game.chromatic.examples"
 local Levels   = require "game.chromatic.level_book"
 local Goals    = require "game.chromatic.goals"
+local Coach    = require "game.chromatic.coach"
 local Layout   = require "game.chromatic.layout"
 local Camera   = require "game.chromatic.camera"
 local Gestures = require "game.chromatic.gestures"
@@ -114,7 +115,7 @@ end
 -- Stored as 1 / 0 because Settings.get can't tell a saved false from a missing value.
 local PREF_KEYS = { sound = "cf_sound", shapes = "cf_shapes", calm = "cf_reduce_motion" }
 -- The player's own board; what is open: "level:" and an id, an example's id, or "mine";
--- the levels that are solved; the pieces whose card has been seen; the controls used so far
+-- the levels that are solved; whether the card about flashing rings was seen; the controls used so far
 local BOARD_KEY, OPEN_KEY, DONE_KEY, SEEN_KEY, KNOWN_KEY = "cf_board", "cf_open", "cf_solved", "cf_seen", "cf_known"
 
 local function store(key, value)
@@ -152,6 +153,14 @@ function CF:load()
     local sw, sh = screenSize()
     self.solved, self.known = loadSet(DONE_KEY), loadSet(KNOWN_KEY)
     local open = setting(OPEN_KEY)
+    -- Lessons that used to be kept for every piece by itself
+    for _, t in ipairs(Layout.TRAY_TYPES) do
+        if self.known["place_" .. t] then self.known.place = true end
+        if self.known["turn_" .. t] then self.known.turn, self.known.select = true, true end
+    end
+    -- Level 19 used to be another one. Whoever solved that keeps the credit
+    if self.solved.leftover then self.solved.leftover, self.solved.common = nil, true end
+    if open == "level:leftover" then open = "level:common" end
     -- Someone new starts at the first level
     if type(open) ~= "string" or open == "" then open = "level:" .. Levels.LIST[1].id end
     self.level   = Levels.get(open:match("^level:(.+)$"))
@@ -199,16 +208,17 @@ function CF:load()
         },
         selected = nil, armed = nil, pressed = nil, pressedCell = nil, drag = nil,
         anims = {},
-        built = next(self.grid.cells) ~= nil,   -- has the player placed anything yet?
         paused = nil,            -- "menu" | "help" | "levels" | "examples" | "card" while paused
         example = self.example,  -- the example on the board, or nil for the player's own
         confirmClear = false,    -- the next tap on Clear board does it
         prefs = loadPrefs(),
         goals = self.goals,      -- follows the rings of a level
         won = nil,               -- { quiet } once the level is solved, until the player goes on building
-        note = nil,              -- a line about something that was tapped: { text, t }
+        note = nil,              -- a line about what just happened: { text, t, buttons, cells to point at }
+        look = nil,              -- a ring that was tapped, to compare: { ring, t }
+        helpPage = "controls",   -- "controls" | "pieces"
         solved = self.solved,    -- ids of solved levels
-        card = nil, demo = nil,  -- the piece on the "new piece" card, and a small board showing it at work
+        demo = nil,              -- the small board on the card about flashing rings
     }
     self.view.known = self.known
     ownSounds = Sounds.init(_G.Foley)
@@ -225,7 +235,9 @@ function CF:_learn(what)
     return true
 end
 
-function CF:_note(text) self.view.note = { text = text, t = self.view.time } end
+function CF:_note(text, buttons, cells)
+    self.view.note = { text = text, t = self.view.time, buttons = buttons, cells = cells }
+end
 
 function CF:_layout(sw, sh)
     return Layout.compute(sw, sh, self.grid.gridW, self.grid.gridH, self.types)
@@ -238,50 +250,43 @@ function CF:_beginLevel()
     view.level = {
         def = level, number = Levels.number(level), fixed = Levels.read(level).fixed,
         left = Levels.left(level, self.grid),
-        text = nil,              -- the hint on show
+        text = nil,              -- the hint in words
+        picture = nil,           -- a piece to set differently: { from, to }
         shown = {},              -- pieces of the solution a hint has shown: x, y, type, config, done
         asked = 0,               -- how often the hint button was used
     }
-    self:_nextCard()
+    if Levels.flashes(level) and not loadSet(SEEN_KEY).FLASH then self:_showCard() end
 end
 
--- Shows the card of something in this level the player hasn't met yet, if there is any.
--- Levels can be played out of order, so this goes by what has been seen.
-function CF:_nextCard()
-    local view, seen = self.view, loadSet(SEEN_KEY)
-    view.paused, view.card, view.demo = nil, nil, nil
-    for _, name in ipairs(Levels.news(self.level)) do
-        if not seen[name] then
-            seen[name] = true
-            saveSet(SEEN_KEY, seen)
-            local grid, demo = Grid.new(), Levels.DEMOS[name]
-            Levels.lay(demo, grid)
-            view.paused, view.card = "card", name
-            view.demo = { grid = grid, machine = Solver.compile(grid:toLayout()), goals = Goals.new(grid.holes),
-                speed = demo.speed or 1, prefs = view.prefs, time = 0 }
-            play("unlock")
-            self.guard = GUARD_TIME
-            return
-        end
-    end
+-- The one thing explained before it is played: that a ring in parts counts flashes. The small
+-- board on the card is a source that goes on and off.
+local BLINK, BLINKS, REST = 1.1, 3, 1.4       -- seconds from one flash to the next, how many, and the pause after
+function CF:_showCard()
+    local grid = Grid.new()
+    Levels.lay(Levels.FLASHES, grid)
+    self.view.paused = "card"
+    self.view.demo = { grid = grid, machine = Solver.compile(grid:toLayout()), goals = Goals.new(grid.holes),
+        prefs = self.view.prefs, time = 0 }
+    self.guard = GUARD_TIME
+    play("unlock")
 end
 
--- The level after this one that is still to be solved, or the first one that is
-function CF:_nextLevel()
-    local n, first = Levels.number(self.level), nil
-    for i, level in ipairs(Levels.LIST) do
-        if not self.solved[level.id] then
-            if i > n then return level end
-            first = first or level
-        end
-    end
-    return first
+function CF:_updateCard(dt)
+    local demo = self.view.demo
+    demo.time = demo.time + dt
+    local t = demo.time % (BLINK * BLINKS + REST)
+    if t < dt then demo.goals:reset() end
+    demo.machine.lamp = t < BLINK * BLINKS and t % BLINK > 0.35 and t % BLINK < 0.85 and Solver.LAMP or 0
+    demo.machine:light()
+    demo.goals:update(demo.machine.beams, dt)
 end
 
 function CF:_win()
     local view, id = self.view, self.level.id
     local again = self.solved[id] and not self.touched      -- opened as it was left, solved
     if view.pressed then self.gestures:cancel() end         -- what was under the finger is gone
+    local chapter = Levels.chapterOf(Levels.number(self.level))
+    local before = Levels.solvedIn(chapter, self.solved)
     view.won = { quiet = again }
     self.guard = GUARD_TIME
     view.selected, view.armed, view.note = nil, nil, nil
@@ -289,26 +294,32 @@ function CF:_win()
         self.solved[id] = true
         saveSet(DONE_KEY, self.solved)
     end
-    local steady = 0
-    for _, ring in ipairs(self.grid.holes) do
-        if ring.flashes then self:_learn("run") else steady = steady + 1 end
-    end
-    if steady > 1 then self:_learn("together") end
+    -- The last one of a chapter: its ten rings appear, that is all
+    if before < Levels.PER_CHAPTER and Levels.solvedIn(chapter, self.solved) == Levels.PER_CHAPTER then view.won.chapter = chapter end
+    view.look = nil
     if not again then play("solved") end
     self:_flush()
 end
 
--- First a nudge in words, then the solution one piece at a time. The next piece is one
--- that light already reaches, so it makes sense from what is on the board now.
+-- First a question that points at the idea, then the solution one piece at a time. The next
+-- piece is one that a beam already reaches, so it makes sense from what is on the board now.
 function CF:_hint()
-    local l, def = self.view.level, self.level
+    local l, def, view = self.view.level, self.level, self.view
     l.asked = l.asked + 1
+    view.note, view.look = nil, nil
     play("hint")
     if l.asked == 1 then
         l.text = def.hint
         return
     end
-    -- Asking again after taking the Block off means it didn't work out: show it once more
+    -- The piece has been taken off again. While it still looks good there is nothing to do but
+    -- watch; after that it didn't work out, so the piece is shown once more
+    local over = false
+    for _, p in ipairs(l.shown) do over = over or p.over end
+    if over and Levels.ready(def, self.grid) and Coach.changed(view) then
+        l.text = def.after
+        return
+    end
     for _, p in ipairs(l.shown) do p.over = false end
     self:_checkShown()
     local waiting, next, dark = false, nil, nil
@@ -318,7 +329,7 @@ function CF:_hint()
             waiting = waiting or not shown.done
         elseif not Levels.same(p, self.grid:get(p.x, p.y)) then
             for _, d in ipairs({ "N", "E", "S", "W" }) do
-                local b = self.view.beams[p.x .. "," .. p.y .. "," .. d]
+                local b = view.beams[p.x .. "," .. p.y .. "," .. d]
                 if b and b.r + b.g + b.b > 0 then next = next or p end
             end
             dark = dark or p
@@ -330,7 +341,7 @@ function CF:_hint()
         l.shown[#l.shown + 1], l.shown[p.x .. "," .. p.y] = p, p
     end
     self:_checkShown()
-    self:_hintText()
+    self:_hintState(true)
 end
 
 function CF:_checkShown()
@@ -342,11 +353,12 @@ function CF:_checkShown()
     end
 end
 
-local SET = { SOURCE = "Turn this Light and check its color", ORB = "Set the arrows of this Orb like this",
-    BOOSTER = "Turn or flip this Boost like this" }
-function CF:_hintText()
+-- What goes with the pieces a hint has shown. Mostly nothing: the board shows them. asked is
+-- whether the player just asked, or only changed something.
+function CF:_hintState(asked)
     local l = self.view.level
     local open, over, right, needed = nil, false, 0, Levels.read(self.level).solution
+    l.text, l.picture = nil, nil
     for _, p in ipairs(l.shown) do
         if p.over then over = true
         elseif not p.done then open = open or p end
@@ -356,26 +368,23 @@ function CF:_hintText()
         belongs[p.x .. "," .. p.y] = true
         if Levels.same(p, self.grid:get(p.x, p.y)) then right = right + 1 end
     end
-    l.picture = nil
     if open then
-        local name = Pieces.INFO[open.type].label
         local there = self.grid:get(open.x, open.y)
-        if there and there.type == open.type then
-            l.text, l.picture = SET[open.type] or "Turn this " .. name .. " like this", open
-        else
-            l.text = "Put a" .. (open.type == "ORB" and "n " or " ") .. name .. " here"
-        end
+        if there and there.type == open.type then l.picture = { from = there, to = open }
+        elseif there then l.text = "Make room here." end
     elseif over then
         l.text = self.level.after
-    elseif right < #needed then
-        l.text = "That's right. Tap Hint again for the next piece"
-    elseif self.level.tidy then
-        l.text = "Wait for the light to change, then drag the Block back to the tray"
-    else
-        local extra = false
-        for key in pairs(self.grid.cells) do extra = extra or not l.fixed[key] and not belongs[key] end
-        l.text = extra and "All pieces are right. Take away the ones that are left over"
-            or "Everything is in place. Give it a moment"
+    elseif asked and right == #needed and self.level.tidy then
+        self:_note(Coach.changed(self.view) and "Drag it back to the tray." or "Let it run.")
+    elseif asked and right == #needed then
+        local extra = nil
+        for key in pairs(self.grid.cells) do
+            if not l.fixed[key] and not belongs[key] then
+                extra = extra or {}
+                extra[key] = true
+            end
+        end
+        if extra then self:_note("Remove the marked pieces.", nil, extra) else self:_note("Let it run.") end
     end
 end
 
@@ -506,7 +515,8 @@ function CF:onInput(action, pressed)
     local view = self.view
     self.gestures:cancel()
     if view.paused == "help" then view.paused = "menu"
-    elseif view.paused then view.paused, view.card, view.demo = nil, nil, nil
+    elseif view.paused == "card" then self:_button("card_close")
+    elseif view.paused then view.paused, view.demo = nil, nil
     else self:_pause() end
 end
 
@@ -517,7 +527,7 @@ local PAUSED_BUTTONS = {
     menu     = function(L) return L.pauseMenu end,
     levels   = function(L) return L.levelsList end,
     card     = function(L) return { L.cardClose } end,
-    help     = function(L) return { L.helpClose } end,
+    help     = function(L) return { L.helpClose, L.helpTabs[1], L.helpTabs[2] } end,
     examples = function(L) return L.examplesList end,
 }
 local function rectAt(rects, x, y)
@@ -584,13 +594,13 @@ function CF:hit(x, y)
         if gx and not self:_isFixed(gx, gy) then return "piece", { x = gx, y = gy, crowded = crowded } end
         return "board"
     elseif y < L.play.y then
-        local r = rectAt({ L.pause, L.list }, x, y)
+        local r = rectAt(view.example and { L.pause, L.list, L.about } or { L.pause, L.list }, x, y)
         if r then return "button", r end
     else
         local cell = self:_selectedPiece()
         if cell then
             if self:_isFixed(view.selected.x, view.selected.y) then return nil end
-            local r = rectAt(Layout.inspectorButtons(L, cell.type), x, y)
+            local r = rectAt(Layout.inspectorButtons(L, cell.type, self.level ~= nil), x, y)
             if r and r.id == "delete" and not Layout.hit(r, x, y) then return nil end    -- only if hit squarely
             if r then return "button", r end
         elseif view.won then
@@ -604,7 +614,7 @@ function CF:hit(x, y)
             end
             local r = rectAt(slots, x, y)
             if r and r == L.hint then return "button", r end
-            if r and self:_left(r.type) == 0 then return "button", { x = r.x, y = r.y, w = r.w, h = r.h, id = "none_left" } end
+            if r and self:_left(r.type) == 0 then return "button", { x = r.x, y = r.y, w = r.w, h = r.h, id = "none_" .. r.type } end
             if r then return "tray", r end
         end
     end
@@ -696,6 +706,7 @@ function CF:tap(kind, data, x, y)
     elseif kind == "button" then
         self:_button(data.id)
     elseif kind == "tray" then
+        self.view.look = nil
         self.view.armed = self.view.armed ~= data.type and data.type or nil
         play("select")
     elseif self.caughtGlide then
@@ -726,7 +737,7 @@ end
 function CF:_tapBoard(x, y)
     local view = self.view
     local gx, gy = self.cam:toCell(x, y)
-    view.note = nil
+    view.note, view.look = nil, nil
     if not view.armed then
         -- A near miss of a turning arrow doesn't take the arrows away, and trying again works
         local _, missed = self:_turnArrowAt(x, y)
@@ -742,12 +753,7 @@ function CF:_tapBoard(x, y)
         local ring = self.grid:getHole(gx, gy)
         local px, py = self:_pieceAt(x, y)
         if ring then
-            local text = Goals.describe(ring)
-            if Goals.state(ring, view.beams) == "wrong_color" then
-                text = text .. ": " .. Goals.advice(Goals.beamAt(ring, view.beams), ring.target)
-            end
-            view.selected = nil
-            self:_note(text)
+            view.selected, view.look = nil, { ring = ring, t = view.time }
             self:_learn("ring")
             play("select")
         elseif px and self:_isFixed(px, py) then
@@ -882,6 +888,7 @@ end
 function CF:dragStart(kind, data, x0, y0, x, y, isMouse)
     local view = self.view
     self.cam:hold()
+    view.look = nil
     if kind == "tray" and view.armed ~= data.type then view.armed = nil end
     local drag = { valid = false, overTrash = false }
     local cx, cy
@@ -1098,6 +1105,8 @@ function CF:_selectedPiece()
 end
 
 function CF:_select(x, y)
+    if not self:_isFixed(x, y) then self:_learn("select") end
+    self.view.look = nil
     self.view.selected = { x = x, y = y }
     self.view.armed = nil
 end
@@ -1109,21 +1118,28 @@ function CF:_edited()
     self:_saveBoard()
     if self.level then
         local view = self.view
+        -- The count starts again: say so the first time it hurts
+        local lost = false
+        for _, ring in ipairs(self.grid.holes) do lost = lost or ring.flashes and self.goals:count(ring) > 0 and not view.won end
         self.goals:reset()
-        view.won, view.note = nil, nil
+        view.won, view.note, view.look = nil, nil, nil
+        if lost and self:_learn("run") then self:_note("Changes restart the count.") end
         view.level.left = Levels.left(self.level, self.grid)
         if view.armed and self:_left(view.armed) == 0 then view.armed = nil end
         if view.level.asked > 1 then
             self:_checkShown()
-            self:_hintText()
+            self:_hintState(false)
+        else
+            view.level.text = nil
         end
     end
 end
 
 function CF:_place(x, y, objType, config)
     self.grid:place(x, y, { type = objType, config = copyConfig(config) })
-    self.view.built = true
     self:_edited()
+    self:_learn("place")
+    if self.level then self.view.level.tried = true end
     self:_learn("place_" .. objType)
 end
 
@@ -1132,11 +1148,12 @@ function CF:_move(from, to)
     self.grid:remove(from.x, from.y)
     self.grid:place(to.x, to.y, cell)
     self:_edited()
-    self:_learn("move")
+    if self.level and self.level.start then self:_learn("move_start") end
     if sameCell(self.view.selected, from.x, from.y) then self:_select(to.x, to.y) end
 end
 
 function CF:_delete(x, y)
+    if self.level and self.level.start then self:_learn("move_start") end
     self.grid:remove(x, y)
     self:_edited()
     self.view.anims[x .. "," .. y] = nil
@@ -1169,6 +1186,7 @@ function CF:_clear(confirmed)
             Levels.fill(self.level, self.grid)
             local l = view.level
             l.left, l.text, l.picture, l.shown, l.asked = Levels.left(self.level, self.grid), nil, nil, {}, 0
+            view.note, l.tried = nil, nil
         else
             Board.decode(self.example.board, self.grid)
         end
@@ -1219,7 +1237,7 @@ function CF:_turnConfig(x, y, way)
     local config = cell.config
     for _ = 1, way > 0 and 1 or 3 do config = CF._rotated(config) end
     self:_configure(x, y, config)
-    self:_learn("turn_" .. cell.type)
+    self:_learn("turn")
 end
 
 function CF:_rotate(x, y, way)
@@ -1258,11 +1276,14 @@ function CF:_button(id)
             self:_open("level:" .. Levels.LIST[n].id)
         else
             play("reject")
+            local chapter = Levels.chapterOf(n)
+            view.lock = { t = 3, text = Levels.chapterOpen(chapter, self.solved) and "Solve another level first."
+                or "Solve 8 in " .. Levels.CHAPTERS[chapter - 1] .. "." }
         end
         return
     elseif id == "next" then
         play("button")
-        local level = self:_nextLevel()
+        local level = Levels.after(Levels.number(self.level), self.solved)
         if level then self:_open("level:" .. level.id) else self:_pause("levels") end
         return
     elseif id == "stay" then
@@ -1272,9 +1293,22 @@ function CF:_button(id)
     elseif id == "hint" then
         self:_hint()
         return
-    elseif id == "none_left" then
+    elseif id:find("^none_") then
         play("reject")
-        self:_note("All used. Move one from the board instead")
+        local cells, kind = {}, id:match("^none_(.+)$")
+        for key, cell in pairs(self.grid.cells) do
+            if cell.type == kind and not view.level.fixed[key] then cells[key] = true end
+        end
+        self:_note(self.level.tidy and "Drag the Block back here." or "Move one already on the board.", nil, cells)
+        return
+    elseif id == "about" then
+        play("button")
+        self:_note(self.example.text)
+        view.note.long = true
+        return
+    elseif id == "help_controls" or id == "help_pieces" then
+        play("button")
+        view.helpPage = id:sub(6)
         return
     elseif id == "list" then             -- the list the open board is on
         play("button")
@@ -1286,7 +1320,10 @@ function CF:_button(id)
         return
     elseif id == "card_close" then
         play("button")
-        self:_nextCard()
+        local seen = loadSet(SEEN_KEY)
+        seen.FLASH = true
+        saveSet(SEEN_KEY, seen)
+        view.paused, view.demo = nil, nil
         return
     elseif id == "pause" then
         play("button")
@@ -1334,11 +1371,10 @@ function CF:_button(id)
             local before, had = #cell.config.outputs, false
             for _, f in ipairs(cell.config.outputs) do had = had or f == face end
             self:_configure(x, y, CF._withArrow(cell.config, face))
-            local learned = self:_learn(had and "arrow_off" or "arrow_on")
-            if #self.grid:get(x, y).config.outputs == before then
-                self:_note("An Orb needs a way in and a way out")      -- so the side across changed too
-            elseif learned and self.known.arrow_off and self.known.arrow_on then
-                self:_note("Light goes in at flat sides, out at arrows")
+            self:_learn(had and "arrow_off" or "arrow_on")
+            if #self.grid:get(x, y).config.outputs == before then      -- so the side across changed too
+                self:_note(self:_learn("across") and "Keep one way in and one way out." or nil,
+                    { ["out_" .. face] = true, ["out_" .. Objects.Dir.opposite(face)] = true })
             end
             self:_animate(x, y, { scale = 0.88 })
             play(had and "close" or "open")
@@ -1409,6 +1445,14 @@ function CF:_simulate(dt)
     if self.level and not ownSounds then self:_hearRings() end
 end
 
+-- Has a booster the player placed taken in some light?
+function CF:_watchFill()
+    for key, cell in pairs(self.grid.cells) do
+        local g = cell.type == "BOOSTER" and not self.view.level.fixed[key] and cell.glass
+        if g and g.r + g.g + g.b > 0.5 then self:_learn("fill") end
+    end
+end
+
 -- Without sounds of its own the game just makes one when a steady ring lights up
 function CF:_hearRings()
     local lit, more = 0, false
@@ -1443,13 +1487,12 @@ function CF:update(dt)
     self:_updateAnims(step)
 
     if not frozen then self:_simulate(math.min(dt, MAX_SIM_STEP)) end
-    if view.paused == "card" and view.demo then
-        view.demo.time = view.demo.time + step
-        local demo = view.demo
-        demo.machine:step(step * demo.speed)
-        demo.goals:update(demo.machine.beams, step)
-        if demo.goals.held > 2 then demo.goals:reset() end           -- and once more
+    if view.paused == "card" then self:_updateCard(step) end
+    if view.lock then
+        view.lock.t = view.lock.t - dt
+        if view.lock.t <= 0 then view.lock = nil end
     end
+    if self.level and not self.known.fill then self:_watchFill() end
 
     if Renderer.update then Renderer.update(view, step) end
 end

@@ -19,13 +19,14 @@ local Pieces = {}
 -- shapes too
 Pieces.shapes = false
 
+-- text: said in the edit menu until the player has found out
 Pieces.INFO = {
-    SOURCE   = { label = "Light",  name = "Light",    text = "Shines one color, one way" },
-    MIRROR   = { label = "Mirror", name = "Mirror",   text = "Bounces light, on both sides" },
-    ORB      = { label = "Orb",    name = "Orb",      text = "Light goes in at flat sides, mixes, and comes out at arrows" },
-    PRISM    = { label = "Prism",  name = "Prism",    text = "Separates red, green and blue" },
-    BOOSTER  = { label = "Boost",  name = "Boost",    text = "Its own color makes the beam stronger, others weaken it" },
-    WALL     = { label = "Block",  name = "Block",    text = "Stops light. As glass, it glows in that color" },
+    SOURCE  = { name = "Source" },
+    MIRROR  = { name = "Mirror" },
+    ORB     = { name = "Orb",   text = "Flat sides in. Arrows out.", known = "arrow_on" },
+    PRISM   = { name = "Prism" },
+    BOOSTER = { name = "Boost", text = "The bolt fills the glass.", known = "fill" },
+    WALL    = { name = "Block" },
 }
 
 local FACES = { "N", "E", "S", "W" }
@@ -519,6 +520,23 @@ end
 -- through, as the glass strengthens or weakens it, or fades to nothing.
 -- glass: how full it is of each colour, 1 in all being full
 local UP = { N = { 0, -1 }, E = { 1, 0 }, S = { 0, 1 }, W = { -1, 0 } }
+-- With shapes on, glass full of color carries the shapes of what is in it
+local function stamp(x, y, s, c)
+    local top, n = math.max(c.r, c.g, c.b) * 0.3, 0
+    for _, ch in ipairs({ "R", "G", "B" }) do if c[ch:lower()] > top then n = n + 1 end end
+    local i, size = 0, s * (n > 1 and 0.062 or 0.085)
+    for _, ch in ipairs({ "R", "G", "B" }) do
+        if c[ch:lower()] > top then
+            i = i + 1
+            local at = x + (i - (n + 1) / 2) * s * 0.17
+            Style.color(Style.bg, 0.75)
+            Style.symbol(ch, at, y, size * 1.35)
+            Style.color(Style.white)
+            Style.symbol(ch, at, y, size)
+        end
+    end
+end
+
 function DRAW.BOOSTER(config, s, o)
     local light, glass = o.light, o.glass
     local pass, feedFace, exit = config.passFace or "W", config.feedFace or "N", config.exitFace or "E"
@@ -539,6 +557,10 @@ function DRAW.BOOSTER(config, s, o)
     -- The glass reflects the beam, and the light it holds as far as that has spread
     Glass.drawShine(shape, s, arriving and hue(arriving), light and 0.60 or 0.95)
     if full > 0.005 then Glass.drawFillRim(shape, s, hue(glass), full, UP[feedFace]) end
+    if Pieces.shapes and full > 0.3 then
+        local bx, by = Style.dir(feedFace)
+        stamp(-bx * s * 0.17, -by * s * 0.17, s, glass)
+    end
     drawCap(feedFace, exit, s, light)
 end
 
@@ -706,6 +728,7 @@ local function drawPane(s, light)
         Style.core(0, 0, s * 0.42, c, 0.75)
         Style.unfade(previous)
         Glass.drawShine(pane, s, c, 0.95)
+        if Pieces.shapes and lit > 0.15 then stamp(0, 0, s * 1.3, { r = r, g = g, b = b }) end
     else
         Glass.drawShine(pane, s, nil, light and 0.55 or 0.95)
     end
