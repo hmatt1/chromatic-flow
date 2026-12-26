@@ -475,6 +475,25 @@ describe("Playing levels", function()
         end
     end)
 
+    -- A Boost that is moved or turned keeps the color in its glass, and that lights a ring for a while
+    it("can't be solved by what is left in a Boost", function()
+        for _, try in ipairs({
+            { "itself", "R", "3,5 +WS" }, { "itself", "R", "1,1 /  1,2 \\  6,2 @NES  6,5 +WN" },
+            { "tight", "B", "3,5 \\  3,4 +SW" }, { "tight", "B", "1,1 /  1,2 \\  3,2 +SW  3,5 \\" },
+            { "strongred", "R", "2,3 \\  7,3 /  5,4 +SW" }, { "strongred", "R", "2,3 \\  7,3 /  1,4 /  5,4 +SW" },
+            { "evenmore", "R", "2,6 +WN  3,6 +WN" }, { "evenmore", "R", "3,2 @E  6,2 \\  5,6 +WN  6,6 +WN" },
+            { "twocolors", "G", "3,4 +EN  6,4 /  7,4 /  8,4 +WN" }, { "twocolors", "R", "2,1 /  2,4 +EN  3,4 /  7,4 +WS" },
+        }) do
+            local level, full = Levels.get(try[1]), try[2]
+            local g = board(level)
+            for _, p in ipairs(Levels.pieces(try[3])) do
+                local glass = p.type == "BOOSTER" and { r = full == "R" and 1 or 0, g = full == "G" and 1 or 0, b = full == "B" and 1 or 0 } or nil
+                assert(g:place(p.x, p.y, { type = p.type, config = p.config, glass = glass }), try[3])
+            end
+            assert(not play(level, g, 20), level.id .. " is solved for a moment by " .. try[3])
+        end
+    end)
+
     it("spare pieces may be left over", function()
         local s = new_scene("level:wall"); put(s.level, s.grid); s:_edited(); frames(s, 3)
         assert.is_not_nil(s.view.won); assert.equal(2, s.view.level.left.MIRROR)
