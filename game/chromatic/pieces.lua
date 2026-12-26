@@ -477,6 +477,8 @@ local function drawCap(face, exit, s, light)
         Style.color(Style.bg)
         bolt(x, y, s * 1.42)
         Style.glowSpot(x, y, s * (0.27 + 0.03 * math.sin(light.time * 6)), hue(beam), 0.35 + 0.55 * Style.beamAlpha(intensity(beam)))
+        -- It shines through under the cap too, so that it can be followed into the glass
+        Style.glowSpot(dx * s * 0.185, dy * s * 0.185, s * 0.17, hue(beam), 0.75 * Style.beamAlpha(intensity(beam)))
         Style.color(hue(beam))
         bolt(x, y, s * 1.02)
         Style.color(Style.hot(hue(beam)))
@@ -490,8 +492,8 @@ local function drawCap(face, exit, s, light)
     end
 end
 
--- Light on the bolt fills the glass with its colour, like a liquid rising to the cap, and
--- the beam washes it out again. The beam swells or thins in one stroke on its way
+-- Light on the bolt pours into the glass from under the cap and spreads to the far side,
+-- and the beam washes it back out again. The beam swells or thins in one stroke on its way
 -- through, as the glass strengthens or weakens it, or fades to nothing.
 -- glass: how full it is of each colour, 1 in all being full
 local REFLECTED = { 0, 0, 0 }                -- kept to be used again

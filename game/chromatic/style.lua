@@ -10,6 +10,9 @@
 -- than added to it, or they would bleach towards white after all. White is only for white
 -- light, the room's reflections on unlit glass, and the interface.
 --
+-- Light is never broken off: wherever a colour shows, it can be followed back to where it
+-- came in. So glass fills from the side its light enters by, and empties back to it.
+--
 -- Colour is never the only cue. Each colour of light also has a shape: red is a
 -- triangle, green a square and blue a circle.
 

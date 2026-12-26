@@ -5,8 +5,8 @@ local Shaders = {}
 
 local CODE = {}
 
--- Light filling the glass of a booster like a liquid. Drawn on a glass mesh, in cells.
--- up points from the far side of the glass to the bolt; level is how full it is, 0 to 1.
+-- Light pouring into the glass of a booster from under its cap. Drawn on a glass mesh, in
+-- cells. up points to the bolt the light comes from; level is how full it is, 0 to 1.
 CODE.fill = [[
 varying vec2 at;
 
@@ -26,9 +26,9 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
 {
     float along = dot(at, up);
     float across = dot(at, vec2(-up.y, up.x));
-    // 0 at the bottom of the glass, 1 just under the cap; it creeps up the sides a little
-    float d = (along + 0.35) / 0.55 - 0.9 * across * across;
-    float top = mix(-0.10, 1.10, level);
+    // 0 just under the cap, 1 at the far side; it gets furthest in the middle
+    float d = (0.20 - along) / 0.54 + 1.1 * across * across;
+    float top = mix(-0.08, 1.16, level);
     float fill = 1.0 - smoothstep(top - 0.07, top + 0.07, d);
     float surface = exp(-pow((d - top + 0.07) / 0.09, 2.0)) * (1.0 - smoothstep(0.85, 1.0, level));
     color.rgb *= 1.0 + 0.9 * surface;

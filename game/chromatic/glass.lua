@@ -179,7 +179,7 @@ function Glass.drawBody(shape, s, tint, lit)
     end
 end
 
--- Colour held in the glass, filling it from the side away from `up`, a direction as { x, y }.
+-- Colour held in the glass, filling it from the side `up` points to, a direction as { x, y }.
 -- full: 0 to 1
 function Glass.drawFill(shape, s, tint, full, up)
     local shader = shape.body and Shaders.get("fill")
