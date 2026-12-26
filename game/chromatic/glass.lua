@@ -78,27 +78,49 @@ local function shineShade(k, l)
     return 1, facing * (k == 0.84 and 0.50 or 0.10)
 end
 
--- pts: a convex outline { x, y, ... } around (cx, cy), in cells
-function Glass.new(pts, cx, cy)
+-- pts: an outline { x, y, ... } seen in full from (cx, cy), in cells. shinePts: the same
+-- without its points, for the reflection
+function Glass.new(pts, cx, cy, shinePts)
     return {
         pts   = pts,
         body  = ringMesh(pts, cx, cy, { 0, 0.3, 0.55, 0.75, 0.88, 1, "out" }, bodyShade),
         glow  = ringMesh(pts, cx, cy, { 0, 0.3, 0.55, 0.75, 0.88, 1, "out" }, glowShade),
         rim   = ringMesh(pts, cx, cy, { 0.90, 0.95, 1, "out" }, rimShade),
-        shine = ringMesh(pts, cx, cy, { 0.58, 0.60, 0.84, 0.86 }, shineShade),
+        shine = ringMesh(shinePts or pts, cx, cy, { 0.58, 0.60, 0.84, 0.86 }, shineShade),
     }
 end
 
 -- A pie slice in which the light fades towards both sides, for a prism's rainbow.
--- It points right from (x, 0); at() gives the strength across it, from -1 to 1.
+-- It points right from (x, 0); radius() says how far it reaches at an angle, and at()
+-- how strong it is across, from -1 to 1.
 function Glass.fan(x, radius, spread, at)
     if not love.graphics.newMesh then return nil end
     local vertices, steps = { { x, 0, 0, 0, 1, 1, 1, 0.8 * at(0) } }, 36
     for i = 0, steps do
         local t = i / steps * 2 - 1
-        vertices[#vertices + 1] = { x + math.cos(t * spread) * radius, math.sin(t * spread) * radius, 0, 0, 1, 1, 1, at(t) }
+        local a = t * spread
+        local r = radius(a)
+        vertices[#vertices + 1] = { x + math.cos(a) * r, math.sin(a) * r, 0, 0, 1, 1, 1, at(t) }
     end
     return love.graphics.newMesh(vertices, "fan", "static")
+end
+
+-- The colour in the tip of a glass point, fading back into clear glass, and the shaded
+-- side of its ridge. Points right, with its end near `tip`; slope is its half-width per
+-- step back from there.
+function Glass.tip(tip, slope)
+    if not love.graphics.newMesh then return nil end
+    local rows = { { 0.045, 1 }, { 0.11, 1 }, { 0.17, 0.85 }, { 0.265, 0 } }
+    local function build(from)
+        local vertices = {}
+        for _, row in ipairs(rows) do
+            local x, half = tip - row[1], row[1] * slope - 0.020
+            vertices[#vertices + 1] = { x, half * from, 0, 0, 1, 1, 1, row[2] }
+            vertices[#vertices + 1] = { x, half, 0, 0, 1, 1, 1, row[2] }
+        end
+        return love.graphics.newMesh(vertices, "strip", "static")
+    end
+    return { colour = build(-1), shade = build(0) }
 end
 
 local function draw(mesh, s) if mesh then love.graphics.draw(mesh, 0, 0, 0, s, s) end end

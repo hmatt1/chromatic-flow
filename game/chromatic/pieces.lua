@@ -21,10 +21,9 @@ Pieces.shapes = false
 Pieces.INFO = {
     SOURCE   = { label = "Light",  name = "Light",    text = "Shines one color, one way" },
     MIRROR   = { label = "Mirror", name = "Mirror",   text = "Bounces light, on both sides" },
-    SPLITTER = { label = "Split",  name = "Splitter", text = "Shares light between its arrows" },
+    ORB      = { label = "Orb",    name = "Orb",      text = "Mixes light in, shares it between arrows" },
     PRISM    = { label = "Prism",  name = "Prism",    text = "Separates red, green and blue" },
-    COMBINER = { label = "Mix",    name = "Mixer",    text = "Blends up to three beams into one" },
-    BOOSTER  = { label = "Boost",  name = "Booster",  text = "Light into + adds brightness" },
+    BOOSTER  = { label = "Boost",  name = "Booster",  text = "Light on the bolt makes the beam brighter" },
     WALL     = { label = "Block",  name = "Block",    text = "Stops light" },
 }
 
@@ -39,12 +38,10 @@ function Pieces.ports(objType, config)
         return {}, { config.dir or "E" }
     elseif objType == "MIRROR" then
         return FACES, FACES
-    elseif objType == "SPLITTER" then
-        return { Objects.splitterInput(config) }, config.outputs or {}
+    elseif objType == "ORB" then
+        return Objects.orbInputs(config), config.outputs or {}
     elseif objType == "PRISM" then
         return { config.inputFace }, { config.outputR, config.outputG, config.outputB }
-    elseif objType == "COMBINER" then
-        return config.inputFaces or {}, { config.outputFace }
     elseif objType == "BOOSTER" then
         return { config.passFace, config.feedFace }, { config.exitFace }
     end
@@ -67,9 +64,10 @@ end
 
 -- The beam as seen inside a piece, from t0 to t1 along (dx, dy) with 0 at the
 -- centre. Matches the beam outside, swells included, so it reads as one.
-local function run(dx, dy, t0, t1, s, beam, flow)
+-- from: where it was as bright as `beam` says
+local function run(dx, dy, t0, t1, s, beam, flow, from)
     local I = intensity(beam)
-    Style.beam(0, 0, dx, dy, t0, t1, s, s * Style.beamWidth(I), hue(beam), Style.beamAlpha(I), flow)
+    Style.beam(0, 0, dx, dy, t0, t1, s, s * Style.beamWidth(I), hue(beam), Style.beamAlpha(I), flow, from)
 end
 
 -- Light coming in at a face, as far as `reach` from the centre
@@ -77,7 +75,7 @@ local function beamIn(face, s, reach, light)
     local beam = light and light.into[face]
     if beam then
         local dx, dy = Style.dir(face)
-        run(-dx, -dy, -0.45, -reach, s, beam, light.flow)
+        run(-dx, -dy, -0.45, -reach, s, beam, light.flow, -1)
     end
     return beam
 end
@@ -91,30 +89,25 @@ local function beamOut(face, s, from, light)
     return beam
 end
 
--- Light leaves here. The dark edge keeps the arrow readable on a beam of its own
--- colour, and one side is in shade so it looks cut from the same glass.
-local LEN, HALF = 0.185, 0.160
-local function dart(face, s, light, c, a, k)
-    local dx, dy = Style.dir(face)
-    local tip, len, half = 0.485 * s, LEN * (k or 1) * s, HALF * (k or 1) * s
-    Style.color(Style.bg, 0.55)
-    Style.arrow(dx * (tip + s * 0.012), dy * (tip + s * 0.012), dx, dy, len + s * 0.042, half + s * 0.034)
-    if c then Style.color(c, a) else ink(light, light and light.out[face]) end
-    Style.arrow(dx * tip, dy * tip, dx, dy, len, half)
-    -- The half facing away from the room's light
-    local side = (dx - dy > 0) and 1 or -1
-    local px, py = -dy * side * half, dx * side * half
-    local bx, by = dx * (tip - len), dy * (tip - len)
-    Style.color(Style.black, 0.20)
-    love.graphics.polygon("fill", dx * tip, dy * tip, bx, by, bx + px, by + py)
-end
+local ANGLE = { E = 0, S = math.pi / 2, W = math.pi, N = -math.pi / 2 }
 
--- A line inside the glass, where there is no beam to show the way
-local function etch(face, s, t0, t1, light, a)
+-- Light leaves here: the glass itself is drawn out into a point, and this is the colour
+-- in the end of it. Drawn inside the body, under its reflections.
+local TIP, SLOPE = 0.510, math.rad(36)
+local DROP_SLOPE = 0.525                    -- a light narrows more gently
+local tips
+local function tip(face, s, light, c, a, drop)
+    tips = tips or { Glass.tip(TIP, math.tan(SLOPE)), Glass.tip(TIP, DROP_SLOPE) }
     local dx, dy = Style.dir(face)
-    ink(light, nil, a)
-    love.graphics.setLineWidth(s * 0.085)
-    love.graphics.line(dx * s * t0, dy * s * t0, dx * s * t1, dy * s * t1)
+    if c then Style.color(c, a) else ink(light, light and light.out[face]) end
+    local t = tips[drop and 2 or 1]
+    if not t then
+        Style.arrow(dx * s * 0.48, dy * s * 0.48, dx, dy, s * 0.2, s * 0.14)
+        return
+    end
+    love.graphics.draw(t.colour, 0, 0, ANGLE[face], s, s)
+    Style.color(Style.black, 0.24)
+    love.graphics.draw(t.shade, 0, 0, ANGLE[face], s, (dx - dy > 0) and s or -s)
 end
 
 -- ── Glass bodies ─────────────────────────────────────────────────────────────
@@ -124,53 +117,73 @@ end
 local function nearest(sum) return sum ^ (-1 / 14) end
 local function edge(distance) return distance ^ -14 end
 
--- A round pebble, cut flat on every side that takes light. One shape per combination
--- of flat sides, made when it is first needed.
-local ROUND, CUT, CUT_HALF = 0.375, 0.285, 0.215
-local BIT = { N = 1, E = 2, S = 4, W = 8 }
-local pebbles = {}
-local function pebble(flat)
-    local mask = 0
-    for _, f in ipairs(flat) do mask = mask + BIT[f] end
-    if pebbles[mask] then return pebbles[mask] end
-    local pts = {}
-    for i = 0, 95 do
-        local a = i * math.pi / 48
+-- A round body, drawn out into a point for each face in outs and then cut flat where
+-- light goes in. cuts: how far from the centre each flat side is
+local REACH = math.cos(math.pi / 2 - SLOPE)
+local function build(round, cuts, outs)
+    local pts, plain = {}, {}
+    for i = 0, 119 do
+        local a = i * math.pi / 60
         local x, y = math.cos(a), math.sin(a)
-        local sum = edge(ROUND)
-        for _, f in ipairs(flat) do
+        local r = round
+        for _, f in ipairs(outs) do
             local dx, dy = Style.dir(f)
             local c = x * dx + y * dy
-            if c > 0.01 then sum = sum + edge(CUT / c) end
+            if c > REACH then
+                local side = TIP * math.sin(SLOPE) / math.sin(math.acos(math.min(1, c)) + SLOPE)
+                -- The longer of the two, with a soft joint between them
+                r = (r ^ 20 + nearest(edge(side) + edge(TIP - 0.01)) ^ 20) ^ (1 / 20)
+            end
         end
-        local r = nearest(sum)
+        local flat = 0
+        for f, cut in pairs(cuts) do
+            local dx, dy = Style.dir(f)
+            local c = x * dx + y * dy
+            if c > 0.01 then flat = flat + edge(cut / c) end
+        end
+        r = nearest(edge(r) + flat)
+        local body = nearest(edge(round) + flat)
+        plain[#plain + 1] = x * body
+        plain[#plain + 1] = y * body
         pts[#pts + 1] = x * r
         pts[#pts + 1] = y * r
     end
-    pebbles[mask] = Glass.new(pts, 0, 0)
-    return pebbles[mask]
+    return Glass.new(pts, 0, 0, plain)
 end
 
--- Half a disc with its flat side towards `face`
-local DOME, DOME_X = 0.43, 0.18         -- radius, and how far back the flat side sits
-local DOME_HALF = 0.355                 -- half the length of the facet on it
-local domes = {}
-local function dome(face)
-    if domes[face] then return domes[face] end
-    local ix, iy = Style.dir(face)
-    local pts, off = {}, DOME * 0.40    -- the centre to draw around, ahead of the flat side
-    for i = 0, 95 do
-        local a = i * math.pi / 48
-        local x, y = math.cos(a), math.sin(a)           -- x runs the way the light goes
-        local sum = edge(-x * off + math.sqrt(DOME * DOME - off * off * y * y))
-        if x < -0.01 then sum = sum + edge(off / -x) end
-        local r = nearest(sum)
-        local along, across = off - DOME_X + x * r, y * r
-        pts[#pts + 1] = -ix * along + iy * across
-        pts[#pts + 1] = -iy * along - ix * across
+-- One shape per arrangement, made when it is first needed
+local ROUND, CUT, CUT_HALF = 0.340, 0.285, 0.195
+local BIT = { N = 1, E = 2, S = 4, W = 8 }
+local orbs, tubes, domes = {}, {}, {}
+
+local function orb(config)
+    local mask = 0
+    for _, f in ipairs(config.outputs or NONE) do mask = mask + BIT[f] end
+    if not orbs[mask] then
+        local cuts = {}
+        for _, f in ipairs(Objects.orbInputs(config)) do cuts[f] = CUT end
+        orbs[mask] = build(ROUND, cuts, config.outputs or NONE)
     end
-    domes[face] = Glass.new(pts, -ix * (off - DOME_X), -iy * (off - DOME_X))
+    return orbs[mask]
+end
+
+-- A booster's glass stops short on its power side, where the socket goes
+local SOCKET = 0.175
+local function tube(pass, feed, exit)
+    local key = BIT[pass] * 16 + BIT[feed]
+    tubes[key] = tubes[key] or build(ROUND, { [pass] = CUT, [feed] = SOCKET }, { exit })
+    return tubes[key]
+end
+
+-- A prism is a round body cut in half, more or less, with a point for each colour
+local DOME, DOME_X, DOME_HALF = 0.315, 0.165, 0.225
+local function dome(face, outs)
+    domes[face] = domes[face] or build(DOME, { [face] = DOME_X }, outs)
     return domes[face]
+end
+-- From the middle of the flat side to the round one, at an angle from straight ahead
+local function across(a)
+    return 0.97 * (DOME_X * math.cos(a) + math.sqrt(DOME * DOME - (DOME_X * math.sin(a)) ^ 2))
 end
 
 local function body(shape, s, light, beam)
@@ -208,8 +221,6 @@ local function splash(face, s, beam)
 end
 
 local DRAW = {}
-local ONE, TWO = {}, {}
-local ANGLE = { E = 0, S = math.pi / 2, W = math.pi, N = -math.pi / 2 }
 
 -- The outline around two circles on the line of travel: r1 at x1 behind, r2 at x2 ahead
 local function hull(face, x1, r1, x2, r2)
@@ -242,7 +253,7 @@ function DRAW.SOURCE(config, s, o)
     local ch, face = config.color or "R", config.dir or "E"
     local dx, dy = Style.dir(face)
     local c = Style[ch]
-    emitters[face] = emitters[face] or hull(face, -0.13, 0.30, 0.30, 0.09)
+    emitters[face] = emitters[face] or hull(face, -0.13, 0.30, 0.44, 0.035)
     beamOut(face, s, 0.20, o.light)
     Glass.drawBody(emitters[face], s, c, 0.75)
     Style.glowSpot(dx * s * 0.27, dy * s * 0.27, s * 0.26, Style.white, 0.5)
@@ -258,8 +269,8 @@ function DRAW.SOURCE(config, s, o)
         Style.glowSpot(-dx * s * 0.13, -dy * s * 0.13, s * 0.34, c, 1)
         Style.glowSpot(-dx * s * 0.11, -dy * s * 0.11, s * 0.20, Style.white, 0.85)
     end
+    tip(face, s, o.light, c, 1, true)
     Glass.drawShine(emitters[face], s, c, 0.95)
-    dart(face, s, o.light, c)
 end
 
 -- Just a diagonal line that reflects on both sides. No disc, so the light can be
@@ -291,24 +302,44 @@ function DRAW.MIRROR(config, s, o)
     end
 end
 
-function DRAW.SPLITTER(config, s, o)
-    local outs, light = config.outputs or NONE, o.light
-    local face = Objects.splitterInput(config) or "W"
-    local beam = light and light.into[face]
-    ONE[1] = face
-    local shape = pebble(ONE)
-    body(shape, s, light, beam)
-    facet(face, s, CUT, CUT_HALF, light)
-    -- The way in is fainter, so the branches stand out
-    if not beamIn(face, s, 0, light) then etch(face, s, 0.20, 0, light, 0.45) end
-    for _, f in ipairs(outs) do
-        if not beamOut(f, s, 0, light) then etch(f, s, 0, 0.32, light) end
+-- An orb adds up the light on its flat sides and shares it between its points. In use, a
+-- spot of each colour coming in circles in the middle, and where they overlap you see
+-- the colour they make.
+function DRAW.ORB(config, s, o)
+    local outs, ins, light, lit = config.outputs or NONE, Objects.orbInputs(config), o.light, nil
+    local shape = orb(config)
+    for _, f in ipairs(outs) do lit = lit or light and light.out[f] end
+    body(shape, s, light, lit)
+    for _, f in ipairs(ins) do
+        facet(f, s, CUT, CUT_HALF, light)
+        beamIn(f, s, 0.12, light)
     end
-    ink(light, beam)
-    love.graphics.circle("fill", 0, 0, s * 0.0425, 12)
-    if beam then Style.glowSpot(0, 0, s * (0.20 + 0.02 * math.sin(light.time * 5)), Style.white, 0.8) end
-    shine(shape, s, light, beam)
-    for _, f in ipairs(outs) do dart(f, s, light) end
+    for _, f in ipairs(outs) do
+        beamOut(f, s, 0, light)
+        tip(f, s, light)
+    end
+    if lit then
+        Style.color(Style.glass)
+        love.graphics.circle("fill", 0, 0, s * 0.175, 28)
+        local n, k = 0, 0
+        for _, f in ipairs(ins) do if light.into[f] then n = n + 1 end end
+        love.graphics.setBlendMode("add")
+        for _, f in ipairs(ins) do
+            local beam = light.into[f]
+            if beam then
+                local a, r = light.time * 2.2 + k * 2 * math.pi / n, n > 1 and s * 0.058 or 0
+                Style.color(hue(beam), 0.95)
+                love.graphics.circle("fill", math.cos(a) * r, math.sin(a) * r, s * (n > 1 and 0.100 or 0.125), 24)
+                k = k + 1
+            end
+        end
+        love.graphics.setBlendMode("alpha")
+        if n == 1 then Style.glowSpot(0, 0, s * (0.17 + 0.02 * math.sin(light.time * 5)), Style.white, 0.8) end
+    else
+        ink(light)
+        love.graphics.circle("fill", 0, 0, s * 0.105, 24)
+    end
+    shine(shape, s, light, lit)
 end
 
 -- Half a disc of glass with its flat side to the light. In use, the beam opens into a
@@ -330,7 +361,11 @@ function DRAW.PRISM(config, s, o)
     local face, light = config.inputFace or "W", o.light
     local ahead = Style.opposite(face)
     local beam = light and light.into[face]
-    local shape = dome(face)
+    local shape = domes[face]
+    if not shape then
+        local _, exits = Pieces.ports("PRISM", config)
+        shape = dome(face, exits)
+    end
     local ix, iy = Style.dir(face)
     for _, out in ipairs(PRISM_OUT) do beamOut(config[out[2]], s, 0.2, light) end
     Glass.drawBody(shape, s, beam and Style.crystal_lit or light and Style.crystal_off or Style.crystal)
@@ -338,8 +373,8 @@ function DRAW.PRISM(config, s, o)
     if beam then
         beamIn(face, s, DOME_X - 0.03, light)
         if not fans then
-            fans = { Glass.fan(-DOME_X, DOME * 0.96, SPREAD, lobe(-0.56)), Glass.fan(-DOME_X, DOME * 0.96, SPREAD, lobe(0)),
-                     Glass.fan(-DOME_X, DOME * 0.96, SPREAD, lobe(0.56)) }
+            fans = { Glass.fan(-DOME_X, across, SPREAD, lobe(-0.56)), Glass.fan(-DOME_X, across, SPREAD, lobe(0)),
+                     Glass.fan(-DOME_X, across, SPREAD, lobe(0.56)) }
         end
         love.graphics.setBlendMode("add")
         for i, out in ipairs(PRISM_OUT) do
@@ -354,67 +389,58 @@ function DRAW.PRISM(config, s, o)
         love.graphics.setBlendMode("alpha")
         Style.glowSpot(ix * DOME_X * s, iy * DOME_X * s, s * (0.17 + 0.02 * math.sin(light.time * 5)), Style.white, 0.9)
     end
-    Glass.drawShine(shape, s, nil, beam and 0.80 or light and 0.55 or 0.95)
     for _, out in ipairs(PRISM_OUT) do
         local f = config[out[2]]
         local a = (light and not light.out[f]) and 0.45 or 1
-        dart(f, s, light, Style[out[1]], a, 0.88)
+        tip(f, s, light, Style[out[1]], a)
         if Pieces.shapes then
             local dx, dy = Style.dir(f)
-            local t = f == ahead and 0.155 or 0.225
+            local t = f == ahead and 0.135 or 0.205
             Style.color(Style.bg, 0.8)
             Style.symbol(out[1], dx * s * t, dy * s * t, s * 0.100)
             Style.color(Style.white, a)
             Style.symbol(out[1], dx * s * t, dy * s * t, s * 0.068)
         end
     end
+    Glass.drawShine(shape, s, nil, beam and 0.80 or light and 0.55 or 0.95)
 end
 
--- A pool with an arrow out. In use, a spot of each colour coming in circles inside it,
--- and where the spots overlap you see the colour they make.
-function DRAW.COMBINER(config, s, o)
-    local ins, light, exit = config.inputFaces or NONE, o.light, config.outputFace or "E"
-    local out = light and light.out[exit]
-    local shape = pebble(ins)
-    body(shape, s, light, out)
-    for _, f in ipairs(ins) do
-        facet(f, s, CUT, CUT_HALF, light)
-        beamIn(f, s, 0.12, light)
-    end
-    if not beamOut(exit, s, 0, light) then etch(exit, s, 0, 0.32, light) end
-    if out then
-        Style.color(Style.glass)
-        love.graphics.circle("fill", 0, 0, s * 0.185, 28)
-        local n, k = 0, 0
-        for _, f in ipairs(ins) do if light.into[f] then n = n + 1 end end
-        love.graphics.setBlendMode("add")
-        for _, f in ipairs(ins) do
-            local beam = light.into[f]
-            if beam then
-                local a, r = light.time * 2.2 + k * 2 * math.pi / n, n > 1 and s * 0.062 or 0
-                Style.color(hue(beam), 0.95)
-                love.graphics.circle("fill", math.cos(a) * r, math.sin(a) * r, s * 0.105, 24)
-                k = k + 1
-            end
-        end
-        love.graphics.setBlendMode("alpha")
-    else
-        ink(light)
-        love.graphics.circle("fill", 0, 0, s * 0.14, 24)
-    end
-    shine(shape, s, light, out)
-    dart(exit, s, light)
+-- Where a booster's power goes in: a metal socket with a bolt on it, so it can't be
+-- mistaken for the glass the beam goes through. The bolt lights up with the power.
+-- need: as for facet
+local function socket(face, s, light, need)
+    local dx, dy = Style.dir(face)
+    local beam = light and light.into[face]
+    local near, far, half = SOCKET - 0.005, 0.475, 0.245
+    local x0, y0 = dx * near - dy * half, dy * near + dx * half
+    local x1, y1 = dx * far + dy * half, dy * far - dx * half
+    local x, y, w, h = math.min(x0, x1) * s, math.min(y0, y1) * s, math.abs(x1 - x0) * s, math.abs(y1 - y0) * s
+    local m = s * 0.042
+    Style.color(light and Style.backing or Style.silver)
+    love.graphics.rectangle("fill", x, y, w, h, s * 0.055, s * 0.055)
+    Style.color(Style.white, light and 0.22 or 0.40)
+    love.graphics.rectangle("fill", x + m, y, w - m * 2, s * 0.018)
+    Style.color(Style.bg)
+    love.graphics.rectangle("fill", x + m, y + m, w - m * 2, h - m * 2, s * 0.025, s * 0.025)
+    local cx, cy = x + w / 2, y + h / 2
+    if beam then
+        Style.glowSpot(cx, cy, s * (0.24 + 0.03 * math.sin(light.time * 6)), hue(beam), 0.9)
+        Style.tint(hue(beam), 0.45)
+    elseif need and need > 0 then Style.color(Style.warn, 0.6 + 0.4 * need)
+    else ink(light) end
+    love.graphics.polygon("fill", cx + s * 0.035, cy - s * 0.100, cx - s * 0.070, cy + s * 0.022, cx + s * 0.018, cy + s * 0.022)
+    love.graphics.polygon("fill", cx - s * 0.035, cy + s * 0.100, cx + s * 0.070, cy - s * 0.022, cx - s * 0.018, cy - s * 0.022)
 end
 
--- A plus with an arrow out: light from the side is added to the beam. In use, rings
--- spread out from it, stronger the more light it gets.
+-- The beam goes straight through the glass, and light on the socket makes it brighter.
+-- In use, chevrons run along the beam and rings spread out, stronger with more power.
 function DRAW.BOOSTER(config, s, o)
     local need, light = o.need or NONE, o.light
     local pass, feedFace, exit = config.passFace or "W", config.feedFace or "N", config.exitFace or "E"
+    local dx, dy = Style.dir(exit)
     local out, extra = light and light.out[exit], light and light.into[feedFace]
     local power = (out and extra) and math.min(1, o.feed or 0) or 0
-    TWO[1], TWO[2] = pass, feedFace
-    local shape = pebble(TWO)
+    local shape = tube(pass, feedFace, exit)
     if power > 0 then
         for i = 0, 1 do
             local k = (light.time * 0.9 + i * 0.5) % 1
@@ -424,25 +450,31 @@ function DRAW.BOOSTER(config, s, o)
         end
     end
     body(shape, s, light, out)
-    facet(pass, s, CUT, CUT_HALF, light, need[pass])
-    facet(feedFace, s, CUT, CUT_HALF, light, need[feedFace])
-    beamIn(pass, s, 0, light)
-    beamIn(feedFace, s, 0, light)
-    beamOut(exit, s, 0, light)
-    if power > 0 then Style.glowSpot(0, 0, s * 0.42, hue(out), 0.7 * power) end
-    local g = s * (1 + 0.14 * power * (light and math.sin(light.time * 6) or 0))
-    local a, b = g * 0.165, g * 0.052
-    if out or extra then
-        local e = g * 0.035
-        Style.color(Style.bg, 0.7)
-        love.graphics.rectangle("fill", -a - e, -b - e, (a + e) * 2, (b + e) * 2)
-        love.graphics.rectangle("fill", -b - e, -a - e, (b + e) * 2, (a + e) * 2)
+    facet(pass, s, CUT, CUT_HALF * 0.80, light, need[pass])
+    local arriving = beamIn(pass, s, 0.12, light)
+    beamOut(exit, s, 0.10, light)
+    if out and arriving then
+        -- The beam opens up from the width it came in with to the one it leaves with
+        local a = 0.5 * s * Style.beamWidth(intensity(arriving) * 0.86)
+        local b, x0, x1 = 0.5 * s * Style.beamWidth(intensity(out)), -0.12 * s, 0.10 * s
+        Style.color(hue(out), Style.beamAlpha(intensity(out)))
+        love.graphics.polygon("fill", dx * x0 - dy * a, dy * x0 + dx * a, dx * x1 - dy * b, dy * x1 + dx * b,
+            dx * x1 + dy * b, dy * x1 - dx * b, dx * x0 + dy * a, dy * x0 - dx * a)
     end
-    if extra then Style.tint(hue(extra), 0.55) else ink(light, out) end
-    love.graphics.rectangle("fill", -a, -b, a * 2, b * 2)
-    love.graphics.rectangle("fill", -b, -a, b * 2, a * 2)
+    tip(exit, s, light)
+    if power > 0 then Style.glowSpot(0, 0, s * 0.40, hue(out), 0.6 * power) end
+    love.graphics.setLineWidth(s * 0.062)
+    for i = 0, 1 do
+        local t = -0.135 + i * 0.145
+        if out then
+            local wave = 0.5 + 0.5 * math.sin(light.time * 7 - i * 1.6)
+            Style.tint(hue(out), 0.80, 0.35 + 0.60 * power * wave)
+        else ink(light) end
+        love.graphics.line((dx * t - dy * 0.10) * s, (dy * t + dx * 0.10) * s, dx * (t + 0.09) * s, dy * (t + 0.09) * s,
+            (dx * t + dy * 0.10) * s, (dy * t - dx * 0.10) * s)
+    end
     shine(shape, s, light, out)
-    dart(exit, s, light)
+    socket(feedFace, s, light, need[feedFace])
 end
 
 function DRAW.WALL(_, s, o)

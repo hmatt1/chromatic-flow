@@ -65,7 +65,10 @@ function Style.tint(c, k, a)
 end
 
 -- How wide and how solid a beam is drawn, on the board and inside pieces alike
-function Style.beamWidth(intensity) return 0.085 + 0.04 * math.min(intensity, 3) end
+-- Width keeps growing with brightness at any level, so a beam twice as bright is always
+-- about half as wide again.
+local WIDTH_POWER = 0.6
+function Style.beamWidth(intensity) return math.max(0.045, math.min(0.34, 0.11 * intensity ^ WIDTH_POWER)) end
 function Style.beamAlpha(intensity) return math.min(1, 0.22 + 0.95 * intensity) end
 
 -- Displayed colour of a beam: hue from the channel ratio, lifted a little so
@@ -220,6 +223,7 @@ Style.SWELL = 1.6            -- thickness at the top of a swell, relative to the
 -- the checkerboard colour of the cell, so counting from that keeps them evenly
 -- spaced around corners and through pieces.
 local SPACING = 2
+local STEP = 20              -- longest stretch of beam drawn at one width, in points
 function Style.flowAt(flow, x, y) return flow - (x + y) % SPACING end
 
 local swell, swellQuad
@@ -244,20 +248,29 @@ end
 
 -- Draws a beam from t0 to t1 along (dx, dy), measured in cells from the cell centre
 -- at (cx, cy). flow is how many cells the swells have moved, from Style.flowAt; nil
--- draws an even beam.
-function Style.beam(cx, cy, dx, dy, t0, t1, cs, width, c, a, flow)
+-- draws an even beam. width is how wide it is at `from`, 0 unless given: light fades as
+-- it travels, so the beam narrows, in steps too small to see.
+local TAPER = 0.15 * WIDTH_POWER        -- 0.15 is the solver's fading per cell
+function Style.beam(cx, cy, dx, dy, t0, t1, cs, width, c, a, flow, from)
     if t1 <= t0 then return end
     buildSwell()
     Style.color(c, a)
-    if not (swell and flow) then
-        love.graphics.setLineWidth(width)
-        love.graphics.line(cx + dx * t0 * cs, cy + dy * t0 * cs, cx + dx * t1 * cs, cy + dy * t1 * cs)
-        return
+    local textured, perCell, angle = swell and flow, SWELL_W / SPACING, math.atan2(dy, dx)
+    local steps = math.max(1, math.ceil((t1 - t0) * cs / STEP))
+    local len = (t1 - t0) / steps
+    for i = 0, steps - 1 do
+        local t = t0 + i * len
+        local w = width * math.exp(-TAPER * (t + len / 2 - (from or 0)))
+        local x, y = cx + dx * t * cs, cy + dy * t * cs
+        if textured then
+            swellQuad:setViewport((t + 0.5 - flow) * perCell, 0, len * perCell, SWELL_H)
+            love.graphics.draw(swell, swellQuad, x, y, angle,
+                cs / perCell, w * Style.SWELL / SWELL_FILL / SWELL_H, 0, SWELL_H / 2)
+        else
+            love.graphics.setLineWidth(w)
+            love.graphics.line(x, y, x + dx * len * cs, y + dy * len * cs)
+        end
     end
-    local perCell = SWELL_W / SPACING
-    swellQuad:setViewport((t0 + 0.5 - flow) * perCell, 0, (t1 - t0) * perCell, SWELL_H)
-    love.graphics.draw(swell, swellQuad, cx + dx * t0 * cs, cy + dy * t0 * cs, math.atan2(dy, dx),
-        cs / perCell, width * Style.SWELL / SWELL_FILL / SWELL_H, 0, SWELL_H / 2)
 end
 
 -- Round glow; same blend-mode rule as glowLine

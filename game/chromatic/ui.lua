@@ -6,7 +6,6 @@ local Pieces  = require "game.chromatic.pieces"
 local Layout  = require "game.chromatic.layout"
 local Status  = require "game.chromatic.status"
 local Session = require "game.chromatic.session"
-local Objects = require "game.chromatic.objects"
 
 local UI = {}
 
@@ -222,17 +221,22 @@ local function drawTray(view)
     end
 end
 
--- One of a splitter's arrows, pointing the way it does on the board
-local function outputToggle(config, which, w, h)
-    local face = Objects.splitterFaces(Objects.splitterInput(config))[which]
+-- One side of an orb: an arrow if light leaves there, a flat edge if it goes in
+local function sideToggle(config, face, w, h)
     local on = false
-    for _, o in ipairs(config.outputs) do on = on or o == face end
+    for _, f in ipairs(config.outputs) do on = on or f == face end
     local dx, dy = Style.dir(face)
-    if on then plate(w, h, Style.tile_hi, 14, Style.glyph) end
-    Style.color(on and Style.glyph or Style.mute, on and 1 or 0.8)
-    love.graphics.setLineWidth(on and 5 or 2.5)
-    love.graphics.line(-dx * 13, -dy * 13, dx * 5, dy * 5)
-    Style.arrow(dx * 16, dy * 16, dx, dy, 13, on and 11 or 8)
+    if on then
+        plate(w, h, Style.tile_hi, 14, Style.glyph)
+        Style.color(Style.glyph)
+        love.graphics.setLineWidth(5)
+        love.graphics.line(-dx * 13, -dy * 13, dx * 5, dy * 5)
+        Style.arrow(dx * 16, dy * 16, dx, dy, 13, 11)
+    else
+        Style.color(Style.mute)
+        love.graphics.setLineWidth(4)
+        love.graphics.line(dx * 13 - dy * 10, dy * 13 + dx * 10, dx * 13 + dy * 10, dy * 13 - dx * 10)
+    end
 end
 
 local function drawInspector(view)
@@ -263,7 +267,7 @@ local function drawInspector(view)
                     love.graphics.circle("line", 0, 0, 20)
                 end
             elseif r.id:find("^out_") then
-                outputToggle(cell.config, r.id:sub(5), w, h)
+                sideToggle(cell.config, r.id:sub(5), w, h)
             elseif r.id == "delete" then
                 Style.color(Style.danger)
                 Style.icon("delete", 0, 0, 24)
@@ -397,12 +401,12 @@ local HELP = {
           Style.arrow(x - 14, y, 1, 0, 8, 6)
       end },
     { "Light goes into a piece at a flat side and comes out at an arrow.",
-      function(x, y) Pieces.draw("COMBINER", { inputFaces = { "N", "W", "S" }, outputFace = "E" }, x, y, 42) end },
+      function(x, y) Pieces.draw("ORB", { outputs = { "N", "E" } }, x, y, 42) end },
     { "Tap a piece to select it. Tap again to rotate.",
       function(x, y) Pieces.draw("MIRROR", { orient = "NW" }, x, y, 42) end },
     { "Power keeps rising. Too much light breaks a piece; tap it to fix it.",
       function(x, y)
-          Pieces.draw("SPLITTER", { inputFace = "W", outputs = { "N", "E" } }, x, y, 42, { broken = true })
+          Pieces.draw("ORB", { outputs = { "N", "E" } }, x, y, 42, { broken = true })
           Style.color(Style.warn)
           Style.icon("fix", x, y, 22)
       end },

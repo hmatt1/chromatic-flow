@@ -5,9 +5,8 @@ local Objects = {}
 local ObjType = {
     SOURCE   = "SOURCE",
     MIRROR   = "MIRROR",
-    SPLITTER = "SPLITTER",
+    ORB      = "ORB",
     PRISM    = "PRISM",
-    COMBINER = "COMBINER",
     BOOSTER  = "BOOSTER",
     WALL     = "WALL",
 }
@@ -63,11 +62,9 @@ local BACKSLASH = { N = "E", E = "N", S = "W", W = "S" }
 local MIRROR_REDIRECT = { NW = SLASH, SE = SLASH, NE = BACKSLASH, SW = BACKSLASH }
 
 local MU = {
-    SPLITTER = 4.0,
+    ORB      = 5.0,
     PRISM    = 3.0,
-    COMBINER = 5.0,
     BOOSTER  = 4.0,
-    FEED     = 2.0,   -- booster feed capacity
 }
 
 function Objects.applySource(config, gamma)
@@ -105,54 +102,44 @@ function Objects.applyMirror(config, inputs)
     return outputs, 0
 end
 
-local FACES = { "W", "S", "E", "N" }
-
--- A splitter has one input. A config that doesn't name it gets the first face that
--- isn't an output.
-function Objects.splitterInput(config)
-    if not config then return nil end
-    if config.inputFace then return config.inputFace end
-    for _, f in ipairs(FACES) do
-        local isOut = false
-        for _, o in ipairs(config.outputs or {}) do if o == f then isOut = true end end
-        if not isOut then return f end
+-- The sides of an orb that take light: every side without an arrow. The lists are
+-- shared, so callers must not change them.
+local BIT = { N = 1, E = 2, S = 4, W = 8 }
+local orbInputs = {}
+function Objects.orbInputs(config)
+    local mask = 0
+    for _, f in ipairs(config and config.outputs or {}) do mask = mask + BIT[f] end
+    local ins = orbInputs[mask]
+    if not ins then
+        ins = {}
+        for _, f in ipairs({ "N", "E", "S", "W" }) do
+            if math.floor(mask / BIT[f]) % 2 == 0 then ins[#ins + 1] = f end
+        end
+        orbInputs[mask] = ins
     end
-    return nil
+    return ins
 end
 
--- The other three faces, as light coming in at `face` sees them
-function Objects.splitterFaces(face)
-    local forward = Dir.opposite(face)
-    return { L = Dir.rotateLeft(forward), F = forward, R = Dir.rotateRight(forward) }
-end
-
-function Objects.applySplitter(config, inputs)
+-- An orb adds up the light coming in and shares it equally between its arrows, so one
+-- piece mixes, splits, or does both. Nothing is lost, and uneven beams just give an
+-- uneven colour, which targets already score lower.
+function Objects.applyOrb(config, inputs)
     inputs = inputs or {}
-    local outputsConfig = (config and config.outputs) or {}
-    local face = Objects.splitterInput(config)
-    local beam = face and inputs[face]
-    local sum_r = beam and beam.r or 0
-    local sum_g = beam and beam.g or 0
-    local sum_b = beam and beam.b or 0
-
-    local lambda_in = sum_r + sum_g + sum_b
-    local rho = lambda_in / MU.SPLITTER
-    local N = #outputsConfig
-
-    if N == 0 or lambda_in == 0 then
-        return {}, rho
+    local r, g, b = 0, 0, 0
+    for _, face in ipairs(Objects.orbInputs(config)) do
+        local beam = inputs[face]
+        if beam then
+            r, g, b = r + (beam.r or 0), g + (beam.g or 0), b + (beam.b or 0)
+        end
     end
-
-    local scale = (rho > 1.0) and (1.0 / (N * rho)) or (1.0 / N)
-    local outputs = {}
-    for _, outDir in ipairs(outputsConfig) do
-        outputs[outDir] = {
-            r = sum_r * scale,
-            g = sum_g * scale,
-            b = sum_b * scale
-        }
+    local total, outputs = r + g + b, {}
+    local arrows = config and config.outputs or {}
+    if total > 0 then
+        for _, face in ipairs(arrows) do
+            outputs[face] = { r = r / #arrows, g = g / #arrows, b = b / #arrows }
+        end
     end
-    return outputs, rho
+    return outputs, total / MU.ORB
 end
 
 function Objects.applyPrism(config, inputs)
@@ -184,41 +171,24 @@ function Objects.applyPrism(config, inputs)
     return outputs, rho
 end
 
--- Adds up whatever light arrives on its inputs, one beam or several. Nothing is lost
--- to uneven beams: they give an uneven colour, which targets already score lower.
-function Objects.applyCombiner(config, inputs)
-    inputs = inputs or {}
-    local r, g, b = 0, 0, 0
-    for _, face in ipairs((config and config.inputFaces) or {}) do
-        local beam = inputs[face]
-        if beam then
-            r, g, b = r + (beam.r or 0), g + (beam.g or 0), b + (beam.b or 0)
-        end
-    end
-    local outputs = {}
-    if config and config.outputFace then
-        outputs[config.outputFace] = { r = r, g = g, b = b }
-    end
-    return outputs, (r + g + b) / MU.COMBINER
-end
-
+-- Adds the power's brightness to the beam, in the beam's own colour whatever colour the
+-- power is, up to twice the beam. Returns the power as a share of that, 0 to 1.
 function Objects.applyBooster(config, inputs, boosterInCycle)
     inputs = inputs or {}
     local feedBeam = config and config.feedFace and inputs[config.feedFace]
     local I_feed = feedBeam and ((feedBeam.r or 0) + (feedBeam.g or 0) + (feedBeam.b or 0)) or 0
-    local rho_feed = math.min(I_feed / MU.FEED, 1.0)
 
     local passBeam = config and config.passFace and inputs[config.passFace]
     local r_in = passBeam and (passBeam.r or 0) or 0
     local g_in = passBeam and (passBeam.g or 0) or 0
     local b_in = passBeam and (passBeam.b or 0) or 0
     local I_in = r_in + g_in + b_in
+    local rho_feed = I_in > 0 and math.min(I_feed / I_in, 1.0) or 0
 
+    -- A booster in a loop with its own light would never settle
     local inCycle = boosterInCycle or (config and config.boosterInCycle)
-    local boost_factor = 1.0
-    if not inCycle then
-        boost_factor = math.min(1.0 + 1.0 * rho_feed, 2.0)
-    end
+    if inCycle then rho_feed = 0 end
+    local boost_factor = 1.0 + rho_feed
 
     local out = {
         r = r_in * boost_factor,
@@ -246,11 +216,9 @@ return {
     MU   = MU,
     applySource   = Objects.applySource,
     applyMirror   = Objects.applyMirror,
-    applySplitter = Objects.applySplitter,
-    splitterInput = Objects.splitterInput,
-    splitterFaces = Objects.splitterFaces,
+    applyOrb      = Objects.applyOrb,
+    orbInputs     = Objects.orbInputs,
     applyPrism    = Objects.applyPrism,
-    applyCombiner = Objects.applyCombiner,
     applyBooster  = Objects.applyBooster,
     applyWall     = Objects.applyWall,
     MIRROR_REDIRECT = MIRROR_REDIRECT,

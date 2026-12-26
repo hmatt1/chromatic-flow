@@ -196,16 +196,13 @@ local function acceptsInput(targetCell, entryFace)
     elseif tType == ObjType.MIRROR or tType == "MIRROR" then
         local redirect = tConfig.orient and Objects.MIRROR_REDIRECT[tConfig.orient]
         return redirect and redirect[entryFace] ~= nil
-    elseif tType == ObjType.SPLITTER or tType == "SPLITTER" then
-        return entryFace == Objects.splitterInput(tConfig)
-    elseif tType == ObjType.PRISM or tType == "PRISM" then
-        return entryFace == tConfig.inputFace
-    elseif tType == ObjType.COMBINER or tType == "COMBINER" then
-        local inputFaces = tConfig.inputFaces or {}
-        for _, face in ipairs(inputFaces) do
+    elseif tType == ObjType.ORB or tType == "ORB" then
+        for _, face in ipairs(Objects.orbInputs(tConfig)) do
             if face == entryFace then return true end
         end
         return false
+    elseif tType == ObjType.PRISM or tType == "PRISM" then
+        return entryFace == tConfig.inputFace
     elseif tType == ObjType.BOOSTER or tType == "BOOSTER" then
         return entryFace == tConfig.passFace or entryFace == tConfig.feedFace
     end
@@ -247,7 +244,7 @@ function Solver.flagBoostersInCycles(layout)
                     table.insert(exitFaces, ef)
                 end
             end
-        elseif cType == ObjType.SPLITTER or cType == "SPLITTER" then
+        elseif cType == ObjType.ORB or cType == "ORB" then
             for _, ef in ipairs(cConfig.outputs or {}) do
                 table.insert(exitFaces, ef)
             end
@@ -255,8 +252,6 @@ function Solver.flagBoostersInCycles(layout)
             if cConfig.outputR then table.insert(exitFaces, cConfig.outputR) end
             if cConfig.outputG then table.insert(exitFaces, cConfig.outputG) end
             if cConfig.outputB then table.insert(exitFaces, cConfig.outputB) end
-        elseif cType == ObjType.COMBINER or cType == "COMBINER" then
-            if cConfig.outputFace then table.insert(exitFaces, cConfig.outputFace) end
         elseif cType == ObjType.BOOSTER or cType == "BOOSTER" then
             if cConfig.exitFace then table.insert(exitFaces, cConfig.exitFace) end
         end
@@ -406,14 +401,11 @@ function Solver.propagate(layout, gamma, prevBeams)
             elseif cType == ObjType.MIRROR or cType == "MIRROR" then
                 outputs, rho = Objects.applyMirror(cConfig, inputs)
                 rhoMap[cellKey] = { rho = 0, S = 0 }
-            elseif cType == ObjType.SPLITTER or cType == "SPLITTER" then
-                outputs, rho = Objects.applySplitter(cConfig, inputs)
+            elseif cType == ObjType.ORB or cType == "ORB" then
+                outputs, rho = Objects.applyOrb(cConfig, inputs)
                 rhoMap[cellKey] = { rho = rho, S = computeS(rho) }
             elseif cType == ObjType.PRISM or cType == "PRISM" then
                 outputs, rho = Objects.applyPrism(cConfig, inputs)
-                rhoMap[cellKey] = { rho = rho, S = computeS(rho) }
-            elseif cType == ObjType.COMBINER or cType == "COMBINER" then
-                outputs, rho = Objects.applyCombiner(cConfig, inputs)
                 rhoMap[cellKey] = { rho = rho, S = computeS(rho) }
             elseif cType == ObjType.BOOSTER or cType == "BOOSTER" then
                 local rho_booster, rho_feed
@@ -542,18 +534,18 @@ return Solver
    Expected: out_R={r=1.0,g=0,b=0}, out_G={r=0,g=0.5,b=0}, out_B={r=0,g=0,b=0.3}
    Check: out_R.r + out_G.g + out_B.b = 1.0 + 0.5 + 0.3 = 1.8 = input total ✓
 
-2. COMBINER with one input lit passes it straight through.
+2. ORB with one arrow and one input lit passes it straight through.
 
-3. COMBINER adds what arrives: {r=1} and {b=1} give {r=1, g=0, b=1}.
+3. ORB with one arrow adds what arrives: {r=1} and {b=1} give {r=1, g=0, b=1}.
 
-4. COMBINER with uneven inputs keeps them uneven: {r=1} and {b=0.5} give {r=1, g=0, b=0.5}.
+4. ORB with uneven inputs keeps them uneven: {r=1} and {b=0.5} give {r=1, g=0, b=0.5}.
 
 5. Distance decay at 30 cells:
    Initial intensity I_0=100, k=0.15
    After 30 cells: I = 100 * e^(-0.15*30) = 100 * e^(-4.5) ≈ 100 * 0.011 = 1.1
    This is above ε=0.01, so beam survives (barely). Matches GDD "range roughly 30 cells."
 
-6. SPLITTER with 2 outputs:
+6. ORB with one input lit and 2 arrows:
    Input: {r=1.0, g=0.5, b=0.0}
    N=2 outputs
    Each output: {r=0.5, g=0.25, b=0.0} — same ratio, half intensity

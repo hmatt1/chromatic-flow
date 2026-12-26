@@ -10,7 +10,7 @@ Layout.CELL_MAX = 72
 Layout.MAX_W    = 560    -- controls stay together on wide screens
 
 -- Tray order, left to right.
-Layout.TRAY_TYPES = { "SOURCE", "MIRROR", "SPLITTER", "PRISM", "COMBINER", "BOOSTER", "WALL" }
+Layout.TRAY_TYPES = { "SOURCE", "MIRROR", "ORB", "PRISM", "BOOSTER", "WALL" }
 
 local function rect(x, y, w, h, id)
     return { x = x, y = y, w = w, h = h, id = id }
@@ -74,21 +74,22 @@ function Layout.compute(sw, sh, gridW, gridH)
 end
 
 -- Buttons shown in the dock while a piece is selected (they replace the tray).
--- ids: color_R/G/B (SOURCE), out_L/F/R (SPLITTER: left, forward, right), rotate, delete
+-- ids: color_R/G/B (SOURCE), out_N/E/S/W (ORB: arrow or not on that side), rotate, delete
 function Layout.inspectorButtons(L, objType)
     local ids = {}
     if objType == "SOURCE" then
         ids = { "color_R", "color_G", "color_B", "rotate", "delete" }
-    elseif objType == "SPLITTER" then
-        ids = { "out_L", "out_F", "out_R", "rotate", "delete" }
+    elseif objType == "ORB" then
+        ids = { "out_W", "out_N", "out_E", "out_S", "rotate", "delete" }
     elseif objType == "WALL" then
         ids = { "delete" }
     else
         ids = { "rotate", "delete" }
     end
 
-    local pad, gap, h = L.margin + 16, 8, 50
-    local fixed = 50                       -- swatches and delete are square
+    local pad, gap, h = L.margin + 16, #ids > 5 and 4 or 8, 50
+    -- Swatches, arrows and delete are square, and smaller if a narrow screen needs it
+    local fixed = math.min(50, (L.sw - pad * 2 - gap * (#ids - 1)) / #ids)
     local y = L.dock.y + 68
     local nFixed, nFlex = 0, 0
     for _, id in ipairs(ids) do

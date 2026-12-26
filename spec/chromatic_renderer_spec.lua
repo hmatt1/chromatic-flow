@@ -53,6 +53,7 @@ local Scoring  = require "game.chromatic.scoring"
 local Session  = require "game.chromatic.session"
 local Grid     = require "game.chromatic.grid"
 local Solver   = require "game.chromatic.solver"
+local Style    = require "game.chromatic.style"
 local Renderer = require "game.chromatic.renderer"
 
 -- ── Helpers ──────────────────────────────────────────────────────────────────
@@ -172,54 +173,88 @@ describe("Objects.applyMirror", function()
 
 end)
 
--- ── Objects.applySplitter ─────────────────────────────────────────────────────
+-- ── Objects.applyOrb ──────────────────────────────────────────────────────────
 
-describe("Objects.applySplitter", function()
+describe("Objects.applyOrb", function()
 
-    it("takes light only at its one input", function()
-        local config = { inputFace = "W", outputs = { "N", "E" } }
-        assert(not next((Objects.applySplitter(config, { S = { r=1,g=0,b=0 } }))), "the unused side is closed")
-        assert(approx(Objects.applySplitter(config, { W = { r=1,g=0,b=0 }, S = { r=1,g=0,b=0 } }).N.r, 0.5))
-        local beams = Solver.solve({ cells = {
-            ["5,8"] = { type = "SOURCE", config = { color = "R", dir = "N" } },
-            ["5,5"] = { type = "SPLITTER", config = config } }, gridW = 16, gridH = 20, minX = 1, minY = 1 }, 2)
-        assert(not beams["5,5,E"], "and in the solver")
+    local R, G, B = { r = 1, g = 0, b = 0 }, { r = 0, g = 1, b = 0 }, { r = 0, g = 0, b = 1 }
+
+    it("one in and two out shares the light equally", function()
+        local out, rho = Objects.applyOrb({ outputs = { "N", "E" } }, { W = R })
+        assert(approx(out.N.r, 0.5) and approx(out.E.r, 0.5))
+        assert(approx(rho, 1 / 5))
     end)
 
-    it("two outputs: input power split equally", function()
-        local config = { outputs = {"N", "E"} }
-        local inputs = { W = { r=1, g=0, b=0 } }
-        local outs, rho = Objects.applySplitter(config, inputs)
-        assert(outs["N"] and outs["E"])
-        -- each output gets 1/2 the input (below overload)
-        assert(approx(outs["N"].r, 0.5, 1e-4), "N should be 0.5")
-        assert(approx(outs["E"].r, 0.5, 1e-4), "E should be 0.5")
+    it("three in and one out adds up to white, and nothing is lost", function()
+        local out, rho = Objects.applyOrb({ outputs = { "E" } }, { N = R, W = G, S = B })
+        assert(approx(out.E.r, 1) and approx(out.E.g, 1) and approx(out.E.b, 1))
+        assert(approx(rho, 3 / 5))
     end)
 
-    it("rho reflects load ratio", function()
-        local config = { outputs = {"N", "E"} }
-        local inputs = { W = { r=4.5, g=0, b=0 } }  -- MU.SPLITTER = 4.0, so rho=1.125
-        local _, rho = Objects.applySplitter(config, inputs)
-        assert(rho > 1.0, "should be overloaded: rho=" .. tostring(rho))
+    it("two in and two out mixes and splits at once", function()
+        local out = Objects.applyOrb({ outputs = { "N", "E" } }, { W = R, S = { r = 0, g = 0.4, b = 0 } })
+        for _, f in ipairs({ "N", "E" }) do assert(approx(out[f].r, 0.5) and approx(out[f].g, 0.2), f) end
     end)
 
-    it("zero outputs config returns empty", function()
-        local config = { outputs = {} }
-        local inputs = { W = { r=1, g=0, b=0 } }
-        local outs, _ = Objects.applySplitter(config, inputs)
-        local count = 0
-        for _ in pairs(outs) do count = count + 1 end
-        assert.equal(0, count)
+    it("takes light on every side without an arrow, and on no other", function()
+        for _, outs in ipairs({ { "N" }, { "E", "W" }, { "N", "E", "S" }, { "S", "W" } }) do
+            local isOut = {}
+            for _, f in ipairs(outs) do isOut[f] = true end
+            for _, f in ipairs({ "N", "E", "S", "W" }) do
+                local lit = next((Objects.applyOrb({ outputs = outs }, { [f] = R }))) ~= nil
+                assert(lit == not isOut[f], table.concat(outs) .. " with light from " .. f)
+            end
+        end
     end)
 
-    it("input beam on output face is excluded (not fed back)", function()
-        -- beam entering from N, outputs are N and E — N-face input is ignored
-        local config = { outputs = {"N", "E"} }
-        local inputs = { N = { r=1, g=0, b=0 }, W = { r=1, g=0, b=0 } }
-        local outs = Objects.applySplitter(config, inputs)
-        -- only W contributes (N is an output face, excluded from sum)
-        assert(outs["N"])
-        assert(approx(outs["N"].r, 0.5, 1e-4))
+    it("works the same in the solver", function()
+        local function solve(dir, x, y)
+            return (Solver.solve({ cells = {
+                [x .. "," .. y] = { type = "SOURCE", config = { color = "R", dir = dir } },
+                ["5,5"] = { type = "ORB", config = { outputs = { "N", "E" } } } }, gridW = 16, gridH = 20, minX = 1, minY = 1 }, 2))
+        end
+        assert(solve("N", 5, 8)["5,5,E"] and solve("E", 3, 5)["5,5,E"], "both flat sides")
+        assert(not solve("S", 5, 3)["5,5,E"], "not against an arrow")
+    end)
+
+    it("reports its load, and survives having no arrows", function()
+        local _, rho = Objects.applyOrb({ outputs = { "N" } }, { W = { r = 6, g = 0, b = 0 } })
+        assert(rho > 1)
+        assert(not next((Objects.applyOrb({ outputs = {} }, { W = R }))))
+    end)
+
+end)
+
+-- ── Objects.applyBooster ──────────────────────────────────────────────────────
+
+describe("Objects.applyBooster", function()
+
+    local BOOST = { feedFace = "N", passFace = "W", exitFace = "E" }
+    local function boost(beam, power) return Objects.applyBooster(BOOST, { W = { r = beam, g = 0, b = 0 }, N = { r = 0, g = 0, b = power } }) end
+
+    it("power as bright as the beam doubles it, at any brightness", function()
+        for _, I in ipairs({ 0.1, 1, 8 }) do
+            local out, _, share = boost(I, I)
+            assert(approx(out.E.r, 2 * I) and approx(out.E.b, 0) and approx(share, 1), "at " .. I)
+        end
+    end)
+
+    it("adds weaker power as it is, and never more than doubles", function()
+        assert(approx(boost(1, 0.25).E.r, 1.25))
+        assert(approx(boost(1, 5).E.r, 2))
+        assert(approx(boost(1, 0).E.r, 1))
+        assert(approx(boost(0, 1).E.r, 0), "power alone makes no beam")
+    end)
+
+    it("shows in the width of the beam at every power level of a run", function()
+        for _, gamma in ipairs({ 0.5, 1, 2, 3, 4 }) do
+            local beams = Solver.solve({ cells = {
+                ["1,5"] = { type = "SOURCE", config = { color = "G", dir = "E" } },
+                ["3,5"] = { type = "BOOSTER", config = BOOST },
+                ["3,3"] = { type = "SOURCE", config = { color = "R", dir = "S" } } }, gridW = 16, gridH = 20, minX = 1, minY = 1 }, gamma)
+            local before, after = Style.beamWidth(Solver.intensity(beams["2,5,E"])), Style.beamWidth(Solver.intensity(beams["3,5,E"]))
+            assert(after > before * 1.3, "power " .. gamma .. ": " .. before .. " to " .. after)
+        end
     end)
 
 end)
@@ -261,53 +296,6 @@ describe("Objects.applyPrism", function()
                     face .. " should have zero intensity")
             end
         end
-    end)
-
-end)
-
--- ── Objects.applyCombiner ─────────────────────────────────────────────────────
-
-describe("Objects.applyCombiner", function()
-
-    local THREE = { inputFaces = { "N", "W", "S" }, outputFace = "E" }
-
-    it("three lights make white, and nothing is lost", function()
-        local out, rho = Objects.applyCombiner(THREE, { N = { r=1,g=0,b=0 }, W = { r=0,g=1,b=0 }, S = { r=0,g=0,b=1 } })
-        assert(approx(out.E.r, 1) and approx(out.E.g, 1) and approx(out.E.b, 1))
-        assert(approx(rho, 3 / 5))
-    end)
-
-    it("works with one or two beams, from any side", function()
-        for _, f in ipairs({ "N", "W", "S" }) do
-            assert(approx(Objects.applyCombiner(THREE, { [f] = { r=2,g=0,b=0 } }).E.r, 2), f)
-        end
-        local out = Objects.applyCombiner(THREE, { N = { r=1,g=0,b=0 }, S = { r=0,g=0.4,b=0 } })
-        assert(approx(out.E.r, 1) and approx(out.E.g, 0.4), "uneven beams stay uneven")
-    end)
-
-    it("ignores light at its output", function()
-        assert(approx(Objects.applyCombiner(THREE, { E = { r=1,g=0,b=0 } }).E.r, 0))
-    end)
-
-    it("merges two input beams onto output face", function()
-        local config = { inputFaces={"N","W"}, outputFace="E" }
-        local inputs = {
-            N = { r=1, g=0, b=0 },
-            W = { r=0, g=1, b=0 },
-        }
-        local outs, _ = Objects.applyCombiner(config, inputs)
-        assert(outs["E"], "east output should exist")
-        -- combined should contain both channels (may be scaled by MU)
-        assert(outs["E"].r > 0, "red present")
-        assert(outs["E"].g > 0, "green present")
-    end)
-
-    it("single input face produces output", function()
-        local config = { inputFaces={"W"}, outputFace="E" }
-        local inputs = { W = { r=0, g=0, b=1 } }
-        local outs, _ = Objects.applyCombiner(config, inputs)
-        assert(outs["E"])
-        assert(outs["E"].b > 0)
     end)
 
 end)
@@ -606,7 +594,7 @@ describe("Grid.generateHoles: every target can be scored", function()
     local function emitter(g, x, y, dir, need)
         if not free(g, x, y) then return nil end
         if #need == 1 then return { [x .. "," .. y] = { type = "SOURCE", config = { color = need[1], dir = dir } } } end
-        local cells = { [x .. "," .. y] = { type = "COMBINER", config = { inputFaces = MIX[dir], outputFace = dir } } }
+        local cells = { [x .. "," .. y] = { type = "ORB", config = { outputs = { dir } } } }
         for i, face in ipairs(MIX[dir]) do
             local sx, sy = x + V[face][1], y + V[face][2]
             if not free(g, sx, sy) then return nil end
@@ -730,7 +718,7 @@ describe("Solver.solve basic layouts", function()
             local beams, _, delivered = Solver.solve({
                 cells = {
                     [(8 - dx) .. "," .. (10 - dy)] = { type = "SOURCE", config = { color = "R", dir = dir } },
-                    [behind] = { type = "SPLITTER", config = { outputs = { side } } },
+                    [behind] = { type = "ORB", config = { outputs = { side } } },
                 },
                 holes = { hole }, gridW = 16, gridH = 20, minX = 1, minY = 1,
             }, 2.0)
@@ -739,12 +727,12 @@ describe("Solver.solve basic layouts", function()
         end
     end)
 
-    it("a mixer fed by its own light settles down", function()
-        -- The tightest loop there is: out of the mixer, round three mirrors, back in
+    it("an orb fed by its own light settles down", function()
+        -- The tightest loop there is: out of the orb, round three mirrors, back in
         local layout = {
             cells = {
                 ["1,5"] = { type = "SOURCE", config = { color = "R", dir = "E" } },
-                ["2,5"] = { type = "COMBINER", config = { inputFaces = { "N", "W", "S" }, outputFace = "E" } },
+                ["2,5"] = { type = "ORB", config = { outputs = { "E" } } },
                 ["3,5"] = { type = "MIRROR", config = { orient = "NE" } },
                 ["3,6"] = { type = "MIRROR", config = { orient = "NW" } },
                 ["2,6"] = { type = "MIRROR", config = { orient = "NE" } },
@@ -760,11 +748,11 @@ describe("Solver.solve basic layouts", function()
     end)
 
     it("light circling between mirrors settles down", function()
-        -- A splitter feeds a ring of three mirrors that leads back into it
+        -- An orb feeds a ring of three mirrors that leads back into it
         local layout = {
             cells = {
                 ["1,3"] = { type = "SOURCE", config = { color = "R", dir = "E" } },
-                ["3,3"] = { type = "SPLITTER", config = { outputs = { "E", "N" } } },
+                ["3,3"] = { type = "ORB", config = { outputs = { "E", "N" } } },
                 ["6,3"] = { type = "MIRROR", config = { orient = "NE" } },
                 ["6,6"] = { type = "MIRROR", config = { orient = "NW" } },
                 ["3,6"] = { type = "MIRROR", config = { orient = "NE" } },
@@ -798,7 +786,6 @@ end)
 
 local Layout    = require "game.chromatic.layout"
 local Pieces    = require "game.chromatic.pieces"
-local Style     = require "game.chromatic.style"
 local Glass     = require "game.chromatic.glass"
 local Particles = require "game.chromatic.particles"
 
@@ -841,9 +828,8 @@ end
 local CONFIGS = {
     SOURCE   = { color = "R", dir = "E" },
     MIRROR   = { orient = "NW" },
-    SPLITTER = { inputFace = "W", outputs = { "N", "E" } },
+    ORB      = { outputs = { "N", "E" } },
     PRISM    = { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" },
-    COMBINER = { inputFaces = { "N", "W", "S" }, outputFace = "E" },
     BOOSTER  = { feedFace = "N", passFace = "W", exitFace = "E" },
     WALL     = {},
 }
@@ -903,7 +889,7 @@ describe("Pieces: drawing", function()
         assert(approx(slope("SE"), slope("NW")) and approx(slope("SW"), slope("NE")))
     end)
     it("pieces that carry no colour of their own are drawn without one", function()
-        for _, objType in ipairs({ "MIRROR", "SPLITTER", "COMBINER", "BOOSTER", "WALL" }) do
+        for _, objType in ipairs({ "MIRROR", "ORB", "BOOSTER", "WALL" }) do
             record()
             Pieces.draw(objType, CONFIGS[objType], 0, 0, 56)
             for _, c in ipairs(log.colors) do
@@ -940,7 +926,7 @@ describe("Pieces carry the light that is really in them", function()
     local YELLOW = Style.light(1, 1, 0)
 
     it("unlit pieces are grey: no colour and no white", function()
-        for _, objType in ipairs({ "MIRROR", "SPLITTER", "COMBINER", "BOOSTER" }) do
+        for _, objType in ipairs({ "MIRROR", "ORB", "BOOSTER" }) do
             drawn({ { 5, 5, objType } })
             assert(used(Style.asleep), objType .. " should look asleep")
             assert(not used(Style.glyph, 0.9), objType .. " should not be white")
@@ -950,11 +936,11 @@ describe("Pieces carry the light that is really in them", function()
         end
     end)
 
-    it("a mixer shows both colours going in and the blend coming out", function()
-        drawn({ { 5, 5, "COMBINER" }, { 4, 5, "SOURCE", { color = "G", dir = "E" } }, { 5, 4, "SOURCE", { color = "R", dir = "S" } } })
+    it("an orb shows both colours going in and the blend coming out", function()
+        drawn({ { 5, 5, "ORB", { outputs = { "E" } } }, { 4, 5, "SOURCE", { color = "G", dir = "E" } }, { 5, 4, "SOURCE", { color = "R", dir = "S" } } })
         assert(used(RED) and used(GREEN), "inputs")
         assert(used(YELLOW), "blend")
-        drawn({ { 5, 5, "COMBINER" }, { 4, 5, "SOURCE", { color = "G", dir = "E" } } })
+        drawn({ { 5, 5, "ORB", { outputs = { "E" } } }, { 4, 5, "SOURCE", { color = "G", dir = "E" } } })
         assert(used(GREEN) and not used(YELLOW), "half fed: no blend yet")
     end)
 
@@ -965,8 +951,8 @@ describe("Pieces carry the light that is really in them", function()
         assert(used(Style.B) and not used(Style.B, 0.99), "blue is dimmed")
     end)
 
-    it("splitters, boosters and mirrors take the colour of their beam", function()
-        for _, objType in ipairs({ "SPLITTER", "BOOSTER", "MIRROR" }) do
+    it("orbs, boosters and mirrors take the colour of their beam", function()
+        for _, objType in ipairs({ "ORB", "BOOSTER", "MIRROR" }) do
             drawn({ { 5, 5, objType }, { 4, 5, "SOURCE", { color = "B", dir = "E" } } })
             assert(used(BLUE), objType)
         end
@@ -976,9 +962,9 @@ describe("Pieces carry the light that is really in them", function()
         local view = newView()
         view.grid.holes = { { x = 5, y = 5, entryDir = "E", target = { r = 1, g = 0, b = 0 }, cos_min = 0.85, I_threshold = 1 } }
         view.grid:place(4, 5, { type = "SOURCE", config = { color = "R", dir = "E" } })
-        view.grid:place(6, 5, { type = "COMBINER", config = CONFIGS.COMBINER })
+        view.grid:place(6, 5, { type = "ORB", config = { outputs = { "E" } } })
         solve(view, 2)
-        view.grid:remove(4, 5)          -- leaves only the mixer to look at
+        view.grid:remove(4, 5)          -- leaves only the orb to look at
         record()
         Renderer.drawPieces(view)
         assert(not used(RED), "lit by light the target absorbed")
@@ -986,7 +972,7 @@ describe("Pieces carry the light that is really in them", function()
     end)
 
     it("a broken piece goes dark", function()
-        local view = drawn({ { 5, 5, "SPLITTER" }, { 4, 5, "SOURCE", { color = "B", dir = "E" } } })
+        local view = drawn({ { 5, 5, "ORB" }, { 4, 5, "SOURCE", { color = "B", dir = "E" } } })
         view.grid:remove(4, 5)
         view.session.vertexStates["5,5"] = { overloadTime = 5, collapsed = true }
         record()
@@ -1019,14 +1005,14 @@ describe("Pieces carry the light that is really in them", function()
     end)
     it("the tray has no light in it, so pieces there are plain white", function()
         record()
-        Pieces.draw("SPLITTER", CONFIGS.SPLITTER, 0, 0, 52)
+        Pieces.draw("ORB", CONFIGS.ORB, 0, 0, 52)
         assert(used(Style.glyph, 0.99) and not used(Style.asleep))
     end)
 
 end)
 describe("Glass pieces", function()
 
-    local GLASS = { "SPLITTER", "PRISM", "COMBINER", "BOOSTER" }
+    local GLASS = { "ORB", "PRISM", "BOOSTER" }
 
     -- The outline a piece is drawn with
     local function outline(objType, config)
@@ -1061,13 +1047,17 @@ describe("Glass pieces", function()
                 local pts, isIn = outline(objType, config), {}
                 for _, f in ipairs(ins) do
                     isIn[f] = true
-                    assert(flatness(pts, f) > 0.25, objType .. " is not flat on its input " .. f)
+                    assert(flatness(pts, f) > 0.2, objType .. " is not flat on its input " .. f)
                 end
                 for _, f in ipairs({ "N", "E", "S", "W" }) do
-                    -- A half disc has points, not sides, left and right of its input
-                    if not isIn[f] then assert(flatness(pts, f) < 0.2, objType .. " looks open on " .. f) end
+                    if not isIn[f] then assert(flatness(pts, f) < 0.15, objType .. " looks open on " .. f) end
                 end
-                assert(#outs > 0)
+                for _, f in ipairs(outs) do
+                    local dx, dy = Style.dir(f)
+                    local far = 0
+                    for i = 1, #pts, 2 do far = math.max(far, pts[i] * dx + pts[i + 1] * dy) end
+                    assert(far > 0.46 and flatness(pts, f) < 0.03, objType .. " has no point on " .. f)
+                end
                 local turned = {}
                 for k, v in pairs(config) do
                     if type(v) == "table" then
@@ -1110,8 +1100,8 @@ describe("Pieces.ports matches the rules", function()
 
     it("light leaves through exactly the listed outputs", function()
         local lit = { r = 1, g = 1, b = 1 }
-        for objType, apply in pairs({ MIRROR = Objects.applyMirror, SPLITTER = Objects.applySplitter,
-                PRISM = Objects.applyPrism, COMBINER = Objects.applyCombiner, BOOSTER = Objects.applyBooster }) do
+        for objType, apply in pairs({ MIRROR = Objects.applyMirror, ORB = Objects.applyOrb,
+                PRISM = Objects.applyPrism, BOOSTER = Objects.applyBooster }) do
             local ins, outs = Pieces.ports(objType, CONFIGS[objType])
             local inputs = {}
             for _, f in ipairs(ins) do inputs[f] = lit end
@@ -1218,7 +1208,7 @@ describe("Renderer.draw states", function()
 
     it("overload and broken pieces tell the player what to do", function()
         local view = newView()
-        view.grid:place(5, 5, { type = "SPLITTER", config = CONFIGS.SPLITTER })
+        view.grid:place(5, 5, { type = "ORB", config = CONFIGS.ORB })
         view.rhoMap = { ["5,5"] = { rho = 1.2, S = 10 } }
         view.session.vertexStates["5,5"] = { overloadTime = 2, collapsed = false }
         drawChecked(view)
@@ -1267,7 +1257,7 @@ describe("Renderer: cost and repeat effects", function()
 
     it("zooming over a broken piece doesn't load a font per size", function()
         local view = newView()
-        view.grid:place(5, 5, { type = "SPLITTER", config = CONFIGS.SPLITTER })
+        view.grid:place(5, 5, { type = "ORB", config = CONFIGS.ORB })
         view.session.vertexStates["5,5"] = { overloadTime = 5, collapsed = true }
         drawChecked(view)
         local loads = 0
@@ -1294,7 +1284,7 @@ describe("Renderer: cost and repeat effects", function()
 
     it("a repaired piece throws sparks again if it breaks again", function()
         local view = newView()
-        view.grid:place(5, 5, { type = "SPLITTER", config = CONFIGS.SPLITTER })
+        view.grid:place(5, 5, { type = "ORB", config = CONFIGS.ORB })
         Renderer.update(view, 0.016)
         for _ = 1, 2 do
             Particles.clear()
@@ -1402,8 +1392,8 @@ describe("Accessibility", function()
             -- One of everything that can move: a settling piece, a selection, an
             -- overload, a broken piece, a waiting port, an unlit and a shaken target
             view.grid:place(5, 5, { type = "SOURCE", config = CONFIGS.SOURCE })
-            view.grid:place(3, 8, { type = "SPLITTER", config = CONFIGS.SPLITTER })
-            view.grid:place(5, 8, { type = "SPLITTER", config = CONFIGS.SPLITTER })
+            view.grid:place(3, 8, { type = "ORB", config = CONFIGS.ORB })
+            view.grid:place(5, 8, { type = "ORB", config = CONFIGS.ORB })
             view.grid:place(3, 11, { type = "SOURCE", config = CONFIGS.SOURCE })
             view.grid:place(5, 11, { type = "BOOSTER", config = CONFIGS.BOOSTER })
             view.grid.holes[1].entryDir = "N"
@@ -1520,7 +1510,7 @@ describe("Overlays", function()
     it("turning reduced motion off doesn't replay old sparks", function()
         local view = newView()
         view.prefs = { calm = true }
-        view.grid:place(5, 5, { type = "SPLITTER", config = CONFIGS.SPLITTER })
+        view.grid:place(5, 5, { type = "ORB", config = CONFIGS.ORB })
         view.session.vertexStates["5,5"] = { overloadTime = 5, collapsed = true }
         Renderer.update(view, 0.016)
         Particles.clear()
