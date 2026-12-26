@@ -1130,6 +1130,75 @@ describe("Glass pieces", function()
     end)
 
 end)
+describe("Blocks", function()
+
+    -- The joins each block is drawn with: "x,y" -> number
+    local function joins(view)
+        local out, real = {}, Pieces.draw
+        Pieces.draw = function(objType, _, cx, cy, _, opts)
+            if objType == "WALL" and opts.part == "body" then
+                out[math.floor((cx - view.cam.x) / view.cam.cs) + 1 .. "," .. math.floor((cy - view.cam.y) / view.cam.cs) + 1] = opts.joins
+            end
+        end
+        record(); Renderer.drawPieces(view)
+        Pieces.draw = real
+        return out
+    end
+    local function board(...)
+        local view = newView()
+        view.grid.holes = {}
+        for _, c in ipairs({ ... }) do view.grid:place(c[1], c[2], { type = c[3] or "WALL", config = c[4] or {} }) end
+        solve(view, 2)
+        return view
+    end
+
+    it("side by side join into one wall, and nothing else does", function()
+        local j = joins(board({ 5, 5 }, { 6, 5 }, { 5, 6 }, { 9, 9 }, { 10, 9, "MIRROR", CONFIGS.MIRROR }))
+        assert.equal(2 + 4, j["5,5"]); assert.equal(8 + 64, j["6,5"]); assert.equal(1 + 16, j["5,6"])
+        assert.equal(0, j["9,9"])
+    end)
+
+    it("come apart while one is lifted or bouncing", function()
+        local view = board({ 5, 5 }, { 6, 5 })
+        view.drag = { from = { x = 6, y = 5 }, type = "WALL", config = {}, x = 0, y = 0 }
+        local j = joins(view)
+        assert(j["5,5"] == 0 and j["6,5"] == 0, "lifted")
+        view.drag = nil
+        view.anims["6,5"] = { dx = 0, dy = 0, scale = 0.6, angle = 0 }
+        assert.equal(0, joins(view)["5,5"])
+        view.anims["6,5"].scale = 1
+        assert.equal(2, joins(view)["5,5"])
+    end)
+
+    it("draw in every arrangement, lit or not, and while lifted out of the light", function()
+        for mask = 0, 255 do
+            record()
+            Pieces.draw("WALL", {}, 0, 0, 50, { joins = mask })
+            assert.equal(log.push, log.pop)
+        end
+        local view = board({ 5, 5 }, { 6, 5 }, { 3, 5, "SOURCE", CONFIGS.SOURCE })
+        drawChecked(view)
+        view.drag = { from = { x = 5, y = 5 }, type = "WALL", config = {}, x = 50, y = 50 }
+        drawChecked(view)
+    end)
+
+    it("pass heat on to the block next door", function()
+        local function heated(...)
+            local view = board({ 5, 5 }, { 3, 5, "SOURCE", CONFIGS.SOURCE }, ...)
+            local spots, real = {}, Pieces.draw
+            Pieces.draw = function(objType, _, cx, _, _, opts)
+                if objType == "WALL" and opts.part == "light" then spots[math.floor((cx - view.cam.x) / view.cam.cs) + 1] = opts.heat.n end
+            end
+            record(); Renderer.drawPieces(view)
+            Pieces.draw = real
+            return spots
+        end
+        assert.equal(1, heated({ 6, 5 })[6])
+        assert.equal(0, heated({ 7, 5 })[7])
+    end)
+
+end)
+
 describe("Pieces.ports matches the rules", function()
 
     it("light leaves through exactly the listed outputs", function()

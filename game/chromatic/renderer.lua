@@ -367,67 +367,131 @@ local function lightIn(p, view)
     return pieceLight, strongest
 end
 
+-- The cells around a block, in the order of the bits in Pieces' joins
+local AROUND = { { 0, -1 }, { 1, 0 }, { 0, 1 }, { -1, 0 }, { 1, -1 }, { 1, 1 }, { -1, 1 }, { -1, -1 } }
+local blockHeat = { n = 0 }
+
+-- Is there a block at this cell that is sitting still, not lifted or bouncing?
+local function restingBlock(key, view)
+    local cell = view.grid.cells[key]
+    if not cell or cell.type ~= "WALL" then return false end
+    local from = view.drag and view.drag.from
+    local p = parseKey(key)
+    if from and from.x == p.x and from.y == p.y then return false end
+    local a = not (view.prefs and view.prefs.calm) and view.anims and view.anims[key]
+    return not a or (math.abs(a.dx or 0) < 0.02 and math.abs(a.dy or 0) < 0.02 and math.abs((a.scale or 1) - 1) < 0.03)
+end
+
+local function heatFrom(p, x, y, view)
+    for _, f in ipairs(FACES) do
+        local beam = arriving(p, f, view)
+        if beam then
+            local dx, dy = Style.dir(f)
+            blockHeat.n = blockHeat.n + 1
+            local h = blockHeat[blockHeat.n]
+            if not h then
+                h = {}
+                blockHeat[blockHeat.n] = h
+            end
+            h.x, h.y, h.beam = x + dx * 0.375, y + dy * 0.375, beam
+        end
+    end
+end
+
+-- Which blocks this one is joined to, and the light landing on any of them
+local function joinsOf(key, p, view)
+    local joins = 0
+    blockHeat.n = 0
+    if view.beams then heatFrom(p, 0, 0, view) end
+    if not restingBlock(key, view) then return 0, blockHeat end
+    if not p.around then
+        p.around = {}
+        for i, d in ipairs(AROUND) do p.around[i] = (p.x + d[1]) .. "," .. (p.y + d[2]) end
+    end
+    for i, d in ipairs(AROUND) do
+        if restingBlock(p.around[i], view) then
+            joins = joins + 2 ^ (i - 1)
+            if view.beams then heatFrom(parseKey(p.around[i]), d[1], d[2], view) end
+        end
+    end
+    return joins, blockHeat
+end
+
+-- part: for a block, "body" or "light"; nil for everything else
+local function drawPiece(key, cell, view, pulse, part)
+    local cam, cs = view.cam, view.cam.cs
+    local calm = view.prefs and view.prefs.calm
+    local time = view.time or 0
+    local from = view.drag and view.drag.from
+    local p = parseKey(key)
+    local cx, cy = center(cam, p.x, p.y)
+    local a = not calm and view.anims and view.anims[key] or nil
+    if a then cx, cy = cx + (a.dx or 0) * cs, cy + (a.dy or 0) * cs end
+    local scale = a and a.scale or 1
+    local lifted = from and from.x == p.x and from.y == p.y
+    local held = view.pressedCell and view.pressedCell.x == p.x and view.pressedCell.y == p.y
+    if held and not lifted then scale = scale * 0.92 end
+
+    local data = view.rhoMap and view.rhoMap[key]
+    local vs = view.session and view.session.vertexStates[key]
+    local broken = vs and vs.collapsed
+    local o = pieceOpts
+    o.scale, o.alpha, o.broken = scale, lifted and 0.25 or 1, broken
+    o.angle, o.need, o.feed, o.light = nil, nil, nil, nil
+    o.part, o.joins, o.heat = part, nil, nil
+    if part then o.joins, o.heat = joinsOf(key, p, view) end
+    if view.beams and not broken and not lifted then
+        local strongest
+        o.light, strongest = lightIn(p, view)
+        if strongest and cell.type ~= "MIRROR" then
+            Style.glowSpot(cx, cy, cs * 0.85, Style.light(strongest.r, strongest.g, strongest.b),
+                0.16 + 0.10 * math.min(3, intensity(strongest)))
+        end
+    end
+    local selected = view.selected and view.selected.x == p.x and view.selected.y == p.y and not view.drag
+
+    if broken then
+        Style.glowSpot(cx, cy, cs * (0.75 + 0.20 * pulse), Style.warn, 0.35 + 0.35 * pulse)
+        Pieces.draw(cell.type, cell.config, cx, cy, cs, o)
+        Style.color(Style.warn, 0.35 + 0.4 * pulse)
+        love.graphics.setLineWidth(math.max(1, cs * 0.045))
+        love.graphics.circle("line", cx, cy, cs * 0.44, 32)
+        Style.color(Style.warn)
+        Style.icon("fix", cx, cy, cs * 0.5, 32)
+    else
+        if data and not lifted then
+            local jitter = (data.rho or 0) >= 1 and not calm and cs * 0.018 or 0
+            cx, cy = cx + math.sin(time * 61 + p.x) * jitter, cy + math.cos(time * 53 + p.y) * jitter
+        end
+        o.angle = a and a.angle
+        o.need  = not lifted and waitingPorts(cell, view, p, pulse) or nil
+        o.feed  = data and data.rho_feed
+        Pieces.draw(cell.type, cell.config, cx, cy, cs, o)
+        if data and (data.rho or 0) >= OVERLOAD_WARN and not lifted then
+            drawLoad(view, cx, cy, cs, data.rho, Session.collapseProgress(view.session, p.x, p.y))
+        end
+    end
+
+    if selected and part ~= "body" then
+        Style.color(Style.white, 0.95)
+        corners(cx, cy, cs * (0.51 + 0.015 * pulse) * scale, cs * 0.19, math.max(1.8, cs * 0.052))
+    end
+end
+
 function Renderer.drawPieces(view)
-    local grid, cam, cs = view.grid, view.cam, view.cam.cs
     local calm = view.prefs and view.prefs.calm
     local time = view.time or 0
     local pulse = calm and 1 or 0.5 + 0.5 * math.sin(time * 5)
     pieceFlow = calm and 0.5 or time * FLOW_SPEED
     pieceLight.time = calm and 0.4 or time
-    local from = view.drag and view.drag.from
-
-    for key, cell in pairs(grid.cells) do
-        local p = parseKey(key)
-        local cx, cy = center(cam, p.x, p.y)
-        local a = not calm and view.anims and view.anims[key] or nil
-        if a then cx, cy = cx + (a.dx or 0) * cs, cy + (a.dy or 0) * cs end
-        local scale = a and a.scale or 1
-        local lifted = from and from.x == p.x and from.y == p.y
-        local held = view.pressedCell and view.pressedCell.x == p.x and view.pressedCell.y == p.y
-        if held and not lifted then scale = scale * 0.92 end
-
-        local data = view.rhoMap and view.rhoMap[key]
-        local vs = view.session and view.session.vertexStates[key]
-        local broken = vs and vs.collapsed
-        local o = pieceOpts
-        o.scale, o.alpha, o.broken = scale, lifted and 0.25 or 1, broken
-        o.angle, o.need, o.feed, o.light = nil, nil, nil, nil
-        if view.beams and not broken and not lifted then
-            local strongest
-            o.light, strongest = lightIn(p, view)
-            if strongest and cell.type ~= "MIRROR" then
-                Style.glowSpot(cx, cy, cs * 0.85, Style.light(strongest.r, strongest.g, strongest.b),
-                    0.16 + 0.10 * math.min(3, intensity(strongest)))
-            end
-        end
-        local selected = view.selected and view.selected.x == p.x and view.selected.y == p.y and not view.drag
-
-        if broken then
-            Style.glowSpot(cx, cy, cs * (0.75 + 0.20 * pulse), Style.warn, 0.35 + 0.35 * pulse)
-            Pieces.draw(cell.type, cell.config, cx, cy, cs, o)
-            Style.color(Style.warn, 0.35 + 0.4 * pulse)
-            love.graphics.setLineWidth(math.max(1, cs * 0.045))
-            love.graphics.circle("line", cx, cy, cs * 0.44, 32)
-            Style.color(Style.warn)
-            Style.icon("fix", cx, cy, cs * 0.5, 32)
-        else
-            if data and not lifted then
-                local jitter = (data.rho or 0) >= 1 and not calm and cs * 0.018 or 0
-                cx, cy = cx + math.sin(time * 61 + p.x) * jitter, cy + math.cos(time * 53 + p.y) * jitter
-            end
-            o.angle = a and a.angle
-            o.need  = not lifted and waitingPorts(cell, view, p, pulse) or nil
-            o.feed  = data and data.rho_feed
-            Pieces.draw(cell.type, cell.config, cx, cy, cs, o)
-            if data and (data.rho or 0) >= OVERLOAD_WARN and not lifted then
-                drawLoad(view, cx, cy, cs, data.rho, Session.collapseProgress(view.session, p.x, p.y))
-            end
-        end
-
-        if selected then
-            Style.color(Style.white, 0.95)
-            corners(cx, cy, cs * (0.51 + 0.015 * pulse) * scale, cs * 0.19, math.max(1.8, cs * 0.052))
-        end
+    pieceLight.calm = calm
+    -- The steel of every block goes first, so the glow of light landing on a wall isn't
+    -- cut off where the next block starts
+    for key, cell in pairs(view.grid.cells) do
+        if cell.type == "WALL" then drawPiece(key, cell, view, pulse, "body") end
+    end
+    for key, cell in pairs(view.grid.cells) do
+        drawPiece(key, cell, view, pulse, cell.type == "WALL" and "light" or nil)
     end
 end
 

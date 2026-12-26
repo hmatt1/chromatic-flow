@@ -214,10 +214,24 @@ local function facet(face, s, at, half, light, need)
     if beam then Style.glowSpot(dx * i, dy * i, s * 0.24, hue(beam), 0.8) end
 end
 
--- Light landing on something that doesn't let it through
-local function splash(face, s, beam)
+-- Light landing on something that doesn't let it through: the spot it hits glows
+-- white-hot, and sparks bounce off
+local function splash(face, s, beam, light)
     local dx, dy = Style.dir(face)
-    Style.glowSpot(dx * s * 0.34, dy * s * 0.34, s * 0.42, hue(beam), 0.55 + 0.35 * math.min(1, intensity(beam)))
+    local px, py = -dy, dx
+    local c, strength = hue(beam), 0.55 + 0.40 * math.min(1, intensity(beam))
+    Style.glowSpot(dx * s * 0.31, dy * s * 0.31, s * 0.46, c, strength)
+    Style.glowSpot(dx * s * 0.375, dy * s * 0.375, s * (0.22 + 0.02 * math.sin(light.time * 9)), Style.white, strength)
+    if light.calm then return end
+    love.graphics.setBlendMode("add")
+    for i = 0, 5 do
+        local k = (light.time * 1.7 + i * 0.37) % 1
+        local u = 0.375 + 0.30 * k - 0.10 * k * k
+        local v = (i % 2 == 0 and 1 or -1) * (0.10 + 0.07 * (i % 3)) * 1.9 * k
+        Style.tint(c, 0.45, (1 - k) * strength)
+        love.graphics.circle("fill", (dx * u + px * v) * s, (dy * u + py * v) * s, s * 0.022 * (1 - 0.5 * k), 8)
+    end
+    love.graphics.setBlendMode("alpha")
 end
 
 local DRAW = {}
@@ -523,37 +537,173 @@ function DRAW.BOOSTER(config, s, o)
     drawCap(feedFace, exit, s, light, need[feedFace])
 end
 
--- A steel brick: lit along the top, in shade along the bottom
-local function brick(x, y, w, h, s, c)
-    local r, e = s * 0.04, s * 0.036
-    Style.color(c)
-    love.graphics.rectangle("fill", x, y, w, h, r, r)
-    Style.color(Style.white, 0.42)
-    love.graphics.rectangle("fill", x + r * 0.6, y, w - r * 1.2, e, e / 2, e / 2)
-    Style.color(Style.black, 0.26)
-    love.graphics.rectangle("fill", x + r * 0.6, y + h - e * 1.3, w - r * 1.2, e * 1.3, e / 2, e / 2)
+-- ── Blocks ───────────────────────────────────────────────────────────────────
+
+-- A steel plate. Plates side by side become one wall: the steel runs on, the groove
+-- follows the outside of the whole shape, and only its outer corners have rivets.
+--
+-- joins says which of the eight cells around hold another block: 1 N, 2 E, 4 S, 8 W,
+-- then the corners 16 NE, 32 SE, 64 SW, 128 NW.
+local EDGE, GROOVE = 0.375, 0.275           -- how far out the steel and its groove are
+local ROUNDING, BEND = 0.105, 0.05
+local function has(joins, bit) return math.floor(joins / bit) % 2 == 1 end
+
+local plates = {}
+local function plate(joins)
+    if plates[joins] then return plates[joins] end
+    local pl = { grooves = {}, bits = {}, rivets = {}, bright = {}, shade = {}, seams = {} }
+    local n, e, s, w = has(joins, 1), has(joins, 2), has(joins, 4), has(joins, 8)
+
+    -- The steel, in upright strips. Its sheen repeats per cell, so it runs on unbroken.
+    local vertices, map = {}, {}
+    local function strip(x0, x1, top, bottom)
+        for _, x in ipairs({ x0, x1 }) do
+            local k = 0.80 + 0.13 * math.cos((x + 0.18) * 2 * math.pi) + 0.03 * math.cos(x * 38 * math.pi)
+            for _, y in ipairs({ top(x), bottom(x) }) do
+                vertices[#vertices + 1] = { x, y, 0, 0, 0.74 * k, 0.80 * k, 0.92 * k, 1 }
+            end
+        end
+        local v = #vertices
+        for _, i in ipairs({ v - 3, v - 2, v - 1, v - 2, v, v - 1 }) do map[#map + 1] = i end
+    end
+    -- How much a rounded corner takes off the edge at x
+    local function bite(x)
+        local open = (x < 0 and not w) or (x > 0 and not e)
+        local d = EDGE - math.abs(x)
+        if not open or d >= ROUNDING then return 0 end
+        return ROUNDING - math.sqrt(math.max(0, ROUNDING ^ 2 - (ROUNDING - d) ^ 2))
+    end
+    local function top(x) return n and -0.5 or -EDGE + bite(x) end
+    local function bottom(x) return s and 0.5 or EDGE - bite(x) end
+    for i = 0, 29 do strip(-EDGE + EDGE * i / 15, -EDGE + EDGE * (i + 1) / 15, top, bottom) end
+    if e then strip(EDGE, 0.5, function() return n and has(joins, 16) and -0.5 or -EDGE end, function() return s and has(joins, 32) and 0.5 or EDGE end) end
+    if w then strip(-0.5, -EDGE, function() return n and has(joins, 128) and -0.5 or -EDGE end, function() return s and has(joins, 64) and 0.5 or EDGE end) end
+    if love.graphics.newMesh then
+        pl.mesh = love.graphics.newMesh(vertices, "triangles", "static")
+        pl.mesh:setVertexMap(map)
+    end
+
+    -- Light catches upper edges and lower ones are in shade, all the way along a wall
+    local function edges(list, y, joined, right, left)
+        if not joined then
+            list[#list + 1] = { w and -0.5 or -EDGE + ROUNDING * 0.8, y, e and 0.5 or EDGE - ROUNDING * 0.8, y }
+        else
+            if e and not has(joins, right) then list[#list + 1] = { EDGE, y, 0.5, y } end
+            if w and not has(joins, left) then list[#list + 1] = { -0.5, y, -EDGE, y } end
+        end
+    end
+    edges(pl.bright, -EDGE + 0.011, n, 16, 128)
+    edges(pl.shade, EDGE - 0.017, s, 32, 64)
+    if e then pl.seams[1] = { 0.5, n and has(joins, 16) and -0.5 or -EDGE, 0.5, s and has(joins, 32) and 0.5 or EDGE } end
+    if s then pl.seams[#pl.seams + 1] = { w and has(joins, 64) and -0.5 or -EDGE, 0.5, e and has(joins, 32) and 0.5 or EDGE, 0.5 } end
+
+    -- The groove: each side with the corner after it, going round clockwise
+    for k = 0, 3 do
+        local function turn(x, y)
+            for _ = 1, k do x, y = -y, x end
+            return x, y
+        end
+        local here, nxt, before = has(joins, 2 ^ k), has(joins, 2 ^ ((k + 1) % 4)), has(joins, 2 ^ ((k + 3) % 4))
+        local pts = {}
+        local function add(x, y)
+            x, y = turn(x, y)
+            pts[#pts + 1] = x
+            pts[#pts + 1] = y
+        end
+        if not here then
+            local from, to = before and -0.5 or -GROOVE + BEND, nxt and 0.5 or GROOVE - BEND
+            for i = 0, 10 do add(from + (to - from) * i / 10, -GROOVE) end
+            if not nxt then
+                for i = 1, 4 do
+                    local a = -math.pi / 2 + math.pi / 2 * i / 4
+                    add(GROOVE - BEND + math.cos(a) * BEND, -GROOVE + BEND + math.sin(a) * BEND)
+                end
+                pl.rivets[#pl.rivets + 1] = { turn(GROOVE - 0.09, -GROOVE + 0.09) }
+            end
+        elseif nxt and not has(joins, 16 * 2 ^ k) then
+            for i = 0, 4 do add(GROOVE, -0.5 + (0.5 - GROOVE) * i / 4) end
+            for i = 1, 4 do add(GROOVE + (0.5 - GROOVE) * i / 4, -GROOVE) end
+        end
+        if #pts > 0 then pl.grooves[#pl.grooves + 1] = pts end
+        for i = 1, #pts - 3, 2 do pl.bits[#pl.bits + 1] = { pts[i], pts[i + 1], pts[i + 2], pts[i + 3] } end
+    end
+    plates[joins] = pl
+    return pl
 end
 
+local function strokes(list, c, a, width)
+    Style.color(c, a)
+    love.graphics.setLineWidth(width)
+    for _, pts in ipairs(list) do love.graphics.line(pts) end
+end
+
+-- part: "body" or "light" to draw only that, so a wall's glow can go over all of it.
+-- heat: where light lands on this block and the ones joined to it, { x, y, beam }
 function DRAW.WALL(_, s, o)
-    local w, h = s * 0.345, s * 0.195
-    for row = -1, 1, 2 do
-        local y = row * s * 0.235 - h / 2
-        brick(-s * 0.37, y, w, h, s, Style.silver)
-        brick(s * 0.025, y, w, h, s, Style.silver)
+    local light = o.light
+    local pl = plate(o.joins or 0)
+    love.graphics.push()
+    love.graphics.scale(s)
+    if o.part ~= "light" then
+        local dim = light ~= nil or o.part == "body"
+        Style.color(dim and Style.steel_off or Style.white)
+        if pl.mesh then
+            love.graphics.draw(pl.mesh)
+        else
+            love.graphics.rectangle("fill", -EDGE, -EDGE, EDGE * 2, EDGE * 2, ROUNDING, ROUNDING)
+        end
+        strokes(pl.seams, Style.black, 0.28, 0.016)
+        strokes(pl.bright, Style.white, dim and 0.35 or 0.75, 0.022)
+        strokes(pl.shade, Style.black, 0.38, 0.034)
+        strokes(pl.grooves, dim and Style.groove_off or Style.groove, 1, 0.034)
+        for _, r in ipairs(pl.rivets) do
+            Style.color(Style.black, 0.42)
+            love.graphics.circle("fill", r[1] + 0.009, r[2] + 0.013, 0.054, 16)
+            Style.color(dim and Style.backing or Style.silver)
+            love.graphics.circle("fill", r[1], r[2], 0.047, 16)
+            Style.color(Style.white, dim and 0.32 or 0.75)
+            love.graphics.circle("fill", r[1] - 0.013, r[2] - 0.015, 0.016, 10)
+        end
     end
-    brick(-s * 0.37, -h / 2, s * 0.15, h, s, Style.backing)
-    brick(-s * 0.17, -h / 2, s * 0.34, h, s, Style.backing)
-    brick(s * 0.22, -h / 2, s * 0.15, h, s, Style.backing)
-    if o.light then
+    local heat = o.heat
+    if o.part ~= "body" and light and heat and heat.n > 0 then
+        -- The groove heats up, most where it is nearest to the light
+        love.graphics.setBlendMode("add")
+        love.graphics.setLineStyle("rough")     -- short pieces that must not overlap
+        for _, b in ipairs(pl.bits) do
+            local mx, my = (b[1] + b[3]) / 2, (b[2] + b[4]) / 2
+            for i = 1, heat.n do
+                local h = heat[i]
+                local d = math.sqrt((mx - h.x) ^ 2 + (my - h.y) ^ 2)
+                local a = math.exp(-(d / 0.62) ^ 2) * (0.92 + 0.08 * math.sin(light.time * 4 - d * 6))
+                if a > 0.02 then
+                    a = a * (0.60 + 0.40 * math.min(1, intensity(h.beam)))
+                    if b[1] == b[3] or b[2] == b[4] then        -- the halo would overlap itself round a bend
+                        love.graphics.setLineWidth(0.110)
+                        Style.color(hue(h.beam), 0.32 * a)
+                        love.graphics.line(b[1], b[2], b[3], b[4])
+                    end
+                    love.graphics.setLineWidth(0.046)
+                    Style.tint(hue(h.beam), 0.35 * a, a)
+                    love.graphics.line(b[1], b[2], b[3], b[4])
+                end
+            end
+        end
+        love.graphics.setLineStyle("smooth")
+        love.graphics.setBlendMode("alpha")
+    end
+    love.graphics.pop()
+    if o.part ~= "body" and light then
         for _, f in ipairs(FACES) do
-            if o.light.into[f] then splash(f, s, o.light.into[f]) end
+            if light.into[f] then splash(f, s, light.into[f], light) end
         end
     end
 end
 
 -- Expects alpha blending and smooth lines, which Renderer.draw sets once.
 -- opts: alpha, scale, angle, need {face->0..1}, feed 0..1, broken,
---       light { into = {face->beam}, out = {face->beam}, flow, time }
+--       light { into = {face->beam}, out = {face->beam}, flow, time, calm },
+--       joins, heat, part (see DRAW.WALL)
 function Pieces.draw(objType, config, cx, cy, size, opts)
     opts = opts or NONE
     config = config or NONE
