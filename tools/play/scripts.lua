@@ -76,4 +76,20 @@ function S.flip(P)
     for _ = 1, 9 do P.shot(1) end
 end
 
+-- Levels with spare Mirrors: as they come, and solved in another way than ours
+function S.own(P)
+    P.knowsAll()
+    for _, at in ipairs({ { "wall", { 2, 6, "/" }, { 2, 2, "/" }, { 5, 2, "\\" }, { 5, 3, "\\" }, { 6, 3, "\\" } },
+        { "corner", { 1, 4, "\\" }, { 4, 4, "/" }, { 3, 6, "/" }, { 4, 1, "\\" }, { 3, 9, "/" } },
+        { "mix", { 3, 4, "/" }, { 4, 4, "/" }, { 3, 5 } } }) do
+        P.open("level:" .. at[1]); P.shot(40)
+        for i = 2, #at do
+            local p = at[i]
+            P.scene():_place(p[1], p[2], p[3] and "MIRROR" or "ORB", p[3] and { orient = p[3] == "/" and "NW" or "NE" } or { outputs = { "E" } })
+        end
+        P.scene().view.selected = nil; P.wait(130); P.shot()
+        P.check(P.view().won ~= nil, at[1] .. " solved another way")
+    end
+end
+
 return S

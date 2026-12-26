@@ -80,7 +80,7 @@ describe("Levels", function()
             if level.steps then return end
             local g = board(level)
             put(level, g)
-            for kind, left in pairs(Levels.left(level, g)) do assert(left == 0, "the solution leaves over a " .. kind) end
+            for kind, left in pairs(Levels.left(level, g)) do assert.equal(level.spare and level.spare[kind] or 0, left) end
             local t = play(level, g, 60)
             assert(t, "the solution doesn't work")
             assert(t < 32, "takes " .. t .. " seconds")
@@ -451,6 +451,25 @@ describe("Playing levels", function()
         assert.equal("levels", s.view.screen); pick("levels", "level_1"); assert.equal("first", s.level.id)
     end)
 
+    it("spare Mirrors make room for ways of one's own, and may be left over", function()
+        local OWN = {
+            wall   = { { 2, 6, "/" }, { 2, 2, "/" }, { 5, 2, "\\" }, { 5, 3, "\\" }, { 6, 3, "\\" } },
+            corner = { { 1, 4, "\\" }, { 4, 4, "/" }, { 3, 6, "/" }, { 4, 1, "\\" }, { 3, 9, "/" } },
+            mix    = { { 3, 4, "/" }, { 4, 4, "/" }, { 3, 5 } },
+        }
+        for id, pieces in pairs(OWN) do
+            local s = new_scene("level:" .. id)
+            for _, p in ipairs(pieces) do
+                if p[3] then s:_place(p[1], p[2], "MIRROR", { orient = p[3] == "/" and "NW" or "NE" })
+                else s:_place(p[1], p[2], "ORB", { outputs = { "E" } }) end
+            end
+            frames(s, 3)
+            assert(s.view.won, id .. " takes only one answer")
+        end
+        local s = new_scene("level:wall"); put(s.level, s.grid); s:_edited(); frames(s, 3)
+        assert.is_not_nil(s.view.won); assert.equal(2, s.view.level.left.MIRROR)
+    end)
+
     it("a level is put back to how it came, and only when there is something to put back", function()
         local s = new_scene("level:first"); frames(s, 0.1); assert.is_false(s.view.canReset)
         place(s, "MIRROR", 2, 2); s.view.armed = nil; frames(s, 0.3); assert.is_true(s.view.canReset)
@@ -475,7 +494,7 @@ describe("Playing levels", function()
     end)
 
     it("placing quickly, tapping and dragging mixed, never uses more pieces than there are", function()
-        local s = new_scene("level:corner"); close(s)
+        local s = new_scene("level:detour"); close(s)
         local x, y = centre(s.view.layout.tray[1])
         for _, cx in ipairs({ 2, 3, 5 }) do tap(s, x, y); tapCell(s, cx, 2) end
         tap(s, x, y); tapCell(s, 6, 2)
@@ -524,7 +543,7 @@ describe("The coach", function()
         local s = new_scene("level:threeways"); s:_learn("turn"); s:_learn("place_MIRROR")
         s:_place(4, 5, "ORB", { outputs = { "N", "E" } }); s:_select(4, 5)
         assert.equal("arrow_on", now(s).key)
-        s = new_scene("level:mix"); s:_place(4, 5, "ORB", { outputs = { "N", "E" } }); s:_select(4, 5)
+        s = new_scene("level:mix"); s:_learn("place_MIRROR"); s:_place(4, 5, "ORB", { outputs = { "N", "E" } }); s:_select(4, 5)
         assert.equal("arrow_off", now(s).key)
     end)
 

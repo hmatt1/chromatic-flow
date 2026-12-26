@@ -6,6 +6,11 @@
 -- tap on Hint asks: a question that points at the idea, not at the answer. After that, the
 -- game shows the solution piece by piece. name is only for talking about a level; it is never shown.
 --
+-- Exactly the pieces of one answer make a level a blank to fill in. Where the board alone sees to
+-- it that the idea is needed, spare Mirrors (two, one changes next to nothing) let players find a
+-- way of their own. The first level about something stays tight, and so does one where a Mirror
+-- would get around the idea; tools/lab/main.lua lesson tells.
+--
 -- Chapters are about ideas, not pieces:
 --   Paths      where can a beam go?
 --   Mixing     what can be shared and combined?
@@ -77,7 +82,7 @@ Levels.LEVELS = {
     .    .    .    *Rv  .    .    .
   ]] },
 
-{ id = "wall", name = "Over the wall",
+{ id = "wall", name = "Over the wall", spare = { MIRROR = 2 },
   learn = "Steel stops a beam. Plan a way around.",
   hint = "Where does the wall end?",
   map = [[
@@ -122,7 +127,7 @@ Levels.LEVELS = {
     .    G>   ?/   .    .    .    .
   ]] },
 
-{ id = "corner", name = "Wrong-way blue",
+{ id = "corner", name = "Wrong-way blue", spare = { MIRROR = 2 },
   learn = "A source can face away from its ring: plan a way back.",
   hint = "How could the top path come back?",
   map = [[
@@ -187,7 +192,7 @@ Levels.LEVELS = {
     .    .    .    .    .    .
   ]] },
 
-{ id = "mix", name = "Mix",
+{ id = "mix", name = "Mix", spare = { MIRROR = 2 },
   learn = "What enters an Orb together leaves as one mix.",
   hint = "Where could the two become one?",
   map = [[

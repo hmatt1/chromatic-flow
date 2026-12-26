@@ -11,6 +11,7 @@
 --   ?     in front of a piece: not on the board, but part of the solution
 --
 -- The player gets exactly the pieces of the solution, unless level.give says otherwise.
+-- level.spare is what they get on top of that, as in { MIRROR = 2 }: room to build a way of their own.
 -- level.start puts some of them on the board to begin with, written the way board.lua does.
 -- level.steps means that the pieces of the solution are put there one after the other, and each
 -- is taken off again. It lists the colors that this brings to the ring, or is empty if there is
@@ -102,6 +103,7 @@ local function parse(level)
         end
     end
     out.give = level.give or out.give
+    for kind, n in pairs(level.spare or {}) do out.give[kind] = (out.give[kind] or 0) + n end
     return out
 end
 
