@@ -1601,31 +1601,33 @@ end)
 
 describe("Overlays", function()
 
-    it("pause, help and turn-your-phone draw cleanly", function()
+    it("Home, the settings and turn-your-phone draw cleanly, on the way there too", function()
         local view = newView()
         view.prefs = { sound = true, shapes = false, calm = false, textScale = 1 }
-        view.paused = "menu"
-        for _ = 1, 12 do drawChecked(view) end
-        assert(hasText("Paused") and hasText("Reduce motion") and hasText("Resume") and hasText("Clear board"))
-        view.example = Examples.LIST[1]
-        drawChecked(view)
-        assert(hasText("Reset") and hasText(view.example.name) and not hasText(view.example.text))
-        view.paused = "examples"
-        drawChecked(view)
+        view.solved, view.tab = { first = true }, "levels"
+        Renderer.enter(); Renderer.update(view, 0.016); drawChecked(view)
+        assert(hasText("My board") and not hasText("Levels"))
+        local function settle() for _ = 1, 20 do Renderer.update(view, 0.03); drawChecked(view) end end
+        view.screen = "levels"; settle()
+        assert(hasText("Chromatic Flow") and hasText("Splitting") and hasText("1 / 10") and hasText("50") and hasText("Sandbox"))
+        assert(not hasText("Rhythm") and not hasText("My board"))
+        view.lock = { chapter = 2, text = "Solve 8 in Paths.", t = 3 }; drawChecked(view); assert(hasText("Solve 8 in Paths."))
+        view.screen, view.tab = "sandbox", "sandbox"; settle()
         for _, e in ipairs(Examples.LIST) do assert(hasText(e.name), e.id) end
         assert(hasText("My board"))
-        view.paused, view.example = "menu", nil
-        view.confirmClear = true
-        drawChecked(view)
-        assert(hasText("Tap again") and not hasText("Clear board"))
-        view.paused = "help"
-        drawChecked(view)
-        assert(hasText("How to play") and hasText("Pinch"))
+        view.screen = "settings"; settle()
+        assert(hasText("Reduce motion") and hasText("How to play") and hasText("Pinch"))
         view.helpPage = "pieces"; drawChecked(view)
         assert(hasText("Flat sides") and hasText("bolt"))
-        view.paused, view.layout = nil, Layout.compute(844, 370, 16, 20)
+        view.screen, view.example = nil, Examples.LIST[1]; settle()
+        assert(hasText(view.example.name) and not hasText(view.example.text) and not hasText("Settings"))
+        view.confirm = { t = 5 }; drawChecked(view); drawChecked(view)
+        assert(hasText("Reset this example?") and hasText("Cancel") and hasText("Reset"))
+        view.example = nil; drawChecked(view); assert(hasText("Clear this board?") and hasText("Clear"))
+        view.confirm, view.layout = nil, Layout.compute(844, 370, 16, 20)
         drawChecked(view)
         assert(hasText("Turn your phone"))
+        Renderer.enter()
     end)
 
     it("the opening demo plays until the first move", function()
@@ -1794,8 +1796,15 @@ describe("Layout", function()
         for _, size in ipairs({ { 320, 568 }, { 375, 667 }, { 390, 766 }, { 430, 850 }, { 768, 1024 }, { 1024, 1366 } }) do
             local w, h = size[1], size[2]
             local L = Layout.compute(w, h, 16, 20)
-            local groups = { L.tray, { L.pause, L.list }, { L.helpClose, L.helpTabs[1], L.helpTabs[2] }, L.pauseMenu, L.examplesList, L.levelsList, { L.cardClose } }
-            for _, r in ipairs(L.levelsList) do assert(inside(r, L.levelsPanel), r.id .. " leaves its panel") end
+            local groups = { L.tray, { L.home, L.reset }, { L.cardClose }, L.confirm }
+            -- The menus. The rows of levels are nearer together on small phones: touches reach into the gaps
+            local function with(list, ...)
+                local all = { ... }
+                for _, r in ipairs(list) do all[#all + 1] = r end
+                return all
+            end
+            local menus = { with(L.levels, L.games, L.gear, L.tabs[1], L.tabs[2]), with(L.boards, L.games, L.gear, L.tabs[1], L.tabs[2]),
+                with(L.toggles, L.back, L.helpTabs[1], L.helpTabs[2], L.helpRows) }
             for _, types in ipairs({ { "MIRROR" }, { "MIRROR", "ORB", "PRISM", "BOOSTER" }, Layout.TRAY_TYPES }) do
                 local level = Layout.compute(w, h, 7, 9, types)
                 assert.equal(#types, #level.tray)
@@ -1805,19 +1814,16 @@ describe("Layout", function()
                 groups[#groups + 1] = level.won
                 assert(level.play.y + level.play.h <= level.strip.y + 0.01 and level.strip.y + level.strip.h <= level.dock.y + 0.01)
             end
-            for _, r in ipairs(L.examplesList) do assert(inside(r, L.examplesPanel), r.id .. " leaves its panel") end
             for _, objType in ipairs(Layout.TRAY_TYPES) do
                 groups[#groups + 1] = Layout.inspectorButtons(L, objType)
             end
             local screen = { x = 0, y = 0, w = w, h = h }
-            for _, r in ipairs(L.pauseMenu) do assert(inside(r, L.pausePanel), r.id .. " leaves its panel") end
-            assert(inside(L.pausePanel, screen) and inside(L.helpPanel, screen) and inside(L.examplesPanel, screen)
-                and inside(L.levelsPanel, screen) and inside(L.card, screen) and inside(L.cardClose, L.card) and inside(L.cardBoard, L.card))
-            assert(inside(L.helpClose, L.helpPanel))
+            assert(inside(L.card, screen) and inside(L.cardClose, L.card) and inside(L.cardBoard, L.card))
+            for _, menu in ipairs(menus) do menu.menu = true; groups[#groups + 1] = menu end
             for _, group in ipairs(groups) do
                 for i, r in ipairs(group) do
                     assert(inside(r, screen), r.id .. " is off screen at width " .. w)
-                    assert(r.w >= 43.9 and r.h >= 43.9, r.id .. " is too small at width " .. w)
+                    assert(r.w >= 43.9 and r.h >= (group.menu and (h < 600 and 26 or 39.9) or 43.9), r.id .. " is too small at width " .. w)
                     for j = i + 1, #group do
                         local o = group[j]
                         assert(o.x >= r.x + r.w - 0.01 or r.x >= o.x + o.w - 0.01

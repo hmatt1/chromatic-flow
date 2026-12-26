@@ -8,6 +8,7 @@ local Particles = require "game.chromatic.particles"
 local Goals     = require "game.chromatic.goals"
 local Layout    = require "game.chromatic.layout"
 local UI        = require "game.chromatic.ui"
+local Home      = require "game.chromatic.home"
 local TurnArrow = require "game.chromatic.turn_arrow"
 
 local Renderer = {}
@@ -607,7 +608,7 @@ end
 function Renderer.drawTurnArrows(view)
     local s = view.selected
     local cell = s and view.grid:get(s.x, s.y)
-    if not cell or cell.type == "WALL" or view.drag or view.paused then return end
+    if not cell or cell.type == "WALL" or view.drag then return end
     if view.level and view.level.fixed[s.x .. "," .. s.y] then return end
     local cam = view.cam
     local cx, cy = center(cam, s.x, s.y)
@@ -704,6 +705,9 @@ function UI.drawSmallBoard(demo, r)
     love.graphics.setScissor()
 end
 
+-- The game has just been opened, on a board
+function Renderer.enter() Home.reset() end
+
 function Renderer.update(view, dt)
     if view.grid ~= lastGrid then
         lastGrid = view.grid
@@ -713,7 +717,8 @@ function Renderer.update(view, dt)
     end
     UI.update(view, dt)
     updateArrows(view, dt)
-    if view.paused or view.layout.turned then return end
+    Home.update(view, dt)
+    if view.screen or view.layout.turned then return end
     Particles.update(dt)
     -- Still tracked with reduced motion, so turning it off doesn't replay everything
     local sparks = not (view.prefs and view.prefs.calm)
@@ -742,21 +747,16 @@ function Renderer.update(view, dt)
 
 end
 
-function Renderer.draw(view)
+local function drawPlay(view)
     local L = view.layout
-    Style.textScale = view.prefs and view.prefs.textScale or 1
-    Pieces.shapes = view.prefs and view.prefs.shapes or false
-    love.graphics.push("all")
-    love.graphics.setLineStyle("smooth")
-    love.graphics.setBlendMode("alpha")
-    Style.color(Style.bg)
-    local e = Style.BLEED
-    love.graphics.rectangle("fill", -e, -e, L.sw + e * 2, L.sh + e * 2)
-
-    -- Scissors ignore the safe-area translate that main.lua applies
-    local px, py = L.play.x, L.play.y
-    if love.graphics.transformPoint then px, py = love.graphics.transformPoint(px, py) end
-    love.graphics.setScissor(px, py, L.play.w, L.play.h)
+    -- Scissors ignore every transform: the safe area main.lua leaves free, and the board
+    -- growing out of its tile
+    local px, py, qx, qy = L.play.x, L.play.y, L.play.x + L.play.w, L.play.y + L.play.h
+    if love.graphics.transformPoint then
+        px, py = love.graphics.transformPoint(px, py)
+        qx, qy = love.graphics.transformPoint(qx, qy)
+    end
+    love.graphics.setScissor(px, py, math.max(0, qx - px), math.max(0, qy - py))
 
     Style.beginFrame()
     Renderer.drawBoard(view)
@@ -780,6 +780,33 @@ function Renderer.draw(view)
 
     UI.draw(view)
     Renderer.drawHeld(view)
+end
+
+local SHRINK = 0.06       -- the board steps back a little on the way to Home, towards its tile
+function Renderer.draw(view)
+    local L = view.layout
+    Style.textScale = view.prefs and view.prefs.textScale or 1
+    Pieces.shapes = view.prefs and view.prefs.shapes or false
+    love.graphics.push("all")
+    love.graphics.setLineStyle("smooth")
+    love.graphics.setBlendMode("alpha")
+    Style.color(Style.bg)
+    local e = Style.BLEED
+    love.graphics.rectangle("fill", -e, -e, L.sw + e * 2, L.sh + e * 2)
+
+    local home, x, y = Home.amount(view)
+    if home <= 0 then drawPlay(view)
+    elseif home < 1 then
+        love.graphics.push()
+        if not (view.prefs and view.prefs.calm) then
+            local s = 1 - SHRINK * home
+            love.graphics.translate(x * (1 - s), y * (1 - s))
+            love.graphics.scale(s)
+        end
+        drawPlay(view)
+        love.graphics.pop()
+    end
+    if home > 0 then Home.draw(view, home) end
     UI.drawOverlay(view)
     love.graphics.pop()
 end

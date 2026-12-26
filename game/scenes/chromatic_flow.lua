@@ -69,6 +69,11 @@ local CATCH_SPEED      = 60     -- touching a board gliding faster than this onl
 
 local ANIM_TIME        = 0.6
 local LEAVE_DELAY      = 0.06   -- see CF:_leave
+local QUIET_TIME       = 0.20   -- see CF:_goto
+local CONFIRM_TIME     = 5      -- the question whether to reset goes away by itself
+local SWIPE_EDGE       = 16     -- a finger that lands this near to the left edge and
+local SWIPE_DIST       = 60     -- moves this far to the right goes back
+local SWIPE_STRAY      = 10
 
 -- The game has its own sounds, in sounds.lua. These are Foley's, for when those can't be made.
 local PLAIN = {
@@ -195,6 +200,9 @@ function CF:load()
     self.guard          = 0      -- time until buttons that have just appeared can be pressed
     self.goals          = self.level and Goals.new(self.grid.holes, self.level.hold) or nil
     self:_hookFocus()
+    if Renderer.enter and not self.opening then Renderer.enter() end
+    self.quiet          = self.opening and QUIET_TIME or 0       -- see CF:_goto
+    self.swipe          = nil    -- a finger that came in from the left edge
 
     self.view = {
         layout = layout, cam = self.cam, grid = self.grid,
@@ -209,9 +217,11 @@ function CF:load()
         },
         selected = nil, armed = nil, pressed = nil, pressedCell = nil, drag = nil,
         anims = {},
-        paused = nil,            -- "menu" | "help" | "levels" | "examples" | "card" while paused
+        screen = nil,            -- "levels" | "sandbox" | "settings" | "card", or nil while playing
+        tab = self.level and "levels" or "sandbox",      -- the side of Home that shows
+        confirm = nil,           -- { t }: asking whether to reset the board, for t more seconds
+        canReset = false,
         example = self.example,  -- the example on the board, or nil for the player's own
-        confirmClear = false,    -- the next tap on Clear board does it
         prefs = loadPrefs(),
         goals = self.goals,      -- follows the rings of a level
         won = nil,               -- { quiet } once the level is solved, until the player goes on building
@@ -265,7 +275,7 @@ local BLINK, BLINKS, REST = 1.1, 3, 1.4       -- seconds from one flash to the n
 function CF:_showCard()
     local grid = Grid.new()
     Levels.lay(Levels.FLASHES, grid)
-    self.view.paused = "card"
+    self.view.screen = "card"
     self.view.demo = { grid = grid, machine = Solver.compile(grid:toLayout()), goals = Goals.new(grid.holes),
         prefs = self.view.prefs, time = 0 }
     self.guard = GUARD_TIME
@@ -422,7 +432,14 @@ end
 function CF:_open(what)
     self:_saveBoard()
     store(OPEN_KEY, what)
+    self.opening = self.view.screen ~= nil
     self:load()
+    self.opening = nil
+end
+
+function CF:_isOn(what)
+    if self.level then return what == "level:" .. self.level.id end
+    return what == (self.example and self.example.id or "mine")
 end
 
 -- Writes everything now. Settings writes wait half a second, which the app may not
@@ -441,13 +458,37 @@ function CF:_leave()
     self.leaving = 0
 end
 
-function CF:_pause(screen)
+-- To "levels", "sandbox" or "settings", or back to the board with nil. The board keeps
+-- everything meanwhile: its zoom, what is selected and what the glass holds. For a moment
+-- nothing can be touched, since a second tap would hit whatever has just come up there.
+function CF:_goto(screen)
     local view = self.view
-    if view.paused then return end
+    if screen == view.screen then return end
     self.gestures:cancel()
     self.cam:stop()
-    view.paused, view.confirmClear = screen or "menu", false
-    self:_flush()
+    view.confirm, view.lock, view.armed = nil, nil, nil
+    if screen == "levels" or screen == "sandbox" then
+        view.tab = screen
+        self:_flush()
+    end
+    view.screen, self.quiet = screen, QUIET_TIME
+end
+
+-- One step back: from the settings to Home, from Home out of the game, from a board to Home
+function CF:_back()
+    local view = self.view
+    if view.confirm then view.confirm = nil
+    elseif view.screen == "card" then self:_button("card_close")
+    elseif view.screen == "settings" or not view.screen then
+        play("button")
+        self:_goto(view.tab)
+    else self:_leave() end
+end
+
+-- Is there anything to undo by resetting?
+function CF:_canReset()
+    if self.level or self.example then return self.changed end
+    return next(self.grid.cells) ~= nil
 end
 
 function CF:_togglePref(name)
@@ -480,9 +521,47 @@ end
 
 -- Raw input -------------------------------------------------------------------
 
-function CF:touchpressed(id, x, y)  self.gestures:down(id, x, y, false) end
-function CF:touchmoved(id, x, y)    self.gestures:move(id, x, y) end
-function CF:touchreleased(id, x, y) self.gestures:up(id, x, y) end
+-- A finger that comes in from the left edge goes back a step if it moves on to the right. Until
+-- that is clear the gestures don't hear of it, so the board doesn't move along.
+function CF:_edgeSwipe(x, y)
+    if x > SWIPE_EDGE or not self.gestures:isIdle() or self.leaving or self.view.confirm then return false end
+    if self.view.screen then return self.view.screen == "settings" end
+    local kind = self:hit(x, y)
+    return kind == nil or kind == "board"
+end
+
+-- It wasn't one: the finger did what it did
+function CF:_noSwipe()
+    local s = self.swipe
+    self.swipe = nil
+    if s then self.gestures:down(s.id, s.x, s.y, false) end
+end
+
+function CF:touchpressed(id, x, y)
+    if self.swipe then self:_noSwipe() end
+    if self:_edgeSwipe(x, y) then self.swipe = { id = id, x = x, y = y }
+    else self.gestures:down(id, x, y, false) end
+end
+
+function CF:touchmoved(id, x, y)
+    local s = self.swipe
+    if s and s.id == id then
+        local dx, dy = x - s.x, math.abs(y - s.y)
+        if dx >= SWIPE_DIST and dx > dy * 2 then
+            self.swipe = nil
+            self:_back()
+            return
+        elseif dy <= SWIPE_STRAY and dx >= -SWIPE_STRAY then return end
+        if dx > dy * 2 then return end
+        self:_noSwipe()
+    end
+    self.gestures:move(id, x, y)
+end
+
+function CF:touchreleased(id, x, y)
+    if self.swipe and self.swipe.id == id then self:_noSwipe() end
+    self.gestures:up(id, x, y)
+end
 
 function CF:mousepressed(x, y, button, istouch)
     if istouch or button ~= 1 then return end
@@ -502,7 +581,7 @@ end
 
 function CF:wheelmoved(_, dy)
     local view = self.view
-    if not dy or dy == 0 or view.paused or view.layout.turned or self.leaving or not self.gestures:isIdle() then return end
+    if not dy or dy == 0 or view.screen or view.confirm or view.layout.turned or self.leaving or not self.gestures:isIdle() then return end
     local area = view.layout.play
     local x = self.mouseX or area.x + area.w / 2
     local y = self.mouseY or area.y + area.h / 2
@@ -513,24 +592,32 @@ end
 function CF:onInput(action, pressed)
     -- Taps and drags also arrive here from the engine; the raw events cover them.
     if action ~= "UI_BACK" or not pressed or self.leaving then return end
-    local view = self.view
+    -- First it calls off what the player is in the middle of
+    local busy = self.view.drag or self.view.turn
+    self.swipe = nil
     self.gestures:cancel()
-    if view.paused == "help" then view.paused = "menu"
-    elseif view.paused == "card" then self:_button("card_close")
-    elseif view.paused then view.paused, view.demo = nil, nil
-    else self:_pause() end
+    if not busy then self:_back() end
 end
 
 -- Hit testing -----------------------------------------------------------------
 
 -- Exact rects win over slop, so neighbours can't steal each other's touches.
-local PAUSED_BUTTONS = {
-    menu     = function(L) return L.pauseMenu end,
-    levels   = function(L) return L.levelsList end,
-    card     = function(L) return { L.cardClose } end,
-    help     = function(L) return { L.helpClose, L.helpTabs[1], L.helpTabs[2] } end,
-    examples = function(L) return L.examplesList end,
+local SCREEN_BUTTONS = {
+    levels   = function(L) return L.levels, L.games, L.gear, L.tabs[1], L.tabs[2] end,
+    sandbox  = function(L) return L.boards, L.games, L.gear, L.tabs[1], L.tabs[2] end,
+    settings = function(L) return L.toggles, L.back, L.helpTabs[1], L.helpTabs[2] end,
+    card     = function(L) return {}, L.cardClose end,
 }
+local screenRects = {}
+local function screenButtons(L, screen)
+    for i = #screenRects, 1, -1 do screenRects[i] = nil end
+    local function add(list, ...)
+        for _, r in ipairs(list) do screenRects[#screenRects + 1] = r end
+        for i = 1, select("#", ...) do screenRects[#screenRects + 1] = (select(i, ...)) end
+    end
+    add(SCREEN_BUTTONS[screen](L))
+    return screenRects
+end
 local function rectAt(rects, x, y)
     for _, r in ipairs(rects) do
         if Layout.hit(r, x, y) then return r end
@@ -581,11 +668,14 @@ function CF:hit(x, y)
     local view = self.view
     local L = view.layout
     if L.turned or self.leaving then return nil end
-    if self.guard > 0 and (view.paused == "card" or view.won and y >= L.dock.y) then return nil end
-    if view.paused then
-        local r = rectAt(PAUSED_BUTTONS[view.paused](L), x, y)
+    if self.quiet > 0 then return nil end
+    if self.guard > 0 and (view.screen == "card" or view.confirm or view.won and y >= L.dock.y) then return nil end
+    if view.screen then
+        local r = rectAt(screenButtons(L, view.screen), x, y)
         if r then return "button", r end
         return nil
+    elseif view.confirm then          -- touching anything else means no
+        return "button", rectAt(L.confirm, x, y) or { x = 0, y = 0, w = L.sw, h = L.sh, id = "cancel" }
     end
     if Layout.hit(L.play, x, y) then
         local way = self:_turnArrowAt(x, y)
@@ -595,7 +685,7 @@ function CF:hit(x, y)
         if gx and not self:_isFixed(gx, gy) then return "piece", { x = gx, y = gy, crowded = crowded } end
         return "board"
     elseif y < L.play.y then
-        local r = rectAt(view.example and { L.pause, L.list, L.about } or { L.pause, L.list }, x, y)
+        local r = rectAt(view.example and { L.home, L.reset, L.about } or { L.home, L.reset }, x, y)
         if r then return "button", r end
     else
         local cell = self:_selectedPiece()
@@ -1173,17 +1263,12 @@ function CF:_configure(x, y, config)
     self:_edited()
 end
 
--- Empties the board, or resets an example. There is no way back from this, so the
--- button has to be tapped twice.
-function CF:_clear(confirmed)
+-- Empties the player's own board, or puts a level or an example back to how it came
+function CF:_reset()
     local view = self.view
-    play(confirmed and "delete" or "button")
-    if not confirmed then
-        view.confirmClear = true
-        return
-    end
+    play("delete")
     self.grid:clear()
-    view.selected, view.armed, view.anims, view.paused = nil, nil, {}, nil
+    view.selected, view.armed, view.anims, view.confirm = nil, nil, {}, nil
     self:_edited()
     if self.example or self.level then        -- goes back to how it came
         if self.level then
@@ -1263,8 +1348,6 @@ end
 
 function CF:_button(id)
     local view = self.view
-    local confirmed = view.confirmClear
-    view.confirmClear = false
     local pref = id:match("^toggle_(%a+)$")
     if pref then
         self:_togglePref(pref)
@@ -1272,24 +1355,25 @@ function CF:_button(id)
         return
     elseif id:find("^open_") then
         play("button")
-        self:_open(id:sub(6))
+        if self:_isOn(id:sub(6)) then self:_goto(nil) else self:_open(id:sub(6)) end
         return
     elseif id:find("^level_") then
         local n = tonumber(id:sub(7))
         if Levels.isOpen(n, self.solved) then
             play("button")
-            self:_open("level:" .. Levels.LIST[n].id)
+            local what = "level:" .. Levels.LIST[n].id
+            if self:_isOn(what) then self:_goto(nil) else self:_open(what) end
         else
             play("reject")
             local chapter = Levels.chapterOf(n)
-            view.lock = { t = 3, text = Levels.chapterOpen(chapter, self.solved) and "Solve another level first."
+            view.lock = { t = 3, chapter = chapter, text = Levels.chapterOpen(chapter, self.solved) and "Solve another level first."
                 or "Solve 8 in " .. Levels.CHAPTERS[chapter - 1] .. "." }
         end
         return
     elseif id == "next" then
         play("button")
         local level = Levels.after(Levels.number(self.level), self.solved)
-        if level then self:_open("level:" .. level.id) else self:_pause("levels") end
+        if level then self:_open("level:" .. level.id) else self:_goto("levels") end
         return
     elseif id == "stay" then
         play("button")
@@ -1315,39 +1399,40 @@ function CF:_button(id)
         play("button")
         view.helpPage = id:sub(6)
         return
-    elseif id == "list" then             -- the list the open board is on
-        play("button")
-        self:_pause(self.level and "levels" or "examples")
+    elseif id == "home" or id == "levels" then
+        self:_back()
         return
-    elseif id == "sandbox" or id == "levels" then
+    elseif id == "tab_levels" or id == "tab_sandbox" then
         play("button")
-        view.paused = id == "sandbox" and "examples" or "levels"
+        view.screen, view.tab, view.lock = id:sub(5), id:sub(5), nil
+        return
+    elseif id == "settings" then
+        play("button")
+        self:_goto("settings")
+        return
+    elseif id == "reset" then
+        if not self:_canReset() then return play("reject") end
+        play("button")
+        self.guard = GUARD_TIME
+        view.confirm, view.armed, view.note, view.look = { t = CONFIRM_TIME }, nil, nil, nil
+        return
+    elseif id == "cancel" then
+        play("deselect")
+        view.confirm = nil
+        return
+    elseif id == "reset_yes" then
+        self:_reset()
         return
     elseif id == "card_close" then
         play("button")
         local seen = loadSet(SEEN_KEY)
         seen.FLASH = true
         saveSet(SEEN_KEY, seen)
-        view.paused, view.demo = nil, nil
-        return
-    elseif id == "pause" then
-        play("button")
-        self:_pause()
-        return
-    elseif id == "resume" then
-        play("button")
-        view.paused = nil
-        return
-    elseif id == "help" or id == "help_close" then
-        play("button")
-        view.paused = id == "help" and "help" or "menu"
+        view.screen, view.demo = nil, nil
         return
     elseif id == "exit" then
         play("button")
         self:_leave()
-        return
-    elseif id == "clear" then
-        self:_clear(confirmed)
         return
     end
 
@@ -1482,7 +1567,13 @@ function CF:update(dt)
         end
         return
     end
-    local frozen = view.paused or view.layout.turned
+    local frozen = view.screen or view.layout.turned
+    self.quiet = math.max(0, self.quiet - dt)
+    view.canReset = self:_canReset()
+    if view.confirm then
+        view.confirm.t = view.confirm.t - dt
+        if view.confirm.t <= 0 then view.confirm = nil end
+    end
     if not frozen then view.time = view.time + dt end
 
     self.gestures:update(dt)
@@ -1492,7 +1583,7 @@ function CF:update(dt)
     self:_updateAnims(step)
 
     if not frozen then self:_simulate(math.min(dt, MAX_SIM_STEP)) end
-    if view.paused == "card" then self:_updateCard(step) end
+    if view.screen == "card" then self:_updateCard(step) end
     if view.lock then
         view.lock.t = view.lock.t - dt
         if view.lock.t <= 0 then view.lock = nil end

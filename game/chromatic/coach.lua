@@ -105,7 +105,7 @@ end
 -- before pointing }, or nil. text may be nil, if pointing says enough.
 function Coach.next(view)
     local l, known, goals = view.level, view.known, view.goals
-    if not l or not known or not goals or view.won or view.drag or view.turn or view.paused or view.armed then return nil end
+    if not l or not known or not goals or view.won or view.drag or view.turn or view.screen or view.confirm or view.armed then return nil end
     local def, left = l.def, l.left
 
     if def.tidy then

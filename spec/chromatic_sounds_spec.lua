@@ -141,10 +141,10 @@ describe("Sounds", function()
 
     it("follows the volume and the switch", function()
         local s = scene("mine", { sfxVolume = 0.25 })
-        s:_button("list"); assert(math.abs(heard[1].volume / 0.25 - 0.34) < 0.02, "volume " .. heard[1].volume)
+        s:_button("home"); assert(math.abs(heard[1].volume / 0.25 - 0.34) < 0.02, "volume " .. heard[1].volume)
         s:_togglePref("sound"); heard = {}
-        s:_button("resume"); assert.equal(0, #heard)
-        s:_togglePref("sound"); run(s, 1); s:_button("list"); assert.equal(1, #heard)
+        s:_button("open_mine"); assert.equal(0, #heard)
+        s:_togglePref("sound"); run(s, 1); s:_button("home"); assert.equal(1, #heard)
     end)
 
     it("never more than eight at once, whatever happens", function()

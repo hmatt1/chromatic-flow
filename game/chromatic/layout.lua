@@ -20,51 +20,66 @@ local function rect(x, y, w, h, id)
     return { x = x, y = y, w = w, h = h, id = id }
 end
 
--- The list of boards: the player's own across the top, then the examples in two columns
-local function examplesPanel(L)
-    local rows = math.ceil(#Examples.LIST / 2)
-    local step = math.min(52, (L.sh - 16 - 56 - 54 - 62) / rows)
-    local w, h = math.min(L.sw - 24, 360), 56 + 54 + rows * step + 62
-    local x, y = (L.sw - w) / 2, math.max(8, (L.sh - h) / 2)
-    local ix, iw = x + 14, w - 28
-    L.examplesPanel = rect(x, y, w, h, "examplesPanel")
-    L.examplesList = { rect(ix, y + 52, iw, 46, "open_mine") }
-    local half = (iw - 8) / 2
-    for i, e in ipairs(Examples.LIST) do
-        local r = rect(ix + (i % 2 == 0 and half + 8 or 0), y + 106 + math.floor((i - 1) / 2) * step, half, step - 6, "open_" .. e.id)
-        L.examplesList[i + 1] = r
-    end
-    L.examplesList[#L.examplesList + 1] = rect(ix, y + h - 58, half, 46, "levels")
-    L.examplesList[#L.examplesList + 1] = rect(ix + half + 8, y + h - 58, half, 46, "resume")
-end
-
--- All levels in rows of five, two rows to a chapter, with its name above them if there is room
+-- Home: a header, the levels or the boards of the sandbox, and two tabs near the thumb.
+-- Settings, which has the help too, uses the same header.
 local ACROSS = 5
-local function levelsPanel(L)
-    local w = math.min(L.sw - 24, 360)
-    local ix, iw = 14, w - 28
-    local rows, chapters = math.ceil(#Levels.LIST / ACROSS), #Levels.CHAPTERS
-    local room = L.sh - 8 - 44 - 56
-    local label = room >= rows * 44 + chapters * 20 and 20 or 0
-    local step = math.min(54, (room - chapters * label) / rows)
-    local gap = math.max(2, math.min(6, step - 44))
-    local h = 44 + rows * step + chapters * label + 56
-    local x, y = (L.sw - w) / 2, math.max(4, (L.sh - h) / 2)
-    L.levelsPanel = rect(x, y, w, h, "levelsPanel")
-    L.levelsList, L.chapters = {}, {}
-    local perChapter = #Levels.LIST / chapters
-    local cw = (iw - 6 * (ACROSS - 1)) / ACROSS
-    local ty = y + 44
-    for i in ipairs(Levels.LIST) do
-        local column, row = (i - 1) % ACROSS, math.floor((i - 1) / ACROSS)
-        local chapter = math.floor((i - 1) / perChapter)
-        if (i - 1) % perChapter == 0 and label > 0 then
-            L.chapters[chapter + 1] = rect(x + ix, ty + row * step + chapter * label, iw, label, Levels.CHAPTERS[chapter + 1])
+local function homeScreen(L)
+    local small = L.sh < 700
+    local margin = small and 15 or 18
+    local w = math.min(L.sw, 460) - margin * 2
+    local x, top = (L.sw - w) / 2, small and 52 or 56
+    local nav = small and 56 or 60
+    local bottom = L.sh - nav
+    L.homeTop = top
+    L.games = rect(x - margin + 4, (top - 48) / 2, 96, 48, "exit")
+    L.back = rect(x - margin + 8, (top - 48) / 2, 48, 48, "levels")
+    L.gear = rect(x + w + margin - 56, (top - 48) / 2, 48, 48, "settings")
+    local navH = small and 44 or 46
+    L.nav = rect(x, bottom + 4, w, navH, "nav")
+    L.tabs = { rect(x, bottom + 4, w / 2, navH, "tab_levels"), rect(x + w / 2, bottom + 4, w / 2, navH, "tab_sandbox") }
+
+    -- Two rows to a chapter, under its name
+    local label, between, gap, across = small and 20 or 24, small and 4 or 8, 4, small and 5 or 6
+    local chapters = #Levels.CHAPTERS
+    local per = Levels.PER_CHAPTER
+    local rows = per / ACROSS
+    local fixed = chapters * (label + (rows - 1) * gap) + (chapters - 1) * between
+    local th = math.min(54, (bottom - top - 4 - fixed) / (chapters * rows))
+    local tw = (w - across * (ACROSS - 1)) / ACROSS
+    local block = label + rows * th + (rows - 1) * gap + between
+    local y = top + math.max(0, (bottom - top - 4 - (chapters * block - between)) / 2)
+    L.levels, L.chapters = {}, {}
+    for c = 1, chapters do
+        L.chapters[c] = rect(x, y, w, label, Levels.CHAPTERS[c])
+        for i = 0, per - 1 do
+            L.levels[(c - 1) * per + i + 1] = rect(x + (i % ACROSS) * (tw + across),
+                y + label + math.floor(i / ACROSS) * (th + gap), tw, th, "level_" .. (c - 1) * per + i + 1)
         end
-        L.levelsList[i] = rect(x + ix + column * (cw + 6), ty + row * step + (chapter + 1) * label, cw, step - gap, "level_" .. i)
+        y = y + block
     end
-    L.levelsList[#L.levelsList + 1] = rect(x + ix, y + h - 54, (iw - 8) / 2, 46, "sandbox")
-    L.levelsList[#L.levelsList + 1] = rect(x + ix + (iw + 8) / 2, y + h - 54, (iw - 8) / 2, 46, "resume")
+
+    -- The player's own board, and the examples in two columns
+    local own = small and 64 or 80
+    L.boards = { rect(x, top + 8, w, own, "open_mine") }
+    L.examples = rect(x, top + own + 20, w, 24, "examples")
+    y = L.examples.y + 28
+    local step = math.min(64, (bottom - 6 - y) / math.ceil(#Examples.LIST / 2))
+    for i, e in ipairs(Examples.LIST) do
+        L.boards[i + 1] = rect(x + (i % 2 == 0 and (w + 8) / 2 or 0), y + math.floor((i - 1) / 2) * step, (w - 8) / 2, step - 8, "open_" .. e.id)
+    end
+
+    local row = small and 48 or 52
+    L.toggles = {}
+    for i, id in ipairs({ "toggle_sound", "toggle_shapes", "toggle_calm" }) do
+        L.toggles[i] = rect(x, top + 4 + (i - 1) * row, w, row, id)
+    end
+    y = top + 4 + 3 * row + (small and 8 or 20)
+    L.helpTitle = rect(x, y, w, 24, "helpTitle")
+    L.helpTabs = {
+        rect(x, y + 28, (w - 8) / 2, 44, "help_controls"),
+        rect(x + (w + 8) / 2, y + 28, (w - 8) / 2, 44, "help_pieces"),
+    }
+    L.helpRows = rect(x, y + 80, w, math.min(6 * 64, L.sh - 8 - y - 80), "helpRows")
 end
 
 -- The card about rings that flash
@@ -74,29 +89,6 @@ local function cardPanel(L)
     L.card = rect(x, y, w, h, "card")
     L.cardBoard = rect(x + 20, y + 24, w - 40, 96, "cardBoard")
     L.cardClose = rect(x + 20, y + h - 66, w - 40, 50, "card_close")
-end
-
-local function pausePanel(L)
-    local w, h = math.min(L.sw - 40, 330), 376
-    local x, y = (L.sw - w) / 2, math.max(8, (L.sh - h) / 2)
-    local ix, iw = x + 20, w - 40
-    L.pausePanel = rect(x, y, w, h, "pausePanel")
-    L.pauseMenu = {
-        rect(ix, y + 56,  iw, 50, "resume"),
-        rect(ix, y + 114, iw, 46, "help"),
-        rect(ix, y + 166, iw, 46, "toggle_sound"),
-        rect(ix, y + 212, iw, 46, "toggle_shapes"),
-        rect(ix, y + 258, iw, 46, "toggle_calm"),
-        rect(ix, y + 314, (iw - 8) / 2, 46, "clear"),
-        rect(ix + (iw + 8) / 2, y + 314, (iw - 8) / 2, 46, "exit"),
-    }
-    local hh = math.min(L.sh - 16, 480)
-    L.helpPanel = rect(x, (L.sh - hh) / 2, w, hh, "helpPanel")
-    L.helpClose = rect(ix, L.helpPanel.y + hh - 62, iw, 48, "help_close")
-    L.helpTabs = {
-        rect(ix, L.helpPanel.y + 46, (iw - 8) / 2, 44, "help_controls"),
-        rect(ix + (iw + 8) / 2, L.helpPanel.y + 46, (iw - 8) / 2, 44, "help_pieces"),
-    }
 end
 
 -- types: the pieces in the tray of a level, which also gets a hint button; nil in the sandbox
@@ -113,8 +105,8 @@ function Layout.compute(sw, sh, gridW, gridH, types)
     L.play = rect(0, Layout.HUD_H, sw, sh - Layout.HUD_H - Layout.DOCK_H - strip, "play")
     L.strip = types and rect(0, L.dock.y - strip, sw, strip, "strip") or nil
 
-    L.pause = rect(L.margin + 8, 4, 48, 48, "pause")
-    L.list = rect(sw - L.margin - 56, 4, 48, 48, "list")
+    L.home = rect(L.margin + 8, 4, 48, 48, "home")
+    L.reset = rect(sw - L.margin - 56, 4, 48, 48, "reset")
     L.about = rect(L.margin + 64, 4, sw - L.margin * 2 - 128, 48, "about")     -- the name of an example
 
     -- Tray slots (shown when nothing is selected)
@@ -130,21 +122,18 @@ function Layout.compute(sw, sh, gridW, gridH, types)
         r.type = t
         L.tray[i] = r
     end
+    local bw = math.min(sw - 32, 360)
+    local bx, by = (sw - bw) / 2, L.dock.y + 62
+    L.confirm = { rect(bx, by, bw / 2 - 4, 50, "cancel"), rect(bx + bw / 2 + 4, by, bw / 2 - 4, 50, "reset_yes") }
     if types then
         L.hint = rect(x + #slots * slotW, L.dock.y + 14, slotW, 92, "hint")
-        local bw = math.min(sw - 32, 360)
-        L.won = {
-            rect((sw - bw) / 2, L.dock.y + 62, bw * 0.4 - 4, 50, "stay"),
-            rect((sw - bw) / 2 + bw * 0.4 + 4, L.dock.y + 62, bw * 0.6 - 4, 50, "next"),
-        }
+        L.won = { rect(bx, by, bw * 0.4 - 4, 50, "stay"), rect(bx + bw * 0.4 + 4, by, bw * 0.6 - 4, 50, "next") }
     end
 
     -- Whole board visible at this cell size
     L.fitCell = math.min(L.play.w / gridW, L.play.h / gridH)
 
-    pausePanel(L)
-    examplesPanel(L)
-    levelsPanel(L)
+    homeScreen(L)
     cardPanel(L)
     return L
 end

@@ -1,5 +1,6 @@
 -- Everything around the board: the top bar, the dock (tray / edit menu / the way back / solved),
--- the line for hints, and the pause, help, level list, sandbox and turn-your-phone screens.
+-- the line for hints, the card about flashing rings and the turn-your-phone screen. The menus
+-- are in home.lua.
 --
 -- Words are for what a player asks for: hints, menus, help. The board speaks for itself, so by
 -- default there are none. If something seems to need a sentence, first try to show it.
@@ -9,8 +10,8 @@ local Pieces  = require "game.chromatic.pieces"
 local Layout  = require "game.chromatic.layout"
 local Goals   = require "game.chromatic.goals"
 local Coach   = require "game.chromatic.coach"
-local Examples = require "game.chromatic.examples"
 local Levels  = require "game.chromatic.level_book"
+local W       = require "game.chromatic.widgets"
 
 local UI = {}
 
@@ -19,23 +20,25 @@ local POINT_DELAY, TALK_DELAY = 1.5, 4.5              -- how long a lesson waits
 local DEMO_START, DEMO_EVERY, DEMOS = 2, 4, 2         -- the piece that lifts out of the tray, before the words take over
 
 local dockMode, dockT = "tray", 1     -- dockT eases 0 -> 1 after the dock changes
-local pressT = {}                     -- button id -> 0..1 press amount
 local overlayT = 0
 local demoT = 0
 local demoMove
 local lesson, lessonT, pulse = nil, 0, 1    -- what coach.lua has to teach now, since when, and how bright its outlines are
 
 function UI.reset()
-    dockMode, dockT, pressT = "tray", 1, {}
+    dockMode, dockT = "tray", 1
+    W.reset()
     overlayT = 0
     demoT = 0
     lesson, lessonT = nil, 0
 end
 
-local function calm(view) return view.prefs and view.prefs.calm end
+local calm, button, plate, primary, iconLabel, twoLines, miniRing =
+    W.calm, W.button, W.plate, W.primary, W.iconLabel, W.twoLines, W.miniRing
 
 local function wantedDock(view)
     if view.drag then return "drag" end
+    if view.confirm then return "confirm" end
     if view.selected and view.grid:get(view.selected.x, view.selected.y) then return "inspect" end
     if view.won then return "won" end
     return "tray"
@@ -52,15 +55,9 @@ function UI.update(view, dt)
     local mode = wantedDock(view)
     if mode ~= dockMode then dockMode, dockT = mode, 0 end
     dockT = calm(view) and 1 or math.min(1, dockT + dt * 7)
-    if view.pressed then pressT[view.pressed] = 1 end
-    for id, v in pairs(pressT) do
-        if id ~= view.pressed then
-            v = v - dt * 7
-            pressT[id] = v > 0 and v or nil
-        end
-    end
-    overlayT = view.paused and math.min(1, overlayT + dt * 7) or 0
-    if view.paused or view.layout.turned then return end
+    W.update(view, dt)
+    overlayT = view.screen == "card" and math.min(1, overlayT + dt * 7) or 0
+    if view.screen or view.layout.turned then return end
 
     if view.look and (view.time or 0) - view.look.t >= LOOK_TIME then view.look = nil end
     demoT = demoMove(view) and not view.drag and not view.armed and demoT + dt or 0
@@ -80,61 +77,6 @@ local function pointed(view, id)
     if view.lesson and view.lesson.buttons and view.lesson.buttons[id] then return true end
     local n = view.note
     return n and n.buttons and n.buttons[id] and (view.time or 0) - n.t < 1.2 or false
-end
-
-local function pressScale(id) return 1 - 0.07 * (pressT[id] or 0) end
-
--- Runs fn with the rect's centre as the origin, shrunk while pressed
-local function button(r, fn)
-    love.graphics.push()
-    love.graphics.translate(r.x + r.w / 2, r.y + r.h / 2)
-    love.graphics.scale(pressScale(r.id))
-    fn(r.w, r.h)
-    love.graphics.pop()
-end
-
-local function plate(w, h, c, radius, edge)
-    radius = radius or 14
-    Style.color(c)
-    love.graphics.rectangle("fill", -w / 2, -h / 2, w, h, radius, radius)
-    if edge then
-        Style.color(edge)
-        love.graphics.setLineWidth(1)
-        love.graphics.rectangle("line", -w / 2, -h / 2, w, h, radius, radius)
-    end
-end
-
-local function primary(r, label)
-    button(r, function(w, h)
-        plate(w, h, Style.glyph)
-        Style.color(Style.bg)
-        Style.textC(label, 0, 0, 17)
-    end)
-end
-
--- Icon and label centred together; just the icon if both don't fit
-local function iconLabel(icon, label, w, size)
-    local f = Style.font(size)
-    local tw = f and f:getWidth(label) or 0
-    if tw + 30 + 16 <= w then
-        Style.icon(icon, -(tw + 30) / 2 + 11, 0, 22)
-        Style.textL(label, -(tw + 30) / 2 + 30, 0, size)
-    else
-        Style.icon(icon, 0, 0, 24)
-    end
-end
-
--- ── Top bar ──────────────────────────────────────────────────────────────────
-
--- The largest size, up to `size`, at which str takes no more than two lines
-local function twoLines(str, size, w)
-    while true do
-        local f = Style.font(size)
-        if not f or not f.getWrap then return size, 1, 14 end
-        local lines = #select(2, f:getWrap(str, w))
-        if lines <= 2 or (size - 1) * Style.textScale < Style.MIN_TEXT then return size, lines, f:getHeight() end
-        size = size - 1
-    end
 end
 
 -- ── Goals the rings can't show ───────────────────────────────────────────────
@@ -197,19 +139,21 @@ end
 
 local function drawHud(view)
     local L = view.layout
-    Style.color(Style.glyph, 0.85)
-    button(L.pause, function() Style.icon("pause", 0, 0, 28) end)
-    button(L.list, function() Style.icon("examples", 0, 0, 28) end)
-    local y = 28
+    button(L.home, function() W.chevron(0, 0) end)
+    button(L.reset, function()
+        Style.color(Style.glyph, view.canReset and 0.85 or 0.25)
+        if view.level or view.example then Style.icon("reset", 0, 0, 25) else Style.icon("delete", 0, 0, 23) end
+    end)
+    local y = Layout.HUD_H / 2
+    Style.color(Style.glyph)
     if view.level then
         local str = tostring(view.level.number)
-        Style.color(Style.glyph)
         Style.textC(str, L.sw / 2, y, 20)
         local f = Style.font(20)
         drawExtraGoal(view, L.sw / 2 + (f and f:getWidth(str) or 0) / 2 + 14, y)
     elseif view.example then
         button(L.about, function(w)
-            local size = Style.fitSize(view.example.name, 17, w - 40)
+            local size = Style.fitSize(view.example.name, 18, w - 40)
             local f = Style.font(size)
             local half = (f and f:getWidth(view.example.name) or 0) / 2
             Style.color(Style.glyph)
@@ -217,6 +161,8 @@ local function drawHud(view)
             Style.color(Style.mute)
             Style.icon("help", half + 6, 0, 17)
         end)
+    else
+        Style.textC("My board", L.sw / 2, y, 18)
     end
 end
 
@@ -259,26 +205,6 @@ local function drawParts(x, y, c)
         end
     end
     return 45
-end
-
-local GATE = { E = math.pi, S = -math.pi / 2, W = 0, N = math.pi / 2 }
--- part: how much of the light a bright ring asks for is arriving, 0 to 1
-local function miniRing(x, y, ring, color, thick, part)
-    local a, r = GATE[ring.entryDir], 13
-    Style.color(color)
-    love.graphics.setLineWidth(thick and 5 or 2.2)
-    local n, gap = ring.flashes or 1, 0.22
-    local each = (math.pi * 2 - 1.1 - gap * (n - 1)) / n
-    for i = 0, n - 1 do
-        local from = a + 0.55 + i * (each + gap)
-        love.graphics.arc("line", "open", x, y, r, from, from + each, 20)
-    end
-    if part then
-        love.graphics.setLineWidth(2)
-        love.graphics.arc("line", "open", x, y, 7.5, a + 0.55, a + 0.55 + (math.pi * 2 - 1.1) * math.min(1, part), 20)
-    end
-    local dx, dy = Style.dir(ring.entryDir)
-    Style.arrow(x - dx * 9, y - dy * 9, dx, dy, 8, 6)
 end
 
 -- A ring that was tapped: on the left what arrives, if anything, on the right what it wants.
@@ -343,7 +269,7 @@ local function words(view)
 end
 
 local function drawLine(view)
-    if view.paused or view.drag or view.won then return end
+    if view.screen or view.drag or view.won or view.confirm then return end
     local l, L = view.level, view.layout
     if view.look then return drawLook(view) end
     if l and l.picture and not noteText(view) then                     -- a piece as it is, and as it should be
@@ -604,6 +530,29 @@ local function drawDropZone(view)
         L.sw / 2, y + h / 2 + (existing and 18 or 0), 14)
 end
 
+-- The way back to an empty board, or to how it was: asked down here, far from the button in
+-- the corner, so that a nervous double tap up there can't do it
+local function drawConfirm(view)
+    local L, mine = view.layout, not view.level and not view.example
+    Style.color(Style.glyph)
+    Style.textC(mine and "Clear this board?" or view.level and "Reset this level?" or "Reset this example?", L.sw / 2, L.dock.y + 32, 18)
+    for _, r in ipairs(L.confirm) do
+        button(r, function(w, h)
+            local yes = r.id == "reset_yes"
+            plate(w, h, Style.button, 14, Style.button_edge)
+            if yes then
+                Style.color(Style.danger, 0.28)
+                love.graphics.rectangle("fill", -w / 2, -h / 2, w, h, 14, 14)
+                Style.color(Style.danger)
+                love.graphics.setLineWidth(1.5)
+                love.graphics.rectangle("line", -w / 2, -h / 2, w, h, 14, 14)
+            end
+            Style.color(Style.glyph)
+            Style.textC(not yes and "Cancel" or mine and "Clear" or "Reset", 0, 0, 17)
+        end)
+    end
+end
+
 local function drawDock(view)
     local r = view.layout.dock
     Style.color(Style.dock)
@@ -621,18 +570,13 @@ local function drawDock(view)
         if mode == "drag" then drawDropZone(view)
         elseif mode == "inspect" then drawInspector(view)
         elseif mode == "won" then drawWon(view)
+        elseif mode == "confirm" then drawConfirm(view)
         else drawTray(view) end
     end)
     love.graphics.pop()
 end
 
 -- ── Full-screen panels ───────────────────────────────────────────────────────
-
-local function dim(view, a)
-    local L = view.layout
-    Style.color(Style.bg, a)
-    love.graphics.rectangle("fill", -Style.BLEED, -Style.BLEED, L.sw + Style.BLEED * 2, L.sh + Style.BLEED * 2)
-end
 
 local function panel(p)
     Style.color(Style.dock)
@@ -646,229 +590,6 @@ local function panel(p)
         local t = (i + 0.5) / n
         Style.color(Style.white, 0.75 * math.sin(t * math.pi) * (1 - 0.6 * t))
         love.graphics.rectangle("fill", x + w * i / n, p.y - 0.5, w / n, 1.25)
-    end
-end
-
-local TOGGLES = {
-    toggle_sound  = { "Sound", "sound" },
-    toggle_shapes = { "Shapes on beams", "shapes" },
-    toggle_calm   = { "Reduce motion", "calm" },
-}
-
-local function drawToggle(r, label, on)
-    button(r, function(w)
-        Style.color(Style.glyph)
-        Style.textL(label, -w / 2 + 4, 0, 16)
-        local tw, th, x = 48, 28, w / 2 - 50
-        Style.color(on and Style.glyph or Style.button)
-        love.graphics.rectangle("fill", x, -th / 2, tw, th, th / 2, th / 2)
-        Style.color(on and Style.glyph or Style.button_edge)
-        love.graphics.setLineWidth(1.5)
-        love.graphics.rectangle("line", x, -th / 2, tw, th, th / 2, th / 2)
-        Style.color(on and Style.bg or Style.mute)
-        love.graphics.circle("fill", on and x + tw - 14 or x + 14, 0, 10)
-    end)
-end
-
-local LABELS = {
-    help    = { "help", "How to play" },
-    clear   = { "delete", "Clear board" },
-    exit    = { "back", "Exit" },
-}
-
-local function drawPause(view)
-    local L = view.layout
-    panel(L.pausePanel)
-    Style.color(Style.glyph)
-    Style.textC("Paused", L.sw / 2, L.pausePanel.y + 30, 20)
-    for _, r in ipairs(L.pauseMenu) do
-        local t = TOGGLES[r.id]
-        if r.id == "resume" then
-            primary(r, "Resume")
-        elseif t then
-            drawToggle(r, t[1], view.prefs and view.prefs[t[2]])
-        else
-            button(r, function(w, h)
-                local sure = r.id == "clear" and view.confirmClear
-                local label = r.id == "clear" and (view.example or view.level) and "Reset" or LABELS[r.id][2]
-                plate(w, h, Style.button, 14, sure and Style.danger or Style.button_edge)
-                Style.color(sure and Style.danger or Style.glyph)
-                iconLabel(LABELS[r.id][1], sure and "Tap again" or label, w, 15)
-            end)
-        end
-    end
-end
-
--- A reference, not a lesson: a picture from the game and one short line each
-local function fingertip(x, y)
-    Style.color(Style.white, 0.25)
-    love.graphics.circle("fill", x, y, 8)
-    Style.color(Style.white, 0.8)
-    love.graphics.setLineWidth(1.5)
-    love.graphics.circle("line", x, y, 8)
-end
-local HELP = {
-    controls = {
-        { "Drag a piece onto the board.", function(x, y)
-            Pieces.draw("MIRROR", { orient = "NW" }, x, y - 3, 36)
-            fingertip(x + 6, y + 9)
-        end },
-        { "Tap a piece, then tap again or drag an arrow to turn it.", function(x, y)
-            Pieces.draw("MIRROR", { orient = "NW" }, x, y + 5, 30)
-            Style.color(Style.white)
-            love.graphics.setLineWidth(2)
-            love.graphics.arc("line", "open", x, y + 5, 21, -math.pi * 0.42, -math.pi * 0.17, 10)
-            Style.arrow(x + 20, y - 1, 0.45, 0.89, 8, 5)
-        end },
-        { "Tap a side of an Orb to change it.", function(x, y)
-            Pieces.draw("ORB", { outputs = { "N", "E" } }, x, y, 40)
-        end },
-        { "Drag a piece to the bottom to delete it.", function(x, y)
-            Style.color(Style.danger)
-            Style.icon("delete", x, y, 28)
-        end },
-        { "Pinch or double-tap to zoom.", function(x, y)
-            fingertip(x - 10, y + 7)
-            fingertip(x + 10, y - 7)
-        end },
-        { "Tap a ring to see what it wants.", function(x, y)
-            miniRing(x, y, { entryDir = "E" }, Style.G)
-        end },
-    },
-    pieces = {
-        { "Both sides turn a beam.", function(x, y) Pieces.draw("MIRROR", { orient = "NW" }, x, y, 40) end },
-        { "Flat sides let beams in. Arrows share the mix.", function(x, y) Pieces.draw("ORB", { outputs = { "N", "E" } }, x, y, 42) end },
-        { "Each color has its own way out.", function(x, y)
-            Pieces.draw("PRISM", { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" }, x, y, 42)
-        end },
-        { "The bolt fills the glass. Matching colors grow stronger. Others fade.", function(x, y)
-            Pieces.draw("BOOSTER", { passFace = "W", feedFace = "N", exitFace = "E" }, x, y, 42, { glass = { r = 0, g = 0.8, b = 0 } })
-        end },
-        { "Beams fade with distance.", function(x, y)
-            local n = 24
-            for i = 0, n - 1 do
-                Style.color(Style.R, 1 - 0.85 * i / n)
-                local h = 9 * (1 - 0.75 * i / n)
-                love.graphics.rectangle("fill", x - 20 + 40 * i / n, y - h / 2, 40 / n, h)
-            end
-        end },
-        { "Each flash fills one part. Changes restart the count.", function(x, y)
-            miniRing(x, y, { entryDir = "E", flashes = 3 }, Style.B)
-        end },
-    },
-}
-
-local function drawHelp(view)
-    local L = view.layout
-    local p, page = L.helpPanel, view.helpPage or "controls"
-    panel(p)
-    Style.color(Style.glyph)
-    Style.textC("How to play", L.sw / 2, p.y + 25, 19)
-    for _, r in ipairs(L.helpTabs) do
-        local here = r.id == "help_" .. page
-        button(r, function(w, h)
-            plate(w, h - 6, here and Style.tile_hi or Style.dock, 12, here and Style.glyph or Style.button_edge)
-            Style.color(here and Style.glyph or Style.silver)
-            Style.textC(r.id == "help_controls" and "Controls" or "Pieces", 0, 0, 15)
-        end)
-    end
-    local rows = HELP[page]
-    local top, bottom = L.helpTabs[1].y + L.helpTabs[1].h + 4, L.helpClose.y - 6
-    local rowH = (bottom - top) / #rows
-    for i, row in ipairs(rows) do
-        local cy, w = top + (i - 0.5) * rowH, p.w - 74 - 16
-        row[2](p.x + 42, cy)
-        local size, lines, lineH = twoLines(row[1], 15, w)
-        Style.color(Style.glyph, 0.92)
-        Style.textWrap(row[1], p.x + 78, cy - lines * lineH / 2, w, size)
-    end
-    primary(L.helpClose, "Close")
-end
-
-local function wide(r, label)
-    button(r, function(w, h)
-        plate(w, h, Style.button, 14, Style.button_edge)
-        Style.color(Style.glyph)
-        Style.textC(label, 0, 0, Style.fitSize(label, 17, w - 12))
-    end)
-end
-
-local function drawExamples(view)
-    local L = view.layout
-    panel(L.examplesPanel)
-    Style.color(Style.glyph)
-    Style.textC("Sandbox", L.sw / 2, L.examplesPanel.y + 27, 20)
-    local open = view.example and view.example.id or not view.level and "mine"
-    for _, r in ipairs(L.examplesList) do
-        local id = r.id:match("^open_(.+)$")
-        if id then
-            local e = Examples.get(id)
-            local label = e and e.name or "My board"
-            button(r, function(w, h)
-                local here = id == open
-                plate(w, h, here and Style.tile_hi or Style.button, 12, here and Style.glyph or Style.button_edge)
-                Style.color(Style.glyph)
-                Style.textC(label, 0, 0, Style.fitSize(label, 15, w - 12))
-            end)
-        elseif r.id == "resume" then
-            primary(r, "Close")
-        else
-            wide(r, "Levels")
-        end
-    end
-end
-
--- Each level is a small ring, lit in the colour of its first ring once it is solved
-local function drawLevels(view)
-    local L = view.layout
-    panel(L.levelsPanel)
-    local n = 0
-    for _, level in ipairs(Levels.LIST) do if view.solved[level.id] then n = n + 1 end end
-    Style.color(Style.glyph)
-    Style.textL("Levels", L.levelsPanel.x + 18, L.levelsPanel.y + 27, 20)
-    local str = view.lock and view.lock.text or n .. " / " .. #Levels.LIST
-    local title = Style.font(20)
-    local size = Style.fitSize(str, 14, L.levelsPanel.w - 48 - (title and title:getWidth("Levels") or 0))
-    local f = Style.font(size)
-    Style.color(Style.silver)
-    Style.textL(str, L.levelsPanel.x + L.levelsPanel.w - 18 - (f and f:getWidth(str) or 0), L.levelsPanel.y + 28, size)
-    for _, r in pairs(L.chapters) do
-        Style.color(Style.mute)
-        Style.textL(r.id, r.x + 2, r.y + r.h / 2 + 1, 12)
-    end
-    for _, r in ipairs(L.levelsList) do
-        local i = tonumber(r.id:match("^level_(%d+)$"))
-        if i then
-            local level = Levels.LIST[i]
-            local done, open = view.solved[level.id], Levels.isOpen(i, view.solved)
-            local here = view.level and view.level.number == i
-            button(r, function(w, h)
-                plate(w, h, here and Style.tile_hi or open and Style.button or Style.dock, 12, here and Style.glyph or open and Style.button_edge or Style.tile)
-                if done then
-                    local t = Levels.read(level).rings[1].target
-                    local c, rad = Style.light(t.r, t.g, t.b), math.min(w, h) * 0.40
-                    Style.glowSpot(0, 0, rad * 1.9, c, 0.45)
-                    Style.color(c, 0.28)
-                    love.graphics.circle("fill", 0, 0, rad, 32)
-                    Style.color(c)
-                    love.graphics.setLineWidth(2.5)
-                    love.graphics.circle("line", 0, 0, rad, 32)
-                end
-                if open then
-                    Style.color(Style.glyph)
-                    Style.textC(tostring(i), 0, 0, 16)
-                else
-                    Style.color(Style.mute, 0.60)
-                    Style.textC(tostring(i), 0, 0, 15)
-                    Style.color(Style.mute, 0.45)
-                    Style.icon("lock", w / 2 - 9, -h / 2 + 10, 11)
-                end
-            end)
-        elseif r.id == "sandbox" then
-            wide(r, "Sandbox")
-        else
-            primary(r, "Close")
-        end
     end
 end
 
@@ -907,7 +628,7 @@ end
 
 local function drawTurn(view)
     local L = view.layout
-    dim(view, 0.96)
+    W.background(L, 0.96)
     Style.color(Style.glyph)
     Style.icon("turn", L.sw / 2, L.sh / 2 - 24, 48)
     Style.textC("Turn your phone upright.", L.sw / 2, L.sh / 2 + 30, 17)
@@ -919,24 +640,18 @@ function UI.draw(view)
     drawHud(view)
     drawLine(view)
     drawDock(view)
-    if not view.paused then drawDemo(view) end
+    if not view.screen and not view.confirm then drawDemo(view) end
 end
 
 function UI.drawOverlay(view)
     if view.layout.turned then
         drawTurn(view)
-    elseif view.paused then
+    elseif view.screen == "card" then
         local ease = calm(view) and 1 or 1 - (1 - overlayT) ^ 3
-        dim(view, 0.80 * ease)
+        W.background(view.layout, 0.80 * ease)
         love.graphics.push()
         love.graphics.translate(0, (1 - ease) * 14)
-        Style.withAlpha(ease, function()
-            if view.paused == "help" then drawHelp(view)
-            elseif view.paused == "examples" then drawExamples(view)
-            elseif view.paused == "levels" then drawLevels(view)
-            elseif view.paused == "card" then drawCard(view)
-            else drawPause(view) end
-        end)
+        Style.withAlpha(ease, function() drawCard(view) end)
         love.graphics.pop()
     end
 end

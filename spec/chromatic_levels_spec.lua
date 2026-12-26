@@ -214,7 +214,7 @@ end
 local function tapCell(s, x, y) tap(s, s.cam:cellCentre(x, y)); frames(s, 0.5) end
 local function close(s)
     for _ = 1, 9 do
-        if s.view.paused ~= "card" then return end
+        if s.view.screen ~= "card" then return end
         frames(s, 0.2); tap(s, centre(s.view.layout.cardClose))
     end
     error("the cards never end")
@@ -226,24 +226,11 @@ local function inspector(s, id)
     press(s, Layout.inspectorButtons(s.view.layout, cell.type, s.level ~= nil), id)
 end
 
-describe("The level list", function()
-    it("never overlaps, however small the screen", function()
-        for _, h in ipairs({ 480, 548, 568, 647, 766 }) do
-            local list = Layout.compute(320, h, 7, 9, { "MIRROR" }).levelsList
-            for i = 6, #list do
-                local above = list[i - 5]
-                if i <= 50 then assert(list[i].y >= above.y + above.h + 1, h .. ": row above " .. list[i].id) end
-            end
-            assert(list[51].y >= list[50].y + list[50].h, h .. ": the buttons below")
-        end
-    end)
-end)
-
 describe("Playing levels", function()
 
     it("someone new is in level 1 at once, solves it and goes on", function()
         local s = new_scene()
-        assert.equal("first", s.level.id); assert.is_nil(s.view.paused)
+        assert.equal("first", s.level.id); assert.is_nil(s.view.screen)
         assert.equal(1, #s.view.layout.tray)
         place(s, "MIRROR", 4, 6)
         assert.equal(0, s.view.level.left.MIRROR); assert.is_nil(s.view.armed)
@@ -251,7 +238,7 @@ describe("Playing levels", function()
         frames(s, 1); assert.is_not_nil(s.view.won); assert.equal("first", settings.cf_solved)
         assert.equal("success", sounds[#sounds])
         press(s, s.view.layout.won, "next")
-        assert.equal("turns", s.level.id); assert.is_nil(s.view.paused); assert.is_nil(s.view.won)
+        assert.equal("turns", s.level.id); assert.is_nil(s.view.screen); assert.is_nil(s.view.won)
         -- Back to the first one: it is as it was left, and there is no fanfare again
         s:_open("level:first"); sounds = {}
         frames(s, 2)
@@ -369,12 +356,12 @@ describe("Playing levels", function()
     it("only rings that flash get a card, once it is closed never again, and it really flashes", function()
         for _, level in ipairs(Levels.LIST) do
             local s = new_scene("level:" .. level.id)
-            assert.equal(Levels.flashes(level) and "card" or nil, s.view.paused)
+            assert.equal(Levels.flashes(level) and "card" or nil, s.view.screen)
         end
         local s, most = new_scene("level:heartbeat"), 0
         for _ = 1, 60 * 5 do s:update(1 / 60); most = math.max(most, s.view.demo.goals:count(s.view.demo.grid.holes[1])) end
         assert.equal(3, most)
-        close(s); s:_open("level:round"); assert.is_nil(s.view.paused)
+        close(s); s:_open("level:round"); assert.is_nil(s.view.screen)
     end)
 
     it("holding a piece doesn't stop the clock, so a slow machine stays too slow", function()
@@ -419,7 +406,7 @@ describe("Playing levels", function()
         assert.equal(1, s.view.level.left.SOURCE); assert.equal(7, cells(s))
         s:_open("mine"); assert.is_nil(s.level); assert.equal(0, cells(s)); assert.equal(6, #s.view.layout.tray)
         s:_open("level:faster"); assert.equal(7, cells(s))
-        s:_clear(true); assert.equal(8, cells(s)); assert.equal(0, s.view.level.left.SOURCE)
+        s:_reset(); assert.equal(8, cells(s)); assert.equal(0, s.view.level.left.SOURCE)
         s = load(); assert.equal(8, cells(s))
     end)
 
@@ -432,27 +419,36 @@ describe("Playing levels", function()
         assert.same({ color = "R", dir = "E" }, s.grid:get(1, 6).config)
     end)
 
-    it("the list opens levels that are unlocked, and the sandbox", function()
+    it("Home opens levels that are unlocked, and the sandbox", function()
         local s = new_scene("level:first"); close(s)
-        tap(s, centre(s.view.layout.list)); assert.equal("levels", s.view.paused)
-        press(s, s.view.layout.levelsList, "level_4"); assert.equal("first", s.level.id); assert.equal("levels", s.view.paused)
-        press(s, s.view.layout.levelsList, "level_3"); assert.equal("sides", s.level.id); assert.is_nil(s.view.paused)
-        tap(s, centre(s.view.layout.list)); press(s, s.view.layout.levelsList, "sandbox")
-        press(s, s.view.layout.examplesList, "open_mine"); assert.is_nil(s.level)
-        tap(s, centre(s.view.layout.list)); press(s, s.view.layout.examplesList, "levels")
-        assert.equal("levels", s.view.paused)
-        press(s, s.view.layout.levelsList, "resume"); assert.is_nil(s.view.paused)
+        local function go(r) frames(s, 0.25); tap(s, centre(r)); frames(s, 0.25) end
+        local function pick(list, id) frames(s, 0.25); press(s, s.view.layout[list], id); frames(s, 0.25) end
+        go(s.view.layout.home); assert.equal("levels", s.view.screen)
+        pick("levels", "level_4"); assert.equal("first", s.level.id); assert.equal("levels", s.view.screen)
+        assert.equal(1, s.view.lock.chapter); pick("levels", "level_14"); assert.equal("Solve 8 in Paths.", s.view.lock.text)
+        pick("levels", "level_3"); assert.equal("sides", s.level.id); assert.is_nil(s.view.screen)
+        go(s.view.layout.home); pick("tabs", "tab_sandbox"); assert.equal("sandbox", s.view.screen)
+        pick("boards", "open_mine"); assert.is_nil(s.level)
+        go(s.view.layout.home); assert.equal("sandbox", s.view.screen); pick("tabs", "tab_levels")
+        assert.equal("levels", s.view.screen); pick("levels", "level_1"); assert.equal("first", s.level.id)
+    end)
+
+    it("a level is put back to how it came, and only when there is something to put back", function()
+        local s = new_scene("level:first"); frames(s, 0.1); assert.is_false(s.view.canReset)
+        place(s, "MIRROR", 2, 2); s.view.armed = nil; frames(s, 0.3); assert.is_true(s.view.canReset)
+        tap(s, centre(s.view.layout.reset)); frames(s, 0.3); press(s, s.view.layout.confirm, "reset_yes")
+        assert.equal(1, s.view.level.left.MIRROR); assert.equal(1, cells(s)); frames(s, 0.1); assert.is_false(s.view.canReset)
     end)
 
     it("after the last level the list opens; before that, the next unsolved one", function()
         local s = new_scene("level:yours"); close(s)
         for _, level in ipairs(Levels.LIST) do s.solved[level.id] = true end
-        s:_button("next"); assert.equal("levels", s.view.paused)
+        s:_button("next"); assert.equal("levels", s.view.screen)
     end)
 
     it("a tap in the moment a panel appears presses nothing", function()
         local s = new_scene("level:heartbeat")
-        tap(s, centre(s.view.layout.cardClose)); assert.equal("card", s.view.paused); close(s)
+        tap(s, centre(s.view.layout.cardClose)); assert.equal("card", s.view.screen); close(s)
         s = new_scene("level:first")
         place(s, "MIRROR", 4, 6)
         for _ = 1, 200 do if not s.view.won then s:update(1 / 60) end end
@@ -502,7 +498,7 @@ describe("The coach", function()
         inspector(s, "out_S")
         assert.equal(NONE, now(s))
         frames(s, 2); assert.is_not_nil(s.view.won)
-        s = load(); s:_clear(true); assert.equal(NONE, now(s))  -- learned once is learned for good
+        s = load(); s:_reset(); assert.equal(NONE, now(s))  -- learned once is learned for good
     end)
 
     it("only asks for what the level needs: three arrows need none removed", function()
