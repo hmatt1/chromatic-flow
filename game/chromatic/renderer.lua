@@ -5,8 +5,7 @@
 local Style     = require "game.chromatic.style"
 local Pieces    = require "game.chromatic.pieces"
 local Particles = require "game.chromatic.particles"
-local Scoring   = require "game.chromatic.scoring"
-local Status    = require "game.chromatic.status"
+local Goals     = require "game.chromatic.goals"
 local UI        = require "game.chromatic.ui"
 
 local Renderer = {}
@@ -18,6 +17,7 @@ local lastGrid = nil
 local litHoles = {}
 local litAt = setmetatable({}, { __mode = "k" })     -- when each target last lit up
 local HALO_TIME = 0.35
+local celebrated = nil     -- the win that has had its sparks
 
 -- ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -33,6 +33,8 @@ local function parseKey(key)
             p.cell = p.x .. "," .. p.y
             p.ahead = (p.x + dx) .. "," .. (p.y + dy)
             p.behind = (p.x - dx) .. "," .. (p.y - dy)
+            p.against = p.cell .. "," .. Style.opposite(d)
+            p.aheadAgainst = p.ahead .. "," .. Style.opposite(d)
         else
             -- Where light arriving at each face of this cell comes from
             p.from, p.out = {}, {}
@@ -115,6 +117,17 @@ local function drawGlowsAround(view)
     end
 end
 
+-- Beams that meet head-on run side by side, each keeping to its right, so both can be
+-- followed from end to end. How far this one moves over, in cells, or nil.
+local LANE, LANE_GAP = 0.62, 0.012       -- their width compared to usual; half the gap between them
+local function laneOf(p, I, view)
+    if view.grid:getHole(p.x, p.y) then return nil end
+    -- Light leaving a piece meets what comes from the next cell
+    local other = view.beams[view.grid.cells[p.cell] and p.aheadAgainst or p.against]
+    if not other or intensity(other) <= 0.012 then return nil end
+    return Style.beamWidth(I) * LANE / 2 + LANE_GAP
+end
+
 function Renderer.drawBeams(view)
     local beams, grid, cam = view.beams, view.grid, view.cam
     if not beams then return end
@@ -170,8 +183,10 @@ function Renderer.drawBeams(view)
                 elseif pass == 2 then
                     -- Swells travelling along the beam show which way the light goes;
                     -- with shapes on, those do it instead
-                    Style.beam(cx, cy, dx, dy, t0, t1, cs, cs * Style.beamWidth(I), c, a,
-                        not shapes and Style.flowAt(flow, p.x, p.y) or nil)
+                    local lane = laneOf(p, I, view)
+                    local ox, oy = -dy * (lane or 0) * cs, dx * (lane or 0) * cs
+                    Style.beam(cx + ox, cy + oy, dx, dy, t0, t1, cs, cs * Style.beamWidth(I), c, a,
+                        not shapes and Style.flowAt(flow, p.x, p.y) or nil, nil, lane and LANE or nil)
                 else
                     -- One shape per cell, taking turns between the colours in the
                     -- beam. The count is carried along so a shape keeps its form
@@ -237,6 +252,11 @@ end
 
 local GATE = { E = math.pi, S = -math.pi / 2, W = 0, N = math.pi / 2 }
 
+local function arc(cx, cy, rad, from, to, width)
+    love.graphics.setLineWidth(width)
+    love.graphics.arc("line", "open", cx, cy, rad, from, to, 36)
+end
+
 function Renderer.drawHoles(view)
     local cam, cs = view.cam, view.cam.cs
     local calm = view.prefs and view.prefs.calm
@@ -247,17 +267,16 @@ function Renderer.drawHoles(view)
         if shake then cx = cx + (shake.dx or 0) * cs end
         local t = hole.target
         local c = Style.light(t.r, t.g, t.b)
-        local beam = view.delivered and view.delivered[hole]
-        local info = Scoring.matchInfo(beam, hole)
-        local lit = info.rate > 0
+        local beam = Goals.beamAt(hole, view.beams)
+        local state, from = Goals.state(hole, view.beams)
+        local lit = state == "lit"
         -- What the light does here is in its own colour, which can be a little off the ring's
-        local arrived = lit and Style.light(beam.r or 0, beam.g or 0, beam.b or 0) or c
-        local state, from = Status.target(hole, view.beams)
+        local arrived = lit and Style.light(beam.r, beam.g, beam.b) or c
         local rad = cs * 0.38
         local time = calm and 0 or view.time or 0
 
         if lit then
-            Style.glowSpot(cx, cy, cs * (0.95 + 0.06 * math.sin(time * 4)), arrived, 0.25 + 0.14 * info.strength)
+            Style.glowSpot(cx, cy, cs * (0.95 + 0.06 * math.sin(time * 4)), arrived, 0.25 + 0.14 * math.min(3, intensity(beam)))
             local k = not calm and litAt[hole] and (time - litAt[hole]) / HALO_TIME or 1
             if k >= 0 and k < 1 then
                 local out = 1 - (1 - k) ^ 2
@@ -270,25 +289,38 @@ function Renderer.drawHoles(view)
         love.graphics.circle("fill", cx, cy, rad)
         Style.color(arrived, lit and 0.34 or 0.10)
         love.graphics.circle("fill", cx, cy, rad)
-        -- The ring is open where light must come in; scoring fills the rest of it
-        local start, span = GATE[hole.entryDir] + 0.46, math.pi * 2 - 0.92
-        Style.color(c, 0.9)
-        love.graphics.setLineWidth(math.max(1.2, cs * 0.052))
-        love.graphics.arc("line", "open", cx, cy, rad, start, start + span, 36)
 
-        -- The ring fills with how fast this target is scoring; full is the maximum
-        if lit then
-            Style.color(c)
-            love.graphics.setLineWidth(cs * 0.13)
-            love.graphics.arc("line", "open", cx, cy, rad, start, start + span * math.min(1, info.rate / 3), 36)
+        -- The ring is open where light must come in. One that wants flashes is cut into as
+        -- many pieces, and each flash fills one. One that needs bright light is thick, and
+        -- fills up as far as the light is bright enough.
+        local start, span = GATE[hole.entryDir] + 0.46, math.pi * 2 - 0.92
+        local thin, full = math.max(1.2, cs * 0.052), cs * 0.13
+        local parts, done = hole.flashes or 1, lit and 1 or 0
+        if hole.flashes then done = view.goals and view.goals:count(hole) or 0
+        elseif state == "faint" then done = intensity(beam) / Goals.need(hole) end
+        local gap = parts > 1 and 0.20 or 0
+        local each = (span - gap * (parts - 1)) / parts
+        for i = 0, parts - 1 do
+            local a = start + i * (each + gap)
+            if hole.min then
+                Style.color(c, 0.32)
+                arc(cx, cy, rad, a, a + each, full)
+            end
+            Style.color(c, 0.9)
+            arc(cx, cy, hole.min and rad + full / 2 or rad, a, a + each, thin)
+            local fill = math.min(1, math.max(0, done - i))
+            if fill > 0 then
+                Style.color(c)
+                arc(cx, cy, rad, a, a + each * fill, full)
+            end
         end
 
         if shapes then
             -- Recipe: one shape per colour of light this target needs
             local need = {}
-            if t.r > 0 then need[#need + 1] = "R" end
-            if t.g > 0 then need[#need + 1] = "G" end
-            if t.b > 0 then need[#need + 1] = "B" end
+            for _ = 1, t.r do need[#need + 1] = "R" end        -- two for orange, which is mostly red
+            for _ = 1, t.g do need[#need + 1] = "G" end
+            for _ = 1, t.b do need[#need + 1] = "B" end
             local dotR = cs * (#need > 1 and 0.112 or 0.165)
             for i, ch in ipairs(need) do
                 local ox = (i - (#need + 1) / 2) * cs * 0.27
@@ -327,6 +359,63 @@ function Renderer.drawHoles(view)
         if state ~= "wrong_color" then
             Style.color(c, lit and 0.55 or 1)
             Style.arrow(cx - dx * tip, cy - dy * tip, dx, dy, cs * 0.19, cs * 0.16)
+        end
+    end
+end
+
+-- ── Levels ───────────────────────────────────────────────────────────────────
+
+-- Pieces that belong to the level stand on a slab: they are part of the board and stay put
+function Renderer.drawFixed(view)
+    local fixed = view.level and view.level.fixed
+    if not fixed then return end
+    local cam, cs = view.cam, view.cam.cs
+    for _, p in pairs(fixed) do
+        local x, y = cam.x + (p.x - 1) * cs, cam.y + (p.y - 1) * cs
+        local inset = cs * 0.035
+        Style.color(Style.slab)
+        local size, r = cs - inset * 2, cs * 0.16
+        love.graphics.rectangle("fill", x + inset, y + inset, size, size, r, r)
+        Style.color(Style.silver, 0.20)
+        love.graphics.setLineWidth(1)
+        love.graphics.rectangle("line", x + inset, y + inset, size, size, r, r)
+        Style.color(Style.white, 0.16)
+        love.graphics.line(x + inset + r, y + inset, x + inset + size - r, y + inset)
+    end
+end
+
+-- Dashes around a cell. Four solid corners mean "selected", so a hint looks different.
+local function dashes(cx, cy, half, width)
+    love.graphics.setLineWidth(width)
+    local n, r = 3, half * 0.86
+    for i = 0, n - 1 do
+        local a = -r + 2 * r * (i + 0.18) / n
+        local b = -r + 2 * r * (i + 0.82) / n
+        love.graphics.line(cx + a, cy - half, cx + b, cy - half)
+        love.graphics.line(cx + a, cy + half, cx + b, cy + half)
+        love.graphics.line(cx - half, cy + a, cx - half, cy + b)
+        love.graphics.line(cx + half, cy + a, cx + half, cy + b)
+    end
+end
+
+-- Pieces of the solution that a hint has shown. On an empty cell the piece itself appears,
+-- see-through. If something is there already, the tip below the board has the picture.
+function Renderer.drawHints(view)
+    local hints = view.level and view.level.shown
+    if not hints or view.won then return end
+    local cam, cs = view.cam, view.cam.cs
+    local calm = view.prefs and view.prefs.calm
+    local k = calm and 0.5 or 0.5 + 0.5 * math.sin((view.time or 0) * 3.5)
+    for _, p in ipairs(hints) do
+        if not p.done and not p.over then
+            local cx, cy = center(cam, p.x, p.y)
+            Style.color(Style.white, 0.05 + 0.05 * k)
+            love.graphics.rectangle("fill", cx - cs / 2, cy - cs / 2, cs, cs, cs * 0.12, cs * 0.12)
+            Style.color(Style.white, 0.60 + 0.35 * k)
+            dashes(cx, cy, cs * 0.5, math.max(1.5, cs * 0.04))
+            if not view.grid:get(p.x, p.y) then
+                Pieces.draw(p.type, p.config, cx, cy, cs, { alpha = 0.40 + 0.25 * k })
+            end
         end
     end
 end
@@ -480,6 +569,23 @@ end
 
 -- ── Entry points ─────────────────────────────────────────────────────────────
 
+-- A board in miniature, on a card
+function UI.drawSmallBoard(demo, r)
+    local cs = math.min(r.w / demo.grid.gridW, r.h / demo.grid.gridH)
+    demo.beams, demo.anims = demo.machine.beams, demo.anims or {}
+    demo.cam = demo.cam or {}
+    demo.cam.cs = cs
+    demo.cam.x, demo.cam.y = r.x + (r.w - cs * demo.grid.gridW) / 2, r.y + (r.h - cs * demo.grid.gridH) / 2
+    local x, y, w, h = demo.cam.x, demo.cam.y, cs * demo.grid.gridW, cs * demo.grid.gridH
+    if love.graphics.transformPoint then x, y = love.graphics.transformPoint(x, y) end
+    love.graphics.setScissor(x, y, w, h)
+    Renderer.drawBoard(demo)
+    Renderer.drawBeams(demo)
+    Renderer.drawHoles(demo)
+    Renderer.drawPieces(demo)
+    love.graphics.setScissor()
+end
+
 function Renderer.update(view, dt)
     if view.grid ~= lastGrid then
         lastGrid = view.grid
@@ -494,8 +600,8 @@ function Renderer.update(view, dt)
     local sparks = not (view.prefs and view.prefs.calm)
 
     for _, hole in ipairs(view.grid:getHoles()) do
-        local lit = Scoring.scoreRate(view.delivered and view.delivered[hole], hole) > 0
-        local beam = lit and view.delivered[hole] or hole.target
+        local lit = Goals.state(hole, view.beams) == "lit"
+        local beam = lit and Goals.beamAt(hole, view.beams) or hole.target
         local c = Style.light(beam.r or 0, beam.g or 0, beam.b or 0)
         if lit and not litHoles[hole] then litAt[hole] = view.time end
         if lit and sparks and not litHoles[hole] then
@@ -505,6 +611,15 @@ function Renderer.update(view, dt)
         end
         litHoles[hole] = lit
     end
+    -- Solved: every ring lights up once more, all together
+    if view.won and view.won ~= celebrated then
+        for _, hole in ipairs(view.grid:getHoles()) do
+            litAt[hole] = view.time
+            local t = hole.target
+            if sparks and not view.won.quiet then Particles.burst(hole.x - 0.5, hole.y - 0.5, Style.light(t.r, t.g, t.b), 26, 4.5) end
+        end
+    end
+    celebrated = view.won
 
 end
 
@@ -525,6 +640,7 @@ function Renderer.draw(view)
     love.graphics.setScissor(px, py, L.play.w, L.play.h)
 
     Renderer.drawBoard(view)
+    Renderer.drawFixed(view)
     Renderer.drawBeams(view)
     local d = view.drag
     if d and d.cell and d.valid and not d.overTrash then
@@ -536,6 +652,7 @@ function Renderer.draw(view)
     Renderer.drawHoles(view)
     Renderer.drawPieces(view)
     if not (view.prefs and view.prefs.calm) then Particles.draw(view.cam) end
+    Renderer.drawHints(view)
     Renderer.drawDrag(view)
     love.graphics.setScissor()
 

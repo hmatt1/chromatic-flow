@@ -21,6 +21,7 @@ local Style = {}
 Style.bg        = { 0.027, 0.031, 0.051 }
 Style.board     = { 0.051, 0.059, 0.090 }
 Style.grid      = { 0.62,  0.70,  0.95,  0.075 }
+Style.slab      = { 0.082, 0.095, 0.142 }     -- under pieces that belong to a level
 Style.tile      = { 0.150, 0.172, 0.235 }
 Style.tile_hi   = { 0.205, 0.232, 0.310 }
 Style.tile_edge = { 0.390, 0.435, 0.550 }
@@ -151,6 +152,9 @@ Style.ICON = {
     help    = "\xee\xa2\x87",
     restart = "\xee\x97\x95",
     turn    = "\xee\x87\x81",
+    hint    = "\xee\x83\xb0",
+    done    = "\xee\x97\x8a",
+    lock    = "\xee\xa2\x97",
 }
 
 -- base: font size to draw from, scaled to size. Pass it for icons whose size
@@ -295,9 +299,9 @@ end
 -- Draws a beam from t0 to t1 along (dx, dy), measured in cells from the cell centre
 -- at (cx, cy). flow is how many cells the swells have moved, from Style.flowAt; nil
 -- draws an even beam. width is how wide it is at `from`, 0 unless given: light fades as
--- it travels, so the beam narrows, in steps too small to see.
+-- it travels, so the beam narrows, in steps too small to see. scale makes it thinner.
 local FADING = 0.15                      -- the solver's, per cell
-function Style.beam(cx, cy, dx, dy, t0, t1, cs, width, c, a, flow, from)
+function Style.beam(cx, cy, dx, dy, t0, t1, cs, width, c, a, flow, from, scale)
     if t1 <= t0 then return end
     buildSwell()
     Style.color(c, a)
@@ -310,7 +314,7 @@ function Style.beam(cx, cy, dx, dy, t0, t1, cs, width, c, a, flow, from)
     local len = (t1 - t0) / steps
     for i = 0, steps - 1 do
         local t = t0 + i * len
-        local w = cs * Style.beamWidth(bright * math.exp(-FADING * (t + len / 2 - (from or 0))))
+        local w = cs * Style.beamWidth(bright * math.exp(-FADING * (t + len / 2 - (from or 0)))) * (scale or 1)
         local x, y = cx + dx * t * cs, cy + dy * t * cs
         if swell then
             local along = cs / perCell

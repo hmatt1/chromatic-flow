@@ -1,5 +1,5 @@
 -- Headless tests for Chromatic Flow business logic and the new renderer.
--- Covers: the solver and its machines, boosters, saving, Scoring, Grid, and
+-- Covers: the solver and its machines, boosters, saving, Grid, and
 -- Renderer (no-crash + draw-call behavioural assertions via stubs).
 
 -- ── LÖVE stubs ───────────────────────────────────────────────────────────────
@@ -49,7 +49,7 @@ stub()
 package.path = package.path .. ";./?.lua;./game/?.lua"
 
 local Objects  = require "game.chromatic.objects"
-local Scoring  = require "game.chromatic.scoring"
+local Goals    = require "game.chromatic.goals"
 local Grid     = require "game.chromatic.grid"
 local Solver   = require "game.chromatic.solver"
 local Board    = require "game.chromatic.board"
@@ -591,91 +591,6 @@ describe("Prisms", function()
 
 end)
 
--- ── Scoring ───────────────────────────────────────────────────────────────────
-
-describe("Scoring.match", function()
-
-    it("perfect match returns 1", function()
-        local beam   = { r=1, g=0, b=0 }
-        local target = { r=1, g=0, b=0 }
-        local score  = Scoring.match(beam, target)
-        assert(approx(score, 1.0), "expected 1.0, got " .. tostring(score))
-    end)
-
-    it("orthogonal colors return 0", function()
-        local beam   = { r=1, g=0, b=0 }
-        local target = { r=0, g=1, b=0 }
-        local score  = Scoring.match(beam, target)
-        assert(approx(score, 0), "orthogonal should be 0, got " .. tostring(score))
-    end)
-
-    it("zero beam returns 0", function()
-        assert.equal(0, Scoring.match({r=0,g=0,b=0}, {r=1,g=0,b=0}))
-    end)
-
-    it("nil beam returns 0", function()
-        assert.equal(0, Scoring.match(nil, {r=1,g=0,b=0}))
-    end)
-
-    it("partial match is between 0 and 1", function()
-        local beam   = { r=1, g=0.5, b=0 }
-        local target = { r=1, g=0,   b=0 }
-        local score  = Scoring.match(beam, target)
-        assert(score > 0 and score < 1, "expected 0<score<1, got " .. tostring(score))
-    end)
-
-    it("custom cos_min threshold filters out weak matches", function()
-        local beam   = { r=1, g=0, b=0 }
-        local target = { r=0.5, g=0.5, b=0 }
-        local strict = Scoring.match(beam, target, 0.99)
-        assert(approx(strict, 0), "should fail strict threshold")
-    end)
-
-end)
-
-describe("Scoring.strength", function()
-
-    it("beam at threshold returns 1", function()
-        -- default I_threshold = 1.0; I = 1+0+0 = 1 → strength = 1
-        assert(approx(Scoring.strength({r=1,g=0,b=0}), 1.0))
-    end)
-
-    it("beam at 2x threshold is capped at CAP", function()
-        -- I = 3, threshold = 1 → would be 3 but CAP = 3.0
-        local s = Scoring.strength({r=3,g=0,b=0})
-        assert(s <= 3.0, "should not exceed CAP")
-    end)
-
-    it("nil beam returns 0", function()
-        assert.equal(0, Scoring.strength(nil))
-    end)
-
-end)
-
-describe("Scoring.matchInfo", function()
-
-    it("returns match and cosSim fields", function()
-        local hole = { target={r=1,g=0,b=0}, cos_min=0.85, I_threshold=1.0 }
-        local info = Scoring.matchInfo({r=1,g=0,b=0}, hole)
-        assert(info.match ~= nil, "match field present")
-        assert(info.cosSim ~= nil, "cosSim field present")
-        assert(approx(info.cosSim, 1.0, 1e-4), "cosSim=1 for perfect match")
-    end)
-
-    it("no beam at hole returns match=0", function()
-        local hole = { target={r=0,g=1,b=0} }
-        local info = Scoring.matchInfo(nil, hole)
-        assert.equal(0, info.match)
-    end)
-
-end)
-
-
-
-
-
-
-
 -- ── Grid ──────────────────────────────────────────────────────────────────────
 
 describe("Grid.place / Grid.get", function()
@@ -714,97 +629,6 @@ describe("Grid.place / Grid.get", function()
         assert(not g:isInBounds(1, 21))
         assert(g:isInBounds(1, 1))
         assert(g:isInBounds(16, 20))
-    end)
-
-end)
-
-describe("Grid.generateHoles", function()
-
-    it("generates the requested number of holes", function()
-        math.randomseed(42)
-        local g = Grid.new()
-        g:generateHoles(3)
-        local holes = g:getHoles()
-        assert.equal(3, #holes)
-    end)
-
-    it("holes have x, y, target, and entryDir fields", function()
-        math.randomseed(99)
-        local g = Grid.new()
-        g:generateHoles(1)
-        local h = g:getHoles()[1]
-        assert(h.x and h.y, "hole has coords")
-        assert(h.target, "hole has target color")
-        assert(h.entryDir, "hole has entry direction")
-    end)
-
-end)
-
-describe("Grid.generateHoles: every target can be scored", function()
-
-    local V   = { N = { 0, -1 }, E = { 1, 0 }, S = { 0, 1 }, W = { -1, 0 } }
-    local OPP = { N = "S", S = "N", E = "W", W = "E" }
-    local MIX = { E = { "N", "W" }, N = { "W", "S" }, W = { "S", "E" }, S = { "E", "N" } }   -- as the game rotates them
-    local ORIENT = { NE = "NE", EN = "NE", NW = "NW", WN = "NW", SE = "SE", ES = "SE", SW = "SW", WS = "SW" }
-
-    local function free(g, x, y) return g:isInBounds(x, y) and not g:getHole(x, y) end
-
-    local function scores(g, hole, cells)
-        local _, delivered = Solver.solve({ cells = cells, holes = g.holes, gridW = 16, gridH = 20, minX = 1, minY = 1 }, 2)
-        return Scoring.scoreRate(delivered[hole], hole) > 0
-    end
-
-    -- Lights feeding a piece that sends the target's colour out of (x, y) towards dir
-    local function emitter(g, x, y, dir, need)
-        if not free(g, x, y) then return nil end
-        if #need == 1 then return { [x .. "," .. y] = { type = "SOURCE", config = { color = need[1], dir = dir } } } end
-        local cells = { [x .. "," .. y] = { type = "ORB", config = { outputs = { dir } } } }
-        for i, face in ipairs(MIX[dir]) do
-            local sx, sy = x + V[face][1], y + V[face][2]
-            if not free(g, sx, sy) then return nil end
-            cells[sx .. "," .. sy] = { type = "SOURCE", config = { color = need[i], dir = OPP[face] } }
-        end
-        return cells
-    end
-
-    local function solvable(g, hole)
-        local need = {}
-        for _, c in ipairs({ { "r", "R" }, { "g", "G" }, { "b", "B" } }) do
-            if hole.target[c[1]] > 0 then need[#need + 1] = c[2] end
-        end
-        local d = hole.entryDir
-        local bx, by = hole.x - V[d][1], hole.y - V[d][2]
-        if not free(g, bx, by) then return false end
-        local cells = emitter(g, bx, by, d, need)
-        if cells and scores(g, hole, cells) then return true end
-        -- Otherwise bring it round a corner with a mirror
-        for face, v in pairs(V) do
-            if face ~= d and face ~= OPP[d] then
-                for dist = 1, 4 do
-                    cells = emitter(g, bx + v[1] * dist, by + v[2] * dist, OPP[face], need)
-                    if cells and not cells[bx .. "," .. by] then
-                        cells[bx .. "," .. by] = { type = "MIRROR", config = { orient = ORIENT[face .. d] } }
-                        if scores(g, hole, cells) then return true end
-                    end
-                end
-            end
-        end
-        return false
-    end
-
-    it("on 500 random boards, by building a working solution for each", function()
-        math.randomseed(2024)
-        local dirs = {}
-        for board = 1, 500 do
-            local g = Grid.new()
-            g:generateHoles(4)
-            for _, hole in ipairs(g.holes) do
-                dirs[hole.entryDir] = true
-                assert(solvable(g, hole), string.format("board %d: target at %d,%d entered going %s",
-                    board, hole.x, hole.y, hole.entryDir))
-            end
-        end
-        assert(dirs.N and dirs.E and dirs.S and dirs.W, "all four directions should still appear")
     end)
 
 end)
@@ -1000,15 +824,15 @@ local CONFIGS = {
 local function newView()
     local layout = Layout.compute(390, 766, 16, 20)
     local grid = Grid.new()
-    grid.holes = { { x = 9, y = 5, entryDir = "E", target = { r = 1, g = 0, b = 0 }, cos_min = 0.85, I_threshold = 1 } }
+    grid.holes = { { x = 9, y = 5, entryDir = "E", target = { r = 1, g = 0, b = 0 } } }
     return {
         layout = layout, grid = grid, time = 1, configs = CONFIGS, anims = {},
-        cam = { x = 0, y = layout.play.y, cs = 24 }, beams = {}, delivered = {},
+        cam = { x = 0, y = layout.play.y, cs = 24 }, beams = {},
     }
 end
 
 local function solve(view, gamma)
-    view.beams, view.delivered = Solver.solve(view.grid:toLayout(), gamma or 1)
+    view.beams = Solver.solve(view.grid:toLayout(), gamma or 1)
 end
 
 local function hasText(pattern)
@@ -1713,19 +1537,19 @@ describe("Accessibility", function()
 
 end)
 
-describe("Status: why a target isn't scoring", function()
+describe("Goals: why a target isn't lit", function()
 
-    local Status = require "game.chromatic.status"
-    local hole = { x = 5, y = 5, entryDir = "E", target = { r = 1, g = 1, b = 0 }, cos_min = 0.85, I_threshold = 1 }
+    local hole = { x = 5, y = 5, entryDir = "E", target = { r = 1, g = 1, b = 0 }, min = 1 }
 
-    it("tells lit, wrong colour, wrong side and idle apart", function()
-        assert.equal("lit", (Status.target(hole, { ["5,5,E"] = { r = 1, g = 1, b = 0 } })))
-        assert.equal("wrong_color", (Status.target(hole, { ["5,5,E"] = { r = 1, g = 0, b = 0 } })))
-        local state, dir = Status.target(hole, { ["5,5,N"] = { r = 1, g = 1, b = 0 } })
+    it("tells lit, faint, wrong colour, wrong side and idle apart", function()
+        assert.equal("lit", (Goals.state(hole, { ["5,5,E"] = { r = 1, g = 1, b = 0 } })))
+        assert.equal("faint", (Goals.state(hole, { ["5,5,E"] = { r = 0.3, g = 0.3, b = 0 } })))
+        assert.equal("wrong_color", (Goals.state(hole, { ["5,5,E"] = { r = 1, g = 0, b = 0 } })))
+        local state, dir = Goals.state(hole, { ["5,5,N"] = { r = 1, g = 1, b = 0 } })
         assert.equal("wrong_side", state); assert.equal("N", dir)
-        assert.equal("idle", (Status.target(hole, {})))
-        assert.equal("idle", (Status.target(hole, nil)))
-        assert.equal("red + green", Status.recipe(hole.target))
+        assert.equal("idle", (Goals.state(hole, {})))
+        assert.equal("idle", (Goals.state(hole, nil)))
+        assert.equal("red + green", Goals.recipe(hole.target))
     end)
 
     it("explains it after a moment, then stops repeating itself", function()
@@ -1938,14 +1762,25 @@ describe("Layout", function()
         for _, size in ipairs({ { 320, 568 }, { 375, 667 }, { 390, 766 }, { 430, 850 }, { 768, 1024 }, { 1024, 1366 } }) do
             local w, h = size[1], size[2]
             local L = Layout.compute(w, h, 16, 20)
-            local groups = { L.tray, { L.pause, L.examples }, { L.helpClose }, L.pauseMenu, L.examplesList }
+            local groups = { L.tray, { L.pause, L.list }, { L.helpClose }, L.pauseMenu, L.examplesList, L.levelsList, { L.cardClose } }
+            for _, r in ipairs(L.levelsList) do assert(inside(r, L.levelsPanel), r.id .. " leaves its panel") end
+            for _, types in ipairs({ { "MIRROR" }, { "MIRROR", "ORB", "PRISM", "BOOSTER" }, Layout.TRAY_TYPES }) do
+                local level = Layout.compute(w, h, 7, 9, types)
+                assert.equal(#types, #level.tray)
+                local all = { level.hint }
+                for _, r in ipairs(level.tray) do all[#all + 1] = r end
+                groups[#groups + 1] = all
+                groups[#groups + 1] = level.won
+                assert(level.play.y + level.play.h <= level.strip.y + 0.01 and level.strip.y + level.strip.h <= level.dock.y + 0.01)
+            end
             for _, r in ipairs(L.examplesList) do assert(inside(r, L.examplesPanel), r.id .. " leaves its panel") end
             for _, objType in ipairs(Layout.TRAY_TYPES) do
                 groups[#groups + 1] = Layout.inspectorButtons(L, objType)
             end
             local screen = { x = 0, y = 0, w = w, h = h }
             for _, r in ipairs(L.pauseMenu) do assert(inside(r, L.pausePanel), r.id .. " leaves its panel") end
-            assert(inside(L.pausePanel, screen) and inside(L.helpPanel, screen) and inside(L.examplesPanel, screen))
+            assert(inside(L.pausePanel, screen) and inside(L.helpPanel, screen) and inside(L.examplesPanel, screen)
+                and inside(L.levelsPanel, screen) and inside(L.card, screen) and inside(L.cardClose, L.card) and inside(L.cardBoard, L.card))
             assert(inside(L.helpClose, L.helpPanel))
             for _, group in ipairs(groups) do
                 for i, r in ipairs(group) do

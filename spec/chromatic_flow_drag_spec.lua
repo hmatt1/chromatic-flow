@@ -23,7 +23,7 @@ local settings, pops, sounds
 local function frames(s, n) for _ = 1, n or 1 do s:update(DT) end end
 
 local function new_scene()
-    settings, pops, sounds = {}, 0, {}
+    settings, pops, sounds = { cf_open = "mine" }, 0, {}
     _G.windowWidth, _G.windowHeight = 390, 844
     _G.Settings = { get = function(k) return settings[k] end, set = function(k, v) settings[k] = v end }
     _G.SceneManager = { pop = function() pops = pops + 1 end }
@@ -31,7 +31,7 @@ local function new_scene()
     local s = setmetatable({}, { __index = CF })
     s:load()
     s.grid.holes = {
-        { x = 16, y = 1, entryDir = "W", target = { r = 1, g = 0, b = 0 }, cos_min = 0.85, I_threshold = 1 },
+        { x = 16, y = 1, entryDir = "W", target = { r = 1, g = 0, b = 0 } },
     }
     return s
 end
@@ -672,7 +672,7 @@ describe("Chromatic: pausing", function()
     it("examples open from their button, and never touch the player's own board", function()
         local s = playing()
         local function open(id)
-            tap(s, centre(s.view.layout.examples))
+            tap(s, centre(s.view.layout.list))
             assert.equal("examples", s.view.paused)
             for _, r in ipairs(s.view.layout.examplesList) do if r.id == id then tap(s, centre(r)) end end
         end

@@ -1,0 +1,239 @@
+-- Reads the levels in levels.lua. Each one is a map that holds the level and its solution:
+--
+--   .     nothing                          /  \  a mirror
+--   R>    a Light: its color, its way      @NE   an Orb, with its arrows
+--   #     a steel block                    %W    a Prism, with the side light goes in by
+--   o     a glass block                    +WN   a Boost: the side the beam goes in by, the side with the bolt
+--   *Y>   a target ring: its color and the way light must travel into it. After it, ! is
+--         a ring that needs bright light (level.bright) and ~ one that must flash (level.flashes,
+--         and level.within for how many seconds that may take)
+--   ?     in front of a piece: not on the board, but part of the solution
+--
+-- The player gets exactly the pieces of the solution, unless level.give says otherwise.
+-- level.start puts some of them on the board to begin with, written the way board.lua does.
+-- level.tidy means the player's pieces must all be back in the tray at the end.
+
+local Objects = require "game.chromatic.objects"
+local Goals   = require "game.chromatic.goals"
+local Board   = require "game.chromatic.board"
+local List    = require "game.chromatic.levels"
+local Dir     = Objects.Dir
+
+local Levels = { LIST = List.LEVELS, CHAPTERS = List.CHAPTERS }
+
+local WAY = { ["^"] = "N", [">"] = "E", v = "S", ["<"] = "W" }
+local COLORS = {
+    R = { r = 1, g = 0, b = 0 }, G = { r = 0, g = 1, b = 0 }, B = { r = 0, g = 0, b = 1 },
+    Y = { r = 1, g = 1, b = 0 }, M = { r = 1, g = 0, b = 1 }, C = { r = 0, g = 1, b = 1 },
+    W = { r = 1, g = 1, b = 1 }, O = { r = 2, g = 1, b = 0 }, V = { r = 1, g = 0, b = 2 },
+}
+
+-- A shade between two colors has to be closer, or its neighbors would pass for it
+local MATCH = { O = 0.99, V = 0.99 }
+
+local function readPiece(s)
+    local kind = s:sub(1, 1)
+    if s == "/" then return { type = "MIRROR", config = { orient = "NW" } }
+    elseif s == "\\" then return { type = "MIRROR", config = { orient = "NE" } }
+    elseif s == "#" then return { type = "WALL", config = {} }
+    elseif s == "o" then return { type = "WALL", config = { look = "glass" } }
+    elseif kind == "@" then
+        local outputs = {}
+        for f in s:sub(2):gmatch(".") do outputs[#outputs + 1] = f end
+        return { type = "ORB", config = { outputs = outputs } }
+    elseif kind == "%" then
+        local into = s:sub(2, 2)
+        local r = Dir.rotateRight(into)
+        return { type = "PRISM", config = { inputFace = into, outputR = r, outputG = Dir.opposite(into), outputB = Dir.opposite(r) } }
+    elseif kind == "+" then
+        local into, bolt, full = s:match("^%+(%u)(%u)(%u?)$")
+        local glass = full ~= "" and { r = full == "R" and 1 or 0, g = full == "G" and 1 or 0, b = full == "B" and 1 or 0 } or nil
+        return { type = "BOOSTER", config = { passFace = into, exitFace = Dir.opposite(into), feedFace = bolt }, glass = glass }
+    elseif s:match("^[RGB][%^>v<]$") then
+        return { type = "SOURCE", config = { color = kind, dir = WAY[s:sub(2)] } }
+    end
+end
+
+-- For the cards that introduce something new: small boards that show it at work
+Levels.DEMOS = {
+    MIRROR  = { id = "mirror", map = [[
+        .    .    .    .    .
+        R>   .    /    .    B<
+        .    .    .    .    . ]] },
+    ORB     = { id = "orb", map = [[
+        .    .    .    .    .
+        R>   .    @NE  .    .
+        .    .    B^   .    . ]] },
+    WALL    = { id = "wall", map = [[
+        .    .    .    .    .
+        B>   .    #    .    .
+        .    .    .    .    . ]] },
+    PRISM   = { id = "prism", map = [[
+        .    Gv   .    .    .
+        R>   @E   .    %W   .
+        .    B^   .    .    . ]] },
+    SOURCE  = { id = "light", map = [[
+        .    R>   .    .    .
+        G>   .    .    .    .
+        .    .    B>   .    . ]] },
+    FLASH   = { id = "flash", speed = 2, map = [[
+        .    .    *R^~ .    Gv   .
+        R>   +WS  @EN  .    +NW  .
+        .    .    .    .    .    .
+        .    \    .    .    +EN  B< ]] },
+    BOOSTER = { id = "boost", map = [[
+        .    .    Rv   .    .
+        R>   .    +WN  .    .
+        .    .    .    .    . ]] },
+}
+
+local function parse(level)
+    local out = { fixed = {}, rings = {}, solution = {}, give = {}, w = 0, h = 0 }
+    for line in level.map:gmatch("[^\n]+") do
+        local x = 0
+        for token in line:gmatch("%S+") do
+            if x == 0 then out.h = out.h + 1 end
+            x = x + 1
+            local y = out.h
+            local color, way, kind = token:match("^%*(%u)([%^>v<])([!~]*)$")
+            if color then
+                out.rings[#out.rings + 1] = {
+                    x = x, y = y, entryDir = WAY[way], target = COLORS[color],
+                    min = kind:find("!") and (level.bright or Goals.BRIGHT) or nil,
+                    flashes = kind:find("~") and (level.flashes or 3) or nil,
+                    within = kind:find("~") and level.within or nil,
+                    match = MATCH[color],
+                }
+            elseif token ~= "." then
+                local mine = token:sub(1, 1) == "?"
+                local piece = readPiece(mine and token:sub(2) or token)
+                assert(piece, "level " .. level.id .. ": what is " .. token .. "?")
+                piece.x, piece.y = x, y
+                if mine then
+                    out.solution[#out.solution + 1] = piece
+                    out.give[piece.type] = (out.give[piece.type] or 0) + 1
+                else
+                    out.fixed[x .. "," .. y] = piece
+                end
+            end
+        end
+        if x > 0 then
+            assert(out.w == 0 or out.w == x, "level " .. level.id .. ": row " .. out.h .. " has " .. x .. " cells")
+            out.w = x
+        end
+    end
+    out.give = level.give or out.give
+    return out
+end
+
+local parsed = {}
+function Levels.read(level)
+    parsed[level] = parsed[level] or parse(level)
+    return parsed[level]
+end
+
+local index = {}
+for i, level in ipairs(Levels.LIST) do index[level.id] = i end
+function Levels.get(id) return id and Levels.LIST[index[id]] end
+function Levels.number(level) return index[level.id] end
+
+-- Three unsolved levels are open at any time, so a hard one never stops the player.
+-- solved: set of ids
+function Levels.isOpen(n, solved)
+    if solved[Levels.LIST[n].id] then return true end
+    local before = 0
+    for i = 1, n - 1 do if not solved[Levels.LIST[i].id] then before = before + 1 end end
+    return before < 3
+end
+
+local function place(grid, p)
+    local g = p.glass
+    local config = {}
+    for k, v in pairs(p.config) do config[k] = type(v) == "table" and { unpack(v) } or v end
+    grid:place(p.x, p.y, { type = p.type, config = config, glass = g and { r = g.r, g = g.g, b = g.b } or nil })
+end
+
+-- Sets an empty grid up as the level: its size, its rings and its own pieces
+function Levels.lay(level, grid)
+    local l = Levels.read(level)
+    grid.gridW, grid.gridH, grid.holes = l.w, l.h, l.rings
+    for _, p in pairs(l.fixed) do place(grid, p) end
+end
+
+-- Puts the player's pieces there: from a saved board if there is one, or else the ones a
+-- level starts with. Pieces the level doesn't give (any more) are left out.
+function Levels.fill(level, grid, saved)
+    local l = Levels.read(level)
+    local from = { cells = {}, place = function(self, x, y, cell) self.cells[x .. "," .. y] = cell end }
+    Board.decode(saved or level.start, from)
+    local left = Levels.left(level, grid)
+    for key, cell in pairs(from.cells) do
+        local x, y = key:match("^(%d+),(%d+)$")
+        local own = l.fixed[key]
+        if own then
+            if own.type == cell.type then grid:get(tonumber(x), tonumber(y)).glass = cell.glass end
+        elseif (left[cell.type] or 0) > 0 and grid:place(tonumber(x), tonumber(y), cell) then
+            left[cell.type] = left[cell.type] - 1
+        end
+    end
+end
+
+-- How many of each piece the player still has
+function Levels.left(level, grid)
+    local l, left = Levels.read(level), {}
+    for kind, n in pairs(l.give) do left[kind] = n end
+    for key, cell in pairs(grid.cells) do
+        if not l.fixed[key] and left[cell.type] then left[cell.type] = left[cell.type] - 1 end
+    end
+    return left
+end
+
+-- Has the player done what the level wants, besides lighting the rings?
+function Levels.ready(level, grid)
+    if not level.tidy then return true end
+    local fixed = Levels.read(level).fixed
+    for key in pairs(grid.cells) do if not fixed[key] then return false end end
+    return true
+end
+
+function Levels.isFixed(level, x, y) return Levels.read(level).fixed[x .. "," .. y] ~= nil end
+
+-- What a player meets in this level, by the names of its cards: pieces, and flashing rings
+function Levels.news(level)
+    local l, out = Levels.read(level), {}
+    for kind in pairs(l.give) do out[#out + 1] = kind end
+    table.sort(out)
+    for _, ring in ipairs(l.rings) do
+        if ring.flashes then
+            out[#out + 1] = "FLASH"
+            break
+        end
+    end
+    return out
+end
+
+function Levels.solve(level, grid)
+    for _, p in ipairs(Levels.read(level).solution) do place(grid, p) end
+end
+
+local function sameSet(a, b)
+    if #a ~= #b then return false end
+    local has = {}
+    for _, f in ipairs(a) do has[f] = true end
+    for _, f in ipairs(b) do if not has[f] then return false end end
+    return true
+end
+
+-- Do two pieces do the same thing?
+function Levels.same(a, b)
+    if not a or not b or a.type ~= b.type then return false end
+    local p, q = a.config, b.config
+    if a.type == "SOURCE" then return p.color == q.color and p.dir == q.dir
+    elseif a.type == "MIRROR" then return Objects.MIRROR_REDIRECT[p.orient] == Objects.MIRROR_REDIRECT[q.orient]
+    elseif a.type == "ORB" then return sameSet(p.outputs, q.outputs)
+    elseif a.type == "PRISM" then return p.inputFace == q.inputFace
+    elseif a.type == "BOOSTER" then return p.passFace == q.passFace and p.feedFace == q.feedFace end
+    return true
+end
+
+return Levels

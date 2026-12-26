@@ -3,6 +3,7 @@
 -- what you see and what you can touch can't drift apart.
 
 local Examples = require "game.chromatic.examples"
+local Levels   = require "game.chromatic.level_book"
 
 local Layout = {}
 
@@ -10,6 +11,7 @@ Layout.HUD_H    = 64
 Layout.DOCK_H   = 138
 Layout.CELL_MAX = 72
 Layout.MAX_W    = 560    -- controls stay together on wide screens
+Layout.STRIP_H  = 52     -- in a level: room for tips between the board and the dock
 
 -- Tray order, left to right.
 Layout.TRAY_TYPES = { "SOURCE", "MIRROR", "ORB", "PRISM", "BOOSTER", "WALL" }
@@ -32,7 +34,46 @@ local function examplesPanel(L)
         local r = rect(ix + (i % 2 == 0 and half + 8 or 0), y + 106 + math.floor((i - 1) / 2) * step, half, step - 6, "open_" .. e.id)
         L.examplesList[i + 1] = r
     end
-    L.examplesList[#L.examplesList + 1] = rect(ix, y + h - 58, iw, 46, "resume")
+    L.examplesList[#L.examplesList + 1] = rect(ix, y + h - 58, half, 46, "levels")
+    L.examplesList[#L.examplesList + 1] = rect(ix + half + 8, y + h - 58, half, 46, "resume")
+end
+
+-- All levels in rows of five, two rows to a chapter, with its name above them if there is room
+local ACROSS = 5
+local function levelsPanel(L)
+    local w = math.min(L.sw - 24, 360)
+    local ix, iw = 14, w - 28
+    local rows, chapters = math.ceil(#Levels.LIST / ACROSS), #Levels.CHAPTERS
+    local room = L.sh - 8 - 44 - 56
+    local label = room >= rows * 44 + chapters * 20 and 20 or 0
+    local step = math.min(54, (room - chapters * label) / rows)
+    local gap = math.max(2, math.min(6, step - 44))
+    local h = 44 + rows * step + chapters * label + 56
+    local x, y = (L.sw - w) / 2, math.max(4, (L.sh - h) / 2)
+    L.levelsPanel = rect(x, y, w, h, "levelsPanel")
+    L.levelsList, L.chapters = {}, {}
+    local perChapter = #Levels.LIST / chapters
+    local cw = (iw - 6 * (ACROSS - 1)) / ACROSS
+    local ty = y + 44
+    for i in ipairs(Levels.LIST) do
+        local column, row = (i - 1) % ACROSS, math.floor((i - 1) / ACROSS)
+        local chapter = math.floor((i - 1) / perChapter)
+        if (i - 1) % perChapter == 0 and label > 0 then
+            L.chapters[chapter + 1] = rect(x + ix, ty + row * step + chapter * label, iw, label, Levels.CHAPTERS[chapter + 1])
+        end
+        L.levelsList[i] = rect(x + ix + column * (cw + 6), ty + row * step + (chapter + 1) * label, cw, step - gap, "level_" .. i)
+    end
+    L.levelsList[#L.levelsList + 1] = rect(x + ix, y + h - 54, (iw - 8) / 2, 46, "sandbox")
+    L.levelsList[#L.levelsList + 1] = rect(x + ix + (iw + 8) / 2, y + h - 54, (iw - 8) / 2, 46, "resume")
+end
+
+-- The card that introduces a new piece
+local function cardPanel(L)
+    local w, h = math.min(L.sw - 40, 330), 390
+    local x, y = (L.sw - w) / 2, math.max(8, (L.sh - h) / 2)
+    L.card = rect(x, y, w, h, "card")
+    L.cardBoard = rect(x + 20, y + 74, w - 40, 160, "cardBoard")
+    L.cardClose = rect(x + 20, y + h - 66, w - 40, 50, "card_close")
 end
 
 local function pausePanel(L)
@@ -54,7 +95,8 @@ local function pausePanel(L)
     L.helpClose = rect(ix, L.helpPanel.y + hh - 66, iw, 50, "help_close")
 end
 
-function Layout.compute(sw, sh, gridW, gridH)
+-- types: the pieces in the tray of a level, which also gets a hint button; nil in the sandbox
+function Layout.compute(sw, sh, gridW, gridH, types)
     -- A phone on its side leaves no room for the board, so the player is asked to turn it
     local turned = sw > sh and sh < 480
     -- A sliver of a desktop window still needs a play area with positive size
@@ -63,19 +105,33 @@ function Layout.compute(sw, sh, gridW, gridH)
     L.margin = math.max(0, (sw - Layout.MAX_W) / 2)
     L.hud  = rect(0, 0, sw, Layout.HUD_H, "hud")
     L.dock = rect(0, sh - Layout.DOCK_H, sw, Layout.DOCK_H, "dock")
-    L.play = rect(0, Layout.HUD_H, sw, sh - Layout.HUD_H - Layout.DOCK_H, "play")
+    local strip = types and Layout.STRIP_H or 0
+    L.play = rect(0, Layout.HUD_H, sw, sh - Layout.HUD_H - Layout.DOCK_H - strip, "play")
+    L.strip = types and rect(0, L.dock.y - strip, sw, strip, "strip") or nil
 
     L.pause = rect(L.margin + 8, 8, 48, 48, "pause")
-    L.examples = rect(sw - L.margin - 56, 8, 48, 48, "examples")
+    L.list = rect(sw - L.margin - 56, 8, 48, 48, "list")
 
     -- Tray slots (shown when nothing is selected)
     L.tray = {}
     local pad = L.margin + 6
-    local slotW = (sw - pad * 2) / #Layout.TRAY_TYPES
-    for i, t in ipairs(Layout.TRAY_TYPES) do
-        local r = rect(pad + (i - 1) * slotW, L.dock.y + 14, slotW, 92, "tray_" .. t)
+    local slots = types or Layout.TRAY_TYPES
+    local n = #slots + (types and 1 or 0)
+    local slotW = (sw - pad * 2) / n
+    if types then slotW = math.min(slotW, 84) end
+    local x = (sw - n * slotW) / 2
+    for i, t in ipairs(slots) do
+        local r = rect(x + (i - 1) * slotW, L.dock.y + 14, slotW, 92, "tray_" .. t)
         r.type = t
         L.tray[i] = r
+    end
+    if types then
+        L.hint = rect(x + #slots * slotW, L.dock.y + 14, slotW, 92, "hint")
+        local bw = math.min(sw - 32, 360)
+        L.won = {
+            rect((sw - bw) / 2, L.dock.y + 62, bw * 0.4 - 4, 50, "stay"),
+            rect((sw - bw) / 2 + bw * 0.4 + 4, L.dock.y + 62, bw * 0.6 - 4, 50, "next"),
+        }
     end
 
     -- Whole board visible at this cell size
@@ -83,6 +139,8 @@ function Layout.compute(sw, sh, gridW, gridH)
 
     pausePanel(L)
     examplesPanel(L)
+    levelsPanel(L)
+    cardPanel(L)
     return L
 end
 

@@ -1,14 +1,16 @@
--- Pause button, dock (tray / inspector / delete zone), hints, the opening demo, and the
--- pause, help and turn-your-phone screens.
+-- Pause button, dock (tray / inspector / delete zone / solved), hints, the opening demo,
+-- and the pause, help, level list, new piece and turn-your-phone screens.
 
 local Style   = require "game.chromatic.style"
 local Pieces  = require "game.chromatic.pieces"
 local Layout  = require "game.chromatic.layout"
-local Status  = require "game.chromatic.status"
+local Goals   = require "game.chromatic.goals"
 local Examples = require "game.chromatic.examples"
+local Levels  = require "game.chromatic.level_book"
 
 local UI = {}
 
+local NOTE_TIME = 4                      -- how long the line about a tapped ring stays
 local HINT_DELAY, HINT_TIME = 1.2, 8     -- wait before a "why isn't this working" hint, and its total time
 
 local dockMode, dockT = "tray", 1     -- dockT eases 0 -> 1 after the dock changes
@@ -16,6 +18,7 @@ local pressT = {}                     -- button id -> 0..1 press amount
 local overlayT = 0
 local trouble, troubleT, shownT = nil, 0, {}
 local demoT = 0
+local demoMove
 
 function UI.reset()
     dockMode, dockT, pressT = "tray", 1, {}
@@ -29,19 +32,34 @@ local function calm(view) return view.prefs and view.prefs.calm end
 local function wantedDock(view)
     if view.drag then return "drag" end
     if view.selected and view.grid:get(view.selected.x, view.selected.y) then return "inspect" end
+    if view.won then return "won" end
     return "tray"
 end
 
--- The first target whose light arrives but can't score: kind, message
+-- The first target whose light arrives but won't do: kind, message
 local function findTrouble(view)
     for _, hole in ipairs(view.grid:getHoles()) do
-        local state = Status.target(hole, view.beams)
-        if state == "wrong_color" then
-            return "wrong_color", "This ring needs " .. Status.recipe(hole.target)
+        local state = not hole.flashes and Goals.state(hole, view.beams)
+        if state == "wrong_color" then         -- tapping the ring says what to change
+            return state, "This ring needs " .. Goals.colorName(hole.target) .. " light"
         elseif state == "wrong_side" then
-            return "wrong_side", "Light must enter from the arrow side"
+            return state, "Light must enter from the arrow side"
+        elseif state == "faint" then
+            return state, hole.min and "This ring needs brighter light" or "This light is too faint"
         end
     end
+end
+
+-- The first move to show: a piece and the cell it goes to. In the sandbox a Light, before
+-- anything is built; on the first level its Mirror.
+function demoMove(view)
+    local l = view.level
+    if view.selected then return nil end
+    if not l then
+        return not view.built and next(view.grid.cells) == nil and "SOURCE" or nil
+    end
+    local p = Levels.read(l.def).solution[1]
+    if l.number == 1 and l.left[p.type] == 1 and l.asked < 2 then return p.type, p.x, p.y end
 end
 
 function UI.update(view, dt)
@@ -58,7 +76,7 @@ function UI.update(view, dt)
     overlayT = view.paused and math.min(1, overlayT + dt * 7) or 0
     if view.paused or view.layout.turned then return end
 
-    demoT = not view.built and next(view.grid.cells) == nil and not view.drag and not view.armed and demoT + dt or 0
+    demoT = demoMove(view) and not view.drag and not view.armed and demoT + dt or 0
 
     local kind = findTrouble(view)
     if kind ~= trouble then trouble, troubleT = kind, 0 end
@@ -90,6 +108,14 @@ local function plate(w, h, c, radius, edge)
     end
 end
 
+local function primary(r, label)
+    button(r, function(w, h)
+        plate(w, h, Style.glyph)
+        Style.color(Style.bg)
+        Style.textC(label, 0, 0, 17)
+    end)
+end
+
 -- Icon and label centred together; just the icon if both don't fit
 local function iconLabel(icon, label, w, size)
     local f = Style.font(size)
@@ -104,62 +130,102 @@ end
 
 -- ── Top bar ──────────────────────────────────────────────────────────────────
 
+-- The largest size, up to `size`, at which str takes no more than two lines
+local function twoLines(str, size, w)
+    while true do
+        local f = Style.font(size)
+        if not f or not f.getWrap then return size, 1, 14 end
+        local lines = #select(2, f:getWrap(str, w))
+        if lines <= 2 or (size - 1) * Style.textScale < Style.MIN_TEXT then return size, lines, f:getHeight() end
+        size = size - 1
+    end
+end
+
 local function drawHud(view)
     local L = view.layout
     Style.color(Style.glyph, 0.85)
     button(L.pause, function() Style.icon("pause", 0, 0, 28) end)
-    button(L.examples, function() Style.icon("examples", 0, 0, 28) end)
-    local e = view.example
-    if not e then return end
+    button(L.list, function() Style.icon("examples", 0, 0, 28) end)
+    local l, e = view.level, view.example
+    if not l and not e then return end
     local w = L.sw - L.margin * 2 - 124
+    local name, text = l and l.number .. ".  " .. l.def.name or e.name, l and l.def.goal or e.text
     Style.color(Style.glyph)
-    Style.textC(e.name, L.sw / 2, 14, Style.fitSize(e.name, 16, w))
-    -- As big as fits in two lines
-    local size, f = 13, nil
-    repeat
-        f = Style.font(size)
-        size = size - 1
-    until not f or not f.getWrap or #select(2, f:getWrap(e.text, w)) <= 2 or size * Style.textScale < Style.MIN_TEXT
+    Style.textC(name, L.sw / 2, 14, Style.fitSize(name, 16, w))
+    local size = twoLines(text, l and 14 or 13, w)
     Style.color(Style.silver)
-    Style.textWrap(e.text, (L.sw - w) / 2, 26, w, size + 1, "center")
+    Style.textWrap(text, (L.sw - w) / 2, 26, w, size, "center")
 end
 
 -- ── Hints ────────────────────────────────────────────────────────────────────
 
+-- How a ring that must flash fast is doing: "2 of 4 flashes, 8 seconds left"
+local function flashTimer(view)
+    for _, ring in ipairs(view.grid:getHoles()) do
+        local n = ring.within and view.goals and view.goals:count(ring) or 0
+        if n > 0 then
+            local left = math.max(0, math.ceil(ring.within - (view.goals.clock - view.goals.times[ring][1])))
+            return n .. " of " .. ring.flashes .. " flashes, " .. left .. (left == 1 and " second" or " seconds") .. " left"
+        end
+    end
+end
+
+-- The line to show, and a piece to picture next to it
 local function hint(view)
     if view.paused or view.drag then return nil end
+    local l = view.level
+    if l and view.won then return nil end
+    if view.note and (view.time or 0) - view.note.t < NOTE_TIME then return view.note.text end
     if view.armed then return "Tap a cell to place: " .. Pieces.INFO[view.armed].name end
-    if next(view.grid.cells) == nil then
+    local hurry = l and flashTimer(view)
+    if l and l.text then return l.text, l.picture end
+    if hurry then return hurry end
+    if not l and next(view.grid.cells) == nil then
         return not view.built and "Drag a Light onto the board" or nil
     end
     if trouble and troubleT > HINT_DELAY and (shownT[trouble] or 0) < HINT_TIME then
         local _, msg = findTrouble(view)
         return msg
     end
+    return l and l.def.tip
 end
 
 local function drawHint(view)
-    local str = hint(view)
+    local str, picture = hint(view)
     if not str then return end
     local L = view.layout
-    local size = Style.fitSize(str, 15, L.sw - 64)
+    local size, lines, lineH = Style.fitSize(str, 15, L.sw - 64), 1, 0
     local f = Style.font(size)
     if not f then return end
     local w, h = f:getWidth(str) + 32, 36
-    local x, y = (L.sw - w) / 2, L.dock.y - h - 8
+    if picture then size = Style.fitSize(str, 15, L.sw - 122); w, h = Style.font(size):getWidth(str) + 32, 46 end
+    if not picture and w > L.sw - 24 or size < 14 then          -- too long for one line
+        w = math.min(L.sw - 24, 400)
+        size, lines, lineH = twoLines(str, 14, w - 28)
+        h = lines * lineH + 12
+    end
+    if picture then w = w + 46 end
+    local x, y = (L.sw - w) / 2, L.dock.y - h - (L.strip and math.max(3, (L.strip.h - h) / 2) or 8)
     Style.color(Style.button, 0.96)
-    love.graphics.rectangle("fill", x, y, w, h, h / 2, h / 2)
+    local r = math.min(18, h / 2)
+    love.graphics.rectangle("fill", x, y, w, h, r, r)
     Style.color(Style.button_edge)
     love.graphics.setLineWidth(1)
-    love.graphics.rectangle("line", x, y, w, h, h / 2, h / 2)
+    love.graphics.rectangle("line", x, y, w, h, r, r)
     Style.color(Style.glyph)
-    Style.textC(str, L.sw / 2, y + h / 2, size)
+    if picture then
+        Pieces.draw(picture.type, picture.config, x + 30, y + h / 2, 38)
+        Style.color(Style.glyph)
+        Style.textL(str, x + 60, y + h / 2, size)
+    elseif lines > 1 then Style.textWrap(str, x + 14, y + 6, w - 28, size, "center")
+    else Style.textC(str, L.sw / 2, y + h / 2, size) end
 end
 
--- Shows the first move instead of describing it: a Light travelling from the
--- tray to the board under a fingertip, until the player makes a move.
+-- Shows the first move instead of describing it: a piece travelling from the tray to the
+-- board under a fingertip, until the player makes a move.
 local function drawDemo(view)
-    if demoT < 0.8 or calm(view) or view.pressed then return end
+    local kind, gx, gy = demoMove(view)
+    if not kind or demoT < 0.8 or calm(view) or view.pressed then return end
     local t = (demoT - 0.8) % 2.8
     local move = math.max(0, math.min(1, (t - 0.35) / 1.25))
     move = move * move * (3 - 2 * move)
@@ -168,9 +234,10 @@ local function drawDemo(view)
     local L, slot = view.layout, view.layout.tray[1]
     local x0, y0 = slot.x + slot.w / 2, slot.y + slot.h / 2 - 13
     local x1, y1 = L.sw * 0.40, L.play.y + L.play.h * 0.62
+    if gx then x1, y1 = view.cam:cellCentre(gx, gy); y1 = y1 + 30 end
     local x, y = x0 + (x1 - x0) * move, y0 + (y1 - y0) * move
     local lift = 30 * math.min(1, move * 4)
-    Pieces.draw("SOURCE", view.configs.SOURCE, x, y - lift, 46, { alpha = a * 0.9 })
+    Pieces.draw(kind, view.configs[kind], x, y - lift, 46, { alpha = a * 0.9 })
     Style.color(Style.white, 0.20 * a)
     love.graphics.circle("fill", x, y + 14, 20)
     Style.color(Style.white, 0.75 * a)
@@ -185,12 +252,54 @@ local function drawTray(view)
         local armed = view.armed == r.type
         local size = math.min(r.w * 0.98, 52)
         local label = Pieces.INFO[r.type].label
+        local left = view.level and (view.level.left[r.type] or 0)
         button(r, function(w, h)
             if armed then plate(math.min(w - 4, 72), h, Style.tile_hi, 12, Style.glyph) end
-            Pieces.draw(r.type, view.configs[r.type], 0, -13, size)
-            Style.color(armed and Style.glyph or Style.silver)
+            Pieces.draw(r.type, view.configs[r.type], 0, -13, size, { alpha = left == 0 and 0.22 or 1 })
+            Style.color(armed and Style.glyph or left == 0 and Style.mute or Style.silver)
             Style.textC(label, 0, 30, Style.fitSize(label, 12, w - 2))
+            if left then                         -- how many are left, on a badge
+                local x, y = size * 0.5, -13 - size * 0.46
+                Style.color(left == 0 and Style.button or Style.glyph)
+                love.graphics.circle("fill", x, y, 10, 24)
+                Style.color(left == 0 and Style.mute or Style.bg)
+                Style.textC(tostring(left), x, y, 13)
+            end
         end)
+    end
+    local hint = view.layout.hint
+    if hint then
+        button(hint, function(w)
+            Style.color(Style.button)
+            love.graphics.circle("fill", 0, -13, 23, 40)
+            Style.color(Style.button_edge)
+            love.graphics.setLineWidth(1.5)
+            love.graphics.circle("line", 0, -13, 23, 40)
+            Style.color(Style.glyph)
+            Style.icon("hint", 0, -13, 26)
+            Style.color(Style.silver)
+            Style.textC("Hint", 0, 30, Style.fitSize("Hint", 12, w - 2))
+        end)
+    end
+end
+
+-- The level is solved. The board stays in view, so the player can enjoy what they made.
+local function drawWon(view)
+    local L = view.layout
+    local last = true
+    for _, level in ipairs(Levels.LIST) do last = last and view.solved[level.id] end
+    Style.color(Style.glyph)
+    Style.textC(last and "All " .. #Levels.LIST .. " levels solved!" or "Solved!", L.sw / 2, L.dock.y + 34, 22)
+    for _, r in ipairs(L.won) do
+        if r.id == "next" then
+            primary(r, last and "All levels" or "Next level")
+        else
+            button(r, function(w, h)
+                plate(w, h, Style.button, 14, Style.button_edge)
+                Style.color(Style.glyph)
+                Style.textC("Stay here", 0, 0, Style.fitSize("Stay here", 16, w - 12))
+            end)
+        end
     end
 end
 
@@ -220,7 +329,7 @@ local function drawInspector(view)
     if not cell then return end
     local info = Pieces.INFO[cell.type]
     local x = L.margin
-    local isOrb = cell.type == "ORB"
+    local isOrb = cell.type == "ORB" and not (view.level and view.level.fixed[sel.x .. "," .. sel.y])
     if isOrb then
         local c = Layout.orbCross(L)
         local tx = c.x + c.w + 16
@@ -237,6 +346,16 @@ local function drawInspector(view)
         Style.textL(info.text, x + 76, L.dock.y + 47, Style.fitSize(info.text, 14, L.sw - x * 2 - 76 - 12))
     end
 
+    if view.level and view.level.fixed[sel.x .. "," .. sel.y] then
+        local str, y = "Part of the level. It stays where it is.", L.dock.y + 93
+        Style.color(Style.mute)
+        local size = Style.fitSize(str, 14, L.sw - x * 2 - 70)
+        local f = Style.font(size)
+        local w = f and f:getWidth(str) or 0
+        Style.icon("lock", L.sw / 2 - w / 2 - 6, y, 18)
+        Style.textL(str, L.sw / 2 - w / 2 + 10, y, size)
+        return
+    end
     for _, r in ipairs(Layout.inspectorButtons(L, cell.type)) do
         button(r, function(w, h)
             local side = r.id:match("^out_(%a)$")
@@ -307,6 +426,7 @@ local function drawDock(view)
     Style.withAlpha(mode == dockMode and ease or 0, function()
         if mode == "drag" then drawDropZone(view)
         elseif mode == "inspect" then drawInspector(view)
+        elseif mode == "won" then drawWon(view)
         else drawTray(view) end
     end)
     love.graphics.pop()
@@ -333,14 +453,6 @@ local function panel(p)
         Style.color(Style.white, 0.75 * math.sin(t * math.pi) * (1 - 0.6 * t))
         love.graphics.rectangle("fill", x + w * i / n, p.y - 0.5, w / n, 1.25)
     end
-end
-
-local function primary(r, label)
-    button(r, function(w, h)
-        plate(w, h, Style.glyph)
-        Style.color(Style.bg)
-        Style.textC(label, 0, 0, 17)
-    end)
 end
 
 local TOGGLES = {
@@ -384,7 +496,7 @@ local function drawPause(view)
         else
             button(r, function(w, h)
                 local sure = r.id == "clear" and view.confirmClear
-                local label = r.id == "clear" and view.example and "Reset" or LABELS[r.id][2]
+                local label = r.id == "clear" and (view.example or view.level) and "Reset" or LABELS[r.id][2]
                 plate(w, h, Style.button, 14, sure and Style.danger or Style.button_edge)
                 Style.color(sure and Style.danger or Style.glyph)
                 iconLabel(LABELS[r.id][1], sure and "Tap again" or label, w, 15)
@@ -395,6 +507,13 @@ end
 
 -- Each row pairs a picture from the game with one short line
 local HELP = {
+    { "Light every ring in its own color to solve a level. Tap a ring to see what it needs.",
+      function(x, y)
+          Style.color(Style.G)
+          love.graphics.setLineWidth(3)
+          love.graphics.arc("line", "open", x, y, 14, -math.pi + 0.5, math.pi - 0.5, 32)
+          Style.arrow(x - 11, y, 1, 0, 8, 6)
+      end },
     { "Light goes into a piece at a flat side and comes out at a point.",
       function(x, y) Pieces.draw("ORB", { outputs = { "N", "E" } }, x, y, 42) end },
     { "Light fades with distance. Move pieces closer together to make it stronger.",
@@ -410,7 +529,7 @@ local HELP = {
       function(x, y)
           Pieces.draw("BOOSTER", { passFace = "W", feedFace = "N", exitFace = "E" }, x, y, 42, { glass = { r = 0, g = 0.8, b = 0 } })
       end },
-    { "Tap a piece to select it. Tap again to rotate.",
+    { "Tap a piece to select it. Tap it again to turn it.",
       function(x, y) Pieces.draw("MIRROR", { orient = "NW" }, x, y, 42) end },
     { "Pinch or double-tap to zoom. Drop a piece on the tray to delete it.",
       function(x, y)
@@ -446,12 +565,20 @@ local function drawHelp(view)
     primary(L.helpClose, "Got it")
 end
 
+local function wide(r, label)
+    button(r, function(w, h)
+        plate(w, h, Style.button, 14, Style.button_edge)
+        Style.color(Style.glyph)
+        Style.textC(label, 0, 0, Style.fitSize(label, 17, w - 12))
+    end)
+end
+
 local function drawExamples(view)
     local L = view.layout
     panel(L.examplesPanel)
     Style.color(Style.glyph)
-    Style.textC("Examples", L.sw / 2, L.examplesPanel.y + 27, 20)
-    local open = view.example and view.example.id or "mine"
+    Style.textC("Sandbox", L.sw / 2, L.examplesPanel.y + 27, 20)
+    local open = view.example and view.example.id or not view.level and "mine"
     for _, r in ipairs(L.examplesList) do
         local id = r.id:match("^open_(.+)$")
         if id then
@@ -463,10 +590,101 @@ local function drawExamples(view)
                 Style.color(Style.glyph)
                 Style.textC(label, 0, 0, Style.fitSize(label, 15, w - 12))
             end)
+        elseif r.id == "resume" then
+            primary(r, "Close")
+        else
+            wide(r, "Levels")
+        end
+    end
+end
+
+-- Each level is a small ring, lit in the colour of its first ring once it is solved
+local function drawLevels(view)
+    local L = view.layout
+    panel(L.levelsPanel)
+    local n = 0
+    for _, level in ipairs(Levels.LIST) do if view.solved[level.id] then n = n + 1 end end
+    Style.color(Style.glyph)
+    Style.textL("Levels", L.levelsPanel.x + 18, L.levelsPanel.y + 27, 20)
+    local str = n .. " of " .. #Levels.LIST .. " solved"
+    local f = Style.font(14)
+    Style.color(Style.silver)
+    Style.textL(str, L.levelsPanel.x + L.levelsPanel.w - 18 - (f and f:getWidth(str) or 0), L.levelsPanel.y + 28, 14)
+    for _, r in pairs(L.chapters) do
+        Style.color(Style.mute)
+        Style.textL(r.id, r.x + 2, r.y + r.h / 2 + 1, 12)
+    end
+    for _, r in ipairs(L.levelsList) do
+        local i = tonumber(r.id:match("^level_(%d+)$"))
+        if i then
+            local level = Levels.LIST[i]
+            local done, open = view.solved[level.id], Levels.isOpen(i, view.solved)
+            local here = view.level and view.level.number == i
+            button(r, function(w, h)
+                plate(w, h, here and Style.tile_hi or open and Style.button or Style.dock, 12, here and Style.glyph or open and Style.button_edge or Style.tile)
+                if done then
+                    local t = Levels.read(level).rings[1].target
+                    local c, rad = Style.light(t.r, t.g, t.b), math.min(w, h) * 0.40
+                    Style.glowSpot(0, 0, rad * 1.9, c, 0.45)
+                    Style.color(c, 0.28)
+                    love.graphics.circle("fill", 0, 0, rad, 32)
+                    Style.color(c)
+                    love.graphics.setLineWidth(2.5)
+                    love.graphics.circle("line", 0, 0, rad, 32)
+                end
+                if open then
+                    Style.color(Style.glyph)
+                    Style.textC(tostring(i), 0, 0, 16)
+                else
+                    Style.color(Style.mute, 0.55)
+                    Style.icon("lock", 0, 0, 16)
+                end
+            end)
+        elseif r.id == "sandbox" then
+            wide(r, "Sandbox")
         else
             primary(r, "Close")
         end
     end
+end
+
+-- What a new piece does, under a small board where it is at work
+local CARD = {
+    MIRROR  = "It turns light around a corner, and works on both sides.",
+    ORB     = "Light enters at flat sides, mixes inside and leaves through the points. Tap the Orb to choose its points.",
+    WALL    = "It stops light.",
+    PRISM   = "It splits light into red, green and blue. Each color leaves by its own point.",
+    SOURCE  = "Now you place Lights too. Tap one to pick its color.",
+    BOOSTER = "Light on the bolt fills it. That color gets stronger, others fade. The beam slowly washes it clear.",
+    FLASH   = "Each flash fills one part of the ring. Let the machine run by itself: moving a piece starts the count again.",
+}
+
+UI.drawSmallBoard = nil     -- set by renderer.lua: draws view.demo
+
+local function drawCard(view)
+    local L, text = view.layout, CARD[view.card]
+    if not text then return end
+    local p = L.card
+    panel(p)
+    Style.color(Style.silver)
+    local info = Pieces.INFO[view.card]
+    Style.textC(info and "New piece" or "New goal", L.sw / 2, p.y + 26, 14)
+    Style.color(Style.glyph)
+    Style.textC(info and info.label or "Flashing rings", L.sw / 2, p.y + 50, 24)
+    if view.demo and UI.drawSmallBoard then UI.drawSmallBoard(view.demo, L.cardBoard) end
+
+    local w = p.w - 40
+    local size, f, lines = 15, nil, 1
+    repeat
+        f = Style.font(size)
+        lines = f and f.getWrap and #select(2, f:getWrap(text, w)) or 1
+        size = size - 1
+    until not f or lines <= 3 or size * Style.textScale < Style.MIN_TEXT
+    local h = f and lines * f:getHeight() or 0
+    local top, bottom = L.cardBoard.y + L.cardBoard.h, L.cardClose.y
+    Style.color(Style.glyph, 0.92)
+    Style.textWrap(text, p.x + 20, (top + bottom - h) / 2, w, size + 1, "center")
+    primary(L.cardClose, "Got it")
 end
 
 local function drawTurn(view)
@@ -497,6 +715,8 @@ function UI.drawOverlay(view)
         Style.withAlpha(ease, function()
             if view.paused == "help" then drawHelp(view)
             elseif view.paused == "examples" then drawExamples(view)
+            elseif view.paused == "levels" then drawLevels(view)
+            elseif view.paused == "card" then drawCard(view)
             else drawPause(view) end
         end)
         love.graphics.pop()
