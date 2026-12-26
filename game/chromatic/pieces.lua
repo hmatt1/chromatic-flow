@@ -169,11 +169,9 @@ local function orb(config)
     return orbs[mask]
 end
 
--- A booster's glass stops short on its power side, where the socket goes
-local SOCKET = 0.175
 local function tube(pass, feed, exit)
     local key = BIT[pass] * 16 + BIT[feed]
-    tubes[key] = tubes[key] or build(ROUND, { [pass] = CUT, [feed] = SOCKET }, { exit })
+    tubes[key] = tubes[key] or build(ROUND, { [pass] = CUT, [feed] = CUT }, { exit })
     return tubes[key]
 end
 
@@ -408,41 +406,98 @@ function DRAW.PRISM(config, s, o)
     Glass.drawShine(shape, s, nil, beam and 0.80 or light and 0.55 or 0.95)
 end
 
--- Where a booster's power goes in: a metal socket with a bolt on it, so it can't be
--- mistaken for the glass the beam goes through. The bolt lights up with the power.
--- need: as for facet
-local function socket(face, s, light, need)
-    local dx, dy = Style.dir(face)
-    local beam = light and light.into[face]
-    local near, far, half = SOCKET - 0.005, 0.475, 0.245
-    local x0, y0 = dx * near - dy * half, dy * near + dx * half
-    local x1, y1 = dx * far + dy * half, dy * far - dx * half
-    local x, y, w, h = math.min(x0, x1) * s, math.min(y0, y1) * s, math.abs(x1 - x0) * s, math.abs(y1 - y0) * s
-    local m = s * 0.042
-    -- A collar clamps it to the glass
-    local c0, c1, grip = near - 0.050, near + 0.030, 0.185
-    local u0, v0 = dx * c0 - dy * grip, dy * c0 + dx * grip
-    local u1, v1 = dx * c1 + dy * grip, dy * c1 - dx * grip
-    Style.color(light and Style.collar_off or Style.backing)
-    love.graphics.rectangle("fill", math.min(u0, u1) * s, math.min(v0, v1) * s, math.abs(u1 - u0) * s, math.abs(v1 - v0) * s, s * 0.018, s * 0.018)
-    Style.color(light and Style.backing or Style.silver)
-    love.graphics.rectangle("fill", x, y, w, h, s * 0.055, s * 0.055)
-    Style.color(Style.white, light and 0.22 or 0.40)
-    love.graphics.rectangle("fill", x + m, y, w - m * 2, s * 0.018)
-    Style.color(Style.bg)
-    love.graphics.rectangle("fill", x + m, y + m, w - m * 2, h - m * 2, s * 0.025, s * 0.025)
-    local cx, cy = x + w / 2, y + h / 2
-    if beam then
-        Style.glowSpot(cx, cy, s * (0.24 + 0.03 * math.sin(light.time * 6)), hue(beam), 0.9)
-        Style.tint(hue(beam), 0.45)
-    elseif need and need > 0 then Style.color(Style.warn, 0.6 + 0.4 * need)
-    else ink(light) end
-    love.graphics.polygon("fill", cx + s * 0.035, cy - s * 0.100, cx - s * 0.070, cy + s * 0.022, cx + s * 0.018, cy + s * 0.022)
-    love.graphics.polygon("fill", cx - s * 0.035, cy + s * 0.100, cx + s * 0.070, cy - s * 0.022, cx - s * 0.018, cy - s * 0.022)
+-- Where a booster's power goes in: a steel cap that hugs the shoulder of the glass, so
+-- it can't be mistaken for the part the beam goes through. These are in the booster's
+-- own directions: u runs along the beam, v towards the power.
+local CAP_TOP, CAP_HALF, CAP_FOOT = 0.475, 0.245, 0.172
+local function capFoot(u) return CAP_FOOT + 0.040 * (1 - (u / CAP_HALF) ^ 2) end
+local cap
+local function buildCap()
+    if cap ~= nil then return end
+    cap = false
+    if not love.graphics.newMesh then return end
+    local n, soft, vertices, map = 28, 0.012, {}, {}
+    for i = -1, n + 1 do
+        local t = math.max(0, math.min(1, i / n))
+        local u = (t * 2 - 1) * CAP_HALF
+        local out = (i < 0 and -soft) or (i > n and soft) or 0
+        -- Brushed steel: a broad shine, a thinner one, and a dark far edge
+        local k = 0.66 + 0.36 * math.exp(-((t - 0.30) / 0.16) ^ 2) + 0.17 * math.exp(-((t - 0.80) / 0.10) ^ 2)
+            - 0.24 * math.exp(-((t - 1) / 0.10) ^ 2)
+        local foot = capFoot(u)
+        for row, v in ipairs({ foot - soft, foot, CAP_TOP - 0.020, CAP_TOP, CAP_TOP + soft }) do
+            local rise = math.max(0, math.min(1, (v - CAP_FOOT) / (CAP_TOP - CAP_FOOT)))
+            local x = u * (1 - 0.25 * rise ^ 0.7) + out
+            local b = k * (row <= 2 and 0.80 or 1) * (row >= 4 and 1.35 or 1)
+            local a = (out ~= 0 or row == 1 or row == 5) and 0 or 1
+            vertices[#vertices + 1] = { x, v, 0, 0, math.min(1, 0.74 * b), math.min(1, 0.80 * b), math.min(1, 0.92 * b), a }
+        end
+    end
+    for i = 0, n + 1 do
+        for row = 1, 4 do
+            local q = i * 5 + row
+            for _, index in ipairs({ q, q + 1, q + 5, q + 1, q + 6, q + 5 }) do map[#map + 1] = index end
+        end
+    end
+    cap = love.graphics.newMesh(vertices, "triangles", "static")
+    cap:setVertexMap(map)
 end
 
--- The beam goes straight through the glass, and light on the socket makes it brighter.
--- In use, chevrons run along the beam and rings spread out, stronger with more power.
+local function bolt(cx, cy, k)
+    love.graphics.polygon("fill", cx + k * 0.036, cy - k * 0.108, cx - k * 0.078, cy + k * 0.022, cx + k * 0.020, cy + k * 0.022)
+    love.graphics.polygon("fill", cx - k * 0.036, cy + k * 0.108, cx + k * 0.078, cy - k * 0.022, cx - k * 0.020, cy - k * 0.022)
+end
+
+-- need: as for facet
+local function drawCap(face, exit, s, light, need)
+    buildCap()
+    local dx, dy = Style.dir(face)
+    local ex, ey = Style.dir(exit)
+    local side = (dx * -ey + dy * ex) > 0 and s or -s
+    love.graphics.push()
+    love.graphics.rotate(ANGLE[exit])
+    love.graphics.scale(s, side)
+    -- Its shadow on the glass
+    Style.color(Style.black, 0.40)
+    love.graphics.setLineWidth(0.035)
+    love.graphics.line(-CAP_HALF, CAP_FOOT - 0.010, -0.12, capFoot(0.12) - 0.012, 0, capFoot(0) - 0.012,
+        0.12, capFoot(0.12) - 0.012, CAP_HALF, CAP_FOOT - 0.010)
+    if light then Style.color(Style.steel_off) else Style.color(Style.white) end
+    if cap then
+        love.graphics.draw(cap)
+    else
+        love.graphics.polygon("fill", -CAP_HALF, CAP_FOOT, CAP_HALF, CAP_FOOT, CAP_HALF * 0.75, CAP_TOP, -CAP_HALF * 0.75, CAP_TOP)
+    end
+    love.graphics.pop()
+
+    -- The bolt stays upright whichever way the piece is turned
+    local x, y = dx * s * 0.340, dy * s * 0.340
+    local beam = light and light.into[face]
+    if beam then
+        Style.color(Style.bg)
+        bolt(x, y, s * 1.42)
+        Style.glowSpot(x, y, s * (0.27 + 0.03 * math.sin(light.time * 6)), hue(beam), 1)
+        Style.tint(hue(beam), 0.22)
+        bolt(x, y, s * 1.02)
+        Style.tint(hue(beam), 0.80)
+        bolt(x, y, s * 0.55)
+    elseif need and need > 0 then
+        Style.color(Style.bg)
+        bolt(x, y, s * 1.42)
+        Style.color(Style.warn, 0.6 + 0.4 * need)
+        bolt(x, y, s)
+    else
+        -- Cut into the steel, so its lower edge catches the light
+        Style.color(Style.white, light and 0.25 or 0.55)
+        bolt(x, y + s * 0.012, s)
+        Style.color(Style.bg)
+        bolt(x, y, s)
+    end
+end
+
+-- The beam goes straight through the glass, and light on the bolt makes it brighter. In
+-- use, the beam opens up inside, a chevron grows as it runs along it, and rings spread
+-- out, stronger with more power.
 function DRAW.BOOSTER(config, s, o)
     local need, light = o.need or NONE, o.light
     local pass, feedFace, exit = config.passFace or "W", config.feedFace or "N", config.exitFace or "E"
@@ -460,30 +515,30 @@ function DRAW.BOOSTER(config, s, o)
     end
     body(shape, s, light, out)
     facet(pass, s, CUT, CUT_HALF * 0.80, light, need[pass])
-    local arriving = beamIn(pass, s, 0.12, light)
-    beamOut(exit, s, 0.10, light)
+    local arriving = beamIn(pass, s, 0.20, light)
+    beamOut(exit, s, 0.20, light)
     if out and arriving then
         -- The beam opens up from the width it came in with to the one it leaves with
         local a = 0.5 * s * Style.beamWidth(intensity(arriving) * 0.86)
-        local b, x0, x1 = 0.5 * s * Style.beamWidth(intensity(out)), -0.12 * s, 0.10 * s
+        local b, x = 0.5 * s * Style.beamWidth(intensity(out)), 0.20 * s
         Style.color(hue(out), Style.beamAlpha(intensity(out)))
-        love.graphics.polygon("fill", dx * x0 - dy * a, dy * x0 + dx * a, dx * x1 - dy * b, dy * x1 + dx * b,
-            dx * x1 + dy * b, dy * x1 - dx * b, dx * x0 + dy * a, dy * x0 - dx * a)
+        love.graphics.polygon("fill", -dx * x - dy * a, -dy * x + dx * a, dx * x - dy * b, dy * x + dx * b,
+            dx * x + dy * b, dy * x - dx * b, -dx * x + dy * a, -dy * x - dx * a)
     end
     tip(exit, s, light)
-    if power > 0 then Style.glowSpot(0, 0, s * 0.40, hue(out), 0.6 * power) end
-    love.graphics.setLineWidth(s * 0.062)
-    for i = 0, 1 do
-        local t = -0.135 + i * 0.145
-        if out then
-            local wave = 0.5 + 0.5 * math.sin(light.time * 7 - i * 1.6)
-            Style.tint(hue(out), 0.80, 0.35 + 0.60 * power * wave)
-        else ink(light) end
-        love.graphics.line((dx * t - dy * 0.10) * s, (dy * t + dx * 0.10) * s, dx * (t + 0.09) * s, dy * (t + 0.09) * s,
-            (dx * t + dy * 0.10) * s, (dy * t - dx * 0.10) * s)
-    end
+    if power > 0 then Style.glowSpot(dx * s * 0.08, dy * s * 0.08, s * 0.36, hue(out), 0.6 * power) end
+
+    local t, h, a = -0.045, 0.118, 1            -- where the chevron is, its half-height, how solid
+    if power > 0 then
+        local k = (light.time * 1.25) % 1
+        t, h, a = -0.19 + 0.26 * k, 0.075 + 0.065 * k, math.sin(k * math.pi)
+    elseif out then a = 0.45 end
+    if out then Style.tint(hue(out), 0.85, a) else ink(light) end
+    love.graphics.setLineWidth(s * 0.072)
+    love.graphics.line((dx * t - dy * h) * s, (dy * t + dx * h) * s, dx * (t + 0.11) * s, dy * (t + 0.11) * s,
+        (dx * t + dy * h) * s, (dy * t - dx * h) * s)
     shine(shape, s, light, out)
-    socket(feedFace, s, light, need[feedFace])
+    drawCap(feedFace, exit, s, light, need[feedFace])
 end
 
 -- A steel brick: lit along the top, in shade along the bottom

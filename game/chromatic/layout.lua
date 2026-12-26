@@ -47,7 +47,6 @@ function Layout.compute(sw, sh, gridW, gridH)
     L.play = rect(0, Layout.HUD_H, sw, sh - Layout.HUD_H - Layout.DOCK_H, "play")
 
     L.pause = rect(L.margin + 8, 8, 48, 48, "pause")
-    L.undo  = rect(sw - L.margin - 56, 8, 48, 48, "undo")
 
     -- Tray slots (shown when nothing is selected)
     L.tray = {}

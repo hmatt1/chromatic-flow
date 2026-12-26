@@ -857,7 +857,7 @@ local function newView()
     return {
         layout = layout, grid = grid, session = Session.new(), time = 1, configs = CONFIGS, anims = {},
         cam = { x = 0, y = layout.play.y, cs = 24 }, beams = {}, rhoMap = {}, delivered = {},
-        rate = 0, best = 10, canUndo = false, gameOver = false, gameOverTime = 0,
+        rate = 0, best = 10, gameOver = false, gameOverTime = 0,
     }
 end
 
@@ -1097,6 +1097,24 @@ describe("Glass pieces", function()
                 elseif along < -0.10 then behind = math.max(behind, across) end
             end
             assert(ahead > 0 and behind > ahead * 1.6, face .. " doesn't point: " .. ahead .. " to " .. behind)
+        end
+    end)
+
+    it("a booster's bolt is on its power side in every turn and mirror image", function()
+        local OPP = { N = "S", S = "N", E = "W", W = "E" }
+        for _, exit in ipairs({ "N", "E", "S", "W" }) do
+            for _, feed in ipairs({ "N", "E", "S", "W" }) do
+                if feed ~= exit and feed ~= OPP[exit] then
+                    record()
+                    Pieces.draw("BOOSTER", { passFace = OPP[exit], exitFace = exit, feedFace = feed }, 0, 0, 100)
+                    local dx, dy = Style.dir(feed)
+                    local pts, along, across = log.polys[#log.polys].pts, 0, 0      -- the bolt is drawn last
+                    for i = 1, #pts, 2 do
+                        along, across = along + pts[i] * dx + pts[i + 1] * dy, across + math.abs(pts[i] * dy - pts[i + 1] * dx)
+                    end
+                    assert(along / 3 > 25 and across / 3 < 12, exit .. " fed from " .. feed)
+                end
+            end
         end
     end)
 
@@ -1671,7 +1689,7 @@ describe("Layout", function()
         for _, size in ipairs({ { 320, 568 }, { 375, 667 }, { 390, 766 }, { 430, 850 }, { 768, 1024 }, { 1024, 1366 } }) do
             local w, h = size[1], size[2]
             local L = Layout.compute(w, h, 16, 20)
-            local groups = { L.tray, { L.pause, L.undo }, { L.again, L.exit }, { L.helpClose }, L.pauseMenu }
+            local groups = { L.tray, { L.pause }, { L.again, L.exit }, { L.helpClose }, L.pauseMenu }
             for _, objType in ipairs(Layout.TRAY_TYPES) do
                 groups[#groups + 1] = Layout.inspectorButtons(L, objType)
             end

@@ -25,7 +25,7 @@ Style.crystal_lit = { 0.38,  0.43,  0.55 }    -- darker, so a rainbow inside sta
 Style.asleep    = { 0.570, 0.625, 0.740 }    -- a piece on the board with no light in it
 Style.mute      = { 0.55,  0.60,  0.72 }
 Style.backing   = { 0.460, 0.510, 0.630 }
-Style.collar_off = { 0.330, 0.370, 0.470 }
+Style.steel_off = { 0.70,  0.71,  0.74 }      -- shades a booster's cap on the board
 Style.dock      = { 0.066, 0.075, 0.114 }
 Style.button    = { 0.140, 0.160, 0.225 }
 Style.button_edge = { 0.400, 0.445, 0.560 }
@@ -118,7 +118,6 @@ end
 local iconFonts = {}
 Style.ICON = {
     back    = "\xee\x97\x8b",
-    undo    = "\xee\x85\xa6",
     rotate  = "\xee\x90\x9a",
     delete  = "\xee\xa1\xb2",
     fix     = "\xee\xa1\xa9",

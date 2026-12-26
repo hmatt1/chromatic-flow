@@ -20,7 +20,6 @@ local GRID_W, GRID_H   = 16, 20
 local MAX_STEP         = 1 / 20
 local MAX_SIM_STEP     = 0.25   -- so coming back from a phone call doesn't skip ahead
 local SOLVE_INTERVAL   = 0.1
-local UNDO_LIMIT       = 40
 
 local PICK_RADIUS      = 22
 local BUTTON_SLOP      = 8
@@ -47,7 +46,7 @@ local AWAY_GAP         = 1      -- seconds between frames that mean the app was 
 
 local SOUNDS = {
     pickup = "hover", snap = "tick", drop = "release", rotate = "tap", reject = "denied",
-    delete = "drop", undo = "glide", select = "tick", repair = "on", button = "tap",
+    delete = "drop", select = "tick", repair = "on", button = "tap",
     fading = "warning", lit = "chime", allLit = "complete", overload = "warning", broken = "error",
 }
 
@@ -108,7 +107,6 @@ function CF:load()
     self.cam      = Camera.new(layout, GRID_W, GRID_H)
     self.gestures = Gestures.new(self)
 
-    self.history        = {}
     self.held           = nil    -- finger and lift state behind view.drag
     self.solverDirty    = true
     self.sinceSolve     = 0
@@ -138,7 +136,6 @@ function CF:load()
         anims = {},
         rate = 0,
         best = (_G.Settings and _G.Settings.get and _G.Settings.get("cf_best_score")) or 0,
-        canUndo = false,
         gameOver = false, gameOverTime = 0,
         paused = nil,            -- "menu" | "help" while paused
         prefs = loadPrefs(),
@@ -338,8 +335,8 @@ function CF:hit(x, y)
         if gx then return "piece", { x = gx, y = gy, crowded = crowded } end
         return "board"
     elseif y < L.play.y then
-        local r = rectAt({ L.pause, L.undo }, x, y)
-        if r and (r ~= L.undo or view.canUndo) then return "button", r end
+        local r = rectAt({ L.pause }, x, y)
+        if r then return "button", r end
     else
         local cell = self:_selectedPiece()
         if cell then
@@ -636,29 +633,15 @@ function CF:_select(x, y)
     self.view.armed = nil
 end
 
-local function snapshot(cell)
-    return cell and { type = cell.type, config = copyConfig(cell.config) } or nil
-end
-
--- Records what the given cells hold now, as one undo step.
-function CF:_remember(a, b)
-    local step = { { x = a.x, y = a.y, was = snapshot(self.grid:get(a.x, a.y)) } }
-    if b then step[2] = { x = b.x, y = b.y, was = snapshot(self.grid:get(b.x, b.y)) } end
-    self.history[#self.history + 1] = step
-    if #self.history > UNDO_LIMIT then table.remove(self.history, 1) end
-    self.view.canUndo = true
-    self.solverDirty = true
-end
-
 function CF:_place(x, y, objType, config)
-    self:_remember({ x = x, y = y })
+    self.solverDirty = true
     Session.restoreVertex(self.session, x, y)
     self.grid:place(x, y, { type = objType, config = copyConfig(config) })
 end
 
 function CF:_move(from, to)
     local cell = self.grid:get(from.x, from.y)
-    self:_remember(from, to)
+    self.solverDirty = true
     Session.restoreVertex(self.session, from.x, from.y)
     Session.restoreVertex(self.session, to.x, to.y)
     self.grid:remove(from.x, from.y)
@@ -667,7 +650,7 @@ function CF:_move(from, to)
 end
 
 function CF:_delete(x, y)
-    self:_remember({ x = x, y = y })
+    self.solverDirty = true
     Session.restoreVertex(self.session, x, y)
     self.grid:remove(x, y)
     self.view.anims[x .. "," .. y] = nil
@@ -677,31 +660,9 @@ end
 
 function CF:_configure(x, y, config)
     local cell = self.grid:get(x, y)
-    self:_remember({ x = x, y = y })
+    self.solverDirty = true
     cell.config = config
     self.view.configs[cell.type] = copyConfig(config)
-end
-
-function CF:_undo()
-    local step = table.remove(self.history)
-    if not step then return end
-    local view = self.view
-    for _, c in ipairs(step) do
-        local now = self.grid:get(c.x, c.y)
-        self.grid:remove(c.x, c.y)
-        if c.was then self.grid:place(c.x, c.y, c.was) end
-        if not (now and c.was) then Session.restoreVertex(self.session, c.x, c.y) end
-        view.anims[c.x .. "," .. c.y] = nil
-        if c.was then self:_animate(c.x, c.y, { scale = 0.75 }) end
-    end
-    local s = view.selected
-    if s and not self.grid:get(s.x, s.y) then
-        local origin = step[2] and step[1]
-        view.selected = origin and { x = origin.x, y = origin.y } or nil
-    end
-    view.canUndo = #self.history > 0
-    self.solverDirty = true
-    play("undo")
 end
 
 local ORIENT_CW = { NW = "NE", NE = "NW", SE = "NE", SW = "NW" }   -- a mirror has two positions
@@ -780,9 +741,6 @@ function CF:_button(id)
         play("button")
         self:_saveBest()
         self:load()
-        return
-    elseif id == "undo" then
-        self:_undo()
         return
     end
 

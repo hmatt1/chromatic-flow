@@ -62,7 +62,6 @@ local function menu(s, id)
     for _, r in ipairs(s.view.layout.pauseMenu) do if r.id == id then return r end end
 end
 local function tapButton(s, id) tap(s, centre(button(s, id))) end
-local function tapUndo(s) tap(s, centre(s.view.layout.undo)) end
 -- Picks a piece up, waits for the lift, and holds it over a cell.
 local function hold(s, x0, y0, gx, gy)
     s:touchpressed(1, x0, y0)
@@ -173,7 +172,6 @@ describe("Chromatic controls: tapping pieces", function()
         tapCell(s, 5, 5)
         assert.is_false(Session.isCollapsed(s.session, 5, 5))
         assert.is_nil(s.view.selected)
-        assert.is_false(s.view.canUndo)
         s.session.vertexStates["5,5"] = { overloadTime = 5, collapsed = true }
         dragTo(s, 5, 5, 9, 9)
         isAt(s, 9, 9, "MIRROR")
@@ -254,7 +252,6 @@ describe("Chromatic controls: dragging pieces", function()
         s:touchreleased(1, ex, ey)
         isAt(s, 2, 2, "MIRROR")
         isAt(s, 9, 9, "WALL")
-        assert.is_false(s.view.canUndo)
         near(7, s.view.anims["2,2"].dx, 0.05)
         frames(s, 60)
         assert.is_nil(s.view.anims["2,2"])
@@ -278,7 +275,6 @@ describe("Chromatic controls: dragging pieces", function()
         s:touchpressed(1, x, y); s:touchmoved(1, x, y - 10); frames(s, 5)
         s:touchreleased(1, x, y - 10)
         isAt(s, 5, 5, "MIRROR")
-        assert.is_false(s.view.canUndo)
     end)
 
     it("auto-pans near an edge when zoomed in, not on a fitted board", function()
@@ -352,7 +348,6 @@ describe("Chromatic controls: tray", function()
         assert.is_false(s.view.drag.overTrash)
         s:touchmoved(1, x, 820); s:touchreleased(1, x, 820)
         assert.equal(0, count(s))
-        assert.is_false(s.view.canUndo)
         clean(s)
     end)
 
@@ -481,7 +476,6 @@ describe("Chromatic controls: guessing what was meant", function()
         s:mousereleased(x, y + 10, 1, false)
         isAt(s, 5, 10, "MIRROR")
         assert.equal(5, s.view.selected.x)
-        assert.is_false(s.view.canUndo)
         clean(s)
     end)
 
@@ -692,49 +686,6 @@ describe("Chromatic: feedback", function()
     end)
 end)
 
-describe("Chromatic controls: undo", function()
-    local function source() return { color = "R", dir = "E" } end
-
-    it("undoes place, move, rotate, colour, arrows and delete exactly", function()
-        local s = new_scene()
-        tap(s, centre(slot(s, "WALL"))); tapCell(s, 3, 3)
-        tapUndo(s)
-        assert.equal(0, count(s))
-        assert.is_false(s.view.canUndo)
-
-        s = new_scene(); put(s, 5, 5, "SOURCE", source())
-        dragTo(s, 5, 5, 9, 9); tapUndo(s)
-        assert.same(source(), isAt(s, 5, 5, "SOURCE").config)
-        assert.is_nil(s.grid:get(9, 9))
-        assert.equal(5, s.view.selected.x)
-
-        for _, id in ipairs({ "rotate", "color_B", "delete" }) do
-            s = new_scene(); put(s, 5, 5, "SOURCE", source())
-            tapCell(s, 5, 5); tapButton(s, id)
-            assert.is_true(s.view.canUndo)
-            tapUndo(s)
-            assert.same(source(), isAt(s, 5, 5, "SOURCE").config)
-        end
-
-        s = new_scene(); put(s, 5, 5, "ORB", { outputs = { "S", "W" } })
-        tapCell(s, 5, 5); tapButton(s, "out_N"); tapUndo(s)
-        assert.equal("SW", table.concat(s.grid:get(5, 5).config.outputs))
-    end)
-
-    it("keeps 40 steps and leaves time and score alone", function()
-        local s = new_scene(); put(s, 5, 5)
-        tapCell(s, 5, 5)
-        for _ = 1, 45 do tapCell(s, 5, 5) end
-        s.session.totalScore, s.session.elapsed = 12, 34
-        for _ = 1, 45 do tapUndo(s) end
-        assert.is_false(s.view.canUndo)
-        -- 5 of 45 quarter turns are beyond the limit: NW + 5 = NE
-        assert.equal("NE", s.grid:get(5, 5).config.orient)
-        assert.equal(12, s.session.totalScore)
-        assert.equal(34, s.session.elapsed)
-    end)
-end)
-
 describe("Chromatic controls: camera", function()
     it("one finger pans with inertia that stops", function()
         local s = new_scene(); zoomIn(s)
@@ -784,7 +735,6 @@ describe("Chromatic controls: camera", function()
         clean(s)
         isAt(s, gx, gy, "MIRROR")
         assert.is_nil(s.view.selected)
-        assert.is_false(s.view.canUndo)
     end)
 
     it("double tap zooms in about the point, then back to fit", function()
@@ -933,6 +883,7 @@ describe("Chromatic session end and leaving", function()
         assert.is_false(s.view.gameOver)
         assert.equal(0, count(s)); assert.equal(20, s.view.best)
 
+        s.grid.holes = {}        -- the new board's targets are random, and one could be in the way
         put(s, 5, 5); s.session.isOver = true; frames(s, 35)
         tap(s, centre(s.view.layout.exit)); frames(s, 10)
         assert.equal(1, pops)
@@ -967,7 +918,7 @@ describe("Chromatic session end and leaving", function()
     it("only uses sounds that exist", function()
         local f = assert(io.open("engine/audio/foley.lua")); local src = f:read("*a"); f:close()
         local s = new_scene(); put(s, 5, 5)
-        dragTo(s, 5, 5, 9, 9); tapCell(s, 9, 9); tapUndo(s); tapButton(s, "delete")
+        dragTo(s, 5, 5, 9, 9); tapCell(s, 9, 9); tapCell(s, 9, 9); tapButton(s, "delete")
         assert(#sounds > 4, "expected sounds")
         for _, n in ipairs(sounds) do assert(src:find("\n    " .. n .. "%s*= { spec"), "no such cue: " .. n) end
     end)

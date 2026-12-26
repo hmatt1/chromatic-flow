@@ -126,10 +126,6 @@ local function drawHud(view)
     local L, s = view.layout, view.session
     Style.color(Style.glyph, 0.85)
     button(L.pause, function() Style.icon("pause", 0, 0, 28) end)
-    button(L.undo, function()
-        Style.color(Style.glyph, view.canUndo and 0.85 or 0.28)
-        Style.icon("undo", 0, 0, 26)
-    end)
 
     local room = L.sw - L.margin * 2 - 124
     Style.color(Style.white)
