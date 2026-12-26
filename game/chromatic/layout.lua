@@ -203,6 +203,23 @@ function Layout.inspectorButtons(L, objType)
     return out
 end
 
+-- The two arrows for turning a selected piece, on a circle around it. They sit on the
+-- diagonals, where no beam runs, above the piece or on another side if there is no room.
+-- Returns the radius and the angles of the clockwise and the counterclockwise one.
+Layout.HANDLE = 24                       -- how close to the middle of one a finger must be
+local FACING = { -math.pi / 2, math.pi / 2, 0, math.pi }
+function Layout.turnArrows(L, cx, cy, cs)
+    local r, p = math.max(cs * 0.94, 48), L.play
+    local function fits(a)
+        local x, y = cx + math.cos(a) * r, cy + math.sin(a) * r
+        return x >= p.x + 14 and x <= p.x + p.w - 14 and y >= p.y + 14 and y <= p.y + p.h - 14
+    end
+    for _, a in ipairs(FACING) do
+        if fits(a + math.pi / 4) and fits(a - math.pi / 4) then return r, a + math.pi / 4, a - math.pi / 4 end
+    end
+    return r, FACING[1] + math.pi / 4, FACING[1] - math.pi / 4
+end
+
 -- slop grows the rect on every side, for generous touch targets
 function Layout.hit(r, x, y, slop)
     slop = slop or 0

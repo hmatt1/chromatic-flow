@@ -22,9 +22,9 @@ Pieces.shapes = false
 Pieces.INFO = {
     SOURCE   = { label = "Light",  name = "Light",    text = "Shines one color, one way" },
     MIRROR   = { label = "Mirror", name = "Mirror",   text = "Bounces light, on both sides" },
-    ORB      = { label = "Orb",    name = "Orb",      text = "Mixes light at its flat sides, shares it between its points" },
+    ORB      = { label = "Orb",    name = "Orb",      text = "Light goes in at flat sides, mixes, and comes out at arrows" },
     PRISM    = { label = "Prism",  name = "Prism",    text = "Separates red, green and blue" },
-    BOOSTER  = { label = "Boost",  name = "Booster",  text = "Its own color makes the beam stronger, others weaken it" },
+    BOOSTER  = { label = "Boost",  name = "Boost",    text = "Its own color makes the beam stronger, others weaken it" },
     WALL     = { label = "Block",  name = "Block",    text = "Stops light. As glass, it glows in that color" },
 }
 

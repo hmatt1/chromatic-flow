@@ -60,6 +60,22 @@ end
 local function menu(s, id)
     for _, r in ipairs(s.view.layout.pauseMenu) do if r.id == id then return r end end
 end
+-- Where a turning arrow of the selected piece is: way 1 clockwise, -1 the other
+local function arrowAt(s, way, turned)
+    local sel = s.view.selected
+    local x, y = at(s, sel.x, sel.y)
+    local r, cw, ccw = Layout.turnArrows(s.view.layout, x, y, s.cam.cs)
+    local a = (way > 0 and cw or ccw) + (turned or 0)
+    return x + math.cos(a) * r, y + math.sin(a) * r
+end
+local function tapArrow(s, way) tap(s, arrowAt(s, way)) end
+-- Drags the clockwise arrow round the piece by an angle
+local function turnBy(s, angle, keep)
+    s:touchpressed(1, arrowAt(s, 1))
+    local x, y
+    for i = 1, 40 do x, y = arrowAt(s, 1, angle * i / 40); s:touchmoved(1, x, y); frames(s, 1) end
+    if not keep then s:touchreleased(1, x, y) end
+end
 local function tapButton(s, id) tap(s, centre(button(s, id))) end
 -- Picks a piece up, waits for the lift, and holds it over a cell.
 local function hold(s, x0, y0, gx, gy)
@@ -107,19 +123,53 @@ describe("Chromatic controls: tapping pieces", function()
         clean(s)
     end)
 
-    it("selects, then rotates clockwise, and empty board only deselects", function()
+    it("selects, turns with the arrows, and a tap on it or on the board deselects", function()
         local s = new_scene(); put(s, 5, 5)
         tapCell(s, 5, 5)
         assert.equal(5, s.view.selected.x)
         assert.equal("NW", s.grid:get(5, 5).config.orient)
-        tapCell(s, 5, 5)
+        tapArrow(s, 1)
         assert.equal("NE", s.grid:get(5, 5).config.orient)
         near(-math.pi / 2, s.view.anims["5,5"].angle)
         assert.equal("NE", s.view.configs.MIRROR.orient)
-        tapCell(s, 10, 12)
+        tapArrow(s, -1); near(math.pi / 2 - math.pi / 2, s.view.anims["5,5"].angle, 0.01)
+        assert.equal("NW", s.grid:get(5, 5).config.orient)
+        tapCell(s, 5, 5); assert.is_nil(s.view.selected)
+        tapCell(s, 5, 5); tapCell(s, 10, 12)
         assert.is_nil(s.view.selected)
         isAt(s, 5, 5, "MIRROR")
         assert.is_nil(s.grid:get(10, 12))
+    end)
+
+    it("dragging an arrow turns the piece with the finger, to the nearest quarter", function()
+        local s = new_scene(); put(s, 5, 5, "SOURCE", { color = "R", dir = "E" })
+        tapCell(s, 5, 5)
+        local function dir() return s.grid:get(5, 5).config.dir end
+        turnBy(s, math.rad(30), true)
+        near(math.rad(30), s.view.turn.angle, 0.02); assert.equal("E", dir())
+        s:touchreleased(1, arrowAt(s, 1, math.rad(30)))
+        assert.is_nil(s.view.turn); near(math.rad(30), s.view.anims["5,5"].angle, 0.02); assert.equal("E", dir())
+        turnBy(s, math.rad(70)); assert.equal("S", dir()); near(math.rad(-20), s.view.anims["5,5"].angle, 0.02)
+        turnBy(s, math.rad(-90)); assert.equal("E", dir())
+        turnBy(s, math.rad(270)); assert.equal("N", dir())
+        turnBy(s, math.rad(360)); assert.equal("N", dir())
+        assert.equal(5, s.view.selected.x); clean(s)
+        turnBy(s, math.rad(100), true); s:onInput("UI_BACK", true)
+        assert.is_nil(s.view.turn); assert.equal("E", dir()); clean(s)
+    end)
+
+    it("the arrows are always on the board and never in the way of the piece", function()
+        for _, c in ipairs({ { 1, 1 }, { 16, 1 }, { 1, 20 }, { 16, 20 }, { 8, 1 }, { 8, 20 }, { 1, 9 }, { 16, 9 }, { 8, 9 } }) do
+            local s = new_scene(); s.grid.holes = {}; put(s, c[1], c[2])
+            tapCell(s, c[1], c[2]); assert.equal(c[1], s.view.selected.x)
+            for way = -1, 1, 2 do
+                local x, y = arrowAt(s, way)
+                assert(Layout.hit(s.view.layout.play, x, y), "arrow outside at " .. c[1] .. "," .. c[2])
+            end
+            tapArrow(s, 1); assert.equal("NE", s.grid:get(c[1], c[2]).config.orient)
+        end
+        local s = new_scene(); put(s, 5, 5, "WALL", {}); tapCell(s, 5, 5)
+        assert.is_nil(s:_turnArrowAt(arrowAt(s, 1)))
     end)
 
     it("6pt of wobble taps, 8pt picks up", function()
@@ -198,7 +248,9 @@ describe("Chromatic controls: dragging pieces", function()
         dragTo(s, 5, 5, 9, 12)
         isAt(s, 9, 12, "MIRROR")
         assert.is_nil(s.grid:get(5, 5))
-        assert.equal(9, s.view.selected.x)
+        assert.is_nil(s.view.selected)              -- moving a piece doesn't open its buttons
+        tapCell(s, 9, 12); dragTo(s, 9, 12, 4, 4)
+        assert.equal(4, s.view.selected.x)          -- but they stay open if they were
         clean(s)
     end)
 
@@ -221,8 +273,9 @@ describe("Chromatic controls: dragging pieces", function()
         isAt(s, 9, 9, "WALL")
         assert.equal(2, count(s))
         assert.is_nil(s.grid:get(5, 5))
-        local sel = s.view.selected
-        assert.equal(1, math.abs(sel.x - 9) + math.abs(sel.y - 9))
+        local near = 0
+        for _, d in ipairs({ { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do if s.grid:get(9 + d[1], 9 + d[2]) then near = near + 1 end end
+        assert.equal(1, near)
 
         s = new_scene(); put(s, 5, 5)
         dragTo(s, 5, 5, 16, 1)
@@ -313,7 +366,7 @@ describe("Chromatic controls: dragging pieces", function()
 end)
 
 describe("Chromatic controls: tray", function()
-    it("drag up places a new piece and selects it", function()
+    it("drag up places a new piece, and the tray stays", function()
         local s = new_scene()
         s.view.configs.SOURCE = { color = "B", dir = "S" }
         local x, y = centre(slot(s, "SOURCE"))
@@ -326,7 +379,9 @@ describe("Chromatic controls: tray", function()
         local c = isAt(s, 6, 6, "SOURCE")
         assert.equal("B", c.config.color)
         assert.not_equal(s.view.configs.SOURCE, c.config)
-        assert.equal(6, s.view.selected.x)
+        assert.is_nil(s.view.selected)
+        tapCell(s, 6, 6); assert.equal(6, s.view.selected.x)
+        tapCell(s, 12, 12); assert.is_nil(s.view.selected)
     end)
 
     it("dropping it back on the dock just cancels", function()
@@ -852,7 +907,7 @@ describe("Chromatic simulation", function()
             frames(s, 60)
             assert.equal(1, n())
             assert.is_not_nil(s.view.beams["6,5,E"])
-            tapCell(s, 5, 5); tapCell(s, 5, 5)
+            tapCell(s, 5, 5); tapArrow(s, 1)
             frames(s, 1)
             assert.equal(2, n())
             assert.is_nil(s.view.beams["6,5,E"])
@@ -925,7 +980,7 @@ describe("Chromatic: leaving", function()
     it("only uses sounds that exist", function()
         local f = assert(io.open("engine/audio/foley.lua")); local src = f:read("*a"); f:close()
         local s = new_scene(); put(s, 5, 5)
-        dragTo(s, 5, 5, 9, 9); tapCell(s, 9, 9); tapCell(s, 9, 9); tapButton(s, "delete")
+        dragTo(s, 5, 5, 9, 9); tapCell(s, 9, 9); tapArrow(s, 1); tapButton(s, "delete")
         assert(#sounds > 4, "expected sounds")
         for _, n in ipairs(sounds) do assert(src:find("\n    " .. n .. "%s*= { spec"), "no such cue: " .. n) end
     end)

@@ -16,6 +16,8 @@ local Grid   = require "game.chromatic.grid"
 local Solver = require "game.chromatic.solver"
 local Layout = require "game.chromatic.layout"
 
+local Coach  = require "game.chromatic.coach"
+
 local STEP = 1 / 30
 
 local function board(level)
@@ -47,6 +49,7 @@ describe("Levels", function()
             assert(not ids[level.id] and not names[level.name], level.id .. " is there twice")
             assert(level.id:match("^[%w_]+$"), "saving needs a plain id")
             ids[level.id], names[level.name] = true, true
+            assert(#level.name <= 22, level.id .. ": name")
             assert(#level.goal > 10 and #level.goal <= 72, level.id .. ": goal is " .. #level.goal .. " long")
             assert(#level.hint > 20 and #level.hint <= 105, level.id .. ": hint is " .. #level.hint .. " long")
             assert(not level.tip or #level.tip <= 42, level.id .. ": tip")
@@ -131,6 +134,14 @@ describe("Goals", function()
         local won = false
         for _ = 1, 4 do won = run(g, OFF, 1) or won; won = run(g, ON, 1) or won end
         assert.is_true(won)
+    end)
+
+    it("a ring in a hurry is content once it had its flashes, even if the win comes later", function()
+        local g = Goals.new({ ring({ flashes = 3, within = 7 }) })
+        run(g, OFF, 1); run(g, ON, 0.1)
+        run(g, OFF, 3); run(g, ON, 0.1)
+        run(g, OFF, 3.5)                           -- the third flash comes just before time is up
+        assert.is_true(run(g, ON, 1.5))
     end)
 
     it("a ring in a hurry forgets flashes that are too long ago", function()
@@ -391,6 +402,78 @@ describe("Playing levels", function()
         assert.is_nil(s.view.won); frames(s, 3); assert.is_nil(s.view.won)
         tapCell(s, 4, 6); inspector(s, "rotate"); frames(s, 2); assert.is_nil(s.view.won)
         inspector(s, "rotate"); frames(s, 2); assert.is_not_nil(s.view.won)
+    end)
+end)
+
+describe("The coach", function()
+    local function says(s) return (Coach.next(s.view)) end
+    local function points(s) local _, buttons = Coach.next(s.view); return buttons or {} end
+    local function aims(s) local _, _, cell = Coach.next(s.view); return cell end
+
+    it("walks through changing the arrows of an Orb, without giving the answer", function()
+        local s = new_scene("level:share"); close(s); frames(s, 0.1)
+        assert.equal("Drag the Orb into the beam", says(s)); assert.is_true(points(s).tray_ORB)
+        place(s, "ORB", 4, 5)
+        assert.equal("Tap your Orb to see its buttons", says(s)); assert.equal("4,5", aims(s))
+        tapCell(s, 4, 5)
+        assert.equal("Tap an arrow below to make it flat", says(s))
+        local b = points(s); assert(b.out_N and b.out_E and not b.out_S and not b.out_W)
+        inspector(s, "rotate"); assert.equal("Tap an arrow below to make it flat", says(s))
+        inspector(s, "rotate"); inspector(s, "rotate"); inspector(s, "rotate")
+        inspector(s, "out_E")
+        assert.equal("Tap a flat side below to add an arrow", says(s))
+        b = points(s); assert(not b.out_N and b.out_E and b.out_S and b.out_W)
+        inspector(s, "out_S")
+        assert.is_nil(says(s)); assert(s.view.note.text:find("flat sides"))
+        frames(s, 2); assert.is_not_nil(s.view.won)
+        -- Learned once is learned for good
+        s = load(); s:_clear(true); assert.is_nil(says(s))
+    end)
+
+    it("explains why the side across changes too", function()
+        local s = new_scene("level:share"); close(s)
+        place(s, "ORB", 4, 5); tapCell(s, 4, 5)
+        inspector(s, "out_N"); inspector(s, "out_E")
+        assert(s.view.note.text:find("a way in and a way out"))
+    end)
+
+    it("teaches turning, the way back to the tray, colors and flipping where they are needed", function()
+        local s = new_scene("level:first"); close(s)
+        place(s, "MIRROR", 2, 6); assert.is_nil(says(s))          -- the first level needs no turning
+        s:_open("level:turns"); assert.is_nil(says(s))
+        place(s, "MIRROR", 4, 2); s.view.armed = nil
+        assert.equal("Tap your Mirror to select it", says(s)); tapCell(s, 4, 2)
+        assert.equal("Tap or drag a round arrow to turn it", says(s)); assert.is_true(points(s).turn)
+        inspector(s, "rotate")
+        assert.equal("Tap an empty square to see the tray", says(s)); tapCell(s, 2, 5); assert.is_nil(says(s))
+        s:_open("level:yourlight"); close(s)
+        assert.equal("Drag a Light onto the board", says(s)); place(s, "SOURCE", 4, 7); tapCell(s, 4, 7)
+        assert.is_true(points(s).color_B); inspector(s, "color_G"); assert.is_true(points(s).turn)
+        inspector(s, "rotate"); assert.is_nil(says(s))
+        s:_open("level:below"); close(s); place(s, "BOOSTER", 4, 3); tapCell(s, 4, 3)
+        assert.is_true(points(s).flip); inspector(s, "flip"); assert.is_nil(points(s).flip)
+    end)
+
+    it("says when to take the Block off again", function()
+        local s = new_scene("level:memory"); close(s)
+        s:_place(5, 3, "WALL", {}); frames(s, 0.2)
+        assert.is_nil(says(s))
+        frames(s, 5)
+        assert.equal("Drag your Block back to the tray", says(s)); assert.equal("5,3", aims(s))
+        s:_delete(5, 3); frames(s, 0.1); assert.is_nil(says(s))
+        frames(s, 5); assert.is_not_nil(s.view.won)
+    end)
+
+    it("shows which Lights can be moved", function()
+        local s = new_scene("level:faster"); close(s); frames(s, 0.1)
+        assert(says(s):find("can move")); assert.equal("SOURCE", s.grid.cells[aims(s)].type)
+        s:_move({ x = 1, y = 4 }, { x = 3, y = 4 }); assert.is_nil(says(s))
+    end)
+
+    it("never says more than fits on a line, and only in levels", function()
+        local s = new_scene("mine"); assert.is_nil(says(s))
+        local f = assert(io.open("game/chromatic/coach.lua")); local src = f:read("*a"); f:close()
+        for text in src:gmatch('"(%u%l*[^"]- [^"]-)"') do assert(#text <= 42, text) end
     end)
 end)
 

@@ -5,6 +5,7 @@ local Style   = require "game.chromatic.style"
 local Pieces  = require "game.chromatic.pieces"
 local Layout  = require "game.chromatic.layout"
 local Goals   = require "game.chromatic.goals"
+local Coach   = require "game.chromatic.coach"
 local Examples = require "game.chromatic.examples"
 local Levels  = require "game.chromatic.level_book"
 
@@ -19,6 +20,7 @@ local overlayT = 0
 local trouble, troubleT, shownT = nil, 0, {}
 local demoT = 0
 local demoMove
+local lesson, pulse = {}, 1           -- what coach.lua says, and how bright what it points at is now
 
 function UI.reset()
     dockMode, dockT, pressT = "tray", 1, {}
@@ -77,6 +79,12 @@ function UI.update(view, dt)
     if view.paused or view.layout.turned then return end
 
     demoT = demoMove(view) and not view.drag and not view.armed and demoT + dt or 0
+
+    -- What to teach now, for the tip line, the buttons and the board alike
+    local text, buttons, cell = Coach.next(view)
+    lesson.text, lesson.buttons, lesson.cell = text, buttons, cell
+    view.lesson = lesson
+    pulse = calm(view) and 1 or 0.5 + 0.5 * math.sin((view.time or 0) * 5)
 
     local kind = findTrouble(view)
     if kind ~= trouble then trouble, troubleT = kind, 0 end
@@ -157,6 +165,15 @@ local function drawHud(view)
     Style.textWrap(text, (L.sw - w) / 2, 26, w, size, "center")
 end
 
+-- An outline around a button that coach.lua points at
+local function pointAt(id, w, h, radius)
+    if not (lesson.buttons and lesson.buttons[id]) then return end
+    Style.color(Style.white, 0.25 + 0.75 * pulse)
+    love.graphics.setLineWidth(2.5)
+    local grow = 1 + 2 * pulse
+    love.graphics.rectangle("line", -w / 2 - grow, -h / 2 - grow, w + grow * 2, h + grow * 2, radius, radius)
+end
+
 -- ── Hints ────────────────────────────────────────────────────────────────────
 
 -- How a ring that must flash fast is doing: "2 of 4 flashes, 8 seconds left"
@@ -178,16 +195,19 @@ local function hint(view)
     if view.note and (view.time or 0) - view.note.t < NOTE_TIME then return view.note.text end
     if view.armed then return "Tap a cell to place: " .. Pieces.INFO[view.armed].name end
     local hurry = l and flashTimer(view)
-    if l and l.text then return l.text, l.picture end
+    if l and l.text and l.asked > 1 then return l.text, l.picture end
+    if lesson.text then return lesson.text end
+    if l and l.text then return l.text end
     if hurry then return hurry end
     if not l and next(view.grid.cells) == nil then
         return not view.built and "Drag a Light onto the board" or nil
     end
     if trouble and troubleT > HINT_DELAY and (shownT[trouble] or 0) < HINT_TIME then
-        local _, msg = findTrouble(view)
+        local what, msg = findTrouble(view)
+        if what == "wrong_color" and view.known and not view.known.ring then return "Tap the ring to see what it needs" end
         return msg
     end
-    return l and l.def.tip
+    return l and (Coach.remark(view) or l.def.tip)
 end
 
 local function drawHint(view)
@@ -255,6 +275,7 @@ local function drawTray(view)
         local left = view.level and (view.level.left[r.type] or 0)
         button(r, function(w, h)
             if armed then plate(math.min(w - 4, 72), h, Style.tile_hi, 12, Style.glyph) end
+            pointAt(r.id, math.min(w - 10, 72), h - 6, 14)
             Pieces.draw(r.type, view.configs[r.type], 0, -13, size, { alpha = left == 0 and 0.22 or 1 })
             Style.color(armed and Style.glyph or left == 0 and Style.mute or Style.silver)
             Style.textC(label, 0, 30, Style.fitSize(label, 12, w - 2))
@@ -359,8 +380,12 @@ local function drawInspector(view)
     for _, r in ipairs(Layout.inspectorButtons(L, cell.type)) do
         button(r, function(w, h)
             local side = r.id:match("^out_(%a)$")
-            if side then return sideToggle(cell.config, side, w, h) end
+            if side then
+                sideToggle(cell.config, side, w, h)
+                return pointAt(r.id, w - 4, h - 4, 13)
+            end
             plate(w, h, Style.button, 14, Style.button_edge)
+            pointAt(r.id, w, h, 15)
             local ch = r.id:match("^color_(%a)$")
             if ch then
                 local on = (cell.config.color or "R") == ch
@@ -529,7 +554,7 @@ local HELP = {
       function(x, y)
           Pieces.draw("BOOSTER", { passFace = "W", feedFace = "N", exitFace = "E" }, x, y, 42, { glass = { r = 0, g = 0.8, b = 0 } })
       end },
-    { "Tap a piece to select it. Tap it again to turn it.",
+    { "Tap a piece to select it. Tap or drag the round arrows next to it to turn it.",
       function(x, y) Pieces.draw("MIRROR", { orient = "NW" }, x, y, 42) end },
     { "Pinch or double-tap to zoom. Drop a piece on the tray to delete it.",
       function(x, y)
@@ -651,7 +676,7 @@ end
 -- What a new piece does, under a small board where it is at work
 local CARD = {
     MIRROR  = "It turns light around a corner, and works on both sides.",
-    ORB     = "Light enters at flat sides, mixes inside and leaves through the points. Tap the Orb to choose its points.",
+    ORB     = "Light goes in at flat sides, mixes, and comes out at arrows. The four buttons around it change its sides.",
     WALL    = "It stops light.",
     PRISM   = "It splits light into red, green and blue. Each color leaves by its own point.",
     SOURCE  = "Now you place Lights too. Tap one to pick its color.",

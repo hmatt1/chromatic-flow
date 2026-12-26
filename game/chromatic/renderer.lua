@@ -6,6 +6,7 @@ local Style     = require "game.chromatic.style"
 local Pieces    = require "game.chromatic.pieces"
 local Particles = require "game.chromatic.particles"
 local Goals     = require "game.chromatic.goals"
+local Layout    = require "game.chromatic.layout"
 local UI        = require "game.chromatic.ui"
 
 local Renderer = {}
@@ -528,6 +529,7 @@ local function drawPiece(key, cell, view, pulse, part)
     local o = pieceOpts
     o.scale, o.alpha, o.glass = scale, lifted and 0.25 or 1, cell.glass
     o.angle, o.light = a and a.angle, nil
+    if view.turn and view.turn.x == p.x and view.turn.y == p.y then o.angle = view.turn.angle end
     o.part, o.joins, o.heat = part, nil, nil
     if part then o.joins, o.heat = joinsOf(key, p, view) end
     if view.beams and not lifted then
@@ -557,6 +559,58 @@ function Renderer.drawPieces(view)
     for key, cell in pairs(view.grid.cells) do
         drawPiece(key, cell, view, pulse, isSteel(cell) and "light" or nil)
     end
+end
+
+-- The arrows that turn the selected piece: two pieces of a circle around it
+local function turnArrow(cx, cy, r, a, way, strength)
+    local from, to = a - way * 0.40, a + way * 0.20
+    local tx, ty = cx + math.cos(a + way * 0.42) * r, cy + math.sin(a + way * 0.42) * r
+    local along = a + way * (0.31 + math.pi / 2)              -- the way the tip points
+    local dx, dy = math.cos(along), math.sin(along)
+    for pass = 1, 2 do                                        -- a dark edge first, to stand out on light
+        Style.color(pass == 1 and Style.bg or Style.white, pass == 1 and 0.85 or strength)
+        love.graphics.setLineWidth(pass == 1 and 9 or 3.5)
+        love.graphics.arc("line", "open", cx, cy, r, math.min(from, to), math.max(from, to), 14)
+        if pass == 1 then Style.arrow(tx + dx * 3, ty + dy * 3, dx, dy, 18, 11.5)
+        else Style.arrow(tx, ty, dx, dy, 12, 8) end
+    end
+end
+
+function Renderer.drawTurnArrows(view)
+    local s = view.selected
+    local cell = s and view.grid:get(s.x, s.y)
+    if not cell or cell.type == "WALL" or view.drag or view.paused then return end
+    if view.level and view.level.fixed[s.x .. "," .. s.y] then return end
+    local cam = view.cam
+    local cx, cy = center(cam, s.x, s.y)
+    local r, cw, ccw = Layout.turnArrows(view.layout, cx, cy, cam.cs)
+    local turned = view.turn and view.turn.total or 0
+    if view.turn then                                         -- the circle to follow
+        Style.color(Style.white, 0.20)
+        love.graphics.setLineWidth(1.5)
+        love.graphics.circle("line", cx, cy, r, 48)
+    end
+    local lesson = view.lesson and view.lesson.buttons and view.lesson.buttons.turn
+    local calm = view.prefs and view.prefs.calm
+    local pulse = lesson and not calm and 0.5 + 0.5 * math.sin((view.time or 0) * 5) or 1
+    for way, a in pairs({ [1] = cw, [-1] = ccw }) do
+        local pressed = view.pressed == (way > 0 and "turn_cw" or "turn_ccw")
+        turnArrow(cx, cy, r + (lesson and 3 * pulse or 0) - (pressed and 3 or 0), a + turned, way, lesson and 0.45 + 0.55 * pulse or 0.92)
+    end
+end
+
+-- The piece coach.lua is talking about
+function Renderer.drawLesson(view)
+    local cell = view.lesson and view.lesson.cell
+    local p = cell and parseKey(cell)
+    if not p or not view.grid.cells[cell] then return end
+    local cam, cs = view.cam, view.cam.cs
+    local k = view.prefs and view.prefs.calm and 1 or 0.5 + 0.5 * math.sin((view.time or 0) * 5)
+    local cx, cy = center(cam, p.x, p.y)
+    local half = cs * (0.52 + 0.04 * k)
+    Style.color(Style.white, 0.25 + 0.75 * k)
+    love.graphics.setLineWidth(math.max(2, cs * 0.045))
+    love.graphics.rectangle("line", cx - half, cy - half, half * 2, half * 2, cs * 0.24, cs * 0.24)
 end
 
 function Renderer.drawDrag(view)
@@ -673,6 +727,8 @@ function Renderer.draw(view)
     Renderer.drawPieces(view)
     if not (view.prefs and view.prefs.calm) then Particles.draw(view.cam) end
     Renderer.drawHints(view)
+    Renderer.drawLesson(view)
+    Renderer.drawTurnArrows(view)
     Renderer.drawDrag(view)
     love.graphics.setScissor()
 

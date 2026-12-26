@@ -2,13 +2,14 @@
 -- into taps, drags, pans and pinches and knows nothing about the game.
 --
 -- The handler decides what a finger landed on and reacts:
---   hit(x, y) -> kind, data      kind: "board" | "piece" | "tray" | "button" | nil (ignored)
+--   hit(x, y) -> kind, data      kind: "board" | "piece" | "turn" | "tray" | "button" | nil (ignored)
 --   canPinch(x, y) -> bool       may a second finger landing here start a pinch
 --   press(kind, data) / unpress()          visual feedback for a held finger
 --   inside(kind, data, x, y) -> bool       is the finger still on a tray slot or button
 --   leftTray(x, y) -> bool
 --   tap(kind, data, x, y), doubleTap(x, y)
 --   dragStart(kind, data, x0, y0, x, y, isMouse), dragMove(x, y), dragEnd(x, y), dragCancel()
+--   turnStart(data, x0, y0, x, y), turnMove(x, y), turnEnd(), also when it is called off
 --   panStart(x, y), panMove(dx, dy, x, y), panEnd()
 --   pinchStart(x1, y1, x2, y2), pinchMove(x1, y1, x2, y2), gestureCancel()
 
@@ -22,7 +23,7 @@ Gestures.DOUBLE_DIST = 32
 function Gestures.new(handler)
     return setmetatable({
         h = handler,
-        mode = "idle",      -- idle | press | pan | pinch | drag
+        mode = "idle",      -- idle | press | pan | pinch | drag | turn
         first = nil, second = nil,
         clock = 0,
         lastTap = nil,
@@ -87,6 +88,16 @@ function Gestures:_movePress(t)
         return
     end
 
+    if t.kind == "turn" then
+        if far then
+            self.mode = "turn"
+            self.lastTap = nil
+            self.h:unpress()
+            self.h:turnStart(t.data, t.x0, t.y0, t.x, t.y)
+        end
+        return
+    end
+
     if t.kind == "piece" or t.kind == "tray" then
         local pickUp = far
         if t.kind == "tray" then
@@ -121,6 +132,8 @@ function Gestures:move(id, x, y)
         self.h:panMove(dx, dy, x, y)
     elseif self.mode == "drag" then
         self.h:dragMove(x, y)
+    elseif self.mode == "turn" then
+        self.h:turnMove(x, y)
     elseif self.mode == "pinch" then
         self.h:pinchMove(self.first.x, self.first.y, self.second.x, self.second.y)
     end
@@ -166,6 +179,8 @@ function Gestures:up(id, x, y)
         self.h:panEnd()
     elseif mode == "drag" then
         self.h:dragEnd(t.x, t.y)
+    elseif mode == "turn" then
+        self.h:turnEnd()
     end
 end
 
@@ -177,6 +192,8 @@ function Gestures:cancel()
         self.h:unpress()
     elseif mode == "drag" then
         self.h:dragCancel()
+    elseif mode == "turn" then
+        self.h:turnEnd()
     elseif mode == "pan" or mode == "pinch" then
         self.h:gestureCancel()
     end

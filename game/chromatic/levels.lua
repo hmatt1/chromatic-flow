@@ -1,6 +1,7 @@
 -- The levels. How to read a map is at the top of level_book.lua.
 --
--- goal is what the player must do. tip shows how, on levels that teach a control. hint is a
+-- goal is what the player must do. tip is a fact about light that this level needs; how to
+-- use the controls is taught by coach.lua. hint is a
 -- nudge in the right direction; after that, the game shows the solution piece by piece.
 -- unlock names a piece the player gets here for the first time. after is what a hint says
 -- once the player has taken their Block off the board again.
@@ -15,7 +16,7 @@ Levels.LEVELS = {
 
 { id = "first", name = "First light", unlock = "MIRROR",
   goal = "Send the red light into the ring.",
-  tip = "Drag the Mirror into the beam",
+  tip = "Light enters where the ring opens",
   hint = "The ring is open at the bottom. Put the Mirror right below it.",
   map = [[
     .    .    .    .    .    .
@@ -29,7 +30,6 @@ Levels.LEVELS = {
 
 { id = "turns", name = "Two turns",
   goal = "Light the green ring.",
-  tip = "Tap a piece twice to turn it",
   hint = "One Mirror sends the light down, the other sends it across.",
   map = [[
     .    .    .    .    .    .
@@ -58,6 +58,7 @@ Levels.LEVELS = {
 
 { id = "crossing", name = "Crossing",
   goal = "Light both rings.",
+  tip = "Beams cross without mixing",
   hint = "Beams pass straight through each other, so let them cross.",
   map = [[
     .    .    .    .    .    .    .
@@ -73,6 +74,7 @@ Levels.LEVELS = {
 
 { id = "wall", name = "Over the wall",
   goal = "Get the green light past the steel.",
+  tip = "Steel stops light",
   hint = "Light can't go through steel. Go up, across and down again.",
   map = [[
     .    .    .    .    .    .    .
@@ -101,7 +103,7 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "detour", name = "The long way round",
+{ id = "detour", name = "Far from home",
   goal = "Light both rings.",
   hint = "Put a Mirror right below the red Light. It can turn both beams.",
   map = [[
@@ -131,7 +133,7 @@ Levels.LEVELS = {
     .    .    B^   R^   .    .    .
   ]] },
 
-{ id = "corner", name = "Around the back",
+{ id = "corner", name = "Wrong-way blue",
   goal = "Light both rings.",
   hint = "Blue goes down first. It meets red next to the red Light.",
   map = [[
@@ -168,8 +170,8 @@ Levels.LEVELS = {
 
 { id = "share", name = "Share", unlock = "ORB",
   goal = "Light both rings with one Light.",
-  tip = "Drag the Orb into the beam",
-  hint = "Tap the Orb. Which two sides have to send light out?",
+  tip = "Light goes in at flat sides, out at arrows",
+  hint = "Which two sides of the Orb have to send light out?",
   map = [[
     .    .    .    .    .    .
     .    .    .    *R^  .    .
@@ -252,8 +254,9 @@ Levels.LEVELS = {
     .    .    .    G^   .    .    .
   ]] },
 
-{ id = "middle", name = "Meet in the middle",
+{ id = "middle", name = "A delicate mix",
   goal = "Light the yellow ring.",
+  tip = "Light gets weaker as it travels",
   hint = "Light fades on its way. Mix red and green where both are equally strong.",
   map = [[
     .    .    .    .    .    .    .    .    .
@@ -316,7 +319,7 @@ Levels.LEVELS = {
 
 { id = "rainbow", name = "Taken apart", unlock = "PRISM",
   goal = "Split white light into its three colors.",
-  tip = "Drag the Prism into the white beam",
+  tip = "Light enters the Prism at its flat side",
   hint = "Light goes into a Prism at its flat side. Red, green and blue leave by the others.",
   map = [[
     .    .    .    .    .    .    .    .
@@ -344,7 +347,7 @@ Levels.LEVELS = {
     .    .    .    *Rv  .    .    .
   ]] },
 
-{ id = "recipe", name = "Take one, mix one",
+{ id = "recipe", name = "Hidden blue",
   goal = "Light the blue and the magenta ring.",
   hint = "Magenta already has the blue you need in it. Can you use that mix twice?",
   map = [[
@@ -393,7 +396,6 @@ Levels.LEVELS = {
 
 { id = "yourlight", name = "Your own Light", unlock = "SOURCE",
   goal = "Make the ring white.",
-  tip = "Select the Light to pick its color",
   hint = "Red and green are there. Shine the third color into the free side of the Orb.",
   map = [[
     .    .    .    Gv   .    .    .
@@ -434,7 +436,7 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .    .
   ]] },
 
-{ id = "twomix", name = "Double use",
+{ id = "twomix", name = "A second helping",
   goal = "Light all three rings.",
   hint = "One half of the magenta mix goes to its ring. The other half still has red to give.",
   map = [[
@@ -449,7 +451,7 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .    .
   ]] },
 
-{ id = "takeout", name = "Take out the green",
+{ id = "takeout", name = "Magenta again",
   goal = "Turn white light into magenta.",
   hint = "Red and blue must travel equally far before they mix again. Count the squares.",
   map = [[
@@ -483,7 +485,7 @@ Levels.LEVELS = {
 
 { id = "below", name = "From below",
   goal = "Fill the Boost from the other side.",
-  tip = "Flip moves the bolt to the other side",
+  tip = "The bolt must face the light that fills it",
   hint = "The lower Light can fill the Boost. Which way must the bolt face?",
   map = [[
     .    .    .    .    .    .    .
@@ -497,6 +499,7 @@ Levels.LEVELS = {
 
 { id = "wash", name = "Wash it out",
   goal = "Clear the blue out of the Boost and light the red ring.",
+  tip = "A beam slowly washes a Boost clear",
   hint = "The red beam washes blue away. What keeps the Boost blue?",
   map = [[
     .    .    .    Bv   .    .    .
@@ -521,7 +524,7 @@ Levels.LEVELS = {
     .    .    G^   .    .    .    G^   .    .
   ]] },
 
-{ id = "itself", name = "By itself", bright = 0.75,
+{ id = "itself", name = "One little Light", bright = 0.75,
   goal = "One Light is enough for a bright ring.",
   hint = "Split off some of the light and use it to fill the Boost.",
   map = [[
@@ -548,7 +551,7 @@ Levels.LEVELS = {
     .    .    .    .    .    .    R^
   ]] },
 
-{ id = "cyan", name = "No more red",
+{ id = "cyan", name = "Cool colors",
   goal = "Turn white light into cyan.",
   hint = "Cyan is green mixed with blue. What could you shine onto the bolt?",
   map = [[
@@ -666,7 +669,7 @@ Levels.LEVELS = {
 
 { id = "faster", name = "Faster", flashes = 4, within = 14,
   goal = "Make the red ring flash 4 times in 14 seconds.",
-  tip = "Drag the Lights that are on the board",
+  tip = "Every change restarts the count",
   hint = "Brighter light fills and clears a Boost faster. Bring the Lights closer.",
   start = "1;1,4,SOURCE,RE;7,1,SOURCE,GS;10,8,SOURCE,BW",
   map = [[
