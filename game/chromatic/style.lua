@@ -83,11 +83,14 @@ function Style.hot(c)
 end
 
 -- How wide and how solid a beam is drawn, on the board and inside pieces alike
--- Width keeps growing with brightness at any level, so a beam twice as bright is always
--- about half as wide again. Faint light is thin and dim rather than drawn at some least
--- size, or a beam that pulses between faint and fainter would look as if it were just on.
-local WIDTH_POWER = 0.6
-function Style.beamWidth(intensity) return math.max(0.012, math.min(0.34, 0.11 * intensity ^ WIDTH_POWER)) end
+-- Width keeps growing with brightness at any level. A bright beam that gets twice as
+-- bright is half as wide again. Below brightness 1 the width changes less, and it is
+-- mostly the dimness that tells, so faint beams stay easy to see.
+local PLAIN = 0.11                          -- width at brightness 1, in cells
+local BRIGHT_POWER, FAINT_POWER = 0.6, 0.25
+function Style.beamWidth(intensity)
+    return math.min(0.34, PLAIN * intensity ^ (intensity < 1 and FAINT_POWER or BRIGHT_POWER))
+end
 function Style.beamAlpha(intensity) return math.min(1, 1.12 * intensity ^ 0.55) end
 
 -- Displayed colour of a beam: hue from the channel ratio, lifted a little so
@@ -238,7 +241,9 @@ end
 -- thickness. A swell rises slowly and drops off quickly in front, so its shape points
 -- the way the light goes. The outline is a repeating texture: sliding it along moves
 -- every swell seamlessly with one draw per stretch of beam.
-Style.SWELL = 1.6            -- thickness at the top of a swell, relative to the beam
+-- Thickness at the top of a swell, relative to the beam: for beams up to brightness 1, and
+-- for the widest. A wide beam needs less of a swell to show it.
+Style.SWELL, Style.SWELL_WIDE = 1.6, 1.15
 
 -- Swells are two cells apart. Every step along a beam, whichever way it turns, flips
 -- the checkerboard colour of the cell, so counting from that keeps them evenly
@@ -248,52 +253,59 @@ local STEP = 20              -- longest stretch of beam drawn at one width, in p
 function Style.flowAt(flow, x, y) return flow - (x + y) % SPACING end
 
 local swell, swellQuad
-local SWELL_W, SWELL_H, SWELL_FILL = 256, 64, 0.9
+local SWELL_W, SWELL_H, SWELL_FILL = 128, 64, 0.9
+local ROWS = 6                              -- sizes of swell, from full to slight, under each other
+local function rowSwell(row) return Style.SWELL + (Style.SWELL_WIDE - Style.SWELL) * row / (ROWS - 1) end
 local function buildSwell()
     if swell ~= nil then return end
     swell = false
     if not (love.image and love.image.newImageData and love.graphics.newImage and love.graphics.newQuad) then return end
-    local d = love.image.newImageData(SWELL_W, SWELL_H)
+    local d = love.image.newImageData(SWELL_W, SWELL_H * ROWS)
     d:mapPixel(function(x, y)
         local t, rise = (x + 0.5) / SWELL_W, 0
         if t > 0.25 and t <= 0.56 then rise = 0.5 - 0.5 * math.cos((t - 0.25) / 0.31 * math.pi)
         elseif t > 0.56 and t < 0.72 then rise = 0.5 + 0.5 * math.cos((t - 0.56) / 0.16 * math.pi) end
-        local half = SWELL_FILL * (1 + (Style.SWELL - 1) * rise) / Style.SWELL
-        local v = math.abs((y + 0.5) / SWELL_H * 2 - 1)
+        local size = rowSwell(math.floor(y / SWELL_H))
+        local half = SWELL_FILL * (1 + (size - 1) * rise) / size
+        local v = math.abs((y % SWELL_H + 0.5) / SWELL_H * 2 - 1)
         return 1, 1, 1, math.max(0, math.min(1, (half - v) * SWELL_H / 2 / 1.5 + 0.5))
     end)
     swell = love.graphics.newImage(d, { mipmaps = true })
     swell:setWrap("repeat", "clamp")
-    swellQuad = love.graphics.newQuad(0, 0, SWELL_W, SWELL_H, SWELL_W, SWELL_H)
+    swellQuad = love.graphics.newQuad(0, 0, SWELL_W, SWELL_H, SWELL_W, SWELL_H * ROWS)
 end
 
 -- Draws a beam from t0 to t1 along (dx, dy), measured in cells from the cell centre
 -- at (cx, cy). flow is how many cells the swells have moved, from Style.flowAt; nil
 -- draws an even beam. width is how wide it is at `from`, 0 unless given: light fades as
 -- it travels, so the beam narrows, in steps too small to see.
-local TAPER = 0.15 * WIDTH_POWER        -- 0.15 is the solver's fading per cell
+local FADING = 0.15                      -- the solver's, per cell
 function Style.beam(cx, cy, dx, dy, t0, t1, cs, width, c, a, flow, from)
     if t1 <= t0 then return end
     buildSwell()
     Style.color(c, a)
     local perCell, angle = SWELL_W / SPACING, math.atan2(dy, dx)
+    local taper = FADING * (width < PLAIN * cs and FAINT_POWER or BRIGHT_POWER)
+    local row = math.max(0, math.min(1, (width / cs - PLAIN) / 0.15))
+    row = math.floor(row * (ROWS - 1) + 0.5)
+    local size = rowSwell(row)
     local steps = math.max(1, math.ceil((t1 - t0) * cs / STEP))
     local len = (t1 - t0) / steps
     for i = 0, steps - 1 do
         local t = t0 + i * len
-        local w = width * math.exp(-TAPER * (t + len / 2 - (from or 0)))
+        local w = width * math.exp(-taper * (t + len / 2 - (from or 0)))
         local x, y = cx + dx * t * cs, cy + dy * t * cs
         if swell then
             local along = cs / perCell
             if flow then
-                swellQuad:setViewport((t + 0.5 - flow) * perCell, 0, len * perCell, SWELL_H)
+                swellQuad:setViewport((t + 0.5 - flow) * perCell, row * SWELL_H, len * perCell, SWELL_H)
             else
                 -- One column from between the swells, stretched
-                swellQuad:setViewport(SWELL_W * 0.9, 0, 1, SWELL_H)
+                swellQuad:setViewport(SWELL_W * 0.9, row * SWELL_H, 1, SWELL_H)
                 along = len * cs
             end
             love.graphics.draw(swell, swellQuad, x, y, angle,
-                along, w * Style.SWELL / SWELL_FILL / SWELL_H, 0, SWELL_H / 2)
+                along, w * size / SWELL_FILL / SWELL_H, 0, SWELL_H / 2)
         else
             love.graphics.setLineWidth(w)
             love.graphics.line(x, y, x + dx * len * cs, y + dy * len * cs)

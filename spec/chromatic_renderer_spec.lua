@@ -1830,6 +1830,8 @@ describe("Beams", function()
             assert(shown > last * 1.4, "brightness " .. I .. " looks like the one before")
             last = shown
         end
+        -- Faint ones by their dimness more than their width
+        assert(Style.beamWidth(0.03) > Style.beamWidth(1) * 0.25 and Style.beamAlpha(0.03) < 0.2)
     end)
 
 
