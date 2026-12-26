@@ -582,7 +582,7 @@ Levels.LEVELS = {
     .    .    *Rv  .    .    .    .    .
   ]] },
 
-{ id = "evenmore", name = "Brighter still", bright = 2.6, hold = 2.5, spare = { MIRROR = 1 },
+{ id = "evenmore", name = "Brighter still", bright = 2.45, hold = 3, spare = { MIRROR = 1 },
   learn = "Boosts in a row add up.",
   hint = "Can you make it stronger more than once?",
   map = [[
