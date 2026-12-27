@@ -73,16 +73,15 @@ jobs:
           KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
           ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
           KEY: ${{ secrets.APPSTORE_P8_KEY }}
+          KEY_FILE: ${{ vars.APPSTORE_KEY_FILE || 'AuthKey' }}       # ApiKey if it is the key of a person, not of the team
         run: |
           set -o pipefail
-          for name in CERT CERT_PASSWORD PROFILE KEY_ID KEY; do
+          for name in CERT CERT_PASSWORD PROFILE KEY_ID ISSUER_ID KEY; do
             [ -n "${!name}" ] || { echo "The secret for $name is missing: see tools/ios/setup-signing.py"; exit 1; }
           done
-          # A key of the team comes with an issuer; that of a person doesn't, and its file has another name
-          if [ -n "$ISSUER_ID" ]; then LOGIN=(--api-key "$KEY_ID" --api-issuer "$ISSUER_ID"); FILE=AuthKey
-          else LOGIN=(--api-key "$KEY_ID" --api-key-subject user); FILE=ApiKey; fi
+          LOGIN=(--api-key "$KEY_ID" --api-issuer "$ISSUER_ID")
           mkdir -p ~/.appstoreconnect/private_keys
-          printf '%s\n' "$KEY" | tr -d '\r' > ~/.appstoreconnect/private_keys/"${FILE}_$KEY_ID.p8"
+          printf '%s\n' "$KEY" | tr -d '\r' > ~/.appstoreconnect/private_keys/"${KEY_FILE}_$KEY_ID.p8"
           # Before anything slow: does the key work, and is there an app to upload to?
           xcrun altool --list-apps "${LOGIN[@]}" > apps.txt 2>&1 || { cat apps.txt; exit 1; }
           grep -q com.hmatt1.chromaticflow apps.txt || { echo "::error::The app isn't in App Store Connect yet: create it there with the bundle id com.hmatt1.chromaticflow"; exit 1; }

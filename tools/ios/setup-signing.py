@@ -99,7 +99,7 @@ def main():
         raise SystemExit("Missing: " + ", ".join("APPSTORECONNECT_" + n for n in missing) + ". See the top of this file.")
     upload_id, upload_key = os.environ["APPSTORECONNECT_KEY_ID"].strip(), private_key("APPSTORECONNECT_API_KEY")
     individual = None
-    for kind in (False, True):          # a key of the team needs the Issuer ID, one of a person must not have it
+    for kind in (False, True):          # the key of a person signs in in another way than that of a team
         token = token_for(upload_id, upload_key, kind)
         if individual is None and works():
             individual = kind
@@ -133,10 +133,9 @@ def main():
     secret("IOS_DIST_CERT_PASSWORD", (signing / "distribution.p12.password.txt").read_text())
     secret("IOS_PROFILE_APP_BASE64", profile["attributes"]["profileContent"])
     secret("APPSTORE_KEY_ID", upload_id)
-    if individual:
-        subprocess.run(["gh", "secret", "delete", "APPSTORE_ISSUER_ID"], cwd=ROOT, capture_output=True)
-    else:
-        secret("APPSTORE_ISSUER_ID", os.environ["APPSTORECONNECT_ISSUER_ID"])
+    secret("APPSTORE_ISSUER_ID", os.environ["APPSTORECONNECT_ISSUER_ID"])
+    # Apple's tool for uploads tells the two apart by the name of the key's file
+    subprocess.run(["gh", "variable", "set", "APPSTORE_KEY_FILE", "--body", "ApiKey" if individual else "AuthKey"], check=True, cwd=ROOT)
     secret("APPSTORE_P8_KEY", upload_key)
 
     if find("/apps", bundleId=BUNDLE_ID):
