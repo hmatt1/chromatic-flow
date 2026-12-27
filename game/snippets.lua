@@ -139,6 +139,11 @@ through = { acts = { "put 6,1" }, warm = 4, hold = 2, map = [[
     G>   @E   .    .    +WNR .    .    *Y>
     .    B^   .    .    .    .    .    .   ]] },
 
+-- One color alone holds the beam back. Its own joins that one, and their mix lets it through
+opens = { acts = { "put 6,1" }, warm = 4, hold = 2.4, map = [[
+    .    R>   .    @S   .    ?B<  .    .
+    B>   .    .    +WNR .    .    .    *B>   ]] },
+
 -- A part of the beam goes ahead and makes the rest stronger
 itself = { bright = 0.7, acts = { "put 3,3" }, hold = 2, map = [[
     .    .    .    .    .    .    .    .
@@ -188,7 +193,7 @@ Snippets.OF = {
     yourlight = "white", orange = "between", nogreen = "trade", twomix = "twice", takeout = "together",
     brighter = "boost", below = "bolt", wash = "wash", twocolors = "through", itself = "itself",
     strongred = "bolt", cyan = "through", tight = "itself", evenmore = "row", letblue = "chain",
-    memory = "memory", heartbeat = "circle", stuck = "wash", round = "circle", faster = "nearer",
+    memory = "memory", heartbeat = "circle", blink = "through", round = "opens", faster = "nearer",
     five = "circle", loud = "boost", onebeam = "join", wake = "memory", yours = "circle",
 }
 

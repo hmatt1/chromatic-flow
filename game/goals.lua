@@ -8,7 +8,8 @@
 -- A ring with an order, a list of targets, wants one color after the other. Each fills a part
 -- of it, and stays, whatever is changed on the board meanwhile: it is about what the board
 -- does from one change to the next. Its target is the color it has, or else the one it
--- wants now.
+-- wants now. If it has flashes as well, the colors have to take turns by themselves: it starts
+-- over after every change, as rings with flashes do, and is lit by any of its colors.
 
 local Goals = {}
 Goals.__index = Goals
@@ -55,7 +56,7 @@ function Goals.state(ring, beams)
     local beam = beams[k[ring.entryDir]]
     local I = intensity(beam)
     if I > VISIBLE then
-        if likeness(beam, ring.target) < (ring.match or Goals.MATCH) then return "wrong_color", ring.entryDir end
+        if likeness(beam, ring.target) < (ring.match or Goals.MATCH) then return ring.passing and "faint" or "wrong_color", ring.entryDir end
         return I >= Goals.need(ring) and "lit" or "faint", ring.entryDir
     end
     for _, d in ipairs(DIRS) do
@@ -81,7 +82,7 @@ function Goals:reset(all)
     all = all or self.solved
     self.held, self.solved, self.clock = 0, false, 0
     for _, ring in ipairs(self.rings) do
-        if all or not ring.order then self.times[ring], self.on[ring] = {}, nil end
+        if all or not ring.order or ring.flashes then self.times[ring], self.on[ring], ring.passing = {}, nil, nil end
         if all and ring.order then ring.target = ring.order[1] end
         -- What it has stays, but it isn't news: that was before the clock started over
         for i in ipairs(self.times[ring]) do self.times[ring][i] = -1 end
@@ -125,6 +126,23 @@ local function stays(self, machine, dt)
     return not self.fades and self.seen >= Goals.AHEAD
 end
 
+-- A ring whose colors take turns: which of them is there now, if it isn't the one it had. The glimpse of a mix on
+-- the way from one to the other isn't wrong, see state(). lit: is it the one it wants?
+local GLIMPSE = 0.7
+function Goals:turn(ring, beams, lit)
+    ring.passing = nil
+    for i = 1, lit and 0 or #ring.order do
+        ring.target = ring.order[i]
+        lit = Goals.state(ring, beams) == "lit"
+        if lit then break end
+    end
+    if not lit then
+        ring.target = self:wants(ring)
+        ring.passing = #self.times[ring] > 0 and self.clock - ring.seen < GLIMPSE or nil
+    end
+    return lit
+end
+
 -- Runs once per step of the machine. ready: false while something besides the rings is
 -- still to do. machine: the one these beams belong to. Without it, light counts that won't last.
 -- Returns true at the moment the level is solved.
@@ -137,11 +155,13 @@ function Goals:update(beams, dt, ready, machine)
         if ring.order and not lit then            -- has it gone over to the next color?
             ring.target = self:wants(ring)
             lit = Goals.state(ring, beams) == "lit"
+            if ring.flashes then lit = self:turn(ring, beams, lit) end
         end
+        if ring.order and lit then ring.seen = self.clock end
         if ring.order and lit and ring.target == self:wants(ring) and #self.times[ring] < #ring.order then
             table.insert(self.times[ring], self.clock)
         end
-        if ring.flashes then
+        if ring.flashes and not ring.order then
             -- A flash ends only once it is clearly darker, so flickering at the edge isn't many
             if was and state == "faint" and intensity(Goals.beamAt(ring, beams)) > Goals.need(ring) * 0.6 then lit = true end
             local times = self.times[ring]

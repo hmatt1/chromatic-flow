@@ -359,7 +359,7 @@ function S.lessons(P)
         P.knowsAll(); open("memory", P.Save.get("known")); P.wait(100); hints(3); s:_place(2, 4, "WALL", {}); s.view.selected = nil
     end)
     if not only then                              -- right, and only has to run: no bulb
-        P.knowsAll(); open("heartbeat", P.Save.get("known")); P.shot(30); s:_place(3, 3, "BOOSTER", P.Levels.read(s.level).solution[1].config); s.view.selected = nil; P.shot(60)
+        P.knowsAll(); open("heartbeat", P.Save.get("known")); P.shot(30); P.Levels.solve(s.level, s.grid); s:_edited(); P.shot(60)
         P.check(not s.view.canHint, "no bulb while it runs")
     end
 end
@@ -381,7 +381,7 @@ function S.flashes(P)
         end
         print("strip", name, from, to, ...)
     end
-    local function last() local p = P.Levels.read(s.level).solution[1]; s:_place(p.x, p.y, p.type, p.config) end
+    local function last() P.Levels.solve(s.level, s.grid); s:_edited() end
     local function won() return s.view.won ~= nil and s.view.time - s.view.won.t > 0.3 end
     strip("beat", "heartbeat", true, last, { 1, 3, 5, won }, 0, 0, 375, 667)
     strip("beat_short", "heartbeat", true, last, { 1, 2, 4, 5 }, 0, 0, 375, 667)

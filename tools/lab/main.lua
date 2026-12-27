@@ -10,6 +10,7 @@
 --   lua tools/lab/main.lua answers [most]               makes game/answers_data.lua, for the hints; see answers.lua
 --   lua tools/lab/main.lua audit                        is every Prism and Orb used for what it is for?
 --   lua tools/lab/main.lua series <id> <secs> <step>    the light at every ring over time
+--   lua tools/lab/main.lua blink <id> ["x,y piece ..."]  how evenly a ring gets its two colors in turn
 --   lua tools/lab/main.lua gen ...                      random boards worth a look; see gen.lua
 --
 -- sim.lua is a quick tracer of its own for the search. It leaves out what changes over time, so

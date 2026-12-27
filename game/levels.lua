@@ -584,35 +584,47 @@ Levels.LEVELS = {
     .    R>   ?+WS @EN  .    +NW  .    .
     .    .    .    .    .    @SE  *G>~ .
     .    .    .    .    .    .    .    .
-    .    .    \    .    @WS  +EN  B<   .
+    .    .    \    .    ?@WS ?+EN ?B<  .
     .    .    .    .    *Bv~ .    .    .
     .    .    .    .    .    .    .    .
   ]] },
 
-{ id = "stuck", name = "Stuck",
-  learn = "One steady beam can stop a whole machine.",
+-- The circle isn't touched: it only keeps time for the beam on the right. Behind the second Boost that one is red for
+-- 2.39 s and blue for 2.39, over and over. The change takes 0.4 s, 0.26 of it look purple, and it never goes dark
+-- (tools/lab/main.lua blink blink). Three things do that. The beam is always both colors, so there is light at every moment.
+-- Green joins blue on its way to the bolt: it lets nothing through itself, but pushes the old red out of the glass. And
+-- the lengths make both last as long: whoever moves something here has to measure again
+{ id = "blink", name = "Red, blue, red, blue", flashes = 2,
+  learn = "What beats on the bolts of a beam makes it change its color in time.",
   map = [[
-    .    .    .    .    .    .    .    .
-    .    .    .    *R^~ .    Gv   .    .
-    .    R>   +WS  @EN  .    +NW  .    .
+    .    .    .    .    .    .    *RB^~ .
     .    .    .    .    .    .    .    .
     .    .    .    .    .    .    .    .
-    .    .    \    @W   .    +EN  B<   .
-    .    .    .    ?#   .    .    .    .
+    .    Rv   .    .    .    .    .    .
+    .    +NE  .    \    .    .    .    .
+    .    @ES  .    .    .    .    ?+SW .
+    B>   .    +WS  @NE  .    @E   ?+SW .
+    G>   +WN  @NE  .    .    /    .    .
     .    .    .    .    .    .    .    .
-    .    .    .    B^   .    .    .    .
+    .    .    B>   .    .    .    ?@N  .
+    .    .    .    .    .    .    R^   .
   ]] },
 
-{ id = "round", name = "Round they go", spare = { MIRROR = 1, ORB = 1 }, flashes = 2,
-  learn = "Rebuild the circle: each one acts on the next.",
+-- The red Light on the bolt holds green back for good. Only where green joins it does yellow let it through. Without that
+-- mix this circle of four rests. No spare Orb: with one, a mix beside the machine flashes twice before
+-- everything comes to rest, and that would do
+-- The red Light is that far away on purpose, or the mix would look orange
+{ id = "round", name = "Round they go", spare = { MIRROR = 2 }, flashes = 2,
+  learn = "What one color holds back, its mix lets through: a mix can be a part of the circle.",
   map = [[
+    .    .    .    .    .    Rv   .    .
     .    .    .    .    .    .    .    .
-    .    .    .    .    .    Gv   .    .
-    .    .    ?/   .    .    +NW  .    .
-    .    .    .    .    .    @ES  *G>~ .
-    .    *R<~ @NW  .    .    .    .    .
-    .    .    +SE  .    ?@SW ?+EN B<   .
-    .    .    R^   .    *Bv~ .    .    .
+    .    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .    .
+    *Y<~ .    .    .    .    ?@SW ?+ES G<
+    .    .    .    Bv   .    .    .    .
+    .    .    .    +NE  .    +EN  .    G<
+    .    .    R>   +WN  .    .    ?/   .
     .    .    .    .    .    .    .    .
   ]] },
 
