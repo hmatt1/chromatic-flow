@@ -233,8 +233,8 @@ local function buildTip()
     tipLine = love.graphics.newMesh(line, "strip", "static")
 end
 
--- down: 0 above the glass, 1 on it. a: how visible. hit: for a tap, 0 to 1 since it came down: a short
--- line around the tip goes out from it, on the side where there is no hand
+-- down: 0 above the glass, 1 on it. a: how visible. hit: for a tap, 0 to 1 since it came down: a ring
+-- opens around the tip, over the hand too. Only a part of it would look like a way to swipe
 -- side: does it come more from the side? Then it doesn't cover what is below
 function Snippets.finger(x, y, down, a, hit, side)
     if a <= 0 then return end
@@ -253,7 +253,7 @@ function Snippets.finger(x, y, down, a, hit, side)
     if hit and hit > 0 and hit < 1 then
         Style.color(Style.glyph, 0.95 * a * math.min(1, (1 - hit) * 2))
         love.graphics.setLineWidth(2)
-        love.graphics.arc("line", "open", 0, 0, WIDE + 5 + 9 * hit, -math.pi * 0.86, -math.pi * 0.14, 24)
+        love.graphics.circle("line", 0, 0, WIDE + 5 + 9 * hit, 40)
     end
     love.graphics.pop()
 end
