@@ -252,7 +252,7 @@ local DRAW = { title = drawTitle, levels = drawLevels, settings = drawSettings }
 
 -- k: how much of it to show, see Home.amount
 function Home.draw(view, k)
-    W.background(view.layout, k)
+    if k < 1 then W.background(view.layout, k) end          -- fully there, the screen is already cleared to it
     if shown == "board" then return end          -- only the dark still lifts
     local previous = Style.fade(k * (fresh and Layout.ease(t) or 1))
     DRAW[shown](view)

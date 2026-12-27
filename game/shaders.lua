@@ -1,5 +1,6 @@
--- The shaders of Chromatic Flow. Each is compiled the first time it is needed. If a
--- phone can't, get() returns nil and the piece is drawn in a plainer way instead.
+-- The shaders of Chromatic Flow. All of them are compiled as the game starts, or the first light on
+-- a wall would make it stumble. If a phone can't, get() returns nil and that is drawn in a plainer
+-- way instead.
 
 local Shaders = {}
 
@@ -83,9 +84,9 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
 #endif
 ]]
 
--- A beam of light. Every stretch of beam is one rectangle, and everything about it travels
--- with its corners, so a whole board of beams is drawn in one go. Distances are in cells, t
--- along the beam and y across it, from the middle of the cell the stretch belongs to.
+-- A beam of light. Every stretch of beam is the same square, put in its place by the numbers that
+-- Style's stretch() sends for it, so a whole board of beams is drawn in one go. Distances are in
+-- cells, t along the beam and y across it, from the middle of the cell the stretch belongs to.
 --
 -- Swells move along the beam the way the light goes, like breath. Each one has a long wake that
 -- rises to the crest, and a short nose in front, so its shape shows the direction even in a still
@@ -106,18 +107,24 @@ varying LOVE_HIGHP_OR_MEDIUMP vec4 destination;
 varying LOVE_HIGHP_OR_MEDIUMP vec2 shine;
 
 #ifdef VERTEX
-layout (location = 3) in vec4 BeamPath;    // t, y, how far the swells have moved (negative: none), softness of the edge
-layout (location = 4) in vec4 BeamPower;   // brightness coming in and going out, where the glow may start and end
-layout (location = 5) in vec4 BeamEnd;     // colour going out, where this beam runs into another one (1000: nowhere)
+// Five for each stretch: the middle of its cell, and a cell's length the way it goes; t from and to, half
+// its height, softness of the edge; brightness coming in and going out, how far the swells have moved
+// (negative: none), where this beam runs into another one (1000: nowhere); colour coming in, where the
+// glow may start; colour going out, where the glow ends
+uniform vec4 stretches[5 * MANY];
 
 vec4 position(mat4 transform_projection, vec4 vertex_position)
 {
-    path = BeamPath;
-    destination = BeamEnd;
-    shine = BeamPower.zw;
+    int i = 5 * love_InstanceID;
+    vec4 place = stretches[i], size = stretches[i + 1], power = stretches[i + 2], from = stretches[i + 3], to = stretches[i + 4];
+    path = vec4(mix(size.x, size.y, vertex_position.x), mix(-size.z, size.z, vertex_position.y), power.z, size.w);
+    destination = vec4(to.rgb, power.w);
+    shine = vec2(from.w, to.w);
+    VaryingColor.rgb *= from.rgb;
     // As in Style.beamWidth and Style.beamAlpha. Powers are costly, so not for every pixel.
-    vec2 I = max(BeamPower.xy, vec2(0.0));
+    vec2 I = max(power.xy, vec2(0.0));
     strength = vec4(0.07 * pow(I, vec2(0.60)), 1.12 * pow(I, vec2(0.55)));
+    vertex_position.xy = place.xy + place.zw * path.x + vec2(-place.w, place.z) * path.y;
     return transform_projection * vertex_position;
 }
 #endif
@@ -151,6 +158,7 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
 
     float y = abs(path.y);
     float edge = y - radius;
+#if MANY > 1
     float before = 1.0;           // the glow ends softly where the other beam starts
     if (destination.w < 100.0)
     {
@@ -166,30 +174,39 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
         float h = clamp(0.5 + 0.5 * (out_there - edge) / 0.08, 0.0, 1.0);
         edge = max(mix(out_there, edge, h) - 0.08 * h * (1.0 - h), face - left);
     }
+#endif
     float inside = clamp(0.5 - edge / (2.0 * path.w), 0.0, 1.0) ;
 
+#if MANY > 1
     // The glow that travels with a crest
     float closeness = clamp(1.0 - max(0.0, edge) / (0.14 + 0.9 * width), 0.0, 1.0);
     float glow = 0.46 * swell.y * closeness * closeness * closeness
                * smoothstep(shine.x, shine.x + 0.35, t) * (1.0 - smoothstep(shine.y - 0.14, shine.y, t)) * before;
     inside = max(inside, glow);
+#endif
     return vec4(mix(color.rgb, destination.rgb, k), color.a * mix(solid.x, solid.y, k) * inside);
 }
 #endif
 ]]
 
+-- As many stretches as the board's are drawn at a time, and the same for a single one inside a piece:
+-- nothing runs into it there, and glass has a glow of its own
+Shaders.MANY = 64
+CODE.beam_one = "#define MANY 1\n" .. CODE.beam
+CODE.beam = "#define MANY " .. Shaders.MANY .. "\n" .. CODE.beam
+
 local compiled = {}
 function Shaders.get(name)
     if compiled[name] == nil then
-        local code = CODE[name]
-        if (love.getVersion and love.getVersion() or 12) < 12 then       -- LÖVE 11 knows no locations
-            code = code:gsub("layout %(location = %d%) in", "attribute")
-        end
-        local ok, shader = pcall(function() return love.graphics.newShader(code) end)
+        local ok, shader = pcall(function() return love.graphics.newShader(CODE[name]) end)
         compiled[name] = ok and shader or false
         if not ok and love.graphics.newShader then print("[Chromatic Flow] no " .. name .. " shader: " .. tostring(shader)) end
     end
     return compiled[name] or nil
+end
+
+function Shaders.compile()
+    for name in pairs(CODE) do Shaders.get(name) end
 end
 
 return Shaders

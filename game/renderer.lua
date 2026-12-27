@@ -229,8 +229,9 @@ local function collide(p, view, again)
     e.strongTwo = Style.beamAlpha(other * math.exp(-FADING * (n - stop)))
 end
 
--- For everything that asks where beams stop: once before a board is drawn, and once before
--- its sparks are, since the light may have changed in between
+-- For everything that asks where beams stop: before a board is drawn, and before its sparks are. The
+-- picture right after Renderer.update shows the same light, so what that has found still holds
+local known = nil                         -- the view that is so, until its picture
 local function findCollisions(view)
     boards = boards + 1
     view.contacts = view.contacts or {}
@@ -254,7 +255,8 @@ function Renderer.drawBeams(view)
     local phase = flow % 1
 
     local cells = grid.cells
-    findCollisions(view)
+    if known ~= view then findCollisions(view) end
+    known = nil
     -- Glows, then beams, then any shapes: each pass keeps to one kind of drawing,
     -- which LÖVE can send to the GPU in a few batches.
     for pass = 1, shapes and 3 or 2 do
@@ -882,6 +884,7 @@ function Renderer.update(view, dt)
     if view.screen or view.layout.turned then return end
     Particles.update(dt)
     findCollisions(view)
+    known = view
     -- Still tracked with reduced motion, so turning it off doesn't replay everything
     local sparks, k = not (view.prefs and view.prefs.calm), effects(view)
 
@@ -1026,7 +1029,6 @@ local function drawPlay(view)
 end
 
 function Renderer.draw(view)
-    local L = view.layout
     Style.textScale = view.prefs and view.prefs.textScale or 1
     Pieces.shapes = view.prefs and view.prefs.shapes or false
     love.graphics.push("all")
@@ -1034,9 +1036,9 @@ function Renderer.draw(view)
     love.graphics.setBlendMode("alpha")
     Style.beginFrame()
     -- A level has the dark of its chapter, everything else the usual one
-    Style.setChapter(view.level and Levels.chapterOf(view.level.number))
-    W.background(L, 1)
     local home = Home.amount()
+    Style.setChapter(home < 1 and view.level and Levels.chapterOf(view.level.number) or nil)
+    Style.clear()
     if home < 1 then
         drawPlay(view)
         if home <= 0 then UI.drawOverlay(view) end

@@ -4,15 +4,16 @@ local Screen = require "game.screen"
 local Save   = require "game.save"
 local Scene  = require "game.scene"
 local Levels = require "game.level_book"
+local Shaders = require "game.shaders"
 
 local scene
 
 function love.load(args)
     for _, a in ipairs(args or {}) do if a == "--all" then Levels.allOpen = true end end      -- play.bat, for trying things
     if love.system.getOS() == "iOS" or love.system.getOS() == "Android" then
-        love.window.setMode(0, 0, { resizable = true, usedpiscale = true, borderless = true, highdpi = love._version_major < 12 or nil })
+        love.window.setMode(0, 0, { resizable = true, usedpiscale = true, borderless = true, stencil = false })
     end
-    love.graphics.setBackgroundColor(0.027, 0.031, 0.051)
+    Shaders.compile()
     Screen.update()
     Save.load()
     scene = setmetatable({}, { __index = Scene })

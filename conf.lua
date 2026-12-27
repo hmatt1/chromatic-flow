@@ -6,7 +6,7 @@ function love.conf(t)
     t.window.resizable = true
     t.window.usedpiscale = true
     t.highdpi = true
-    if love._version_major < 12 then t.window.highdpi = true end
-    -- Nothing here needs these, and starting without them is quicker
+    -- Nothing here needs these. A stencil is as large as the screen, and starting without modules is quicker
+    t.window.stencil = false
     t.modules.physics, t.modules.video, t.modules.joystick = false, false, false
 end

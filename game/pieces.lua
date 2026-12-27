@@ -49,12 +49,23 @@ local function ink(light, beam, a)
     if beam then Style.color(hue(beam), a) else Style.color(light and Style.asleep or Style.glyph, a) end
 end
 
+-- How large the piece is drawn, and how far it is turned off its place, while it gives or turns. The
+-- light in it does neither: it stays with the beam outside, which it has to reach.
+local scaled, turned = 1, 0
+local function hold()
+    if turned == 0 then return end
+    love.graphics.push()
+    love.graphics.rotate(-turned)
+end
+local function release() if turned ~= 0 then love.graphics.pop() end end
+
 -- The beam as seen inside a piece, from t0 to t1 along (dx, dy) with 0 at the
 -- centre. Matches the beam outside, swells included, so it reads as one.
 -- from: where it was as bright as `beam` says
 local function run(dx, dy, t0, t1, s, beam, flow, from)
-    local I = intensity(beam)
+    hold()
     Style.beam(0, 0, dx, dy, t0, t1, s, intensity(beam), hue(beam), flow, from)
+    release()
 end
 
 -- Where the beam outside stops and the one inside a piece carries on, from the centre.
@@ -70,7 +81,7 @@ local function beamIn(face, s, reach, light)
     local beam = light and light.into[face]
     if beam then
         local dx, dy = Style.dir(face)
-        run(-dx, -dy, -MEET, -reach, s, beam, moved(light, beam, -1), -1)
+        run(-dx, -dy, -MEET / scaled, -reach, s, beam, moved(light, beam, -1), -1)
     end
     return beam
 end
@@ -79,7 +90,7 @@ local function beamOut(face, s, from, light)
     local beam = light and light.out[face]
     if beam then
         local dx, dy = Style.dir(face)
-        run(dx, dy, from, 0.36, s, beam, moved(light, beam))
+        run(dx, dy, from, 0.36 / scaled, s, beam, moved(light, beam))
     end
     return beam
 end
@@ -265,7 +276,7 @@ local BACK, BALL, NOSE_AT, NOSE = -0.13, 0.30, 0.44, 0.035       -- see hull
 -- Light that lands on a source from outside can't get in: its color spreads along the glass
 -- and is lost in the dark. A crescent on the outside of one that faces right, thickest
 -- where the light lands, (x, y).
-local LOST_WIDE, LOST_LONG = 0.10, math.rad(165) * BALL
+local LOST_WIDE, LOST_LONG = 0.18, math.rad(165) * BALL
 local function crescent(x, y)
     if not love.graphics.newMesh then return false end
     emitters.E = emitters.E or hull("E", BACK, BALL, NOSE_AT, NOSE)
@@ -316,7 +327,7 @@ local function crescent(x, y)
 end
 
 -- It is brightest as the light arrives, and stays, fainter, as long as that does
-local LOST_FIRST, LOST_REST, LOST_TIME = 1.00, 0.70, 0.24
+local LOST_FIRST, LOST_REST, LOST_TIME = 1.00, 0.70, 0.16
 local lostBack, lostSide
 local function lost(face, s, light)
     for _, f in ipairs(FACES) do
@@ -620,7 +631,9 @@ function DRAW.BOOSTER(config, s, o)
     end
     facet(pass, s, CUT, CUT_HALF, light)
     if arriving then
-        Style.beamThrough(dx, dy, -MEET, 0.36, s, intensity(arriving), hue(arriving), out and intensity(out) or 0, out and hue(out), moved(light, arriving, -1))
+        hold()
+        Style.beamThrough(dx, dy, -MEET / scaled, 0.36 / scaled, s, intensity(arriving), hue(arriving), out and intensity(out) or 0, out and hue(out), moved(light, arriving, -1))
+        release()
     end
     if out then tip(exit, s, light) else tip(exit, s, light, light and Style.asleep or Style.glyph, 1 - 0.65 * full) end
     -- The glass reflects the beam, and the light it holds as far as that has spread
@@ -884,9 +897,10 @@ function Pieces.draw(objType, config, cx, cy, size, opts)
     config = config or NONE
     love.graphics.push()
     love.graphics.translate(cx, cy)
-    if opts.scale and opts.scale ~= 1 then love.graphics.scale(opts.scale) end
+    scaled, turned = opts.scale or 1, opts.angle or 0
+    if scaled ~= 1 then love.graphics.scale(scaled) end
     local previous = Style.fade(opts.alpha or 1)
-    if opts.angle and opts.angle ~= 0 then love.graphics.rotate(opts.angle) end
+    if turned ~= 0 then love.graphics.rotate(turned) end
     if DRAW[objType] then DRAW[objType](config, size, opts) end
     Style.unfade(previous)
     love.graphics.pop()

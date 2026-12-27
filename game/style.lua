@@ -20,7 +20,7 @@ local Shaders = require "game.shaders"
 
 local Style = {}
 
-Style.bg        = { 0.027, 0.031, 0.051 }
+Style.bg        = { 6 / 255, 7 / 255, 13 / 255 }
 Style.board     = { 0.051, 0.059, 0.090 }
 Style.grid      = { 0.62,  0.70,  0.95,  0.075 }
 Style.slab      = { 0.082, 0.095, 0.142 }     -- under pieces that belong to a level
@@ -64,6 +64,10 @@ function Style.setChapter(chapter)
     local d = DARK[chapter or 0]
     Style.bg, Style.board, Style.slab, Style.grid = d[1], d[2], d[3], d[4]
 end
+
+-- The whole screen in the dark of now, at the start of a frame. Clearing costs nothing, where painting
+-- it would cost as much as everything on a quiet board
+function Style.clear() love.graphics.clear(Style.bg[1], Style.bg[2], Style.bg[3]) end
 
 -- How far backgrounds extend past the layout, to cover the notch and home-bar strips
 Style.BLEED = 120
@@ -241,39 +245,40 @@ end
 
 -- Soft falloff textures. A stretched gradient is far cheaper than stacking
 -- translucent rectangles, and doesn't show bands.
-local band, spot, pool
-local bandEven, bandFade
-local EVEN, FADE = 8, 64                    -- the band texture: an even part, then one that fades away
+-- They are all in one picture, or LÖVE would start a new draw call whenever they take turns.
+local glows, bandEven, bandFade, spot, pool
+local EVEN, FADE = 8, 64                    -- the band: an even part, then one that fades away
 local function buildGlow()
-    if band ~= nil then return end
-    band, spot, pool = false, false, false
+    if glows ~= nil then return end
+    glows = false
     if not (love.image and love.image.newImageData and love.graphics.newImage and love.graphics.newQuad) then return end
-    local n = 64
-    local d = love.image.newImageData(EVEN + FADE, n)
+    local n, gap = 64, 2                    -- nothing in the gaps
+    local at1, at2 = EVEN + FADE + gap, EVEN + FADE + n + gap * 2
+    local wide = at2 + n
+    local function away(x, y)               -- from the middle of a round one, 1 at its edge
+        local dx, dy = (x + 0.5) / n * 2 - 1, (y + 0.5) / n * 2 - 1
+        return math.sqrt(dx * dx + dy * dy)
+    end
+    local d = love.image.newImageData(wide, n)
     d:mapPixel(function(x, y)
-        local t = math.abs((y + 0.5) / n * 2 - 1)
-        local k = math.min(1, math.max(0, 1 - (x - EVEN + 0.5) / FADE))
-        return 1, 1, 1, (1 - t) ^ 2.6 * k * k * (3 - 2 * k)
+        if x < EVEN + FADE then             -- the band
+            local t = math.abs((y + 0.5) / n * 2 - 1)
+            local k = math.min(1, math.max(0, 1 - (x - EVEN + 0.5) / FADE))
+            return 1, 1, 1, (1 - t) ^ 2.6 * k * k * (3 - 2 * k)
+        elseif x >= at1 and x < at1 + n then
+            return 1, 1, 1, math.max(0, 1 - away(x - at1, y)) ^ 2.2
+        elseif x >= at2 then                -- solid in the middle and soft outside, a little darker towards the edge
+            local r = away(x - at2, y)
+            local k = math.max(0, math.min(1, (1 - r) / 0.72))
+            local v = 1 - 0.20 * math.min(1, r / 0.6)
+            return v, v, v, k * k * (3 - 2 * k)
+        end
+        return 1, 1, 1, 0
     end)
-    band = love.graphics.newImage(d)
-    bandEven = love.graphics.newQuad(EVEN / 2, 0, 1, n, EVEN + FADE, n)
-    bandFade = love.graphics.newQuad(EVEN, 0, FADE, n, EVEN + FADE, n)
-    local e = love.image.newImageData(n, n)
-    e:mapPixel(function(x, y)
-        local dx, dy = (x + 0.5) / n * 2 - 1, (y + 0.5) / n * 2 - 1
-        return 1, 1, 1, math.max(0, 1 - math.sqrt(dx * dx + dy * dy)) ^ 2.2
-    end)
-    spot = love.graphics.newImage(e)
-    -- Solid in the middle and soft outside, a little darker towards the edge
-    local p = love.image.newImageData(n, n)
-    p:mapPixel(function(x, y)
-        local dx, dy = (x + 0.5) / n * 2 - 1, (y + 0.5) / n * 2 - 1
-        local r = math.sqrt(dx * dx + dy * dy)
-        local k = math.max(0, math.min(1, (1 - r) / 0.72))
-        local v = 1 - 0.20 * math.min(1, r / 0.6)
-        return v, v, v, k * k * (3 - 2 * k)
-    end)
-    pool = love.graphics.newImage(p)
+    glows = love.graphics.newImage(d)
+    bandEven = love.graphics.newQuad(EVEN / 2, 0, 1, n, wide, n)
+    bandFade = love.graphics.newQuad(EVEN, 0, FADE, n, wide, n)
+    spot, pool = love.graphics.newQuad(at1, 0, n, n, wide, n), love.graphics.newQuad(at2, 0, n, n, wide, n)
 end
 
 -- Glow along a horizontal or vertical segment. The caller sets the additive
@@ -282,11 +287,11 @@ end
 -- fade: "in" or "out" for a stretch that starts or ends with nothing.
 function Style.glowLine(x1, y1, x2, y2, width, c, a, fade)
     buildGlow()
-    if not band then return end
+    if not glows then return end
     Style.color(c, a)
     if fade == "in" then x1, y1, x2, y2 = x2, y2, x1, y1 end
     local len = math.abs(x2 - x1) + math.abs(y2 - y1)
-    love.graphics.draw(band, fade and bandFade or bandEven, x1, y1, math.atan2(y2 - y1, x2 - x1),
+    love.graphics.draw(glows, fade and bandFade or bandEven, x1, y1, math.atan2(y2 - y1, x2 - x1),
         fade and len / FADE or len, width / 64, 0, 32)
 end
 
@@ -378,120 +383,75 @@ local function plainBeam(cx, cy, dx, dy, t0, t1, cs, width, c, a, flow, from)
     end
 end
 
--- The usual way: every stretch of beam is a rectangle for the beam shader. Between
--- Style.beginBeams and Style.endBeams they are collected and drawn together. Outside of
--- that, inside pieces, each is drawn at once, because glass goes under and over it.
--- The locations are those in the beam shader; the first ones are always the same in LÖVE
-local BEAM_FORMAT = {
-    { name = "VertexPosition", format = "floatvec2", location = 0 },
-    { name = "VertexColor", format = "unorm8vec4", location = 2 },
-    { name = "BeamPath", format = "floatvec4", location = 3 },
-    { name = "BeamPower", format = "floatvec4", location = 4 },
-    { name = "BeamEnd", format = "floatvec4", location = 5 },
-}
-if (love.getVersion and love.getVersion() or 12) < 12 then      -- LÖVE 11 has another way to say it
-    BEAM_FORMAT = {
-        { "VertexPosition", "float", 2 }, { "VertexColor", "byte", 4 },
-        { "BeamPath", "float", 4 }, { "BeamPower", "float", 4 }, { "BeamEnd", "float", 4 },
-    }
-end
-local MANY = 256                         -- rectangles in one mesh for the board
-local many, single = {}, {}              -- meshes; each is used once a frame, never changed while in use
-local manyUsed, singleUsed = 0, 0
-local shader, collecting, current, count = nil, false, nil, 0
+-- The usual way: every stretch of beam is a square that the beam shader puts in place. Between
+-- Style.beginBeams and Style.endBeams they are collected and drawn together. Outside of that,
+-- inside pieces, each is drawn at once, because glass goes under and over it.
+--
+-- What is different about each stretch goes to the shader as numbers. Never write to a mesh while a
+-- frame is being drawn: on an iPhone LÖVE has to end the render pass for that, and the GPU puts the
+-- whole screen into memory and fetches it again, every time.
+local MANY, NUMBERS = Shaders.MANY, 20   -- stretches drawn at a time; numbers for each, as the shader wants them
+local square, numbers                    -- the square, and room for the numbers of all of them
+local shader, one, collecting, count = nil, nil, false, 0
 local pixels = 1                         -- per point
-local noMeshes = false
-
-local function newBeamMesh(size)
-    local mesh, map = love.graphics.newMesh(BEAM_FORMAT, size * 4, "triangles", "stream"), {}
-    for i = 0, size - 1 do
-        local v = i * 4
-        for _, n in ipairs({ 1, 2, 3, 3, 2, 4 }) do map[#map + 1] = v + n end
-    end
-    mesh:setVertexMap(map)
-    return mesh
-end
 
 -- Once a frame, before anything with a beam in it is drawn
 function Style.beginFrame()
-    manyUsed, singleUsed, collecting, current, count = 0, 0, false, nil, 0
     pixels = love.graphics.getDPIScale and love.graphics.getDPIScale() or 1
-    shader = not noMeshes and love.graphics.newMesh and love.graphics.setShader and Shaders.get("beam") or nil
-    if shader and not many[1] then
-        local ok, mesh = pcall(newBeamMesh, MANY)
-        if ok then many[1] = mesh else noMeshes, shader = true, nil end
+    shader, one = Shaders.get("beam"), Shaders.get("beam_one")
+    if not one then shader = nil end
+    collecting, count = false, 0
+    if shader and not square then
+        square = love.graphics.newMesh({ { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } }, "strip", "static")
+        numbers = love.data.newByteData(MANY * NUMBERS * 4)
     end
 end
 
-local function drawBeams(mesh, n)
-    mesh:setDrawRange(1, n * 6)
+local function put(with, n)
     local before = love.graphics.getShader()
-    love.graphics.setShader(shader)
-    love.graphics.setColor(1, 1, 1, 1)
-    love.graphics.draw(mesh)
+    with:send("stretches", numbers, 0, n * NUMBERS * 4)
+    love.graphics.setShader(with)
+    love.graphics.setColor(1, 1, 1, alphaMul)
+    love.graphics.drawInstanced(square, n)
     love.graphics.setShader(before)
 end
 
-function Style.beginBeams() collecting = shader ~= nil end
+function Style.beginBeams() collecting, count = shader ~= nil, 0 end
 
 function Style.endBeams()
-    if current then drawBeams(current, count) end
-    collecting, current, count = false, nil, 0
-end
-
--- The next free rectangle: its mesh and its first corner
-local function nextRectangle()
-    if not collecting then
-        singleUsed = singleUsed + 1
-        single[singleUsed] = single[singleUsed] or newBeamMesh(1)
-        return single[singleUsed], 1
-    end
-    if count == MANY then
-        drawBeams(current, count)
-        current, count = nil, 0
-    end
-    if not current then
-        manyUsed = manyUsed + 1
-        many[manyUsed] = many[manyUsed] or newBeamMesh(MANY)
-        current = many[manyUsed]
-    end
-    count = count + 1
-    return current, count * 4 - 3
+    if count > 0 then put(shader, count) end
+    collecting, count = false, 0
 end
 
 -- I0, c0: brightness and colour coming in; I1, c1: going out. Both as they would be at t = 0.
 -- stop: where it runs into a beam coming the other way, if it does. from, to: where the glow of
 -- the swells may start and end.
 local NOWHERE = 1000
-local function rectangle(cx, cy, dx, dy, t0, t1, cs, I0, c0, I1, c1, flow, stop, from, to)
+local function stretch(cx, cy, dx, dy, t0, t1, cs, I0, c0, I1, c1, flow, stop, from, to)
     local moved, soft = flow and flow % SPACING or -1, 0.7 / (cs * pixels)
     -- Room for the beam at its widest, on top of a swell, and for what is pushed out to the sides
     local widest = Style.beamWidth(math.max(I0, I1) * math.exp(-FADING * t0))
     local half = (stop and math.max(0.85 * widest, math.min(0.56, 1.30 * (0.22 + 1.30 * widest))) or 0.85 * widest) + soft
     if collecting and flow then half = half + 0.14 + 0.9 * widest end          -- and for the glow
-    local mesh, v = nextRectangle()
-    local r, g, b, R, G, B = c0[1], c0[2], c0[3], c1[1], c1[2], c1[3]
-    local nx, ny = -dy * cs, dx * cs          -- to the right of the way the light goes
-    for i = 0, 1 do
-        local t = i == 0 and t0 or t1
-        local x, y = cx + dx * t * cs, cy + dy * t * cs
-        mesh:setVertex(v + i * 2, x - nx * half, y - ny * half, r, g, b, alphaMul,
-            t, -half, moved, soft, I0, I1, from, to, R, G, B, stop or NOWHERE)
-        mesh:setVertex(v + i * 2 + 1, x + nx * half, y + ny * half, r, g, b, alphaMul,
-            t, half, moved, soft, I0, I1, from, to, R, G, B, stop or NOWHERE)
+    numbers:setFloat(count * NUMBERS * 4, cx, cy, dx * cs, dy * cs, t0, t1, half, soft, I0, I1, moved, stop or NOWHERE,
+        c0[1], c0[2], c0[3], from, c1[1], c1[2], c1[3], to)
+    if not collecting then return put(one, 1) end
+    count = count + 1
+    if count == MANY then
+        put(shader, count)
+        count = 0
     end
-    if not collecting then drawBeams(mesh, 1) end
 end
 
 -- Draws a beam of brightness I and colour c from t0 to t1 along (dx, dy), measured in cells
 -- from (cx, cy). flow is from Style.flowAt; nil draws it without swells. I is its brightness
--- at at, 0 unless given. stop: see rectangle. last: does the light end at t1? Then the glow does softly.
+-- at at, 0 unless given. stop: see stretch. last: does the light end at t1? Then the glow does softly.
 function Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c, flow, at, stop, last)
     if t1 <= t0 then return end
     if shader then
         I = I * math.exp(FADING * (at or 0))
         -- No glow inside pieces: glass has its own
-        return rectangle(cx, cy, dx, dy, t0, t1, cs, I, c, I, c, flow, stop, collecting and -9 or 8, last and t1 or 9)
+        return stretch(cx, cy, dx, dy, t0, t1, cs, I, c, I, c, flow, stop, collecting and -9 or 8, last and t1 or 9)
     end
     local width, wide = cs * Style.beamWidth(I), stop and stop - t1 < 0.01 and math.min(0.22, t1 - t0)
     plainBeam(cx, cy, dx, dy, t0, wide and t1 - wide or t1, cs, width, c, Style.beamAlpha(I), flow, at)
@@ -507,7 +467,7 @@ end
 function Style.beamThrough(dx, dy, t0, t1, s, I0, c0, I1, c1, flow)
     c1 = I1 > 0 and c1 or c0
     if shader then
-        return rectangle(0, 0, dx, dy, t0, t1, s, I0 * math.exp(-FADING), c0, I1, c1, flow, nil, 8, 9)
+        return stretch(0, 0, dx, dy, t0, t1, s, I0 * math.exp(-FADING), c0, I1, c1, flow, nil, 8, 9)
     end
     plainBeam(0, 0, dx, dy, t0, math.min(0, t1), s, s * Style.beamWidth(I0), c0, Style.beamAlpha(I0), flow, -1)
     if I1 > 0 then plainBeam(0, 0, dx, dy, 0, t1, s, s * Style.beamWidth(I1), c1, Style.beamAlpha(I1), flow) end
@@ -516,9 +476,9 @@ end
 -- Round glow; same blend-mode rule as glowLine
 function Style.glowDot(cx, cy, radius, c, a)
     buildGlow()
-    if not spot then return end
+    if not glows then return end
     Style.color(c, a)
-    love.graphics.draw(spot, cx - radius, cy - radius, 0, radius / 32, radius / 32)
+    love.graphics.draw(glows, spot, cx - radius, cy - radius, 0, radius / 32, radius / 32)
 end
 
 -- A single round glow that looks after the blend mode itself
@@ -535,9 +495,9 @@ function Style.core(cx, cy, radius, c, a) Style.glowDot(cx, cy, radius, Style.ho
 -- A soft-edged pool of light in one colour
 function Style.pool(cx, cy, radius, c, a)
     buildGlow()
-    if not pool then return end
+    if not glows then return end
     Style.tint(c, 0.16, a)
-    love.graphics.draw(pool, cx - radius, cy - radius, 0, radius / 32, radius / 32)
+    love.graphics.draw(glows, pool, cx - radius, cy - radius, 0, radius / 32, radius / 32)
 end
 
 local DIR = { N = { 0, -1 }, E = { 1, 0 }, S = { 0, 1 }, W = { -1, 0 } }

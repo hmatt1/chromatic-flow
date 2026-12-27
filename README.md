@@ -8,15 +8,13 @@ Made with [LÖVE](https://love2d.org) for the iPhone, in portrait. It runs on a 
 
 ## Playing it
 
-- **iPhone:** clone this repository with Working Copy and open it with the LÖVE app, as before
-  with love2d-iphone. What was played there comes along the first time, if it is on the same phone
-  under its old name. TestFlight shows the build number of the app; the game itself doesn't.
+- **iPhone:** our own app, from TestFlight: see `tools/ios/` below. The LÖVE app of the App Store is
+  11.5 and can't run it. TestFlight shows the build number; the game itself doesn't.
 - **Windows:** double-click `play.bat`. Every level is open there. A click is a finger, the wheel
   zooms, Escape goes back, Delete removes the selected piece.
 
-It is made for LÖVE 12, which isn't released yet: `tools/build-love.ps1` builds it from source for
-Windows. It still runs on 11.5 too, the LÖVE app of the App Store. The places that care are in
-`conf.lua`, `main.lua`, `style.lua` and `shaders.lua`; they can go once the phone is on 12.
+It needs LÖVE 12, which isn't released yet: `tools/build-love.ps1` builds it from source for
+Windows.
 
 ## Where things are
 

@@ -808,6 +808,7 @@ local function record()
     g.printf = function(s) log.texts[#log.texts + 1] = s end
     g.newFont = function() return font end
     g.setScissor = function(x) log.scissor = x ~= nil end
+    g.clear = function(...) log.cleared = { ... } end
     g.transformPoint = function(x, y) return x, y end
 end
 
@@ -884,6 +885,30 @@ describe("Pieces: drawing", function()
 
 end)
 
+describe("The dark around everything", function()
+    it("is the screen being cleared, in the color of the chapter, and nothing paints it once more", function()
+        local Levels = require "game.level_book"
+        for _, n in ipairs({ false, 1, 11, 21, 31, 41 }) do
+            local view = newView()
+            if n then
+                view.level = { def = Levels.LIST[n], number = n, fixed = {}, left = {}, shown = {}, asked = 0 }
+                view.layout = Layout.compute(390, 766, 16, 20, { "MIRROR" })
+                view.goals = require("game.goals").new(view.grid.holes); view.solved, view.known = {}, {}
+            end
+            Style.setChapter(n and Levels.chapterOf(n))
+            local want = Style.bg
+            Style.setChapter(nil)
+            record()
+            Renderer.update(view, 0.016)
+            local whole = 0
+            love.graphics.rectangle = function(_, _, _, w, h) if w >= view.layout.sw and h >= view.layout.sh then whole = whole + 1 end end
+            Renderer.draw(view)
+            for i = 1, 3 do assert.equal(want[i], log.cleared[i]) end
+            assert.equal(0, whole)
+        end
+    end)
+end)
+
 describe("Pieces carry the light that is really in them", function()
 
     -- Solves a small board and returns every colour used to draw it
@@ -925,6 +950,36 @@ describe("Pieces carry the light that is really in them", function()
         assert(used(YELLOW), "blend")
         drawn({ { 5, 5, "ORB", { outputs = { "E" } } }, { 4, 5, "SOURCE", { color = "G", dir = "E" } } })
         assert(used(GREEN) and not used(YELLOW), "half fed: no blend yet")
+    end)
+
+    it("light in a piece stays with the beam outside while the piece gives or turns", function()
+        local inputs = { into = { W = { r = 1, g = 0, b = 0 } }, out = { E = { r = 1, g = 0, b = 0 } }, hit = {}, time = 0, effects = 1 }
+        local beam, through = Style.beam, Style.beamThrough
+        for _, kind in ipairs({ { "ORB", { outputs = { "E" } } }, { "BOOSTER", CONFIGS.BOOSTER }, { "PRISM", CONFIGS.PRISM } }) do
+            for _, scale in ipairs({ 1, 0.92, 1.12 }) do
+                for _, angle in ipairs({ 0, -math.pi / 2, 0.3 }) do
+                    record()
+                    -- Which way things are turned, and how large they are, as they are drawn
+                    local at, first, last, g = { { 0, 1 } }, math.huge, -math.huge, love.graphics
+                    g.push = function() at[#at + 1] = { at[#at][1], at[#at][2] } end
+                    g.pop = function() at[#at] = nil end
+                    g.rotate = function(a) at[#at][1] = at[#at][1] + a end
+                    g.scale = function(k, ky) at[#at][2] = at[#at][2] * ((ky or k) == k and k or 1) end
+                    local function note(dx, _, t0, t1)
+                        assert(approx(at[#at][1], 0), "the light turns with the piece")
+                        if dx ~= 0 then first, last = math.min(first, t0 * dx * at[#at][2]), math.max(last, t1 * dx * at[#at][2]) end
+                    end
+                    Style.beam = function(_, _, dx, dy, t0, t1) note(dx, dy, t0, t1) end
+                    Style.beamThrough = note
+                    local ok, err = pcall(Pieces.draw, kind[1], kind[2], 0, 0, 1, { light = inputs, scale = scale, angle = angle, glass = { r = 0, g = 0, b = 0 } })
+                    Style.beam, Style.beamThrough = beam, through
+                    assert(ok, err); assert.equal(1, #at)
+                    -- It comes in 0.38 cells before the middle, where the beam outside ends, and goes out as far as ever
+                    assert(approx(first, -0.38), kind[1] .. " " .. scale .. ": a slit at " .. first)
+                    assert(approx(last, 0.36), kind[1] .. " " .. scale .. ": ends at " .. last)
+                end
+            end
+        end
     end)
 
     it("a prism lights only the colours that are there", function()
@@ -2521,6 +2576,99 @@ describe("Beams", function()
         Renderer.update(view, 0.016)
         Particles.spray = real
         assert.equal(2, before); assert.equal(0, calm); assert.equal(2, asked)
+    end)
+
+    it("where beams run into each other is worked out once for a frame, and again when anything is new", function()
+        local _, view = stretches("1;2,5,SOURCE,RE;6,5,SOURCE,GW")
+        local looked, real = 0, view.grid.getHole
+        view.grid.getHole = function(...) looked = looked + 1; return real(...) end
+        local function cost(fn) looked = 0; fn(); return looked end
+        record()
+        local fresh = cost(function() Renderer.drawBeams(view) end)
+        Renderer.update(view, 0.016)
+        local after = cost(function() Renderer.drawBeams(view) end)
+        local again = cost(function() Renderer.drawBeams(view) end)
+        assert(after < fresh, "worked out twice"); assert.equal(fresh, again)
+        -- Another board drawn in between has places of its own
+        local _, other = stretches("1;2,9,SOURCE,RE;8,9,SOURCE,GW")
+        Renderer.update(view, 0.016); Renderer.drawBeams(other); Renderer.drawBeams(view)
+        assert.equal(1, other.contacts.n); assert(approx(other.contacts[1].y, 8.5))
+        assert.equal(1, view.contacts.n); assert(approx(view.contacts[1].y, 4.5))
+    end)
+
+    -- With a shader that notes what it is sent: every draw as { n, one = is it for a single stretch, the numbers }
+    local data = {}
+    local function sent(fn)
+        local g, real, module = love.graphics, Shaders.get, love.data
+        local draws, using, from = {}, nil, nil
+        local saved = { g.newMesh, g.drawInstanced, g.getShader, g.setShader }
+        Shaders.get = function(name)
+            if not name:find("^beam") then return nil end
+            return { name = name, send = function(_, what, d, at, size)
+                assert.equal("stretches", what); assert.equal(0, at); assert.equal(0, size % 80)
+                from = { d = d, size = size }
+            end }
+        end
+        love.data = { newByteData = function() return { setFloat = function(_, at, ...)
+            for i, v in ipairs({ ... }) do data[at / 4 + i] = v end
+        end } end }
+        g.newMesh = function() return { setVertexMap = function() end, setVertex = function() error("a mesh is written to") end } end
+        g.getShader = function() return using end
+        g.setShader = function(s) using = s end
+        g.drawInstanced = function(_, n)
+            assert.equal(from.size, n * 80)
+            local e = { n = n, one = using.name == "beam_one" }
+            for i = 1, n * 20 do e[i] = data[i] end
+            draws[#draws + 1] = e
+        end
+        Style.beginFrame()
+        local ok, err = pcall(fn, draws)
+        g.newMesh, g.drawInstanced, g.getShader, g.setShader = saved[1], saved[2], saved[3], saved[4]
+        Shaders.get, love.data = real, module
+        Style.beginFrame()
+        assert(ok, err)
+        return draws
+    end
+
+    it("several boards in one frame: each is drawn by itself, in its own place, and no mesh is written to", function()
+        local _, a = stretches("1;2,5,SOURCE,RE;6,5,ORB,E;9,5,SOURCE,GN")
+        local _, b = stretches("1;2,3,SOURCE,BE")
+        b.cam = { x = 1000, y = 0, cs = 10 }
+        record()
+        sent(function(draws)
+            Renderer.drawBeams(a)
+            assert.equal(1, #draws)
+            local first = draws[1].n
+            assert(first > 5 and not draws[1].one)
+            for i = 0, first - 1 do assert(draws[1][i * 20 + 1] < 1000, "from another board") end
+            Renderer.drawPieces(a)
+            local singles = #draws - 1
+            assert(singles > 1)
+            for i = 2, #draws do assert(draws[i].one and draws[i].n == 1) end
+            Renderer.drawBeams(b)
+            local last = draws[#draws]
+            assert.equal(singles + 2, #draws); assert(not last.one and last.n > 5)
+            for i = 0, last.n - 1 do assert(last[i * 20 + 1] >= 1000 and approx(last[i * 20 + 3], 10), "from another board") end
+            Renderer.drawBeams(a)
+            assert.equal(first, draws[#draws].n)
+        end)
+    end)
+
+    it("more stretches than fit in one draw are all drawn, once each", function()
+        local view, count = newView(), 0
+        view.grid.holes = {}
+        for y = 1, 20 do for x = 1, 16 do view.beams[x .. "," .. y .. ",E"] = { r = 1, g = 0, b = 0, along = x } end end
+        record()
+        local draws = sent(function() Renderer.drawBeams(view) end)
+        local seen = {}
+        for _, d in ipairs(draws) do
+            count = count + d.n
+            assert(d.n <= Shaders.MANY)
+            for i = 0, d.n - 1 do seen[d[i * 20 + 1] .. "," .. d[i * 20 + 2]] = true end
+        end
+        local different = 0
+        for _ in pairs(seen) do different = different + 1 end
+        assert.equal(320, count); assert.equal(320, different); assert.equal(5, #draws)
     end)
 
     it("that run into each other open out without the shader too", function()
