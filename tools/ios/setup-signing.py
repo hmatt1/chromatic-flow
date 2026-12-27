@@ -2,19 +2,23 @@
 """Once, on your own computer: gets this repo ready to send builds to TestFlight.
 
     pip install pyjwt cryptography
-    python tools/ios/setup-signing.py
+    doppler run -p apple -c dev_personal -- python tools/ios/setup-signing.py
 
-It asks for your App Store Connect API key (the file AuthKey_XXXXXXXXXX.p8, with the role Admin)
-and the Issuer ID (App Store Connect, Users and Access, Integrations). Then it
+It needs two App Store Connect API keys, from the environment, here filled by Doppler:
+    APPSTORECONNECT_ISSUER_ID
+    APPSTORECONNECT_ADMIN_KEY_ID, APPSTORECONNECT_ADMIN_API_KEY   role Admin, only used here
+    APPSTORECONNECT_KEY_ID, APPSTORECONNECT_API_KEY               for uploads, goes to GitHub;
+                                                                  may be an individual key
+Then it
   1. registers the bundle id, if Apple doesn't know it yet,
   2. uses the Apple Distribution certificate you already have, from another project's .signing folder,
   3. creates the App Store profile for this app, replacing one of the same name,
-  4. puts everything into the secrets of this repo with gh. Nothing is printed or written to a file.
+  4. puts everything into the secrets of this repo with gh. No secret is printed or written to a file.
 What it can't do: create the app itself. Apple only allows that on their site; see the end."""
 import argparse
-import getpass
+import base64
 import json
-import re
+import os
 import subprocess
 import time
 import urllib.error
@@ -43,6 +47,36 @@ def api(method, path, body=None):
         raise SystemExit(f"Apple said no to {method} {path}: {e.code}\n{e.read().decode(errors='replace')}")
 
 
+def private_key(name):
+    """The text of a .p8 file, also if it was stored in one line or as base64"""
+    key = os.environ[name].strip().strip('"').replace("\\n", "\n")
+    if "BEGIN" not in key:
+        try:
+            key = base64.b64decode(key).decode()
+        except ValueError:
+            pass
+        if "BEGIN" not in key:          # only what is between the first and the last line
+            key = "-----BEGIN PRIVATE KEY-----\n" + os.environ[name].strip() + "\n-----END PRIVATE KEY-----"
+    head, body, tail = "-----BEGIN PRIVATE KEY-----", key.split("KEY-----")[1].split("-----END")[0], "-----END PRIVATE KEY-----"
+    body = "".join(body.split())
+    return "\n".join([head] + [body[i:i + 64] for i in range(0, len(body), 64)] + [tail]) + "\n"
+
+
+def token_for(key_id, key, individual=False):
+    now = int(time.time())
+    who = {"sub": "user"} if individual else {"iss": os.environ["APPSTORECONNECT_ISSUER_ID"].strip()}
+    return jwt.encode(who | {"iat": now, "exp": now + 1000, "aud": "appstoreconnect-v1"}, key,
+                      algorithm="ES256", headers={"kid": key_id, "typ": "JWT"})
+
+
+def works():
+    request = urllib.request.Request(API + "/apps", headers={"Authorization": f"Bearer {token}"})
+    try:
+        return urllib.request.urlopen(request).status == 200
+    except urllib.error.HTTPError:
+        return False
+
+
 def find(path, **filters):
     query = urllib.parse.urlencode({f"filter[{k}]": v for k, v in filters.items()} | {"limit": 200})
     return api("GET", f"{path}?{query}")["data"]
@@ -56,21 +90,22 @@ def secret(name, value):
 def main():
     global token
     args = argparse.ArgumentParser()
-    args.add_argument("--key", help="path of AuthKey_XXXXXXXXXX.p8")
-    args.add_argument("--issuer", help="Issuer ID")
     args.add_argument("--signing", default=str(ROOT.parent / "hello-world-ios-widget" / ".signing"),
                       help="folder with distribution.p12, its password and distribution.cer")
     args = args.parse_args()
 
-    key_path = Path((args.key or input("Path of AuthKey_XXXXXXXXXX.p8: ")).strip().strip('"'))
-    issuer = (args.issuer or getpass.getpass("Issuer ID (stays hidden): ")).strip()
-    name = re.fullmatch(r"AuthKey_(\w+)\.p8", key_path.name)
-    key_id = name.group(1) if name else input("Key ID: ").strip()
-    key = key_path.read_text()
-    now = int(time.time())
-    token = jwt.encode({"iss": issuer, "iat": now, "exp": now + 1000, "aud": "appstoreconnect-v1"}, key,
-                       algorithm="ES256", headers={"kid": key_id, "typ": "JWT"})
-
+    missing = [n for n in ("ISSUER_ID", "ADMIN_KEY_ID", "ADMIN_API_KEY", "KEY_ID", "API_KEY") if not os.environ.get("APPSTORECONNECT_" + n)]
+    if missing:
+        raise SystemExit("Missing: " + ", ".join("APPSTORECONNECT_" + n for n in missing) + ". See the top of this file.")
+    upload_id, upload_key = os.environ["APPSTORECONNECT_KEY_ID"].strip(), private_key("APPSTORECONNECT_API_KEY")
+    individual = None
+    for kind in (False, True):          # a key of the team needs the Issuer ID, one of a person must not have it
+        token = token_for(upload_id, upload_key, kind)
+        if individual is None and works():
+            individual = kind
+    if individual is None:
+        raise SystemExit("Apple doesn't accept the key for uploads (APPSTORECONNECT_KEY_ID, APPSTORECONNECT_API_KEY).")
+    token = token_for(os.environ["APPSTORECONNECT_ADMIN_KEY_ID"].strip(), private_key("APPSTORECONNECT_ADMIN_API_KEY"))
     signing = Path(args.signing)
     serial = x509.load_der_x509_certificate((signing / "distribution.cer").read_bytes()).serial_number
     certificate = next((c for c in find("/certificates") if int(c["attributes"]["serialNumber"], 16) == serial), None)
@@ -97,9 +132,12 @@ def main():
     secret("IOS_DIST_CERT_P12_BASE64", (signing / "distribution.p12.b64").read_text())
     secret("IOS_DIST_CERT_PASSWORD", (signing / "distribution.p12.password.txt").read_text())
     secret("IOS_PROFILE_APP_BASE64", profile["attributes"]["profileContent"])
-    secret("APPSTORE_KEY_ID", key_id)
-    secret("APPSTORE_ISSUER_ID", issuer)
-    secret("APPSTORE_P8_KEY", key)
+    secret("APPSTORE_KEY_ID", upload_id)
+    if individual:
+        subprocess.run(["gh", "secret", "delete", "APPSTORE_ISSUER_ID"], cwd=ROOT, capture_output=True)
+    else:
+        secret("APPSTORE_ISSUER_ID", os.environ["APPSTORECONNECT_ISSUER_ID"])
+    secret("APPSTORE_P8_KEY", upload_key)
 
     if find("/apps", bundleId=BUNDLE_ID):
         print("\nAll done, the app exists. Next: gh workflow run ios.yml -f upload=true")

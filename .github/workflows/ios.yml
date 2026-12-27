@@ -75,7 +75,7 @@ jobs:
           KEY: ${{ secrets.APPSTORE_P8_KEY }}
         run: |
           set -o pipefail
-          for name in CERT CERT_PASSWORD PROFILE KEY_ID ISSUER_ID KEY; do
+          for name in CERT CERT_PASSWORD PROFILE KEY_ID KEY; do
             [ -n "${!name}" ] || { echo "The secret for $name is missing: see tools/ios/setup-signing.py"; exit 1; }
           done
           # The Mac is thrown away afterwards, and with it this keychain
@@ -100,4 +100,5 @@ jobs:
             || { grep -E "error:|FAILED" build.log | head -40; tail -30 build.log; exit 1; }
           test -f app.xcarchive/Products/Applications/ChromaticFlow.app/game.love
           xcodebuild -exportArchive -archivePath app.xcarchive -exportOptionsPlist game/tools/ios/export.plist -exportPath export
-          xcrun altool --upload-app -t ios -f export/*.ipa --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
+          # The key of a person has no issuer, that of a team does
+          xcrun altool --upload-app -t ios -f export/*.ipa --apiKey "$KEY_ID" ${ISSUER_ID:+--apiIssuer "$ISSUER_ID"}
