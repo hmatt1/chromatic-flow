@@ -328,7 +328,7 @@ local TURN_OVER = 2      -- seconds a Block has to lie there in a level with ste
 local PATIENCE  = 40     -- a board that is right is solved by itself within 32 seconds. If not, something is odd: hints again
 
 -- One step for every tap: the idea, as a small machine of its own or as the way light has to come to the rings;
--- in Paths that way in any case; then the square that matters next; then the piece, and so on piece by piece.
+-- in Bounce that way in any case; then the square that matters next; then the piece, and so on piece by piece.
 -- A machine that was sent away comes back first.
 function CF:_hint()
     local l, view = self.view.level, self.view

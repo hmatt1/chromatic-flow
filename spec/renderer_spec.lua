@@ -2075,9 +2075,9 @@ describe("Overlays", function()
         view.door, view.other = Mini.ofBoard("1;3,3,ORB,NE"), nil; settle(); assert.equal("Chromatic Flow", words()); assert(hasText("2"))
         for _, id in ipairs({ "resume", "door", "levels", "other", "settings" }) do view.pressed = id; drawChecked(view) end; view.pressed = nil
         view.screen, view.dial = "levels", dialOf(1, true); settle()
-        assert.equal("Paths", words()); assert(hasText("1") and hasText("4") and not hasText("/"))
-        view.lock = { t = 1 }; drawChecked(view); assert.equal("Paths", words())
-        view.dial = dialOf(2, false, 1); drawChecked(view); assert.equal("Mixing", words()); assert(not hasText("/"))
+        assert.equal("Bounce", words()); assert(hasText("1") and hasText("4") and not hasText("/"))
+        view.lock = { t = 1 }; drawChecked(view); assert.equal("Bounce", words())
+        view.dial = dialOf(2, false, 1); drawChecked(view); assert.equal("Mix", words()); assert(not hasText("/"))
         view.lock = nil
         view.dial.drag = 30; settle(); view.dial.drag = nil; settle()
         view.screen = "settings"; settle(); assert.equal(0, #log.texts)

@@ -107,7 +107,7 @@ end)
 
 describe("Hints", function()
 
-    it("the idea, in Paths the way to the rings, a square, then piece by piece: that solves every level", function()
+    it("the idea, in Bounce the way to the rings, a square, then piece by piece: that solves every level", function()
         for i, level in ipairs(Levels.LIST) do
             local s = open(level.id)
             if level.start then for key in pairs(s.grid.cells) do if not s.view.level.fixed[key] then s.grid.cells[key] = nil end end; s:_edited() end

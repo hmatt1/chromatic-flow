@@ -11,19 +11,19 @@
 -- would get around the idea; tools/lab/main.lua lesson tells.
 --
 -- Chapters are about ideas, not pieces:
---   Paths      where can a beam go?
---   Mixing     what can be shared and combined?
---   Splitting  what is inside a mix?
---   Strength   how can one beam change another?
---   Machines   what does a board do by itself?
+--   Bounce   where can a beam go?
+--   Mix      what can be shared and combined?
+--   Split    what is inside a mix?
+--   Boost    how can one beam change another?
+--   Logic    what does a board do by itself?
 
 local Levels = {}
 
-Levels.CHAPTERS = { "Paths", "Mixing", "Splitting", "Strength", "Machines" }
+Levels.CHAPTERS = { "Bounce", "Mix", "Split", "Boost", "Logic" }
 
 Levels.LEVELS = {
 
--- ── Paths ──────────────────────────────────────────────────────────────────
+-- ── Bounce ──────────────────────────────────────────────────────────────────
 
 { id = "first", name = "First light",
   learn = "A Mirror turns a beam. The ring is open on one side.",
@@ -164,7 +164,7 @@ Levels.LEVELS = {
     .    .    .    *Gv  .    .    .
   ]] },
 
--- ── Mixing ─────────────────────────────────────────────────────────────────────
+-- ── Mix ────────────────────────────────────────────────────────────────────────
 
 { id = "share", name = "Share",
   learn = "An Orb shares a beam between its arrows. Its sides can be changed.",
@@ -307,7 +307,7 @@ Levels.LEVELS = {
 -- A Prism is there to split light: at least two of the colors it takes apart must be needed.
 -- With a single color going in it would only be a Mirror in disguise. The tests check this.
 
--- ── Splitting ───────────────────────────────────────────────────────────────────
+-- ── Split ───────────────────────────────────────────────────────────────────────
 
 { id = "rainbow", name = "Taken apart",
   learn = "A Prism undoes a mix: every color leaves by its own way.",
@@ -422,16 +422,17 @@ Levels.LEVELS = {
 { id = "twomix", name = "A second helping", spare = { MIRROR = 2 },
   learn = "A mix can go to a ring and into another mix.",
   map = [[
+    .    .    .    Gv   .    .    .    .
+    .    .    .    .    .    .    .    .
     .    *M^  .    .    .    .    .    .
-    .    .    .    .    .    Gv   .    .
-    R>   ?@NE .    .    .    @S   .    .
-    .    .    .    .    #    ?%N  .    *R>
-    .    B^   .    .    .    .    .    .
-    .    .    .    .    .    ?\   .    *G>
+    .    .    .    .    ?/   .    .    *R>
     .    .    .    .    .    .    .    .
     .    .    .    .    .    .    .    .
     .    .    .    .    .    .    .    .
+    R>   ?@NE .    @E   ?%W  .    .    *G>
+    .    B^   .    .    #    .    .    .
   ]] },
+-- The green Light is that far away on purpose: all three come in alike, so that the mix is seen to be white
 
 { id = "takeout", name = "Magenta again", spare = { MIRROR = 1 },
   learn = "Split, leave one out, and put the rest back together.",
@@ -448,7 +449,7 @@ Levels.LEVELS = {
     .    .    .    *Mv  .    .    .
   ]] },
 
--- ── Strength ───────────────────────────────────────────────────────────────────
+-- ── Boost ──────────────────────────────────────────────────────────────────────
 
 { id = "brighter", name = "Brighter",
   learn = "Color on the bolt fills a Boost, and the beam comes out stronger.",
@@ -573,7 +574,7 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .    .
   ]] },
 
--- ── Machines ─────────────────────────────────────────────────────────────
+-- ── Logic ────────────────────────────────────────────────────────────────
 
 { id = "heartbeat", name = "Heartbeat", flashes = 2,
   learn = "Three that hold each other back never come to rest.",
