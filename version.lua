@@ -1,1 +1,1 @@
-return { build = 95, date = "2026-12-26" }
+return { build = 96, date = "2026-12-26" }

@@ -7,7 +7,12 @@ The font `assets/MaterialIcons-Regular.ttf` is by Google, under the Apache Licen
 
 ## foley.js
 
-How bands of noise are made in `game/synth.lua` comes from [foley.js](https://github.com/eakbulut/foley):
+The game's sounds are its own, but how they are made comes from
+[foley.js](https://github.com/eakbulut/foley), version 2.10.0 (commit `57e7dc4`), rewritten in Lua. In
+`game/synth.lua`: sounds as lists of layers, a tone and a band of noise that may glide, decays that end
+at 0.0001, clusters of grains and the send to a room. In `game/sounds.lua`: the partials of a struck bar
+(2.76, 5.40, 8.93), a glide with moving air for a screen that comes and goes, and that a cue sounds a
+little different each time. foley's license:
 
 ```text
 MIT License

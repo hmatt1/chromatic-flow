@@ -18,16 +18,16 @@ local Screen = require "game.screen"
 local heard, sounding, settings = {}, 0, {}
 local LENGTH = { bloom = 0.5, solved = 0.85 }
 local now, names = 0, {}
-local function newSource(name)
-    local s = { name = name, till = 0, pitch = 1, volume = 1 }
+local function newSource(name, take)
+    local s = { name = name, take = take, till = 0, pitch = 1, volume = 1 }
     function s:isPlaying() return self.till > now end
     function s:setPitch(p) self.pitch = p end
     function s:setVolume(v) self.volume = v end
     function s:stop() self.till = 0 end
-    function s:clone() return newSource(self.name) end
+    function s:clone() return newSource(self.name, take) end
     function s:play()
         self.till = now + (LENGTH[self.name] or 0.12)
-        heard[#heard + 1] = { name = self.name, pitch = self.pitch, volume = self.volume, source = self, t = now }
+        heard[#heard + 1] = { name = self.name, take = take, pitch = self.pitch, volume = self.volume, source = self, t = now }
         local seen = {}
         sounding = 0
         for _, h in ipairs(heard) do
@@ -38,9 +38,18 @@ local function newSource(name)
     return s
 end
 love.sound = {}
-love.audio = { newSource = function(spec) return newSource(names[spec]) end }
+love.audio = { newSource = function(made) return newSource(names[made.spec], made.take) end }
 for name, spec in pairs(Sounds.SPECS) do names[spec] = name end
-require("game.synth").render = function(spec) return spec end
+local Synth = require "game.synth"
+local render = Synth.render
+Synth.render = function(spec, _, take) return { spec = spec, take = take } end
+-- The samples that are really made
+local function samples(spec, take)
+    local out
+    love.sound.newSoundData = function(n, rate) out = { n = n, rate = rate }; return { setSample = function(_, i, v) out[i + 1] = v end } end
+    render(spec, Sounds.PEAK, take)
+    return out
+end
 
 local function scene(open, more)
     now = now + 5                                    -- whatever was sounding has died away
@@ -142,7 +151,7 @@ describe("Sounds", function()
 
     it("follows the switch", function()
         local s = scene("mine")
-        s:_button("home"); assert(math.abs(heard[1].volume - 0.34) < 0.02, "volume " .. heard[1].volume)
+        s:_button("home"); assert.equal("back", heard[1].name); assert.equal(Sounds.EVENTS.back[3], heard[1].volume)
         s:_togglePref("sound"); heard = {}
         s:_button("open_mine"); assert.equal(0, #heard)
         s:_togglePref("sound"); run(s, 1); s:_button("home"); assert.equal(1, #heard)
@@ -157,6 +166,128 @@ describe("Sounds", function()
             run(s, 1 / 60)
             Sounds.play(events[math.random(#events)], "ORB")
         end
+    end)
+
+    it("every take of every cue begins and ends in silence, is as loud as it should be, and hand cues are short", function()
+        for name, spec in pairs(Sounds.SPECS) do
+            local long = name == "solved" or name == "chapter"
+            for take = 1, Sounds.TAKES[name] or 1 do
+                local x, top = samples(spec, take), 0
+                for i = 1, x.n do top = math.max(top, math.abs(x[i])) end       -- not a number would fail, too
+                assert(math.abs(x[1]) < 1e-9 and x[x.n] == 0, name .. " clicks")
+                assert(math.abs(top - Sounds.PEAK) < 1e-6, name .. " peaks at " .. top)
+                assert(x.n / x.rate <= (long and 3 or 0.62), name .. " takes " .. x.n / x.rate)
+                -- No tail cut off: the last tenth is next to nothing
+                for i = math.floor(x.n * 0.9), x.n do assert(math.abs(x[i]) < Sounds.PEAK / 50, name .. " is cut off") end
+            end
+        end
+    end)
+
+    it("makes the same sound every time, and takes that differ", function()
+        for name, takes in pairs(Sounds.TAKES) do
+            local a, b, other = samples(Sounds.SPECS[name], 1), samples(Sounds.SPECS[name], 1), samples(Sounds.SPECS[name], takes)
+            local differs = 0
+            for i = 1, math.min(a.n, other.n) do
+                assert(a[i] == b[i], name .. " isn't always the same"); differs = math.max(differs, math.abs(a[i] - other[i]))
+            end
+            assert(differs > Sounds.PEAK * 0.05, name .. " sounds stamped")
+        end
+    end)
+
+    it("doesn't clip when as much sounds at once as may", function()
+        local hand, reward = 0, 0
+        for name, e in pairs(Sounds.EVENTS) do
+            assert(e[3] <= 1, name)
+            if name == "solved" or name == "chapter" then reward = math.max(reward, e[3]) else hand = math.max(hand, e[3]) end
+        end
+        assert.equal(5, Sounds.MAX_AT_ONCE.note)
+        local notes = 0.9 * (math.sqrt(3) + math.sqrt(2))         -- a chord, and two notes of the one before; see sing
+        assert(Sounds.PEAK * (hand * Sounds.MAX_AT_ONCE.hand + reward * Sounds.MAX_AT_ONCE.reward + notes) < 1, "clips")
+    end)
+
+    it("what light plays is in tune", function()
+        for _, name in ipairs({ "light", "bloom", "full", "empty", "hint", "unlock", "solved", "chapter" }) do
+            local loud = 0
+            for _, l in ipairs(Sounds.SPECS[name]) do if l.kind == "tone" then loud = math.max(loud, l.peak) end end
+            for _, l in ipairs(Sounds.SPECS[name]) do
+                for _, f in ipairs(l.kind == "tone" and { l.f } or l.notes or {}) do
+                    local r = f / Sounds.ROOT
+                    while r >= 2 - 1e-9 do r = r / 2 end
+                    local inChord = math.abs(r - 1) < 1e-9 or math.abs(r - 1.25) < 1e-9 or math.abs(r - 1.5) < 1e-9
+                    assert(inChord or l.peak < loud * 0.15, name .. " has " .. f)    -- glass may only shimmer
+                end
+            end
+        end
+        -- And it comes out at the pitch that is asked for
+        local x = samples(Sounds.SPECS.bloom, 1)
+        local function much(f)
+            local c, s, w = 0, 0, 2 * math.pi * f / x.rate
+            for i = 1, x.n do c, s = c + x[i] * math.cos(w * i), s + x[i] * math.sin(w * i) end
+            return c * c + s * s
+        end
+        assert(much(Sounds.ROOT) > 4 * much(Sounds.ROOT * 0.985) and much(Sounds.ROOT) > 4 * much(Sounds.ROOT * 1.015), "bloom is out of tune")
+    end)
+
+    it("ticks are played and not stamped, but a note keeps its pitch and a source sings its color", function()
+        scene("mine")
+        local before
+        for _ = 1, 12 do
+            now = now + 1; Sounds.update(1); Sounds.play("rotate")
+            local h = heard[#heard]
+            assert(not before or before.take ~= h.take and before.volume ~= h.volume, "twice the same")
+            assert(math.abs(h.pitch - 1) < 0.01); before = h
+        end
+        for _, e in ipairs({ { "color", "G" }, { "drop", "SOURCE", { color = "G" } }, { "lift", "SOURCE", { color = "G" } } }) do
+            for _ = 1, 8 do now = now + 1; Sounds.update(1); Sounds.play(unpack(e)); assert.equal(1.25, heard[#heard].pitch) end
+        end
+        now = now + 1; Sounds.update(1); Sounds.play("snap", "SOURCE", { color = "B" }); assert.equal(3, heard[#heard].pitch)
+    end)
+
+    it("off the board sounds different from out of the tray, and the tray answers a tap", function()
+        local s = scene("mine"); put(s, 5, 5, "MIRROR", { orient = "NW" }); run(s, 0.2); heard = {}
+        local x, y = s.cam:cellCentre(5, 5)
+        s:touchpressed(1, x, y); for i = 1, 20 do s:touchmoved(1, x + i * 4, y); run(s, 1 / 60) end
+        s:touchreleased(1, x + 80, y)
+        assert.equal("mirror_up", heard[1].name)
+        for i = 2, #heard do assert.equal("mirror", heard[i].name) end
+        run(s, 0.5); heard = {}
+        s:tap("tray", { type = "BOOSTER" }, 0, 0); run(s, 0.3); s:tap("tray", { type = "BOOSTER" }, 0, 0)
+        assert.equal("steel", heard[1].name); assert.equal("touch", heard[2].name)
+    end)
+
+    it("screens open and go back, and switches go on and off", function()
+        local s = scene("mine")
+        s:_button("home"); run(s, 0.5); s:_button("settings"); run(s, 0.5)
+        s:_button("toggle_calm"); run(s, 0.5); s:_button("toggle_calm"); run(s, 0.5)
+        s:_button("toggle_sound"); run(s, 0.5); s:_button("toggle_sound")
+        local names = {}; for i, h in ipairs(heard) do names[i] = h.name end
+        assert.same({ "back", "enter", "on", "off", "on" }, names)
+    end)
+
+    it("a finished chapter is more than a solved level", function()
+        local done = {}
+        for i = 2, Levels.PER_CHAPTER do done[#done + 1] = Levels.LIST[i].id end
+        local s = scene("level:first", { solved = table.concat(done, ",") }); run(s, 0.2); solve(s); run(s, 2)
+        assert.equal(1, count("chapter")); assert.equal(0, count("solved"))
+    end)
+
+    it("counts the flashes a ring wants, once each, and no more", function()
+        local s = scene("level:heartbeat"); run(s, 0.2); solve(s)
+        s._win = function() end                          -- nobody looks up, it just runs on
+        local most, wanted = 0, 0
+        for _, ring in ipairs(s.goals.rings) do wanted = wanted + ring.flashes end
+        run(s, 60); most = count("count")
+        assert(most >= 3 and most <= wanted, most .. " of " .. wanted)
+        run(s, 30); assert.equal(most, count("count"))
+    end)
+
+    it("glass that runs out says so once", function()
+        local s = scene("mine")
+        put(s, 5, 5, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" })
+        put(s, 5, 3, "SOURCE", { color = "R", dir = "S" }); run(s, 10)
+        assert.equal(0, count("empty"))
+        put(s, 2, 5, "SOURCE", { color = "G", dir = "E" }); s:_delete(5, 3); run(s, 20)
+        assert.equal(1, count("empty"))
     end)
 end)
 

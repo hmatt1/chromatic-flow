@@ -1,176 +1,173 @@
--- Makes sounds out of tones and noise, so there are no sound files. The way a tone and a burst
--- of noise are made comes from foley.js (MIT license, https://github.com/eakbulut/foley).
+-- Makes sounds out of tones and noise, so there are no sound files. Sounds as lists of layers, the
+-- filtered noise, clusters of grains, the send to a room and the partials of a bell come from
+-- foley.js 2.10.0 (MIT license, https://github.com/eakbulut/foley); see THIRD-PARTY.md.
+--
+-- foley leans on Web Audio, which LÖVE doesn't have. What stands in for it is made to be cheap, since
+-- everything is made while the game starts, on phones without a JIT:
+--   a tone is a point going round a circle that shrinks: no sine and no exponential per sample;
+--   the room is what a room leaves of a tone: the same tone, later, swelling and dying slowly, twice
+--   and a little apart, so that it wavers. foley filters everything through 1.4 seconds of noise.
 
 local Synth = {}
 
-local SAMPLE_RATE = 44100
-local MAX_SAMPLES = math.floor(1.5 * SAMPLE_RATE)
+Synth.RATE = 44100
+local MAX_SECONDS = 3
 local TWO_PI = math.pi * 2
+local SILENT = 0.0001                           -- where a decay ends, as in foley
+local ROOM = { late = 0.014, a = 0.045, d = 1.0, apart = 1.1 }      -- seconds, and Hz between the two
 
-local function make_rng(seed)
-    local s = seed or 1
+-- Numbers from 0 to 1, always the same for a seed
+local function random(seed)
+    local s = seed * 7919 % 2 ^ 32
     return function()
-        s = (s * 1664525 + 1013904223) % (2 ^ 32)
-        return s / (2 ^ 32)
+        s = (s * 1664525 + 1013904223) % 2 ^ 32
+        return s / 2 ^ 32
     end
 end
 
--- Compute normalized biquad coefficients (Transposed Direct Form II).
--- Returns b0, b1, b2, a1, a2 (all divided by a0).
-local function biquad_coeffs(ftype, freq, q)
-    freq = math.max(20, math.min(freq, SAMPLE_RATE * 0.499))
-    local w0    = TWO_PI * freq / SAMPLE_RATE
-    local sw0   = math.sin(w0)
-    local cw0   = math.cos(w0)
-    local alpha = sw0 / (2 * math.max(0.01, q))
-    local b0, b1, b2, a0, a1, a2
-    if ftype == "bandpass" then
-        b0 = alpha;       b1 = 0;           b2 = -alpha
-        a0 = 1 + alpha;   a1 = -2 * cw0;   a2 = 1 - alpha
-    elseif ftype == "lowpass" then
-        b0 = (1 - cw0) / 2; b1 = 1 - cw0; b2 = (1 - cw0) / 2
-        a0 = 1 + alpha;     a1 = -2 * cw0; a2 = 1 - alpha
-    else -- highpass
-        b0 = (1 + cw0) / 2; b1 = -(1 + cw0); b2 = (1 + cw0) / 2
-        a0 = 1 + alpha;      a1 = -2 * cw0;   a2 = 1 - alpha
-    end
-    return b0/a0, b1/a0, b2/a0, a1/a0, a2/a0
+-- All noise is read from here, from a place that depends on the layer. None may be longer than LONGEST
+local NOISE, LONGEST, white = 12288, 8192, nil
+local function makeNoise()
+    local rnd = random(1)
+    white = {}
+    for i = 0, NOISE - 1 do white[i] = rnd() * 2 - 1 end
 end
 
-local function render_tone(buf, layer)
-    local at_i  = math.floor((layer.at or 0) * SAMPLE_RATE)
-    local a     = layer.a or 0.004
-    local d     = layer.d or 0.15
-    local peak  = layer.peak or 0.18
-    local f     = layer.f
-    local f2    = layer.f2
-    local glide = layer.glide or 0.06
-    local wave  = layer.wave or "sine"
+-- Up to its peak softly, so that not even a fast attack clicks
+local function rise(t) return t * t * (3 - 2 * t) end
 
-    -- decay exponent: peak * k^(n/d_samps) = 0.0001  →  k = (0.0001/peak)^(1/d_samps)
-    local a_samps = math.floor(a * SAMPLE_RATE)
-    local d_samps = math.floor(d * SAMPLE_RATE)
-    local total   = a_samps + d_samps
-    local log_f_ratio = (f2 and f > 0) and math.log(f2 / f) or 0
-    local glide_samps = math.floor(glide * SAMPLE_RATE)
-
-    local phase = 0
-    for i = 0, total - 1 do
-        local idx = at_i + i + 1
-        if idx > MAX_SAMPLES then break end
-
-        -- frequency with exponential glide
-        local freq
-        if f2 and i < glide_samps then
-            freq = f * math.exp(log_f_ratio * i / glide_samps)
-        else
-            freq = f2 or f
-        end
-
-        -- envelope
-        local env
-        if i < a_samps then
-            env = 0.0001 + (peak - 0.0001) * (i / a_samps)
-        else
-            local td = i - a_samps
-            env = peak * math.exp(math.log(0.0001 / peak) * td / d_samps)
-        end
-
-        -- waveform
-        local p = phase % 1
-        local s
-        if wave == "sine" then
-            s = math.sin(p * TWO_PI)
-        elseif wave == "triangle" then
-            s = p < 0.5 and (4 * p - 1) or (3 - 4 * p)
-        elseif wave == "square" then
-            s = p < 0.5 and 1 or -1
-        else -- sawtooth
-            s = 2 * p - 1
-        end
-
-        buf[idx] = buf[idx] + s * env
-        phase = phase + freq / SAMPLE_RATE
-    end
-end
-
--- rng: where the noise comes from
-local function render_noise(buf, layer, rng)
-    local at_i  = math.floor((layer.at or 0) * SAMPLE_RATE)
-    local a     = layer.a or 0.002
-    local d     = layer.d or 0.05
-    local peak  = layer.peak or 0.15
-    local ftype = layer.filter or "bandpass"
-    local f     = layer.f or 2000
-    local f2    = layer.f2
-    local glide = layer.glide or 0.1
-    local q     = layer.q or 1
-
-    local a_samps     = math.floor(a * SAMPLE_RATE)
-    local d_samps     = math.floor(d * SAMPLE_RATE)
-    local total       = a_samps + d_samps
-    local glide_samps = math.floor(glide * SAMPLE_RATE)
-    local log_f_ratio = (f2 and f > 0) and math.log(f2 / f) or 0
-
-    -- biquad state (Transposed Direct Form II)
-    local b0, b1, b2, a1, a2 = biquad_coeffs(ftype, f, q)
-    local z1, z2 = 0, 0
-    local cur_f = f
-
-    for i = 0, total - 1 do
-        local idx = at_i + i + 1
-        if idx > MAX_SAMPLES then break end
-
-        -- update filter coefficients during glide
-        if f2 and i <= glide_samps then
-            local new_f = f * math.exp(log_f_ratio * i / glide_samps)
-            if math.abs(new_f - cur_f) > 0.5 then
-                cur_f = new_f
-                b0, b1, b2, a1, a2 = biquad_coeffs(ftype, cur_f, q)
+-- { f, f2, glide, a, d, peak }: a decaying sine that may glide from f to f2
+local function tone(buf, rate, at, l)
+    local first, peak = math.floor(at * rate) + 1, l.peak
+    local attack = math.max(1, math.floor(l.a * rate))
+    local last = math.min(#buf, first + attack + math.floor(l.d * rate) - 1)
+    local shrink = math.exp(math.log(SILENT / peak) / (l.d * rate))
+    local w = TWO_PI * l.f / rate
+    local c, s = math.cos(w), math.sin(w)
+    local x, y, i = peak, 0, first
+    if l.f2 then
+        local steps, env = math.max(1, math.floor(l.glide * rate / 16)), 1
+        local k = (l.f2 / l.f) ^ (1 / steps)
+        for _ = 1, steps do
+            for j = i, math.min(last, i + 15) do
+                if j - first < attack then buf[j] = buf[j] + y * rise((j - first) / attack)
+                else buf[j] = buf[j] + y * env; env = env * shrink end
+                x, y = x * c - y * s, x * s + y * c
             end
+            i, w = i + 16, w * k
+            c, s = math.cos(w), math.sin(w)
         end
-
-        -- white noise → biquad filter
-        local x  = rng() * 2 - 1
-        local y  = b0 * x + z1
-        z1 = b1 * x - a1 * y + z2
-        z2 = b2 * x - a2 * y
-
-        -- envelope
-        local env
-        if i < a_samps then
-            env = 0.0001 + (peak - 0.0001) * (i / a_samps)
-        else
-            local td = i - a_samps
-            env = peak * math.exp(math.log(0.0001 / peak) * td / d_samps)
-        end
-
-        buf[idx] = buf[idx] + y * env
+        x, y = x * env, y * env
+    end
+    for j = i, math.min(last, first + attack - 1) do
+        buf[j] = buf[j] + y * rise((j - first) / attack)
+        x, y = x * c - y * s, x * s + y * c
+    end
+    c, s = c * shrink, s * shrink
+    for j = math.max(i, first + attack), last do
+        buf[j] = buf[j] + y
+        x, y = x * c - y * s, x * s + y * c
     end
 end
 
--- spec: a list of { kind = "tone" | "noise", at, a, d, peak, f, ... }. Always the same samples for the
--- same spec, only as long as it needs to be, and at its loudest exactly as loud as peak.
-function Synth.render(spec, peak)
-    local seconds = 0
-    for _, l in ipairs(spec) do
-        assert(l.kind == "tone" or l.kind == "noise", "sounds are made of tones and noise")
-        seconds = math.max(seconds, (l.at or 0) + l.a + l.d)
+-- { f, f2, glide, q, a, d, peak, seed }: noise through a band around f, which may glide to f2
+local function noise(buf, rate, at, l)
+    if not white then makeNoise() end
+    local first, peak = math.floor(at * rate) + 1, l.peak
+    local attack = math.max(1, math.floor(l.a * rate))
+    local last = math.min(#buf, first + attack + math.floor(l.d * rate) - 1)
+    assert(last - first < LONGEST, "too much noise")
+    local shrink = math.exp(math.log(SILENT / peak) / (l.d * rate))
+    local env = peak
+    local from = l.seed * 2741 % (NOISE - LONGEST)
+    local z1, z2, f = 0, 0, l.f
+    local block = l.f2 and 64 or last - first + 1
+    local k = l.f2 and (l.f2 / l.f) ^ (64 / (l.glide * rate)) or 1
+    for i = first, last, block do
+        local w = TWO_PI * math.min(f, rate * 0.45) / rate
+        local alpha = math.sin(w) / (2 * l.q)
+        local b, a1, a2 = alpha / (1 + alpha), -2 * math.cos(w) / (1 + alpha), (1 - alpha) / (1 + alpha)
+        for j = i, math.min(last, i + block - 1) do
+            local v = b * white[from]
+            from = from + 1
+            local out = v + z1
+            z1, z2 = z2 - a1 * out, -v - a2 * out
+            if j - first < attack then buf[j] = buf[j] + out * env * rise((j - first) / attack)
+            else buf[j] = buf[j] + out * env; env = env * shrink end
+        end
+        if (i - first + block) <= (l.glide or 0) * rate then f = f * k end
     end
-    local n = math.min(MAX_SAMPLES, math.ceil(seconds * SAMPLE_RATE) + 1)
+end
+
+local function seconds(l)
+    local long = (l.at or 0) + l.a + l.d
+    if l.kind == "cluster" then return long + l.n * l.step end
+    if l.send then return math.max(long, (l.at or 0) + ROOM.late + 1 / l.f + ROOM.a + (l.room or ROOM.d)) end
+    return long
+end
+
+local function play(buf, rate, l)
+    local at = l.at or 0
+    if l.kind == "noise" then return noise(buf, rate, at, l) end
+    if l.kind == "cluster" then
+        -- Grains of l.notes, not of any pitch as in foley: here they are heard over a chord
+        local rnd = random(l.seed)
+        for i = 0, l.n - 1 do
+            local f = l.notes[math.floor(rnd() * #l.notes) + 1]
+            local peak = l.peak * (0.45 + 0.55 * rnd()) * (1 - 0.6 * i / l.n)
+            tone(buf, rate, at + (i + 0.7 * rnd()) * l.step, { f = f, a = l.a, d = l.d, peak = peak })
+        end
+        return
+    end
+    tone(buf, rate, at, l)
+    if l.send then
+        local f = l.f2 or l.f
+        local late = math.ceil(ROOM.late * f) / f          -- in step with the tone, or it would sound a little flat
+        for i = -1, 1, 2 do
+            tone(buf, rate, at + late, { f = f + i * ROOM.apart / 2, a = ROOM.a, d = l.room or ROOM.d, peak = l.peak * l.send / 2 })
+        end
+    end
+end
+
+-- The same thing struck once more, a little elsewhere: its partials answer differently, but it
+-- stays in tune. Take 1 is as written.
+local function struck(l, rnd)
+    local new = {}
+    for k, v in pairs(l) do new[k] = v end
+    if l.kind == "noise" then
+        new.f, new.seed = l.f * (0.90 + 0.20 * rnd()), l.seed + math.floor(1 + 90 * rnd())
+        new.peak = l.peak * (0.85 + 0.30 * rnd())
+    else
+        new.d, new.peak = l.d * (0.90 + 0.20 * rnd()), l.peak * (0.75 + 0.50 * rnd())
+    end
+    return new
+end
+
+-- spec: a list of layers { kind = "tone" | "noise" | "cluster", at, a, d, peak, ... } in seconds, with
+-- rate for a sound that needs less than Synth.RATE. Always the same samples for the same spec and
+-- take, only as long as it needs to be, and at its loudest exactly as loud as peak.
+function Synth.render(spec, peak, take)
+    local rate, long = spec.rate or Synth.RATE, 0
+    for _, l in ipairs(spec) do
+        assert(l.kind == "tone" or l.kind == "noise" or l.kind == "cluster", "sounds are made of tones, noise and clusters")
+        long = math.max(long, seconds(l))
+    end
+    local n = math.ceil(math.min(MAX_SECONDS, long) * rate) + 1
     local buf = {}
     for i = 1, n do buf[i] = 0 end
-    for i, l in ipairs(spec) do
-        if l.kind == "tone" then render_tone(buf, l) else render_noise(buf, l, make_rng(l.seed or 7919 + i)) end
-    end
+    local rnd = take and take > 1 and random(take)
+    for _, l in ipairs(spec) do play(buf, rate, rnd and struck(l, rnd) or l) end
     -- End on exactly nothing, or there would be a click
-    local fade, top = math.floor(0.003 * SAMPLE_RATE), 0
+    local fade, top = math.floor(0.004 * rate), 1e-6
+    for i = math.max(1, n - fade), n do buf[i] = buf[i] * (n - i) / fade end
     for i = 1, n do
-        buf[i] = buf[i] * math.min(1, (n - i) / fade)
-        top = math.max(top, math.abs(buf[i]))
+        local v = buf[i]
+        if v < 0 then v = -v end
+        if v > top then top = v end
     end
-    local sd = love.sound.newSoundData(n, SAMPLE_RATE, 16, 1)
-    for i = 1, n do sd:setSample(i - 1, buf[i] * (peak or 0.12) / math.max(top, 1e-6)) end
+    local sd, k = love.sound.newSoundData(n, rate, 16, 1), (peak or 0.12) / top
+    local set = sd.setSample
+    for i = 1, n do set(sd, i - 1, buf[i] * k) end
     return sd
 end
 

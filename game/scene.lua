@@ -283,7 +283,7 @@ function CF:_win()
     -- The last one of a chapter: its ten rings appear, that is all
     if before < Levels.PER_CHAPTER and Levels.solvedIn(chapter, self.solved) == Levels.PER_CHAPTER then view.won.chapter = chapter end
     view.look = nil
-    if not again then play("solved") end
+    if not again then play(view.won.chapter and "chapter" or "solved") end
     self:_flush()
 end
 
@@ -453,7 +453,7 @@ function CF:_back()
     if view.confirm then view.confirm = nil
     elseif view.screen == "card" then self:_button("card_close")
     elseif view.screen == "settings" or not view.screen then
-        play("button")
+        play("back")
         self:_goto(view.tab)
     end
 end
@@ -751,7 +751,7 @@ function CF:tap(kind, data, x, y)
     elseif kind == "tray" then
         self.view.look, self.view.selected = nil, nil
         self.view.armed = self.view.armed ~= data.type and data.type or nil
-        play("select")
+        play(self.view.armed and "tray" or "deselect", data.type, self.view.configs[data.type])
     elseif self.caughtGlide then
         return
     elseif kind == "piece" then
@@ -1077,7 +1077,7 @@ function CF:dragStart(kind, data, x0, y0, x, y, isMouse)
         since = 0, sure = nil,   -- since when the target is what it is, and the one before if it was meant
     }
     self:_aimDrag(true)
-    play("pickup", drag.type, drag.config)
+    play(drag.from and "lift" or "pickup", drag.type, drag.config)
 end
 
 function CF:dragMove(x, y)
@@ -1499,16 +1499,16 @@ function CF:_button(id)
     local pref = id:match("^toggle_(%a+)$")
     if pref then
         self:_togglePref(pref)
-        play("button")
+        play(view.prefs[pref] and "on" or "off")
         return
     elseif id:find("^open_") then
-        play("button")
+        play("enter")
         if self:_isOn(id:sub(6)) then self:_goto(nil) else self:_open(id:sub(6)) end
         return
     elseif id:find("^level_") then
         local n = tonumber(id:sub(7))
         if Levels.isOpen(n, self.solved) then
-            play("button")
+            play("enter")
             local what = "level:" .. Levels.LIST[n].id
             if self:_isOn(what) then self:_goto(nil) else self:_open(what) end
         else
@@ -1519,7 +1519,7 @@ function CF:_button(id)
         end
         return
     elseif id == "next" then
-        play("button")
+        play("enter")
         local level = Levels.after(Levels.number(self.level), self.solved)
         if level then self:_open("level:" .. level.id) else self:_goto("levels") end
         return
@@ -1561,7 +1561,7 @@ function CF:_button(id)
         view.screen, view.tab, view.lock = id:sub(5), id:sub(5), nil
         return
     elseif id == "settings" then
-        play("button")
+        play("enter")
         self:_goto("settings")
         return
     elseif id == "reset" then
@@ -1578,7 +1578,7 @@ function CF:_button(id)
         self:_reset()
         return
     elseif id == "card_close" then
-        play("button")
+        play("back")
         local seen = loadSet(SEEN_KEY)
         seen.FLASH = true
         saveSet(SEEN_KEY, seen)
