@@ -116,10 +116,10 @@ local function drawOwn(view, r)
     W.around(view.other, "other")
 end
 
--- The board the player left, running. Under it the way back to it, between two doors: to the levels, and
--- to the player's own board, once that is earned. From there it is the way on to the level that is next
+-- The puzzle the player was at last, running. Under it the way back to it, between two doors: to the levels, and
+-- to the player's own board, once that is earned. All of it is always in the same place, wherever one comes from
 local function drawTitle(view)
-    local L, level = view.layout, view.level
+    local L, level = view.layout, view.puzzle
     local x, y = middle(L.gear)
     W.touched("settings", x, y, 20)
     Style.color(Style.glyph)
@@ -133,21 +133,11 @@ local function drawTitle(view)
         Mini.draw(view.door, view.prefs, L.door)
         W.around(view.door, "door")
     end
-    local aside = Unveil.aside(view.unveil)            -- the two that were there make room for a third
     x, y = middle(L.resume)
-    x = x - L.apart.resume * aside
-    local solved = level and view.solved[level.def.id]
-    W.way("resume", x, y, 27, level and level.number, solved and W.lightOf(level.def))
+    W.way("resume", x, y, 27, level.number, view.solved[level.def.id] and W.lightOf(level.def))
     x, y = middle(L.levels)
-    x = x + L.apart.levels * aside
-    W.levels("levels", x, y, 27, Levels.chapterOf(level and level.number or Levels.number(Levels.current(view.solved))), view.solved)
-    if not level then
-        x, y = middle(L.other)
-        local on = Levels.current(view.solved)
-        W.way("other", x, y, 27, Levels.number(on), view.solved[on.id] and W.lightOf(on))
-    elseif view.other then
-        drawOwn(view, L.other)
-    end
+    W.levels("levels", x, y, 27, Levels.chapterOf(level.number), view.solved)
+    if view.other then drawOwn(view, L.other) end
 end
 
 -- ── Levels ───────────────────────────────────────────────────────────────────
@@ -173,7 +163,7 @@ local function drawRings(view, d)
         local x, y, a = Layout.ring(L, d.at, i)
         x, y = sharp(x), sharp(y)
         local level, here = Levels.LIST[n], n == d.pick
-        local open, solved = view.level and view.level.number == n or Levels.isOpen(n, view.solved), view.solved[level.id]
+        local open, solved = view.puzzle and view.puzzle.number == n or Levels.isOpen(n, view.solved), view.solved[level.id]
         if solved then W.ring(x, y, RADIUS, W.lightOf(level))
         elseif open then W.gate(x, y, RADIUS, Style.glyph, a + math.pi, missing(view))
         elseif not locked then

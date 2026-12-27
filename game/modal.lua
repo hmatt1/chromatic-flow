@@ -61,8 +61,7 @@ local function drawAnswers(view, modal, L)
     drawChoice(view, modal.after, yes)
     local x, y = yes.x + yes.w / 2, yes.y + yes.h - 12
     if modal.kind == "reset" then return W.reload(x, y, Style.danger) end
-    Style.color(Style.danger)
-    Style.icon("delete", x, y, 24)
+    W.can(x, y, Style.danger)
 end
 
 function Modal.draw(view)

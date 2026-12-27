@@ -133,23 +133,55 @@ end
 -- ── Signs ────────────────────────────────────────────────────────────────────
 
 -- Back to how it was: two arrows that each make half of a circle. Against the clock, as time goes back
-local HALF, HEAD, HEAD_HALF = 7.8, 7.0, 3.6
+-- Foot and tip of each head are on the circle, so that it lies along it. Bent ones look like claws
+local HALF, HEAD, HEAD_HALF = 7.8, 5.8, 3.2
 function W.reload(x, y, color)
     Style.color(color)
     for side = 0, 1 do
-        local from = side * math.pi + 0.74
-        local to = from - math.pi + 1.22                       -- where the head begins: they point straight to the sides
+        local from = side * math.pi + 0.72
+        local foot = from - math.pi + 1.10
+        local tip = foot - 2 * math.asin(HEAD / 2 / HALF)
         love.graphics.setLineWidth(2)
-        love.graphics.arc("line", "open", x, y, HALF, to, from, 32)
-        -- The head points the way the circle goes halfway along it
-        local a = to - HEAD / 2 / HALF
-        local dx, dy = math.sin(a), -math.cos(a)
-        local bx, by = x + HALF * math.cos(to), y + HALF * math.sin(to)
-        local tx, ty, wx, wy = bx + dx * HEAD, by + dy * HEAD, -dy * HEAD_HALF, dx * HEAD_HALF
+        love.graphics.arc("line", "open", x, y, HALF, foot - 0.12, from, 32)          -- a little into the head
+        local bx, by = x + HALF * math.cos(foot), y + HALF * math.sin(foot)
+        local tx, ty = x + HALF * math.cos(tip), y + HALF * math.sin(tip)
+        local wx, wy = -(ty - by) / HEAD * HEAD_HALF, (tx - bx) / HEAD * HEAD_HALF
         love.graphics.polygon("fill", tx, ty, bx + wx, by + wy, bx - wx, by - wy)
         love.graphics.setLineWidth(0.6)                        -- so that its edges are smooth
         love.graphics.line(tx, ty, bx + wx, by + wy, bx - wx, by - wy, tx, ty)
     end
+end
+
+-- The can, in the same line. open: 0 to 1, how far its lid is up. k: how large, 1 in the bar and on glass
+local LID, MOUTH, FLOOR, TALL, ROUND = 9, 6.8, 5.4, 9.6, 2
+local body
+function W.can(x, y, color, open, k)
+    open, k = open or 0, k or 1
+    if not body then
+        body = { -MOUTH, -4 }
+        local bottom = TALL
+        for i = 0, 6 do
+            local a = math.pi - math.pi / 2 * i / 6
+            body[#body + 1], body[#body + 2] = -FLOOR + ROUND + ROUND * math.cos(a), bottom - ROUND + ROUND * math.sin(a)
+        end
+        for i = #body - 1, 1, -2 do body[#body + 1], body[#body + 2] = -body[i], body[i + 1] end
+    end
+    love.graphics.push()
+    love.graphics.translate(x, y)
+    love.graphics.scale(k)
+    Style.color(color)
+    love.graphics.setLineWidth(k > 1 and 1.5 or 2)
+    love.graphics.line(body)
+    love.graphics.setLineWidth(k > 1 and 1.2 or 1.4)
+    for side = -1, 1, 2 do love.graphics.line(side * 2.3, -0.8, side * 2, 6) end
+    -- The lid, on a hinge at its right end
+    love.graphics.translate(LID + 2.5 * open, -7)
+    love.graphics.rotate(1.30 * open)
+    love.graphics.translate(-LID, 0)
+    love.graphics.setLineWidth(k > 1 and 1.5 or 2)
+    love.graphics.line(-LID, 0, LID, 0)
+    love.graphics.line(-3, 0, -3, -3, 3, -3, 3, 0)
+    love.graphics.pop()
 end
 
 -- The bulb: clear glass, in the line of everything else, on a screw of brushed steel, the same as the cap of a

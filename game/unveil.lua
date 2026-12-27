@@ -2,17 +2,17 @@
 -- Mirror or two and down to the empty place, and the pieces that were earned come along with it. The Mirror at
 -- the last corner is the last of them. Later a new piece comes the same way, by itself.
 --
--- view.unveil says what is new, see sandbox.lua. It takes nothing away: all doors are where they belong, and
--- can be touched, from the first frame.
+-- view.unveil says what is new, see sandbox.lua. It takes nothing away: the place can be touched
+-- from the first frame.
 
 local Pieces = require "game.pieces"
 local Style  = require "game.style"
 
 local Unveil = {}
 
--- Seconds. ROOM: the other doors step aside. RUN: the light is on its way. LANDS: it arrives. RIDE: one piece's
+-- Seconds. LEAVES: the light sets off. RUN: the light is on its way. LANDS: it arrives. RIDE: one piece's
 -- way, and EACH: from one to the next, all of them within SPAN. DROP: the Mirror's way down
-local ROOM, LEAVES, RUN = 0.24, 0.12, 0.28
+local LEAVES, RUN = 0.12, 0.28
 local LANDS = LEAVES + RUN
 local RIDE, EACH, SPAN, DROP = 0.34, 0.15, 0.45, 0.22
 local LARGEST = 31                       -- a piece on its way is as large as on the board there, but has to fit beside it
@@ -158,9 +158,6 @@ local function plan(u, way)
     local each = math.min(EACH, SPAN / math.max(1, #riders - 1))
     return riders, each, holds, LANDS + (#riders - 1) * each + RIDE
 end
-
--- How far the other doors are from where they belong, 1 to 0
-function Unveil.aside(u) return u and u.whole and 1 - ease(u.t / ROOM) or 0 end
 
 -- How much of the place is there
 function Unveil.there(u) return u and u.whole and smooth((u.t - LANDS + 0.04) / 0.10) or 1 end

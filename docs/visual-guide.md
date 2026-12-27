@@ -37,7 +37,7 @@ understands why it works. (By Astra, the game's art director.)
 - Light changes immediately. The response to that change may linger.
 - The answer to a finger is there in the next frame. What happens often is done in 0.10 s, only
   rare rewards take longer, and nothing blocks the next touch.
-- 0.08 s: touch and snap, controls appear, a piece in the trash shrinks away.
+- 0.08 s: touch and snap, controls appear, the bin opens. 0.18 s: a piece falls into it and the tray is back.
 - 0.10 s: settle and release. 0.12 s: a part of a ring fills. 0.14 s: a double tap zooms.
 - 0.16 s: light that has just changed. 0.25 s: a ring accepts light (a halo; sparks mean solved), a square refuses a piece.
 - Ease out for contact: 1-(1-t)^3. Smoothstep for a soft change. Fade light with (1-t)^2.
@@ -65,8 +65,9 @@ understands why it works. (By Astra, the game's art director.)
     that is next. The number says which; without one it is the player's own board. A closed ring has no way in, so
     there the arrow stops just outside.
   - **A door** is a small picture of the place it leads to: a board, or the circle of the levels. The title
-    has the board the player left, running, and from a level the player's own, once it is earned. Before a reset there are two, the board as it is and as it
-    would be: a tap takes one of them.
+    always has the puzzle the player was at last, running, and under it, from left to right, the levels, the way back into
+    that puzzle and the player's own board. They never change places, wherever one comes from; until it is earned the last
+    place is empty. Before a reset there are two, the board as it is and as it would be: a tap takes one of them.
   - **A switch** is a small way of light. Off, its ring waits at the lamp and dots show where it can go. On,
     it is on the other side and light runs into it. All beams on that screen do what the switches say:
     without motion they lie still, with shapes on they carry them, still moving, and the rings show them too. The
@@ -82,13 +83,16 @@ understands why it works. (By Astra, the game's art director.)
 - **The levels are a dial.** It turns one to one with a finger, with a notch for each; the arrow at the top stands
   still, and the board of the level there is in the middle. A tap on a ring turns it to the arrow, one there or in the middle
   plays it. The small turn with which it comes to rest when the screen opens is all that says so.
+- The player's own board is seen from where it was left. The first time a square is 44 points on a phone of 390.
 - The sandbox comes with level 12, with the pieces of the levels that are solved. Nothing hints at it before. The next
   time on the title light goes on out of the board there, over Mirrors, to its place, and the pieces come along: once, 1.5 s.
   A new piece comes the same way.
 - Familiar signs stay where a new one would only slow people down: back, the gear, the bulb, two arrows in a
   circle, the can, the lock, the loudspeaker. The bulb has a screw of the steel a Boost's cap is made of, and is lit as
   long as what it brought is there.
-- The tray never goes away. The place of a piece in the hand has corners: let go there, it is off the board.
+- While a piece that lay on the board is in the hand, the tray is a bin, from the first frame on: it opens and lights up
+  under the piece, which gets smaller there, and takes it. Then the tray is back, in a level with that piece. It is white,
+  not pink-red: nothing is lost. A piece that is just being taken out leaves the tray as it is, with corners at its place.
 - Four corners: this is what your finger is on, or what the next tap is about. Something round gets
   a ring instead. They are there in the frame of the touch.
 - Glass asks, and only before something is lost for good. Nothing explains a level before it is played. It is the only thing that covers the board, which goes dark and runs on. No is on the

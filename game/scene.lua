@@ -119,6 +119,8 @@ local PREF_KEYS = { sound = "sound", shapes = "shapes", calm = "reduce_motion", 
 -- The player's own board; what is open: "level:" and an id, or "mine", which is that board;
 -- the levels that are solved; the controls used so far
 local BOARD_KEY, OPEN_KEY, DONE_KEY, KNOWN_KEY = "board", "open", "solved", "known"
+local PUZZLE_KEY = "puzzle"              -- the id of the level that was open last, also while the player's own board is
+local CAMERA_KEY = "camera"              -- where that board was seen from, see CF:_saveCamera
 local UNVEILED_KEY = "unveiled"          -- the pieces of the sandbox that the title has shown
 
 -- Every level keeps the player's changes under its own name, so opening one never touches the
@@ -177,6 +179,8 @@ function CF:load(screen)
     if open ~= "mine" and not Levels.get(open:match("^level:(.+)$")) then open = "level:" .. Levels.current(self.solved).id end
     Save.set(OPEN_KEY, open)
     self.level = Levels.get(open:match("^level:(.+)$"))
+    self.puzzle = self.level or Levels.get(Save.get(PUZZLE_KEY)) or Levels.current(self.solved)
+    Save.set(PUZZLE_KEY, self.puzzle.id)
 
     self.grid = Grid.new()
     self.types = nil                -- the pieces in the tray, if not all of them
@@ -195,6 +199,7 @@ function CF:load(screen)
     end
     local layout = self:_layout(sw, sh)
     self.cam      = Camera.new(layout, self.grid.gridW, self.grid.gridH)
+    if not self.level then self:_placeCamera() end
     self.gestures = Gestures.new(self)
 
     self.held           = nil    -- finger and lift state behind view.drag
@@ -225,6 +230,7 @@ function CF:load(screen)
         screen = screen,         -- "title" | "levels" | "settings", or nil while playing
         dial = self.view and self.view.dial,     -- the chapter on the levels screen, see CF:_dial
         door = nil, other = nil, -- the small boards on the title, see CF:_doors
+        puzzle = { def = self.puzzle, number = Levels.number(self.puzzle) },     -- the level that is open, or was last
         pieces = Sandbox.pieces(self.solved),    -- those of the sandbox
         unveil = nil,            -- what is new on the title, see sandbox.lua
         modal = nil,             -- the glass that asks, see modal.lua
@@ -257,9 +263,35 @@ function CF:_learn(what)
 end
 
 function CF:_layout(sw, sh)
-    local L = Layout.compute(sw, sh, self.grid.gridW, self.grid.gridH, self.types, not self.types and Sandbox.pieces(self.solved) or nil)
-    Layout.doors(L, not self.level or Sandbox.isOpen(self.solved))
-    return L
+    return Layout.compute(sw, sh, self.grid.gridW, self.grid.gridH, self.types, not self.types and Sandbox.pieces(self.solved) or nil)
+end
+
+-- The player's own board is seen from where it was left: "x,y,size", the square in the middle of the screen, counted
+-- in squares from the corner, and points for a square, 0 being all of it. On a screen of another size the same square is
+-- in the middle again.
+function CF:_saveCamera()
+    local x, y, cs = self.cam:view()
+    Save.set(CAMERA_KEY, ("%.2f,%.2f,%.2f"):format(x, y, cs))
+end
+
+-- The first time, a piece is as large as on a level of middle size, so many squares across, and what has been built is in the
+-- middle, or the middle of the board. If more has been built than fits, it is seen from further away
+local ACROSS, WIDEST = 8.86, 560
+function CF:_placeCamera()
+    local cam, p = self.cam, self.cam.play
+    local x, y, cs = tostring(Save.get(CAMERA_KEY) or ""):match("^(-?[%d.]+),(-?[%d.]+),([%d.]+)$")
+    x, y, cs = tonumber(x), tonumber(y), tonumber(cs)
+    if x and y and cs then return cam:place(x, y, cs) end
+    local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+    for key in pairs(self.grid.cells) do
+        local gx, gy = key:match("^(%d+),(%d+)$")
+        gx, gy = tonumber(gx), tonumber(gy)
+        x0, y0, x1, y1 = math.min(x0, gx), math.min(y0, gy), math.max(x1, gx), math.max(y1, gy)
+    end
+    if x1 < x0 then x0, y0, x1, y1 = 1, 1, self.grid.gridW, self.grid.gridH end
+    cs = math.min(p.w, WIDEST) / ACROSS
+    if next(self.grid.cells) then cs = math.min(cs, p.w / (x1 - x0 + 2), p.h / (y1 - y0 + 2)) end
+    cam:place((x0 + x1 - 1) / 2, (y0 + y1 - 1) / 2, math.max(cs, cam.minCs))
 end
 
 -- Levels ------------------------------------------------------------------------
@@ -302,26 +334,24 @@ function CF:_ask(kind)
     self.view.armed, self.view.note = nil, nil
 end
 
--- What the title shows: the board on the table, which goes on running there while the real one waits as
--- it was left; and from a level the player's own, once it is earned. What is new about that is unveiled now, and
+-- What the title shows: always the puzzle the player was at last, which goes on running there while the real one
+-- waits as it was left; and the player's own board, once it is earned. What is new about that is unveiled now, and
 -- counts as shown from here on, whatever happens
 function CF:_doors()
     local view, text = self.view, Board.encode(self.grid)
     local open = Sandbox.isOpen(self.solved)
-    view.layout.buttons = nil
-    Layout.doors(view.layout, not self.level or open)
     view.pieces = Sandbox.pieces(self.solved)
     local shown = loadSet(UNVEILED_KEY)
-    view.unveil = self.level and Sandbox.news(self.solved, shown) or nil
+    view.unveil = Sandbox.news(self.solved, shown)
     if view.unveil then
         for _, kind in ipairs(view.unveil.pieces) do shown[kind] = true end
         saveSet(UNVEILED_KEY, shown)
         if view.unveil.whole then play("unlock") end
         if view.prefs.calm then view.unveil.t = math.huge end          -- it is simply there
     end
-    view.door = self.level and Mini.ofLevel(self.level, text, self.goals) or Mini.ofBoard(text)
+    view.door = self.level and Mini.ofLevel(self.level, text, self.goals) or asLeft(self.puzzle)
     view.door.time = view.time
-    view.other = self.level and open and Mini.ofBoard(Save.get(BOARD_KEY)) or nil
+    view.other = (open or not self.level) and Mini.ofBoard(self.level and Save.get(BOARD_KEY) or text) or nil
 end
 
 function CF:_answer(id)
@@ -478,6 +508,7 @@ function CF:_boardKey() return self.level and levelKey(self.level) or BOARD_KEY 
 
 -- A level nobody has changed isn't saved, so it starts fresh every time
 function CF:_saveBoard()
+    if not self.level then self:_saveCamera() end
     if self.level and not self.changed then return end
     Save.set(self:_boardKey(), Board.encode(self.grid))
 end
@@ -516,7 +547,7 @@ function CF:_goto(screen)
     if screen == "settings" then self.parent = view.screen end
     if screen == "levels" and view.screen ~= "settings" then
         self.minis = {}
-        view.dial = self:_dial(Levels.chapterOf(Levels.number(self.level or Levels.current(self.solved))), nil, not view.prefs.calm)
+        view.dial = self:_dial(Levels.chapterOf(Levels.number(self.puzzle)), nil, not view.prefs.calm)
     end
     view.screen, view.unveil = screen, nil
     if screen == "title" then self:_doors() end
@@ -534,12 +565,12 @@ function CF:_back()
 end
 
 -- A chapter on the levels screen: { chapter, pick, open, mini, turned, drag }, and how its circle is turned, see
--- dial.lua. pick: the level at the arrow, at first the one on the table if it is here, or else the next to
+-- dial.lua. pick: the level at the arrow, at first the one the player was at if it is here, or else the next to
 -- solve. mini: its board as it was left, nil if it is closed. turned: 1 if it came after an earlier chapter, -1 after
 -- a later one. drag: how far a finger is pulling at it. swing: show that it turns.
 function CF:_dial(chapter, turned, swing)
-    local first, here = (chapter - 1) * Levels.PER_CHAPTER + 1, self.level and Levels.number(self.level)
-    local pick = here and Levels.chapterOf(here) == chapter and here or nil
+    local first, here = (chapter - 1) * Levels.PER_CHAPTER + 1, Levels.number(self.puzzle)
+    local pick = Levels.chapterOf(here) == chapter and here or nil
     local dial = { chapter = chapter, open = pick ~= nil or Levels.chapterOpen(chapter, self.solved), turned = turned }
     for n = first, first + Levels.PER_CHAPTER - 1 do
         if not self.solved[Levels.LIST[n].id] then pick = pick or n end
@@ -550,7 +581,7 @@ function CF:_dial(chapter, turned, swing)
     return dial
 end
 
-function CF:_isLevelOpen(n) return self.level == Levels.LIST[n] or Levels.isOpen(n, self.solved) end
+function CF:_isLevelOpen(n) return self.puzzle == Levels.LIST[n] or Levels.isOpen(n, self.solved) end
 
 -- The small board of a level, or nil if it is closed. The last ones are kept, so that turning back and forth
 -- makes nothing new
@@ -842,7 +873,7 @@ local function screenButtons(L, screen)
     L.buttons = L.buttons or {}
     local all = L.buttons[screen]
     if all then return all end
-    if screen == "title" then all = { L.resume, L.levels, L.gear, L.door, L.other }           -- the last one isn't always there
+    if screen == "title" then all = { L.resume, L.levels, L.gear, L.door, L.other }
     elseif screen == "settings" then all = { L.back, unpack(L.toggles) }
     else
         all = { L.back, L.middle }
@@ -914,7 +945,7 @@ function CF:hit(x, y)
             local nearly = not d.held and math.abs(d.to - d.at) < 0.6
             r = nearly and Layout.ringAt(L, d.to, x, y) or Layout.ringAt(L, d.at, x, y) or r
         end
-        if r then return "button", r end
+        if r and not (r == L.other and not view.other) then return "button", r end           -- nothing is there before it is earned
         return nil
     end
     if Layout.hit(L.play, x, y) then
@@ -1616,13 +1647,11 @@ end
 
 function CF:_delete(x, y)
     if self.level and self.level.start then self:_learn("move_start") end
-    local cell = self.grid:get(x, y)
     self.grid:remove(x, y)
     self:_edited()
     self.view.anims[x .. "," .. y] = nil
     if sameCell(self.view.selected, x, y) then self.view.selected = nil end
-    -- In a level it isn't lost: it is put down in the tray
-    if self.level then play("drop", cell.type, cell.config) else play("delete") end
+    play("delete")
 end
 
 function CF:_configure(x, y, config)
@@ -1792,13 +1821,13 @@ function CF:_button(id, x, y)
         play(view.prefs[pref] == (pref ~= "calm") and "on" or "off")        -- the switch is for motion
     elseif id == "home" or id == "back" then self:_back()
     elseif id == "resume" or id == "door" then
-        self:_goto(nil)
+        if self.level then self:_goto(nil) else self:_open("level:" .. self.puzzle.id) end
         play("enter")
     elseif id == "levels" or id == "settings" then
         play("enter")
         self:_goto(id)
     elseif id == "other" then
-        self:_open(self.level and "mine" or "level:" .. Levels.current(self.solved).id)
+        if self.level then self:_open("mine") else self:_goto(nil) end
         play("enter")
     elseif ring then self:_tapRing(tonumber(ring), x, y)
     elseif id == "middle" then self:_level(view.dial.pick)

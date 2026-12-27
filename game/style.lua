@@ -177,7 +177,6 @@ function Style.font(size, name)
 end
 
 Style.ICON = {
-    delete  = "\xee\xa1\xb2",
     settings = "\xee\xa2\xb8",
     lock    = "\xee\xa2\x97",
 }

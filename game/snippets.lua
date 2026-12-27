@@ -538,6 +538,7 @@ local KIND = { armed = "tap", mirror = "tap", select = "tap", arrow_on = "tap", 
     place = "lift", move = "lift", room = "lift", back = "lift", bring = "lift", fill = "dots" }
 local ROUND = { tap = 2.2, lift = 2.8, dots = 1 }                -- seconds for one time
 local TIMES, PAUSE = 3, 6                                        -- so often, and then nothing for so many seconds
+Snippets.LESS = 0.42                                             -- how much smaller a piece is over the bin
 local LIFT = 40                                                  -- how far above the finger a piece in hand floats
 
 local function sorted(set)
@@ -559,13 +560,13 @@ local function lit(view, x, y)
     return false
 end
 
--- Squares to tap with a piece that is picked: nothing is there, not even light, and it isn't the answer
+-- Squares to tap with a piece that is picked: nothing is there, not even light, it isn't the answer, and it is in sight
 local function freeSquares(view)
     local out, taken = {}, {}
     for _, p in ipairs(view.level and Levels.read(view.level.def).solution or {}) do taken[p.x .. "," .. p.y] = true end
     for y = 2, view.grid.gridH - 1 do
         for x = 2, view.grid.gridW - 1 do
-            if not taken[x .. "," .. y] and not view.grid:get(x, y) and not view.grid:getHole(x, y) and not lit(view, x, y) then out[#out + 1] = { x = x, y = y } end
+            if Layout.hit(view.layout.play, view.cam:cellCentre(x, y)) and not taken[x .. "," .. y] and not view.grid:get(x, y) and not view.grid:getHole(x, y) and not lit(view, x, y) then out[#out + 1] = { x = x, y = y } end
         end
     end
     return out
@@ -624,7 +625,7 @@ end
 
 -- How far everything is in this frame. What the rest of the game has to know for it is in view.hand, as if there
 -- were a finger: control: the one it presses; x, y: the piece under it, and lifted: whether that is in the
--- hand; type: what sort of piece, out: is it from the tray, over: is it above the tray
+-- hand; type: what sort of piece, out: is it from the tray, bin: is it on its way to the bin, over: is it there
 local HAND = {}
 function Snippets.move(view, g)
     local calm, all, round = view.prefs and view.prefs.calm, view.time - g.since, ROUND[g.kind]
@@ -636,7 +637,7 @@ function Snippets.move(view, g)
     n = n + TIMES * math.floor(all / (TIMES * round + PAUSE))
     if calm then n, t = 0, g.kind == "tap" and 0.62 or 1.45 end          -- the moment that says it
     local at, cam, hand = g.list[n % #g.list + 1], view.cam, HAND
-    hand.control, hand.x, hand.y, hand.lifted, hand.type, hand.out, hand.over = nil, nil, nil, nil, nil, nil, nil
+    hand.control, hand.x, hand.y, hand.lifted, hand.type, hand.out, hand.bin, hand.over = nil, nil, nil, nil, nil, nil, nil, nil
     view.hand = hand
 
     if g.kind == "tap" then
@@ -680,7 +681,8 @@ function Snippets.move(view, g)
         hand.x, hand.y, hand.type = at.x, at.y, cell.type
         g.piece, g.config, g.glass = cell.type, cell.config, cell.glass
         if g.name == "back" then
-            x2, y2 = slot(view, cell.type)
+            x2, y2 = Layout.bin(view.layout)
+            y2 = y2 + LIFT - 14                    -- so that the piece is at its opening
             hand.over = k > 0.75
         elseif g.name == "bring" then x2, y2 = cam:cellCentre(g.what.to.x, g.what.to.y); y2 = y2 + LIFT
         else x2, y2 = x + aside(view, at.x, at.y) * 1.35 * cam.cs, y + 10 end
@@ -688,7 +690,7 @@ function Snippets.move(view, g)
     end
     if not x2 then return end
     local held = t >= 0.42 and t < (g.name == "move" and 2.30 or over)
-    hand.lifted, hand.out = held, hand.out and held
+    hand.lifted, hand.out, hand.bin = held, hand.out and held, held and g.name == "back"
     if not held and t >= 1 then hand.x, hand.type = nil, nil end                  -- it is where it was again
     if t < 0.35 then hand.x, hand.type = nil, nil end
     g.x, g.y = x + (x2 - x) * k, y + (y2 - y) * k + 8
@@ -704,7 +706,7 @@ function Snippets.drawHand(view, g)
     if g.up then
         local size = math.max(view.cam.cs * 1.12, 46)
         Style.glowSpot(g.x, g.y - 8 - g.up, size * 0.95, Style.white, 0.16 * g.held)
-        drawHeld(g.piece, g.config, g.x, g.y - 8 - g.up, size, g.held * (view.hand.over and 0.55 or 1), view.hand.over and 0.8 or 1, g.glass)
+        drawHeld(g.piece, g.config, g.x, g.y - 8 - g.up, size, g.held, 1 - Snippets.LESS * (view.bin or 0), g.glass)
     end
     Snippets.finger(g.x, g.y, g.down, g.a, g.hit, g.kind == "tap" and g.side)
 end

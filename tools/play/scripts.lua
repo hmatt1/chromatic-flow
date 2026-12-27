@@ -19,7 +19,7 @@ function S.controls(P)
     P.down(x, y); P.move(x, y, x, y + 100, 14); P.shot(3); P.up(x, y + 100); P.shot(30)
     P.open("level:yourlight"); P.place("SOURCE", 4, 8); P.tap(P.handle("color_B")); P.shot(30)
     P.open("level:rainbow"); P.place("PRISM", 6, 4); P.shot(30); P.remove(6, 4)
-    P.open("mine"); P.place("ORB", 16, 3); P.shot(30); P.place("SOURCE", 3, 18); P.shot(30); P.place("BOOSTER", 8, 9); P.shot(30)
+    P.Save.set("solved", ""); P.open("mine"); P.scene().cam:fit(); P.place("ORB", 16, 3); P.shot(30); P.place("SOURCE", 3, 18); P.shot(30); P.place("BOOSTER", 8, 9); P.shot(30)
 end
 
 -- Puts the solution of a level on the board and lets it run, without the end of the level
@@ -182,11 +182,11 @@ function S.menus(P)
     solved(P, 38); P.open("level:" .. P.Levels.LIST[40].id); solve(P)
     solved(P, 49); P.open("level:" .. P.Levels.LIST[50].id); solve(P)
     P.press("next"); P.check(P.view().screen == "levels", "after the last one, the levels")
-    P.press("back"); P.shot(); P.press("other"); P.check(not P.view().screen and not P.view().level, "Sandbox is the free board")
+    P.press("back"); P.shot(); P.press("other"); P.check(not P.view().screen and not P.view().level, "Sandbox is the free board"); s.cam:fit()
     require("game.board").decode("1;10,10,PRISM,WNES;10,13,WALL,glass;10,7,WALL,glass;13,10,WALL,glass;"
         .. "4,10,SOURCE,RE;6,10,ORB,E;6,12,SOURCE,BN;6,8,SOURCE,GS", s.grid)
     s:_edited(); P.shot(60); P.press("reset"); P.shot()
-    P.press("ask", 1); P.press("home"); P.shot(); P.press("door"); P.check(not P.view().screen and next(s.grid.cells) ~= nil, "a tap on the small board")
+    P.press("ask", 1); P.press("home"); P.shot(); P.check(P.view().puzzle.number == 50, "the puzzle is still in the middle"); P.press("other"); P.check(not P.view().screen and next(s.grid.cells) ~= nil, "a tap on the small board")
     P.press("reset"); P.press("ask", 2); P.check(next(s.grid.cells) == nil, "Clear")
     P.open("level:" .. P.Levels.LIST[41].id); P.shot(60); P.check(not P.view().modal, "nothing before a level")
 
@@ -291,7 +291,42 @@ function S.dial(P)
     print(("a turn past ten levels: %.2f ms a frame, the slowest %.2f"):format(sum / count, slow))
 end
 
--- The bar at its size, and its two signs large. $env:PLAY_SCALE = 2 for the pixels of a phone
+-- A piece of the board on its way into the bin, in a level and in the sandbox; one from the tray; and the hand that shows
+-- it. $env:CALM = 1 for reduced motion
+function S.bin(P)
+    P.knowsAll(); solved(P, 12); P.Save.set("reduce_motion", os.getenv("CALM") and 1 or 0)
+    for _, what in ipairs({ "level:crossing", "mine" }) do
+        P.open(what); P.wait(20)
+        local s, x, y = P.scene(), what == "mine" and 7 or 3, what == "mine" and 9 or 3
+        s:_place(x, y, "MIRROR", { orient = "NW" }); s.view.selected = nil; P.wait(10)
+        local x0, y0 = P.cell(x, y)
+        local dock = s.view.layout.dock.y
+        P.down(x0, y0); P.wait(2); P.move(x0, y0, x0, y0 + 60, 8); local from = P.shot(1)
+        P.move(x0, y0 + 60, 200, dock + 20, 12); P.shot(2); P.move(200, dock + 20, 195, dock + 66, 6); P.shot(8)
+        P.up(195, dock + 66); local to
+        for _ = 1, 4 do to = P.shot(1) end
+        to = P.shot(10); P.check(not s.grid:get(x, y), "it is off the board")
+        print("strip", "bin_" .. what:sub(1, 4), from, to)
+        local tx, ty = P.button("tray", 1)
+        P.down(tx, ty); P.wait(2); P.move(tx, ty, tx, ty - 90, 8); P.shot(3); P.up(tx, ty - 90); P.wait(20)
+    end
+    P.open("level:crossing"); P.Levels.solve(P.scene().level, P.scene().grid); P.scene():_place(5, 5, "MIRROR", P.scene().view.configs.MIRROR)
+    P.scene().view.selected = nil; P.scene().goals.update = function() return false end; P.wait(20)
+    for _ = 1, 3 do P.press("hint") end
+    for _ = 1, 400 do if P.view().hand and P.view().hand.bin then break end P.wait() end
+    P.shot(1); P.shot(50); P.shot(20); P.shot(20)
+end
+
+-- The sandbox as it is seen the first time, empty and with something on it, and after it was left zoomed in
+function S.camera(P)
+    P.knowsAll(); solved(P, 31)
+    P.Save.set("camera", ""); P.Save.set("board", ""); P.open("mine"); P.shot(30)
+    P.Save.set("camera", ""); P.Save.set("board", "1;4,4,SOURCE,RE;7,4,ORB,E;7,6,SOURCE,BN;10,4,PRISM,WNES"); P.open("mine"); P.shot(30)
+    P.scene().cam:zoomAt(200, 300, 66, 0.01); P.wait(5); P.press("home"); P.shot(80); P.press("resume"); P.shot(10); P.press("home"); P.press("back"); P.press("other"); P.shot(10)
+    P.scene():doubleTap(200, 400); P.shot(30)
+end
+
+-- The bar at its size, and its signs large. $env:PLAY_SCALE = 2 for the pixels of a phone
 function S.signs(P)
     P.knowsAll(); solved(P, 3)
     P.open("level:" .. P.Levels.LIST[4].id); P.wait(30); P.shot(20)
@@ -304,7 +339,7 @@ function S.signs(P)
             for j = 1, 4 do
                 love.graphics.push(); love.graphics.translate(70 * j + 10, ({ 40, 100, 200 })[i]); love.graphics.scale(k)
                 if j == 1 then W.bulb(0, 0, Style.glyph) elseif j == 2 then W.bulb(0, 0, Style.glyph, true)
-                elseif j == 3 then W.reload(0, 0, Style.glyph) else W.reload(0, 0, Style.danger) end
+                elseif j == 3 then W.reload(0, 0, Style.glyph) else W.can(0, 0, Style.glyph) end
                 love.graphics.pop()
             end
         end

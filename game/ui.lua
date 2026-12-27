@@ -78,6 +78,24 @@ local function toShow(view)
     return lessonT > (lesson.first and FIRST_DELAY or HAND_DELAY) and lesson or nil
 end
 
+local function still(view) return calm(view) or view.prefs and view.prefs.effects == 0 end
+-- While a piece that lay on the board is in the hand, the bar is a bin: it opens and lights up when the piece is over it
+local BIN_TIME = 0.08
+local function binFor(view)                        -- is it there, and is something over it?
+    local d, h = view.drag, view.hand
+    if d then return d.from ~= nil, d.overTrash end
+    return h and h.bin or false, h and h.over
+end
+local function moveBin(view, dt)
+    local there, over = binFor(view)
+    local to = there and over and 1 or 0
+    if not there then view.bin = nil
+    elseif still(view) then view.bin = to
+    else
+        local at = view.bin or 0
+        view.bin = at < to and math.min(to, at + dt / BIN_TIME) or math.max(to, at - dt / BIN_TIME)
+    end
+end
 function UI.update(view, dt)
     W.update(view, dt)
     if view.layout.turned then return end
@@ -97,6 +115,7 @@ function UI.update(view, dt)
     elseif not gesture or gesture.what ~= what then gesture = Snippets.show(view, what) end
     view.hand = nil
     if gesture then Snippets.move(view, gesture) end
+    moveBin(view, dt)
 
     if view.level and view.level.snippet then view.level.snippet:update(dt) end
 end
@@ -121,10 +140,6 @@ local function bar(r, on, draw, lit)
     W.touched(r.id, x, y, 20)
     draw(x, y, Style.glyph, lit)
 end
-local function can(x, y, color)
-    Style.color(color)
-    Style.icon("delete", x, y, 24)
-end
 
 -- The number of a level stands in a ring that waits for its light, and gets it when it is solved. It is gray: white is
 -- what answers a tap. The bulb is lit as long as what it brought is there, and goes on with that
@@ -133,7 +148,7 @@ local function drawHud(view)
     local cx, y = L.sw / 2, Layout.HUD_H / 2
     W.touched("home", L.home.x + 24, y, 20)
     W.chevron(L.home.x + 24, y, -1, Style.glyph, 1.23)
-    bar(L.reset, view.canReset, l and W.reload or can)
+    bar(L.reset, view.canReset, l and W.reload or W.can)
     if not l then return end
     bar(L.hint, view.canHint, W.bulb, l.stage ~= nil)
     if view.won or view.solved[l.def.id] then W.ring(cx, y, 18, W.lightOf(l.def)) else W.gate(cx, y, 18, Style.silver) end
@@ -156,19 +171,39 @@ end
 
 -- ── Dock ─────────────────────────────────────────────────────────────────────
 
--- A piece of a level that was let go over the tray goes back to its slot. How much of its way is
+-- A piece from the tray that was let go where it can't be goes back to its slot. How much of its way is
 -- left, 1 to 0, or nil if there is none on its way.
 local RETURN_TIME = 0.10
 local function returning(view)
     local g = view.level and view.gone
-    local k = g and ((view.time or 0) - g.t) / RETURN_TIME
-    if not k or k >= 1 or calm(view) or view.prefs and view.prefs.effects == 0 then return nil end
+    local k = g and g.back and ((view.time or 0) - g.t) / RETURN_TIME
+    if not k or k >= 1 or still(view) then return nil end
     return (1 - k) ^ 3
 end
 
--- size: how large it was in the hand, over the tray
+-- One of the board that was let go over the bin falls in, and then the tray is there again. It can be touched
+-- before that. How far on it is, 0 to 1, or nil
+local FALL_TIME = 0.18
+local function falling(view)
+    local g = view.gone
+    local k = g and not g.back and ((view.time or 0) - g.t) / FALL_TIME
+    if not k or k >= 1 or still(view) or view.drag then return nil end
+    return math.max(0, k)
+end
+
+-- size: how large it was in the hand
 function UI.drawReturn(view, size)
-    local k, g = returning(view), view.gone
+    local g, k = view.gone, falling(view)
+    if k then
+        local x, y = Layout.bin(view.layout)
+        k = k / 0.55
+        if k >= 1 then return end
+        local over = k * k                         -- down faster and faster, and to the middle at once
+        Pieces.draw(g.type, g.config, x + (g.x - x) * (1 - k) ^ 2, g.y + (y + 4 - g.y) * over, size,
+            { glass = g.glass, scale = (1 - Snippets.LESS) * (1 - 0.65 * k), alpha = math.min(1, (1 - k) * 4) })
+        return
+    end
+    k = returning(view)
     if not k then return end
     for _, r in ipairs(view.layout.tray) do
         if r.type == g.type then
@@ -176,6 +211,13 @@ function UI.drawReturn(view, size)
             Pieces.draw(g.type, g.config, x + (g.x - x) * k, y + (g.y - y) * k, PIECE + (size - PIECE) * k, { glass = g.glass })
         end
     end
+end
+
+local BIN_SIZE = 1.9
+local function drawBin(view, open)
+    local x, y = Layout.bin(view.layout)
+    if open > 0 then Style.glowSpot(x, y - 6, 62, Style.white, 0.34 * open) end
+    W.can(x, y, open > 0.5 and Style.white or Style.glyph, open, BIN_SIZE)
 end
 
 -- What is used up is on the board, so it isn't here. Its place stays free, or the others would
@@ -190,11 +232,11 @@ local function drawTray(view)
         if not empty then
             button(r, function() Pieces.draw(r.type, view.configs[r.type], 0, 0, size) end)
         end
-        -- As on the board: this is what the next tap is about. And the piece in hand belongs here: let go
-        -- over the tray, it is off the board
-        local home = d and d.type == r.type or h and h.lifted and h.type == r.type
+        -- As on the board: this is what the next tap is about. And a piece that is just being taken out belongs here:
+        -- let go over the tray, it is back
+        local home = out == r.type
         if view.armed == r.type or home then
-            Style.color(home and not (d and d.overTrash or h and h.over) and Style.mute or Style.glyph)
+            Style.color(home and Style.mute or Style.glyph)
             love.graphics.setLineWidth(2)
             for _, c in ipairs(W.corners(x, y, size / 2 + 5, 8)) do love.graphics.line(c) end
         end
@@ -203,6 +245,19 @@ local function drawTray(view)
             Style.textC(tostring(left), x, y + 37, 14, "bold")
         end
     end
+end
+
+local function drawDock(view)
+    if binFor(view) then return drawBin(view, view.bin or 0) end
+    local k = falling(view)
+    if not k then return drawTray(view) end
+    local gone = math.max(0, (k - 0.75) / 0.25)            -- first the one, then the other
+    local previous = Style.fade(1 - math.min(1, math.max(0, k - 0.5) / 0.25))
+    drawBin(view, 1 - math.min(1, math.max(0, k - 0.3) / 0.3))
+    Style.unfade(previous)
+    previous = Style.fade(gone)
+    drawTray(view)
+    Style.unfade(previous)
 end
 
 -- A finished chapter is one moment for eye, ear and hand: its ten rings are lit all at once, with the chord that
@@ -267,7 +322,7 @@ function UI.draw(view)
         local L = view.layout
         STAGE.x, STAGE.y, STAGE.w, STAGE.h = 8, L.strip.y + 6, L.sw - 16, L.strip.h + L.dock.h - 10
         view.level.snippet:draw(view.prefs, STAGE)
-    else drawTray(view) end
+    else drawDock(view) end
 end
 
 function UI.drawOverlay(view)

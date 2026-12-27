@@ -305,11 +305,11 @@ describe("Playing levels", function()
         s.grid:place(6, 2, { type = "MIRROR", config = { orient = "NW" } }); s:_select(6, 2); tapCell(s, 5, 6); assert.is_nil(s.view.selected); assert.equal("deselect", sounds[#sounds])
     end)
 
-    it("a piece back in the tray sounds like itself, and is only gone when the board is cleared", function()
+    it("a piece of a level that is let go over the bin goes in, and is in the tray again", function()
         local s = new_scene("level:first"); place(s, "MIRROR", 2, 2)
         local x, y = s.cam:cellCentre(2, 2); local down = s.view.layout.dock.y + 40
         s:touchpressed(1, x, y); s:touchmoved(1, x, y - 12); frames(s, 0.5); s:touchmoved(1, x, down); s:touchreleased(1, x, down)
-        assert.equal(1, s.view.level.left.MIRROR); assert.equal("drop", sounds[#sounds])
+        assert.equal(1, s.view.level.left.MIRROR); assert.equal("delete", sounds[#sounds])
         place(s, "MIRROR", 2, 2); s:_reset(); assert.equal("delete", sounds[#sounds])
         s:_open("mine"); s:_place(5, 5, "MIRROR", { orient = "NW" }); s:_delete(5, 5); assert.equal("delete", sounds[#sounds])
     end)

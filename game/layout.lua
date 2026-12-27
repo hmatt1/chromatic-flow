@@ -23,6 +23,9 @@ end
 
 local function around(x, y, w, h, id) return rect(x - w / 2, y - h / 2, w, h, id) end
 
+-- The middle of the bin, which is in the place of the tray while a piece of the board is in the hand
+function Layout.bin(L) return L.sw / 2, L.dock.y + 46 end
+
 -- How long whatever comes takes to be all there, and whatever goes to be gone. Nobody ever waits for
 -- it: what comes can be touched in its first frame, and both do most of their way at once. With
 -- reduced motion it is only just not a jump.
@@ -41,10 +44,13 @@ local function menus(L)
     local left, right = cx - w / 2, cx + w / 2
     L.back, L.gear = around(left + 32, 28, 48, 48, "back"), around(right - 32, 28, 48, 48, "settings")
 
-    -- The title: the name, the board the player left, and under it the way back to it between two doors
-    L.name = { x = cx, y = h * 0.145, w = w }
+    -- The title: the name, the puzzle the player was at, and under it the way back to it between two doors
+    L.name = { x = cx, y = h * 0.145 }
     L.door = around(cx, h * 0.515, w - 64, h * 0.38, "door")
-    Layout.doors(L, true)
+    -- These never change places. The last one is empty until the sandbox is earned
+    local low, aside = h * 0.86, w * 0.32
+    L.levels, L.resume = around(cx - aside, low, 88, 88, "levels"), around(cx, low, 84, 84, "resume")
+    L.other = around(cx + aside, low, 70, 70, "other")
 
     -- One chapter: its ten levels in a circle around the board of the one at the top, where the arrow is
     local r = math.min(w * 0.374, h * 0.24)
@@ -61,17 +67,6 @@ local function menus(L)
     local n, step = #ids, math.min(88, h * 0.115)
     L.toggles = {}
     for i, id in ipairs(ids) do L.toggles[i] = around(cx, h * 0.54 + (i - (n + 1) / 2) * step, 264, step, id) end
-end
-
--- The doors under the board on the title. three: is the player's own board one of them? Without it the other two
--- stand around the middle. L.apart: how far these are from there when there are three
-function Layout.doors(L, three)
-    local w, low, cx = L.name.w, L.sh * 0.86, L.name.x
-    local side, half = w * 0.32, w * 0.17
-    L.apart = { levels = side - half, resume = -half }
-    L.resume = around(three and cx or cx + half, low, 84, 84, "resume")
-    L.levels = around(three and cx - side or cx - half, low, 88, 88, "levels")
-    L.other = three and around(cx + side, low, 70, 70, "other") or nil
 end
 
 -- Level i of the circle when at is the one at the top: its middle, and which way that is from the middle of the circle
