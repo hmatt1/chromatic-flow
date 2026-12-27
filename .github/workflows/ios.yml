@@ -16,7 +16,7 @@ concurrency: iphone
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: xcode-27          # Apple only takes apps built with this one or a later one from April 2027
     timeout-minutes: 45
     permissions:
       contents: read
@@ -41,6 +41,7 @@ jobs:
           plutil -lint love/platform/xcode/love.xcodeproj/project.pbxproj love/platform/xcode/game/*.plist love/platform/xcode/game/*.xcprivacy
           unzip -l love/platform/xcode/game/game.love | tail -1
           xcodebuild -version
+          xcodebuild -version | grep -qE "Xcode (2[7-9]|[3-9][0-9])" || { echo "::error::This Mac has an older Xcode than 27"; exit 1; }
 
       - name: Start it in the simulator
         if: ${{ !inputs.upload }}
@@ -50,8 +51,10 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
             CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || { grep -E "error:|FAILED" build.log | head -40; tail -30 build.log; exit 1; }
           APP=build/Build/Products/Release-iphonesimulator/ChromaticFlow.app
+          /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" -c "Print :DTSDKName" "$APP/Info.plist"
           ls "$APP"; test -f "$APP/game.love"; test -f "$APP/PrivacyInfo.xcprivacy"
-          PHONE=$(xcrun simctl list devices available | grep -E '^ +iPhone 1[67]' | head -1 | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl list devices available | grep -E "^--|iPhone"
+          PHONE=$(xcrun simctl list devices available | grep -E '^ +iPhone [0-9]+ ' | tail -1 | grep -oE '[0-9A-F-]{36}')
           xcrun simctl boot "$PHONE"; xcrun simctl bootstatus "$PHONE" -b > /dev/null
           xcrun simctl install "$PHONE" "$APP"
           mkdir pictures

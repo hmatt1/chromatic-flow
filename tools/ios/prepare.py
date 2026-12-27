@@ -34,6 +34,7 @@ def patch(text, build, sign):
         "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE_ID,
         "PRODUCT_NAME": "ChromaticFlow",
         "TARGETED_DEVICE_FAMILY": "1",
+        "IPHONEOS_DEPLOYMENT_TARGET": "15.0",          # the least Apple takes from April 2027
         "DEVELOPMENT_TEAM": TEAM if sign else '""',
     }
     if sign:
