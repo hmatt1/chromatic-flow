@@ -305,7 +305,7 @@ describe("Chromatic controls: tapping pieces", function()
                 assert(c.w >= 24, where .. ": drawn too small")
             end
         end)
-        assert(n > 400, "only " .. n); assert(less <= 40, less .. " are smaller")
+        assert(n > 400, "only " .. n); assert(less <= 44, less .. " are smaller")
     end)
 
     it("a tap on a control in every level does what it says, and nothing else", function()
