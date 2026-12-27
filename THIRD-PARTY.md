@@ -5,6 +5,16 @@
 The font `assets/MaterialIcons-Regular.ttf` is by Google, under the Apache License 2.0:
 `assets/MaterialIcons-LICENSE.txt`.
 
+## Newsreader and Space Grotesk
+
+The text is set in two typefaces under the SIL Open Font License 1.1. Both are cut down to Latin letters,
+numbers and signs, and Newsreader to one weight and size of its variable font.
+
+- [Newsreader](https://github.com/productiontype/Newsreader), by the Newsreader Project Authors:
+  `assets/Newsreader-Regular.ttf` and `Newsreader-Italic.ttf`, license in `assets/Newsreader-OFL.txt`.
+- [Space Grotesk](https://github.com/floriankarsten/space-grotesk), by the Space Grotesk Project Authors:
+  `assets/SpaceGrotesk-Medium.ttf` and `SpaceGrotesk-Bold.ttf`, license in `assets/SpaceGrotesk-OFL.txt`.
+
 ## foley.js
 
 The game's sounds are its own, but how they are made comes from

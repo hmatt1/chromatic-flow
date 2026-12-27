@@ -80,7 +80,6 @@ Sounds.SPECS = {
     full   = music { tone(F, 13, 200, 0.122), tone(C, 18, 225, 0.095, 24), tone(2 * F, 12, 190, 0.068, 52), noise(520, 1.1, 60, 90, 0.045, 97, 0, { f2 = 1500, glide = 110 }) },
     empty  = music { tone(2 * F, 14, 120, 0.066), tone(C, 16, 165, 0.092, 42), tone(F, 18, 235, 0.122, 92), noise(1600, 1.1, 30, 190, 0.060, 101, 0, { f2 = 460, glide = 190 }) },
     hint   = music { tone(A, 6, 205, 0.120, 0, room(0.22, 330)), tone(C, 7, 270, 0.130, 81, room(0.22, 330)), tone(2 * C, 4, 105, 0.028, 81), tone(C * 2.76, 2, 56, 0.012, 81) },
-    unlock = music { tone(C, 4, 168, 0.120, 0, room(0.22, 330)), tone(2 * F, 5, 198, 0.115, 56, room(0.22, 330)), tone(2 * A, 6, 250, 0.094, 113, room(0.22, 330)), grains({ 4 * F, 4 * C }, 3, 45, 90, 0.012, 5, 160) },
     -- The chord comes to rest on its root, and the octave opens above it
     solved = music { tone(C, 7, 306, 0.126, 0, room(0.26)), tone(A, 8, 401, 0.110, 76, room(0.26)), tone(F, 8, 700, 0.153, 156, room(0.30)), tone(2 * F, 11, 602, 0.083, 166, room(0.26)), tone(2 * C, 7, 332, 0.034, 194),
         tone(F * 2.76, 2, 110, 0.020, 156), grains({ 4 * F, 4 * A, 4 * C, 8 * F }, 7, 58, 150, 0.016, 11, 270) },
@@ -133,7 +132,6 @@ local EVENTS = {
     on       = { "on",      1.00, 0.28, 0.065, 3, false },
     off      = { "off",     1.00, 0.36, 0.065, 3, false },
     hint     = { "hint",    1.00, 0.57, 0.400, 4, false },
-    unlock   = { "unlock",  1.00, 0.65, 0.500, 4, false },
     count    = { "count",   1.00, 0.45, 0.200, 1, true },
     full     = { "full",    1.00, 0.46, 1.200, 1, false },
     empty    = { "empty",   1.00, 0.38, 4.000, 1, false },       -- of several, the first

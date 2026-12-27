@@ -68,6 +68,24 @@ describe("Haptics", function()
         Haptics.prepare(); assert(not Haptics.play("drop", "ORB")); assert.equal(1, #felt)
     end))
 
+    it("has a switch in the settings, only where there are any", after(function()
+        local Layout = require "game.layout"
+        local function switches()
+            local ids
+            for _, size in ipairs({ { 320, 568 }, { 375, 667 }, { 390, 766 }, { 430, 850 } }) do
+                local L = Layout.compute(size[1], size[2], 16, 20)
+                ids = {}
+                for _, r in ipairs(L.toggles) do
+                    ids[#ids + 1] = r.id
+                    assert(r.h >= 44 and r.y >= L.settingsMachine.y + L.settingsMachine.h - 1 and r.y + r.h <= size[2], r.id .. " at width " .. size[1])
+                end
+            end
+            return table.concat(ids, " ")
+        end
+        assert(switches():find("toggle_haptics"))
+        love.system = {}; assert(not switches():find("toggle_haptics"))
+    end))
+
     it("does nothing where LÖVE has no haptics", after(function()
         love.system = {}
         assert(not Haptics.available() and not Haptics.play("drop", "ORB")); Haptics.prepare(); Haptics.setOn(false)

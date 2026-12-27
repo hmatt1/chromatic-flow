@@ -53,7 +53,7 @@ local Goals    = require "game.goals"
 local Grid     = require "game.grid"
 local Solver   = require "game.solver"
 local Board    = require "game.board"
-local Examples = require "game.examples"
+local Boards   = require "spec.boards"
 local Style    = require "game.style"
 local Renderer = require "game.renderer"
 
@@ -345,11 +345,11 @@ describe("Machines", function()
 
 end)
 
-describe("Examples do what they say", function()
+describe("Whole machines", function()
 
     local function open(id)
         local g = Grid.new()
-        Board.decode(Examples.get(id).board, g)
+        Board.decode(Boards[id], g)
         return g, Solver.compile(g:toLayout())
     end
     local function run(m, seconds) for _ = 1, seconds * 30 do m:step(1 / 30) end end
@@ -385,15 +385,13 @@ describe("Examples do what they say", function()
     end
 
     it("every one loads whole and fits the board", function()
-        assert(#Examples.LIST >= 12)
-        for _, e in ipairs(Examples.LIST) do
+        for id, board in pairs(Boards) do
             local g, n = Grid.new(), 0
-            Board.decode(e.board, g)
+            Board.decode(board, g)
             for _ in pairs(g.cells) do n = n + 1 end
-            local _, entries = e.board:gsub(";", "")
-            assert.equal(entries, n, e.id)
-            assert.equal(e.board, Board.encode(g))
-            assert(#e.text <= 85, e.id .. " says too much")
+            local _, entries = board:gsub(";", "")
+            assert.equal(entries, n, id)
+            assert.equal(board, Board.encode(g))
         end
     end)
 
@@ -1591,17 +1589,18 @@ describe("Feel: what is only there to feel good", function()
             view.layout, view.won, view.goals = Layout.compute(390, 766, 7, 9, { "MIRROR" }), { chapter = 1 }, Goals.new({})
             local most, last, before = 0, nil, 0
             local start = view.time
-            for i = 0, 100 do
-                view.time = start + i / 60
+            for i = 0, 120 do
+                view.time = start + i / 120
                 local all = {}
-                Style.glowSpot = function(_, y, r, _, a) if r == 20 and y > view.layout.dock.y then all[#all + 1] = a end end
+                Style.glowSpot = function(_, y, r, _, a) if r == 11 and y > view.layout.strip.y then all[#all + 1] = a end end
                 drawChecked(view); assert.equal(10, #all)
-                if i / 60 < 0.64 then before = math.max(before, all[1])
-                else for n = 2, 10 do assert(i / 60 < 0.65 or approx(all[n], all[1])) end end
+                if i / 120 < 0.25 then before = math.max(before, all[1])
+                else for n = 2, 10 do assert(i / 120 < 0.27 or approx(all[n], all[1])) end end
                 most, last = math.max(most, all[1]), all[1]
+                if i / 120 >= 0.401 then assert(approx(last, 0.38), "over in 0.4 s") end
             end
             Style.glowSpot = real
-            assert(approx(before, 0.5) and approx(last, 0.5)); assert(most <= 0.5 + 0.451 * k and most >= 0.5 + 0.4 * k, "up to " .. most)
+            assert(approx(before, 0.38) and approx(last, 0.38)); assert(most <= 0.38 + 0.451 * k and most >= 0.38 + 0.4 * k, "up to " .. most)
         end)
     end)
 
@@ -1715,11 +1714,16 @@ describe("Accessibility", function()
     end
 
     it("text has at least 4.5:1 contrast", function()
-        atLeast(4.5, "HUD text", Style.mute, Style.bg)
-        atLeast(4.5, "dock text", Style.mute, Style.dock)
-        atLeast(4.5, "warning text", Style.warn, Style.bg)
-        atLeast(4.5, "button text", Style.glyph, Style.button)
-        atLeast(4.5, "delete text", Style.danger, over(Style.danger, Style.dock, 0.22))
+        for chapter = 0, 5 do
+            Style.setChapter(chapter)
+            for _, name in ipairs({ "mute", "silver", "glyph", "warn", "danger" }) do atLeast(4.5, name .. " in chapter " .. chapter, Style[name], Style.bg) end
+            atLeast(4.5, "over a drop to delete", Style.danger, over(Style.danger, Style.bg, 0.22))
+        end
+        Style.setChapter(nil)
+        -- The glass that asks, where it is lightest under words
+        local tint = require("game.modal").TINT
+        local glass = { tint[1] * 0.42, tint[2] * 0.42, tint[3] * 0.42 }
+        for _, name in ipairs({ "glyph", "silver", "danger" }) do atLeast(4.5, name .. " on the glass", Style[name], glass) end
     end)
 
     it("shapes and outlines have at least 3:1 contrast", function()
@@ -1729,14 +1733,26 @@ describe("Accessibility", function()
         local function middle(c) return { c[1] * Glass.TONE, c[2] * Glass.TONE, c[3] * Glass.TONE } end
         atLeast(3, "marks in unlit glass", Style.asleep, middle(Style.crystal_off))
         atLeast(3, "marks in tray glass", Style.glyph, middle(Style.crystal))
-        atLeast(3, "button outline", Style.button_edge, Style.dock)
         atLeast(3, "piece in the tray", Style.glyph, Style.glass)
-        atLeast(3, "mirror backing", Style.backing, Style.tile)
         for _, ch in ipairs({ "R", "G", "B" }) do
-            atLeast(3, ch .. " unlit ring", Style[ch], Style.board, 0.85)
+            for chapter = 0, 5 do
+                Style.setChapter(chapter)
+                atLeast(3, ch .. " unlit ring in chapter " .. chapter, Style[ch], Style.board, 0.85)
+            end
+            Style.setChapter(nil)
             atLeast(3, ch .. " shape on its light", Style.bg, Style[ch])
-            atLeast(3, ch .. " swatch", Style[ch], Style.button)
+            atLeast(3, ch .. " swatch", Style[ch], Style.bg)
         end
+    end)
+
+    it("a chapter's dark is never lighter than the usual one, and only levels have it", function()
+        local bg, board, grid = Style.bg, Style.board, Style.grid
+        for chapter = 1, 5 do
+            Style.setChapter(chapter)
+            assert(lum(Style.bg) <= lum(bg) and lum(Style.board) <= lum(board), "chapter " .. chapter)
+            assert(Style.bg ~= bg and Style.grid ~= grid)
+        end
+        Style.setChapter(nil); assert(Style.bg == bg and Style.board == board and Style.grid == grid)
     end)
 
     it("each colour of light has its own shape, on lights, prisms and targets", function()
@@ -1855,33 +1871,149 @@ end)
 
 describe("Overlays", function()
 
-    it("Home, the settings and turn-your-phone draw cleanly, on the way there too", function()
+    local Levels, Mini = require "game.level_book", require "game.miniature"
+
+    -- What scene.lua hands over on the levels screen
+    local function dialOf(chapter, open, turned)
+        local n = (chapter - 1) * Levels.PER_CHAPTER + 1
+        return { chapter = chapter, pick = n, open = open, turned = turned, mini = open and Mini.ofLevel(Levels.LIST[n]) or nil }
+    end
+
+    it("the title, the levels, the settings and turn-your-phone draw cleanly, on the way there too", function()
         local view = newView()
-        view.prefs = { sound = true, shapes = false, calm = false, textScale = 1 }
-        view.solved, view.tab = { first = true }, "levels"
-        Renderer.enter(); Renderer.update(view, 0.016); drawChecked(view)
-        assert(hasText("My board") and not hasText("Levels"))
-        local function settle() for _ = 1, 20 do Renderer.update(view, 0.03); drawChecked(view) end end
-        view.screen = "levels"; settle()
-        assert(hasText("Chromatic Flow") and hasText("Splitting") and hasText("1 / 10") and hasText("50") and hasText("Sandbox"))
-        assert(not hasText("Rhythm") and not hasText("My board"))
-        view.lock = { chapter = 2, text = "Solve 8 in Paths.", t = 3 }; drawChecked(view); assert(hasText("Solve 8 in Paths."))
-        view.screen, view.tab = "sandbox", "sandbox"; settle()
-        for _, e in ipairs(Examples.LIST) do assert(hasText(e.name), e.id) end
-        assert(hasText("My board"))
+        view.prefs = { sound = true, shapes = false, calm = false, textScale = 1, effects = 1 }
+        view.solved = { first = true }
+        Renderer.enter(view); drawChecked(view)
+        assert(hasText("S") and hasText("X") and not hasText("Levels") and not hasText("Continue"))      -- SANDBOX, letter by letter
+        local function settle() for _ = 1, 20 do drawChecked(view) end end
+        view.screen = "title"; settle()
+        assert(hasText("Chromatic") and hasText("Flow") and hasText("Continue") and hasText("Levels") and hasText("Sandbox"))
+        view.screen, view.dial = "levels", dialOf(1, true); settle()
+        assert(hasText("Paths") and hasText("1  /  10") and hasText("Play  1") and hasText("III") and not hasText("Continue"))
+        for _, id in ipairs({ "ring_1", "ring_4", "ring_9", "middle", "go" }) do
+            view.lock = { text = { "Solve another", "level first." }, t = 3, id = id }; drawChecked(view); assert(hasText("Solve another") and hasText("level first."), id)
+        end
+        view.lock = nil
+        view.dial = dialOf(2, false, 1); drawChecked(view); assert(hasText("Mixing") and hasText("Paths") and hasText("1  /  8") and not hasText("Play"))
+        view.dial.drag = 30; settle(); view.dial.drag = nil; settle()
         view.screen = "settings"; settle()
-        assert(hasText("Reduce motion") and hasText("How to play") and hasText("Pinch"))
-        view.helpPage = "pieces"; drawChecked(view)
-        assert(hasText("Flat sides") and hasText("bolt"))
-        view.screen, view.example = nil, Examples.LIST[1]; settle()
-        assert(hasText(view.example.name) and not hasText(view.example.text) and not hasText("Settings"))
-        view.confirm = { t = 5 }; drawChecked(view); drawChecked(view)
-        assert(hasText("Reset this example?") and hasText("Cancel") and hasText("Reset"))
-        view.example = nil; drawChecked(view); assert(hasText("Clear this board?") and hasText("Clear"))
-        view.confirm, view.layout = nil, Layout.compute(844, 370, 16, 20)
-        drawChecked(view)
+        assert(hasText("Sound") and hasText("Shapes on beams") and hasText("Reduce motion") and hasText("Build") and not hasText("Effects"))
+        view.prefs.effects = 0.55; drawChecked(view); assert(hasText("Effects 55%"))
+        view.screen = nil; drawChecked(view); assert(not hasText("Reduce motion") and hasText("X"))      -- never two headings at once
+        view.screen = "settings"; drawChecked(view); assert(hasText("Reduce motion") and not hasText("X")); view.screen = nil; settle()
+        view.layout = Layout.compute(844, 370, 16, 20); drawChecked(view)
         assert(hasText("Turn your phone"))
-        Renderer.enter()
+        Renderer.enter(newView())
+    end)
+
+    it("a screen shows in its first frame, comes in 0.12 s and goes in 0.10 s, fastest at the start", function()
+        local Home = require "game.home"
+        for _, calm in ipairs({ false, true }) do
+            local view = newView(); view.prefs, view.solved = { calm = calm }, {}
+            Renderer.enter(view); record()
+            local function after(screen, seconds)
+                view.screen = screen
+                local seen = {}
+                for i = 1, math.ceil(seconds * 60 - 1e-6) do Renderer.update(view, 1 / 60); seen[i] = Home.amount() end
+                return seen
+            end
+            local come = after("title", calm and 0.08 or 0.12)
+            assert(come[1] > 0.25, "first frame shows " .. come[1]); assert.equal(1, come[#come])
+            local go = after(nil, calm and 0.08 or 0.10)
+            assert(go[1] < 0.75, "first frame leaves " .. go[1]); assert.equal(0, go[#go])
+            after("title", 1 / 60); local half = Home.amount(); after(nil, 1 / 60); assert(Home.amount() < half)      -- turned round halfway, without a jump
+        end
+        Renderer.enter(newView())
+    end)
+
+    it("the glass asks what it is about, and is gone when it is answered", function()
+        local view = newView(); view.prefs, view.solved = { effects = 1 }, {}
+        Renderer.enter(view)
+        for kind, words in pairs({ clear = { "Clear this board?", "Cancel", "Clear" }, reset = { "Reset this level?", "Cancel", "Reset" } }) do
+            view.modal = { kind = kind }
+            drawChecked(view); for _, w in ipairs(words) do assert(hasText(w), w) end
+            view.pressed = "reset_yes"; drawChecked(view); view.pressed = nil
+            view.modal = nil; for _ = 1, 8 do drawChecked(view) end
+            assert(not hasText("Cancel"))
+        end
+        local grid = Grid.new(); Levels.lay(Levels.FLASHES, grid)
+        local demo = Mini.new(grid, Solver.compile(grid:toLayout()).beams, Goals.new(grid.holes)); demo.clip = true
+        for _, calm in ipairs({ false, true }) do
+            view.prefs.calm, view.modal = calm, { kind = "flashes", demo = demo }
+            for _ = 1, 12 do drawChecked(view) end
+            assert(hasText("Each flash fills one part.") and hasText("Changes restart the count.") and hasText("Play"))
+        end
+        view.modal = nil; Renderer.enter(newView())
+    end)
+
+    it("a solved level shows how far the chapter is and the way on, beside a tray that stays", function()
+        local function won(n, done, extra)
+            local view = newView()
+            local level = Levels.LIST[n]
+            view.grid = Grid.new(); Levels.lay(level, view.grid)
+            view.goals, view.solved, view.prefs = Goals.new(view.grid.holes), {}, { effects = 1 }
+            for i = 1, done do view.solved[Levels.LIST[i].id] = true end
+            view.solved[level.id] = true
+            view.level = { def = level, number = n, fixed = Levels.read(level).fixed, left = { MIRROR = 7 }, shown = {}, asked = 0 }
+            view.layout, view.won = Layout.compute(320, 568, 7, 9, { "MIRROR" }), { quiet = true }
+            for k, v in pairs(extra or {}) do view.won[k] = v end
+            drawChecked(view); return view
+        end
+        local view = won(26, 25); assert(hasText("6 / 10") and hasText("Next") and hasText("27") and hasText("7"))
+        view.note = { text = "Let it run.", t = view.time }; drawChecked(view); assert(hasText("Let it run.") and not hasText("Next"))
+        won(10, 9, { chapter = 1 }); assert(hasText("Next") and hasText("11") and not hasText("10 / 10"))
+        won(50, 49); assert(hasText("50 / 50") and hasText("Levels") and not hasText("Next"))
+        won(3, 0); assert(hasText("Next") and hasText("4"))
+        won(20, 12); assert(hasText("Levels") and not hasText("Next"))
+    end)
+
+    it("the bead of a switch goes over in 0.10 s, and not when the settings come up", function()
+        local view = newView(); view.prefs, view.screen = { sound = true, effects = 1 }, "settings"
+        Renderer.enter(view)
+        local L = view.layout
+        local x, y = L.toggles[1].x + L.toggles[1].w - 37, L.toggles[1].y + L.toggles[1].h / 2
+        local function bead()
+            local at
+            record(); love.graphics.circle = function(mode, cx, cy, r) if mode == "fill" and r == 10 and math.abs(cy - y) < 1 then at = cx - x end end
+            Renderer.update(view, 1 / 60); Renderer.draw(view); return at
+        end
+        assert.equal(16, bead()); view.prefs.sound = false
+        local first = bead(); assert(first < 10 and first > -16, "at " .. first)
+        for _ = 1, 5 do bead() end; assert(approx(bead(), -16, 0.01))
+        view.prefs.calm, view.prefs.sound = true, true; assert.equal(16, bead())
+        Renderer.enter(newView())
+    end)
+
+    it("a piece let go over the tray of a level goes back to its slot, which waits for it", function()
+        local view = newView(); view.prefs, view.solved, view.goals = { effects = 1 }, {}, Goals.new({})
+        view.level = { def = Levels.LIST[2], number = 2, fixed = {}, left = { MIRROR = 1, ORB = 1 }, shown = {}, asked = 0 }
+        view.layout = Layout.compute(390, 766, 7, 9, { "MIRROR", "ORB" })
+        local slot, seen = view.layout.tray[1], nil
+        local real = Pieces.draw
+        Pieces.draw = function(kind, _, x, _, _, opts) if kind == "MIRROR" then seen[#seen + 1] = { x = x, alpha = opts.alpha or 1 } end end
+        local function look() seen = {}; drawChecked(view); return seen end
+        view.time, view.gone = 2, { type = "MIRROR", config = CONFIGS.MIRROR, x = 40, y = 720, t = 2 }
+        assert.equal(2, #look()); assert.equal(0.25, seen[1].alpha); assert.equal(40, seen[2].x)
+        view.time = 2.05; look(); assert(seen[2].x > 120 and seen[2].x < slot.x + slot.w / 2)
+        view.time = 2.11; look(); assert.equal(1, #seen); assert.equal(1, seen[1].alpha)
+        view.time, view.prefs.calm = 2, true; look(); assert.equal(1, #seen); assert.equal(1, seen[1].alpha)
+        Pieces.draw = real
+    end)
+
+    it("what is drawn on the title and the levels screen makes no garbage to speak of", function()
+        local view = newView(); view.prefs, view.solved, view.screen = { effects = 1 }, { first = true }, "title"
+        Renderer.enter(view); drawChecked(view)
+        for _, name in ipairs({ "setColor", "polygon", "print", "printf", "push", "pop" }) do love.graphics[name] = function() end end
+        local mini = Mini.ofLevel(Levels.LIST[26])
+        local r = { x = 0, y = 0, w = 148, h = 160 }
+        for _ = 1, 20 do Mini.draw(mini, view.prefs, r) end
+        collectgarbage(); collectgarbage("stop")
+        local before = collectgarbage("count")
+        for _ = 1, 100 do Mini.draw(mini, view.prefs, r) end
+        local each = (collectgarbage("count") - before) / 100
+        collectgarbage("restart")
+        assert(each < 1.5, "a small board makes " .. each .. " KB a frame")
+        Renderer.enter(newView())
     end)
 
     it("the opening demo plays until the first move", function()
@@ -2238,38 +2370,38 @@ describe("Layout", function()
     end
 
     it("controls fit, are at least 44pt and don't overlap, from small phones to iPads", function()
+        -- With what a notch and the line at the bottom take away
         for _, size in ipairs({ { 320, 568 }, { 375, 667 }, { 390, 766 }, { 430, 850 }, { 768, 1024 }, { 1024, 1366 } }) do
             local w, h = size[1], size[2]
             local L = Layout.compute(w, h, 16, 20)
-            local groups = { L.tray, { L.home, L.reset }, { L.cardClose }, L.confirm }
-            -- The menus. The rows of levels are nearer together on small phones: touches reach into the gaps
-            local function with(list, ...)
-                local all = { ... }
-                for _, r in ipairs(list) do all[#all + 1] = r end
-                return all
+            local screen, groups = { x = 0, y = 0, w = w, h = h }, { L.tray, { L.home, L.reset } }
+            groups[#groups + 1] = { L.resume, L.levels, L.sandbox, L.gear }
+            groups[#groups + 1] = { L.back, L.build, unpack(L.toggles) }
+            local dial = { L.back, L.gear, L.earlier, L.later, L.middle, L.go, unpack(L.rings) }
+            for _, r in ipairs(L.chapters) do dial[#dial + 1] = r end
+            groups[#groups + 1] = dial
+            assert.equal(10, #L.rings); assert.equal(5, #L.chapters); assert.equal(3, #L.toggles)
+            -- Everything that asks is on its glass, and the glass on the screen
+            for _, ask in ipairs({ L.ask, L.card }) do
+                assert(inside(ask.panel, screen)); groups[#groups + 1] = ask
+                for _, r in ipairs(ask) do assert(inside(r, ask.panel), r.id) end
             end
-            local menus = { with(L.levels, L.gear, L.tabs[1], L.tabs[2]), with(L.boards, L.gear, L.tabs[1], L.tabs[2]),
-                with(L.toggles, L.back, L.helpTabs[1], L.helpTabs[2], L.helpRows) }
+            assert(inside(L.cardBoard, L.card.panel) and L.cardBoard.y + L.cardBoard.h < L.card[1].y)
             for _, types in ipairs({ { "MIRROR" }, { "MIRROR", "ORB", "PRISM", "BOOSTER" }, Layout.TRAY_TYPES }) do
                 local level = Layout.compute(w, h, 7, 9, types)
                 assert.equal(#types, #level.tray)
-                local all = { level.hint }
-                for _, r in ipairs(level.tray) do all[#all + 1] = r end
-                groups[#groups + 1] = all
-                groups[#groups + 1] = level.won
+                groups[#groups + 1] = { level.hint, level.home, level.reset, level.next, unpack(level.tray) }
                 assert(level.play.y + level.play.h <= level.strip.y + 0.01 and level.strip.y + level.strip.h <= level.dock.y + 0.01)
+                assert(level.progress.x + level.progress.w <= level.next.x and level.progress.w >= 100)
             end
-            local screen = { x = 0, y = 0, w = w, h = h }
-            assert(inside(L.card, screen) and inside(L.cardClose, L.card) and inside(L.cardBoard, L.card))
-            for _, menu in ipairs(menus) do menu.menu = true; groups[#groups + 1] = menu end
             for _, group in ipairs(groups) do
                 for i, r in ipairs(group) do
                     assert(inside(r, screen), r.id .. " is off screen at width " .. w)
-                    assert(r.w >= 43.9 and r.h >= (group.menu and (h < 600 and 26 or 39.9) or 43.9), r.id .. " is too small at width " .. w)
+                    assert(r.w >= 43.9 and r.h >= 43.9, r.id .. " is too small at width " .. w)
                     for j = i + 1, #group do
                         local o = group[j]
                         assert(o.x >= r.x + r.w - 0.01 or r.x >= o.x + o.w - 0.01
-                            or o.y >= r.y + r.h - 0.01 or r.y >= o.y + o.h - 0.01, r.id .. " overlaps " .. o.id)
+                            or o.y >= r.y + r.h - 0.01 or r.y >= o.y + o.h - 0.01, r.id .. " overlaps " .. o.id .. " at width " .. w)
                     end
                 end
             end

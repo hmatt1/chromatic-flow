@@ -42,7 +42,7 @@ function P.move(x0, y0, x1, y1, frames)
 end
 function P.tap(x, y) P.down(x, y); P.wait(3); P.up(x, y); P.wait(6) end
 
--- Things to tap: a square of the board, a button of the layout ("home", or "levels", 3), a handle
+-- Things to tap: a square of the board, a button of the layout ("home", or "rings", 3), a handle
 function P.cell(x, y) return scene.cam:cellCentre(x, y) end
 function P.button(name, i)
     local r = scene.view.layout[name]
@@ -71,7 +71,7 @@ function P.remove(x, y)
     P.check(not scene.grid:get(x, y), "removed")
 end
 
--- what: "level:<id>", an example's id or "mine"
+-- what: "level:<id>" or "mine"
 function P.open(what) Save.set("open", what); scene:load(); P.wait(2) end
 -- As somebody who knows all the controls
 function P.knowsAll()

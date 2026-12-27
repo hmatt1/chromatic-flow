@@ -100,7 +100,7 @@ describe("Sounds", function()
 
     it("a machine plays its rhythm, more and more softly, and then goes quiet", function()
         local s = scene("level:heartbeat"); run(s, 0.2); solve(s); run(s, 14)
-        assert(#notes() >= 6, "should be heard"); s:_button("stay")
+        assert(#notes() >= 6, "should be heard")
         s.view.won = nil; run(s, 60)
         local n = #heard; run(s, 30); assert.equal(n, #heard)
         for _, h in ipairs(heard) do if h.name == "bloom" then assert(h.volume <= 0.42, "too loud for a machine") end end
@@ -153,7 +153,7 @@ describe("Sounds", function()
         local s = scene("mine")
         s:_button("home"); assert.equal("back", heard[1].name); assert.equal(Sounds.EVENTS.back[3], heard[1].volume)
         s:_togglePref("sound"); heard = {}
-        s:_button("open_mine"); assert.equal(0, #heard)
+        s:_button("sandbox"); assert.equal(0, #heard)
         s:_togglePref("sound"); run(s, 1); s:_button("home"); assert.equal(1, #heard)
     end)
 
@@ -206,7 +206,7 @@ describe("Sounds", function()
     end)
 
     it("what light plays is in tune", function()
-        for _, name in ipairs({ "light", "bloom", "full", "empty", "hint", "unlock", "solved", "chapter" }) do
+        for _, name in ipairs({ "light", "bloom", "full", "empty", "hint", "solved", "chapter" }) do
             local loud = 0
             for _, l in ipairs(Sounds.SPECS[name]) do if l.kind == "tone" then loud = math.max(loud, l.peak) end end
             for _, l in ipairs(Sounds.SPECS[name]) do
@@ -262,6 +262,15 @@ describe("Sounds", function()
         s:_button("toggle_sound"); run(s, 0.5); s:_button("toggle_sound")
         local names = {}; for i, h in ipairs(heard) do names[i] = h.name end
         assert.same({ "back", "enter", "on", "off", "on" }, names)
+    end)
+
+    it("the glass that asks opens with a touch, and Cancel goes back", function()
+        local s = scene("mine"); put(s, 5, 5, "MIRROR", { orient = "NW" }); run(s, 0.5); heard = {}
+        s:_button("reset"); run(s, 0.5); s:_button("cancel"); run(s, 0.5)
+        assert.equal("touch", heard[1].name); assert.equal("back", heard[2].name); assert.equal(2, #heard)
+        s:_button("reset"); run(s, 0.5); s:_button("reset_yes"); assert.equal("gone", heard[4].name)
+        s = scene("level:heartbeat", { seen = "" }); run(s, 0.5); heard = {}
+        s:_button("card_close"); assert.equal("enter", heard[1].name)
     end)
 
     it("a finished chapter is more than a solved level", function()

@@ -7,7 +7,7 @@ function S.start(P)
     P.shot(60); P.shot(130); P.shot(400)
     P.press("hint"); P.shot(5); P.press("hint"); P.shot(5)
     P.place("MIRROR", 4, 6); P.wait(110); P.shot(); P.check(P.view().won ~= nil, "level 1 solved")
-    P.press("won", 2); P.place("MIRROR", 4, 2); P.shot(100); P.shot(250); P.tap(P.cell(4, 2)); P.shot()
+    P.press("next"); P.place("MIRROR", 4, 2); P.shot(100); P.shot(250); P.tap(P.cell(4, 2)); P.shot()
 end
 
 -- What there is around every piece
@@ -137,17 +137,63 @@ function S.boost(P)
     end
 end
 
--- Home, the settings, and asking before a reset
+-- As somebody who has solved the first n levels
+local function solved(P, n)
+    local ids = {}
+    for i = 1, n do ids[i] = P.Levels.LIST[i].id end
+    P.Save.set("solved", table.concat(ids, ","))
+end
+local function solve(P)
+    local s = P.scene()
+    P.Levels.solve(s.level, s.grid); s:_edited()
+    for _ = 1, 1800 do if P.view().won then break end P.wait() end
+    P.check(P.view().won ~= nil, s.level.id .. " solved")
+    P.shot(110)
+end
+
+-- Every screen, and all ways between them. The pictures are in the order of the art director's: title,
+-- levels halfway, settings, a level, reset, solved, chapter finished, levels for somebody new, first
+-- Next, a crowded board, the last level, sandbox, clear, the card about flashing rings; and then a
+-- closed chapter, what opens a level, somebody turning to the next chapter, and the dark of every chapter
 function S.menus(P)
-    P.knowsAll()
-    local solved = {}
-    for i = 1, 14 do if i ~= 9 then solved[#solved + 1] = P.Levels.LIST[i].id end end
-    P.Save.set("solved", table.concat(solved, ","))
-    P.open("level:twice"); P.shot(60); P.tap(P.button("home")); P.shot(1); P.shot(30)
-    P.press("levels", 31); P.shot(2); P.press("tabs", 2); P.shot(); P.press("gear"); P.shot(); P.press("helpTabs", 2); P.shot()
-    P.press("back"); P.press("boards", 7); P.shot(40); P.press("home"); P.press("boards", 1)
-    P.place("ORB", 8, 9); P.press("reset"); P.shot(); P.press("confirm", 2)
-    P.check(next(P.scene().grid.cells) == nil, "cleared")
+    local s = P.scene()
+    P.knowsAll(); solved(P, 25)
+    P.Save.set("open", "level:" .. P.Levels.LIST[26].id); s:start(); P.wait(2)
+    P.check(P.view().screen == "title", "coming back shows the title")
+    s:_place(6, 5, "PRISM", s.view.configs.PRISM); P.shot(50)
+    P.press("levels"); P.check(P.view().screen == "levels", "to the levels"); P.shot()
+    P.press("gear"); P.press("toggles", 2); P.shot(); P.press("toggles", 2)
+    P.press("build"); P.check(P.view().prefs.effects == 0, "effects off"); P.press("build"); P.press("build")
+    P.press("back"); P.check(P.view().screen == "levels", "from the settings back to the levels")
+    P.press("back"); P.check(P.view().screen == "title", "from there back to the title")
+    P.press("resume"); P.check(not P.view().screen and s.grid:get(6, 5) ~= nil, "Continue"); P.shot(50)
+    P.press("reset"); P.shot()
+    P.press("ask", 1); P.check(not P.view().modal and s.grid:get(6, 5) ~= nil, "Cancel")
+    solve(P); P.press("next"); P.check(P.view().level.number == 27, "Next")
+    solved(P, 9); P.open("level:" .. P.Levels.LIST[10].id); solve(P)
+    solved(P, 0); P.open("level:" .. P.Levels.LIST[1].id); P.wait(30); P.press("home"); P.shot()
+    P.press("rings", 1); P.check(P.view().level.number == 1 and not P.view().screen, "level 1"); solve(P)
+    solved(P, 38); P.open("level:" .. P.Levels.LIST[40].id); solve(P)
+    solved(P, 49); P.open("level:" .. P.Levels.LIST[50].id); solve(P)
+    P.press("next"); P.check(P.view().screen == "levels", "after the last one, the levels")
+    P.press("back"); P.press("sandbox"); P.check(not P.view().screen and not P.view().level, "Sandbox is the free board")
+    require("game.board").decode("1;10,10,PRISM,WNES;10,13,WALL,glass;10,7,WALL,glass;13,10,WALL,glass;"
+        .. "4,10,SOURCE,RE;6,10,ORB,E;6,12,SOURCE,BN;6,8,SOURCE,GS", s.grid)
+    s:_edited(); P.shot(60); P.press("reset"); P.shot()
+    P.press("ask", 2); P.check(next(s.grid.cells) == nil, "Clear")
+    P.Save.set("seen", ""); P.open("level:" .. P.Levels.LIST[42].id); P.shot(98)
+    P.Save.set("reduce_motion", 1); P.open("level:" .. P.Levels.LIST[42].id); P.shot(98); P.Save.set("reduce_motion", 0)
+    P.press("card", 1); P.check(not P.view().modal, "Play")
+
+    P.knowsAll(); solved(P, 25); P.open("level:" .. P.Levels.LIST[26].id); P.wait(20); P.press("home")
+    P.press("rings", 9); P.shot(5)
+    P.press("chapters", 4); P.press("middle"); P.shot(5); P.press("earlier"); P.press("earlier"); P.shot()
+    local x, y = P.button("middle")
+    P.down(x, y); P.move(x, y, x + 90, y, 9); P.shot(1); P.up(x + 90, y); P.wait(3); P.shot(1); P.wait(20)
+    P.check(P.view().dial.chapter == 1, "a finger turns to another chapter"); P.shot()
+    for i, n in ipairs({ 1, 15, 26, 40, 50 }) do
+        solved(P, 48); P.open("level:" .. P.Levels.LIST[n].id); P.shot(55)
+    end
 end
 
 -- The two levels that remember
@@ -298,9 +344,9 @@ end }
 
 -- The last level of a chapter is solved: its ten rings
 feel[#feel + 1] = { "chapter", function(P)
-    local solved = {}
-    for i = 1, 10 do if i ~= 2 then solved[#solved + 1] = P.Levels.LIST[i].id end end
-    P.Save.set("solved", table.concat(solved, ","))
+    local ids = {}
+    for i = 1, 10 do if i ~= 2 then ids[#ids + 1] = P.Levels.LIST[i].id end end
+    P.Save.set("solved", table.concat(ids, ","))
     P.open("level:turns"); P.place("MIRROR", 4, 2); P.tap(P.cell(4, 2)); P.place("MIRROR", 4, 6)
     for _ = 1, 200 do if P.view().won then break end P.wait() end
     P.check(P.view().won and P.view().won.chapter == 1, "chapter finished")

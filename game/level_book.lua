@@ -137,7 +137,7 @@ function Levels.number(level) return index[level.id] end
 -- anything else up, and there is no need for a way to skip it.
 -- solved is a set of ids.
 local AT_ONCE, ENOUGH = 3, 8
-Levels.PER_CHAPTER = #Levels.LIST / #Levels.CHAPTERS
+Levels.PER_CHAPTER, Levels.ENOUGH = #Levels.LIST / #Levels.CHAPTERS, ENOUGH
 
 function Levels.chapterOf(n) return math.ceil(n / Levels.PER_CHAPTER) end
 
@@ -175,6 +175,18 @@ function Levels.after(n, solved)
     for i = n + 1, math.min(#Levels.LIST, (chapter + 1) * Levels.PER_CHAPTER) do
         if not solved[Levels.LIST[i].id] and Levels.isOpen(i, solved) then return Levels.LIST[i] end
     end
+end
+
+-- Where somebody is, going by what they have solved: the next one after the last of those
+function Levels.current(solved)
+    local last = 0
+    for i, level in ipairs(Levels.LIST) do if solved[level.id] then last = i end end
+    if last == 0 then return Levels.LIST[1] end
+    local after = Levels.after(last, solved)
+    for i = 1, after and 0 or #Levels.LIST do
+        if not solved[Levels.LIST[i].id] and Levels.isOpen(i, solved) then return Levels.LIST[i] end
+    end
+    return after or Levels.LIST[last]
 end
 
 local function place(grid, p)

@@ -2,8 +2,8 @@
 -- The scene hit-tests against these rects and the renderer draws them, so
 -- what you see and what you can touch can't drift apart.
 
-local Examples = require "game.examples"
 local Levels   = require "game.level_book"
+local Haptics = require "game.haptics"
 local TurnArrow = require "game.turn_arrow"
 
 local Layout = {}
@@ -21,75 +21,66 @@ local function rect(x, y, w, h, id)
     return { x = x, y = y, w = w, h = h, id = id }
 end
 
--- Home: a header, the levels or the boards of the sandbox, and two tabs near the thumb.
--- Settings, which has the help too, uses the same header.
-local ACROSS = 5
-local function homeScreen(L)
-    local small = L.sh < 700
-    local margin = small and 15 or 18
-    local w = math.min(L.sw, 460) - margin * 2
-    local x, top = (L.sw - w) / 2, small and 52 or 56
-    local nav = small and 56 or 60
-    local bottom = L.sh - nav
-    L.homeTop = top
-    L.back = rect(x - margin + 8, (top - 48) / 2, 48, 48, "levels")
-    L.build = rect(x + w - 110, (top - 44) / 2, 110, 44, "build")
-    L.gear = rect(x + w + margin - 56, (top - 48) / 2, 48, 48, "settings")
-    local navH = small and 44 or 46
-    L.nav = rect(x, bottom + 4, w, navH, "nav")
-    L.tabs = { rect(x, bottom + 4, w / 2, navH, "tab_levels"), rect(x + w / 2, bottom + 4, w / 2, navH, "tab_sandbox") }
+local function around(x, y, w, h, id) return rect(x - w / 2, y - h / 2, w, h, id) end
 
-    -- Two rows to a chapter, under its name
-    local label, between, gap, across = small and 20 or 24, small and 4 or 8, 4, small and 5 or 6
-    local chapters = #Levels.CHAPTERS
-    local per = Levels.PER_CHAPTER
-    local rows = per / ACROSS
-    local fixed = chapters * (label + (rows - 1) * gap) + (chapters - 1) * between
-    local th = math.min(54, (bottom - top - 4 - fixed) / (chapters * rows))
-    local tw = (w - across * (ACROSS - 1)) / ACROSS
-    local block = label + rows * th + (rows - 1) * gap + between
-    local y = top + math.max(0, (bottom - top - 4 - (chapters * block - between)) / 2)
-    L.levels, L.chapters = {}, {}
-    for c = 1, chapters do
-        L.chapters[c] = rect(x, y, w, label, Levels.CHAPTERS[c])
-        for i = 0, per - 1 do
-            L.levels[(c - 1) * per + i + 1] = rect(x + (i % ACROSS) * (tw + across),
-                y + label + math.floor(i / ACROSS) * (th + gap), tw, th, "level_" .. (c - 1) * per + i + 1)
-        end
-        y = y + block
+-- How long whatever comes takes to be all there, and whatever goes to be gone. Nobody ever waits for
+-- it: what comes can be touched in its first frame, and both do most of their way at once. With
+-- reduced motion it is only just not a jump.
+function Layout.fade(view, leaving) return view.prefs and view.prefs.calm and 0.08 or leaving and 0.10 or 0.12 end
+function Layout.ease(t) return 1 - (1 - t) ^ 3 end
+
+-- The menus. Most of it hangs on the height, so that they look the same on every phone.
+-- The one for haptics only where there are any
+local function toggles()
+    if Haptics.available() then return { "toggle_sound", "toggle_haptics", "toggle_shapes", "toggle_calm" } end
+    return { "toggle_sound", "toggle_shapes", "toggle_calm" }
+end
+local MENU_W = 460
+local function menus(L)
+    local w, h, cx = math.min(L.sw, MENU_W), L.sh, L.sw / 2
+    local left, right = cx - w / 2, cx + w / 2
+    L.back, L.gear = around(left + 32, 30, 48, 48, "back"), around(right - 32, 30, 48, 48, "settings")
+    L.build = around(right - 65, 30, 116, 48, "build")
+
+    -- The title: the name, a machine, and under it the way on
+    L.name = { x = cx, y = h * 0.145 }
+    L.titleMachine = around(cx, h * 0.497, w - 48, h * 0.35, "machine")
+    L.start = { x = cx, y = h * 0.773, r = 29 }
+    local low = h - 38
+    L.resume = rect(cx - 82, L.start.y - 38, 164, math.min(108, low - 28 - L.start.y + 38), "resume")
+    L.levels, L.sandbox = around(left + w * 0.27, low, w * 0.45, 56, "levels"), around(left + w * 0.73, low, w * 0.45, 56, "sandbox")
+
+    -- One chapter: its ten levels in a circle around the board of one of them
+    local r = math.min(w * 0.374, h * 0.21)
+    local y, per = h * 0.507, Levels.PER_CHAPTER
+    L.dial = { x = cx, y = y, r = r }
+    L.chapterName = { x = cx, y = h * 0.174 }
+    L.earlier, L.later = around(left + 40, h * 0.174, 52, 56, "earlier"), around(right - 40, h * 0.174, 52, 56, "later")
+    L.rings, L.chapters = {}, {}
+    for i = 1, per do
+        local a = -math.pi / 2 + 2 * math.pi * (i - 1) / per
+        L.rings[i] = around(cx + r * math.cos(a), y + r * math.sin(a), 50, 50, "ring_" .. i)
+        L.rings[i].a = a
     end
+    local middle = math.min(144, 2 * (r * 0.809 - 26))
+    L.middle = around(cx, y, middle, middle, "middle")
+    L.go = around(cx, h * 0.806, 160, 50, "go")
+    for i = 1, #Levels.CHAPTERS do L.chapters[i] = around(cx + (i - 3) * 56, h - 42, 52, 52, "chapter_" .. i) end
 
-    -- The player's own board, and the examples in two columns
-    local own = small and 64 or 80
-    L.boards = { rect(x, top + 8, w, own, "open_mine") }
-    L.examples = rect(x, top + own + 20, w, 24, "examples")
-    y = L.examples.y + 28
-    local step = math.min(64, (bottom - 6 - y) / math.ceil(#Examples.LIST / 2))
-    for i, e in ipairs(Examples.LIST) do
-        L.boards[i + 1] = rect(x + (i % 2 == 0 and (w + 8) / 2 or 0), y + math.floor((i - 1) / 2) * step, (w - 8) / 2, step - 8, "open_" .. e.id)
-    end
-
-    local row = small and 48 or 52
+    local ids = toggles()
+    local n, step = #ids, math.min(96, h * 0.111)
+    L.settingsMachine = around(cx, h * 0.35, w - 76, h * 0.33, "machine")
     L.toggles = {}
-    for i, id in ipairs({ "toggle_sound", "toggle_shapes", "toggle_calm" }) do
-        L.toggles[i] = rect(x, top + 4 + (i - 1) * row, w, row, id)
-    end
-    y = top + 4 + 3 * row + (small and 8 or 20)
-    L.helpTitle = rect(x, y, w, 24, "helpTitle")
-    L.helpTabs = {
-        rect(x, y + 28, (w - 8) / 2, 44, "help_controls"),
-        rect(x + (w + 8) / 2, y + 28, (w - 8) / 2, 44, "help_pieces"),
-    }
-    L.helpRows = rect(x, y + 80, w, math.min(6 * 64, L.sh - 8 - y - 80), "helpRows")
+    for i, id in ipairs(ids) do L.toggles[i] = around(cx, h - 14 - (n - i + 0.5) * step, w - 36, step, id) end
 end
 
--- The card about rings that flash
-local function cardPanel(L)
-    local w, h = math.min(L.sw - 40, 320), 262
-    local x, y = (L.sw - w) / 2, math.max(8, (L.sh - h) / 2)
-    L.card = rect(x, y, w, h, "card")
-    L.cardBoard = rect(x + 20, y + 24, w - 40, 96, "cardBoard")
-    L.cardClose = rect(x + 20, y + h - 66, w - 40, 50, "card_close")
+-- The glass that asks: two answers, or for the card about flashing rings one, always at the same height
+local function modals(L)
+    local w, y, cx = math.min(350, L.sw - 40), math.floor(L.sh * 0.66 + 0.5), L.sw / 2
+    local function panel(h) return rect(cx - w / 2, y + 46 - h, w, h, "panel") end
+    L.ask = { panel = panel(160), around(cx - w / 4, y, w / 2 - 24, 56, "cancel"), around(cx + w / 4, y, w / 2 - 24, 56, "reset_yes") }
+    L.card = { panel = panel(248), around(cx, y, w - 40, 56, "card_close") }
+    L.cardBoard = rect(cx - w / 2 + 26, L.card.panel.y + 26, w - 52, 76, "cardBoard")
 end
 
 -- types: the pieces in the tray of a level, which also has hints; nil in the sandbox
@@ -109,9 +100,8 @@ function Layout.compute(sw, sh, gridW, gridH, types)
     L.home = rect(L.margin + 8, 4, 48, 48, "home")
     L.reset = rect(sw - L.margin - 56, 4, 48, 48, "reset")
     L.hint = types and rect(L.reset.x - 48, 4, 48, 48, "hint") or nil
-    L.about = rect(L.margin + 64, 4, sw - L.margin * 2 - 128, 48, "about")     -- the name of an example
 
-    -- Tray slots (shown when nothing is selected)
+    -- Tray slots. In a level there is a number under each piece
     L.tray = {}
     local pad = L.margin + 6
     local slots = types or Layout.TRAY_TYPES
@@ -120,22 +110,21 @@ function Layout.compute(sw, sh, gridW, gridH, types)
     if types then slotW = math.min(slotW, 84) end
     local x = (sw - n * slotW) / 2
     for i, t in ipairs(slots) do
-        local r = rect(x + (i - 1) * slotW, L.dock.y + 8, slotW, 80, "tray_" .. t)
+        local r = rect(x + (i - 1) * slotW, L.dock.y + (types and -4 or 8), slotW, types and 86 or 80, "tray_" .. t)
         r.type = t
         L.tray[i] = r
     end
-    local bw = math.min(sw - 32, 360)
-    local bx, by = (sw - bw) / 2, L.dock.y + 38
-    L.confirm = { rect(bx, by, bw / 2 - 4, 50, "cancel"), rect(bx + bw / 2 + 4, by, bw / 2 - 4, 50, "reset_yes") }
+    -- Solved: how far the chapter is, and the way on
     if types then
-                L.won = { rect(bx, by, bw * 0.4 - 4, 50, "stay"), rect(bx + bw * 0.4 + 4, by, bw * 0.6 - 4, 50, "next") }
+        L.next = rect(sw - L.margin - 148, L.strip.y + 4, 128, 44, "next")
+        L.progress = rect(L.margin + 30, L.strip.y + 4, L.next.x - L.margin - 42, 44, "progress")
     end
 
     -- Whole board visible at this cell size
     L.fitCell = math.min(L.play.w / gridW, L.play.h / gridH)
 
-    homeScreen(L)
-    cardPanel(L)
+    menus(L)
+    modals(L)
     return L
 end
 
@@ -423,6 +412,12 @@ function Layout.gripOf(view)
     local s = view.selected
     if not s or view.drag or view.level and view.level.fixed[keyOf(s.x, s.y)] then return nil end
     return Layout.grip(view.layout, view.cam, view.grid, s.x, s.y)
+end
+
+-- The way on from a level that is solved, or nil: it steps aside for what the player is doing
+function Layout.nextOf(view)
+    if not view.won or view.drag or view.turn or view.adjust or view.armed or view.note and view.note.text then return nil end
+    return view.layout.next
 end
 
 -- slop grows the rect on every side, for generous touch targets

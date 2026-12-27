@@ -11,6 +11,9 @@ local UI        = require "game.ui"
 local Home      = require "game.home"
 local Grip      = require "game.grip"
 local Layout    = require "game.layout"
+local Levels    = require "game.level_book"
+local Mini      = require "game.miniature"
+local Modal     = require "game.modal"
 local W         = require "game.widgets"
 
 local Renderer = {}
@@ -599,7 +602,7 @@ local function lightIn(p, view)
         pieceLight.into[f] = arriving(p, f, view)
         local q = parseKey(p.out[f])
         pieceLight.out[f] = intensity(b) > 0.012 and not (q.met == boards and q.stop <= 0) and b or nil
-        pieceLight.hit[f] = hitAt[p.out[f]] and view.time - hitAt[p.out[f]]
+        pieceLight.hit[f] = view.grid == lastGrid and hitAt[p.out[f]] and view.time - hitAt[p.out[f]]
     end
     -- With shapes on or reduced motion, beams are even, inside pieces too
     pieceLight.flow = not Pieces.shapes and not pieceLight.calm and Style.flowAt(pieceFlow, p.x, p.y) or nil
@@ -778,11 +781,13 @@ end
 local OVER_DOCK, OVER_DOCK_ALPHA = 0.8, 0.55       -- its size and strength over the dock
 local function heldSize(view) return math.max(view.cam.cs * 1.12, 46) end
 
--- A piece that was let go over the dock is off the board at once; what the hand held shrinks away
+-- A piece that was let go over the dock is off the board at once; what the hand held shrinks away, or
+-- in a level goes back to the tray
 local GONE_TIME = 0.12
 local function drawGone(view)
     local g = view.gone
     local t = g and ((view.time or 0) - g.t) / GONE_TIME
+    if g and view.level then return UI.drawReturn(view, heldSize(view) * OVER_DOCK) end
     if not t or t >= 1 or effects(view) <= 0 then return end
     Pieces.draw(g.type, g.config, g.x, g.y, heldSize(view), {
         alpha = OVER_DOCK_ALPHA * effects(view), scale = OVER_DOCK * (1 - t * t), glass = g.glass,
@@ -803,25 +808,29 @@ end
 
 -- ── Entry points ─────────────────────────────────────────────────────────────
 
--- A board in miniature, on a card
-function UI.drawSmallBoard(demo, r)
-    local cs = math.min(r.w / demo.grid.gridW, r.h / demo.grid.gridH)
-    demo.beams, demo.anims = demo.machine.beams, demo.anims or {}
-    demo.cam = demo.cam or {}
-    demo.cam.cs = cs
-    demo.cam.x, demo.cam.y = r.x + (r.w - cs * demo.grid.gridW) / 2, r.y + (r.h - cs * demo.grid.gridH) / 2
-    local x, y, w, h = demo.cam.x, demo.cam.y, cs * demo.grid.gridW, cs * demo.grid.gridH
+-- A board in miniature. clip: with its ground, and nothing goes over its edge
+function Mini.paint(mini)
+    if not mini.clip then
+        Renderer.drawBeams(mini)
+        Renderer.drawHoles(mini)
+        return Renderer.drawPieces(mini)
+    end
+    local cam, w, h = mini.cam, mini.cam.cs * mini.grid.gridW, mini.cam.cs * mini.grid.gridH
+    local x, y = cam.x, cam.y
     if love.graphics.transformPoint then x, y = love.graphics.transformPoint(x, y) end
     love.graphics.setScissor(x, y, w, h)
-    Renderer.drawBoard(demo)
-    Renderer.drawBeams(demo)
-    Renderer.drawHoles(demo)
-    Renderer.drawPieces(demo)
+    Renderer.drawBoard(mini)
+    Renderer.drawBeams(mini)
+    Renderer.drawHoles(mini)
+    Renderer.drawPieces(mini)
     love.graphics.setScissor()
 end
 
--- The game has just been opened, on a board
-function Renderer.enter() Home.reset() end
+-- The game has just been opened, on a board or on the title
+function Renderer.enter(view)
+    Home.reset(view)
+    Modal.reset()
+end
 
 -- Something else happens now, so the sparks of what was before are over
 function Renderer.endEffects(view)
@@ -958,7 +967,6 @@ local function drawPlay(view)
     end
     love.graphics.setScissor(px, py, math.max(0, qx - px), math.max(0, qy - py))
 
-    Style.beginFrame()
     Renderer.drawBoard(view)
     Renderer.drawFixed(view)
     drawFlick(view)
@@ -985,7 +993,6 @@ local function drawPlay(view)
     Renderer.drawHeld(view)
 end
 
-local SHRINK = 0.06       -- the board steps back a little on the way to Home, towards its tile
 function Renderer.draw(view)
     local L = view.layout
     Style.textScale = view.prefs and view.prefs.textScale or 1
@@ -993,24 +1000,20 @@ function Renderer.draw(view)
     love.graphics.push("all")
     love.graphics.setLineStyle("smooth")
     love.graphics.setBlendMode("alpha")
-    Style.color(Style.bg)
-    local e = Style.BLEED
-    love.graphics.rectangle("fill", -e, -e, L.sw + e * 2, L.sh + e * 2)
-
-    local home, x, y = Home.amount(view)
-    if home <= 0 then drawPlay(view)
-    elseif home < 1 then
-        love.graphics.push()
-        if not (view.prefs and view.prefs.calm) then
-            local s = 1 - SHRINK * home
-            love.graphics.translate(x * (1 - s), y * (1 - s))
-            love.graphics.scale(s)
-        end
+    Style.beginFrame()
+    -- A level has the dark of its chapter, everything else the usual one
+    Style.setChapter(view.level and Levels.chapterOf(view.level.number))
+    W.background(L, 1)
+    local home = Home.amount()
+    if home < 1 then
         drawPlay(view)
-        love.graphics.pop()
+        if home <= 0 then UI.drawOverlay(view) end
     end
-    if home > 0 then Home.draw(view, home) end
-    UI.drawOverlay(view)
+    Style.setChapter(nil)
+    if home > 0 then
+        Home.draw(view, home)
+        UI.drawOverlay(view)
+    end
     love.graphics.pop()
 end
 

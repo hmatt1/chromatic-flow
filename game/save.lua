@@ -95,6 +95,13 @@ function Save.set(name, value)
     waiting = WAIT
 end
 
+-- Drops everything whose name matches a pattern
+function Save.forget(pattern)
+    for name in pairs(values) do
+        if name:find(pattern) then values[name], waiting = nil, WAIT end
+    end
+end
+
 function Save.update(dt)
     if not waiting then return end
     waiting = waiting - dt

@@ -16,7 +16,7 @@ function love.load(args)
     Screen.update()
     Save.load()
     scene = setmetatable({}, { __index = Scene })
-    scene:load()
+    scene:start()
 end
 
 function love.update(dt)

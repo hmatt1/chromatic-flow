@@ -242,11 +242,8 @@ local function press(s, list, id)
 end
 local function tapCell(s, x, y) tap(s, s.cam:cellCentre(x, y)); frames(s, 0.5) end
 local function close(s)
-    for _ = 1, 9 do
-        if s.view.screen ~= "card" then return end
-        frames(s, 0.2); tap(s, centre(s.view.layout.cardClose))
-    end
-    error("the cards never end")
+    if s.view.modal then tap(s, centre(s.view.layout.card[1])) end
+    assert.is_nil(s.view.modal)
 end
 local function place(s, kind, x, y) press(s, s.view.layout.tray, "tray_" .. kind); tapCell(s, x, y) end
 local function cells(s) local n = 0; for _ in pairs(s.grid.cells) do n = n + 1 end; return n end
@@ -268,7 +265,7 @@ describe("Playing levels", function()
         assert.equal(Goals.QUICK, s.goals.hold)
         frames(s, 1); assert.is_not_nil(s.view.won); assert.equal("first", settings.solved)
         assert.equal("solved", sounds[#sounds])
-        press(s, s.view.layout.won, "next")
+        tap(s, centre(s.view.layout.next))
         assert.equal("turns", s.level.id); assert.is_nil(s.view.screen); assert.is_nil(s.view.won)
         -- Back to the first one: it is as it was left, and there is no fanfare again
         s:_open("level:first"); sounds = {}
@@ -409,12 +406,15 @@ describe("Playing levels", function()
     it("only rings that flash get a card, once it is closed never again, and it really flashes", function()
         for _, level in ipairs(Levels.LIST) do
             local s = new_scene("level:" .. level.id)
-            assert.equal(Levels.flashes(level) and "card" or nil, s.view.screen)
+            assert.equal(Levels.flashes(level) and "flashes" or nil, s.view.modal and s.view.modal.kind); assert.is_nil(s.view.screen)
         end
         local s, most = new_scene("level:heartbeat"), 0
-        for _ = 1, 60 * 5 do s:update(1 / 60); most = math.max(most, s.view.demo.goals:count(s.view.demo.grid.holes[1])) end
-        assert.equal(3, most)
-        close(s); s:_open("level:round"); assert.is_nil(s.view.screen)
+        for _ = 1, 60 * 5 do s:update(1 / 60); most = math.max(most, s.view.modal.demo.goals:count(s.view.modal.demo.grid.holes[1])) end
+        assert.equal(3, most); assert(s.view.time > 4.9, "the level stood still")
+        s:back(); assert.is_nil(s.view.modal); assert.is_nil(s.view.screen); assert.is_nil(settings.seen)        -- put aside, not read
+        s:_open("level:heartbeat"); assert.equal("flashes", s.view.modal.kind); s:back()
+        s:_goto("title"); s:_goto(nil); assert.equal("flashes", s.view.modal.kind)
+        close(s); s:_open("level:round"); assert.is_nil(s.view.modal)
     end)
 
     it("holding a piece doesn't stop the clock, so a slow machine stays too slow", function()
@@ -480,20 +480,6 @@ describe("Playing levels", function()
         frames(s, 0.1); assert.is_false(s.view.canReset)
     end)
 
-    it("Home opens levels that are unlocked, and the sandbox", function()
-        local s = new_scene("level:first"); close(s)
-        local function go(r) frames(s, 0.25); tap(s, centre(r)); frames(s, 0.25) end
-        local function pick(list, id) frames(s, 0.25); press(s, s.view.layout[list], id); frames(s, 0.25) end
-        go(s.view.layout.home); assert.equal("levels", s.view.screen)
-        pick("levels", "level_4"); assert.equal("first", s.level.id); assert.equal("levels", s.view.screen)
-        assert.equal(1, s.view.lock.chapter); pick("levels", "level_14"); assert.equal("Solve 8 in Paths.", s.view.lock.text)
-        pick("levels", "level_3"); assert.equal("sides", s.level.id); assert.is_nil(s.view.screen)
-        go(s.view.layout.home); pick("tabs", "tab_sandbox"); assert.equal("sandbox", s.view.screen)
-        pick("boards", "open_mine"); assert.is_nil(s.level)
-        go(s.view.layout.home); assert.equal("sandbox", s.view.screen); pick("tabs", "tab_levels")
-        assert.equal("levels", s.view.screen); pick("levels", "level_1"); assert.equal("first", s.level.id)
-    end)
-
     it("spare pieces make room for ways of one's own, in which every piece counts", function()
         local own = require "spec.own_ways"
         for _, level in ipairs(Levels.LIST) do
@@ -537,7 +523,7 @@ describe("Playing levels", function()
     it("a level is put back to how it came, and only when there is something to put back", function()
         local s = new_scene("level:first"); frames(s, 0.1); assert.is_false(s.view.canReset)
         place(s, "MIRROR", 2, 2); s.view.armed = nil; frames(s, 0.3); assert.is_true(s.view.canReset)
-        tap(s, centre(s.view.layout.reset)); frames(s, 0.3); press(s, s.view.layout.confirm, "reset_yes")
+        tap(s, centre(s.view.layout.reset)); frames(s, 0.3); press(s, s.view.layout.ask, "reset_yes")
         assert.equal(1, s.view.level.left.MIRROR); assert.equal(1, cells(s)); frames(s, 0.1); assert.is_false(s.view.canReset)
     end)
 
@@ -545,16 +531,6 @@ describe("Playing levels", function()
         local s = new_scene("level:yours"); close(s)
         for _, level in ipairs(Levels.LIST) do s.solved[level.id] = true end
         s:_button("next"); assert.equal("levels", s.view.screen)
-    end)
-
-    it("a tap in the moment a panel appears presses nothing", function()
-        local s = new_scene("level:heartbeat")
-        tap(s, centre(s.view.layout.cardClose)); assert.equal("card", s.view.screen); close(s)
-        s = new_scene("level:first")
-        place(s, "MIRROR", 4, 6)
-        for _ = 1, 200 do if not s.view.won then s:update(1 / 60) end end
-        press(s, s.view.layout.won, "next"); assert.equal("first", s.level.id)
-        frames(s, 0.2); press(s, s.view.layout.won, "next"); assert.equal("turns", s.level.id)
     end)
 
     it("placing quickly, tapping and dragging mixed, never uses more pieces than there are", function()
@@ -570,12 +546,13 @@ describe("Playing levels", function()
         tapCell(s, 2, 4); assert.equal(0, s.view.level.left.MIRROR)
     end)
 
-    it("staying after a win brings the tray back, and an edit makes it winnable again", function()
+    it("the tray and the board stay after a win; a change takes the way on away until it is solved again", function()
         local s = new_scene("level:first"); close(s)
-        place(s, "MIRROR", 4, 6); frames(s, 2)
-        press(s, s.view.layout.won, "stay")
-        assert.is_nil(s.view.won); frames(s, 3); assert.is_nil(s.view.won)
-        tapCell(s, 4, 6); change(s, "again"); frames(s, 2); assert.is_nil(s.view.won)
+        place(s, "MIRROR", 4, 6); frames(s, 2); assert.is_not_nil(s.view.won)
+        s:touchpressed(1, centre(s.view.layout.tray[1])); assert.equal("none_MIRROR", s.view.pressed); s:touchreleased(1, centre(s.view.layout.tray[1]))
+        assert.is_not_nil(Layout.nextOf(s.view)); assert.is_true(s.view.note.cells["4,6"])        -- and it isn't in the way of Next
+        tapCell(s, 4, 6); assert.is_not_nil(s.view.won); change(s, "again"); frames(s, 2)
+        assert.is_nil(s.view.won); assert.is_nil(Layout.nextOf(s.view)); assert.is_true(s.solved.first)
         change(s, "again"); frames(s, 2); assert.is_not_nil(s.view.won)
     end)
 end)

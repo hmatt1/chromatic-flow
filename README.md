@@ -10,7 +10,8 @@ Made with [LÖVE](https://love2d.org) for the iPhone, in portrait. It runs on a 
 
 - **iPhone:** clone this repository with Working Copy and open it with the LÖVE app, as before
   with love2d-iphone. What was played there comes along the first time, if it is on the same phone
-  under its old name. Settings shows the build number at the top right.
+  under its old name. Settings, behind the gear on the title, shows
+  the build number at the top right.
 - **Windows:** double-click `play.bat`. Every level is open there. A click is a finger, the wheel
   zooms, Escape goes back, Delete removes the selected piece.
 
@@ -30,7 +31,9 @@ Windows. It still runs on 11.5 too, the LÖVE app of the App Store. The places t
 | `game/coach.lua` | Points out a control the first time a level needs it |
 | `game/layout.lua`, `camera.lua`, `gestures.lua` | Where everything is on the screen, and what a finger means |
 | `game/renderer.lua`, `pieces.lua`, `glass.lua`, `grip.lua`, `turn_arrow.lua`, `shaders.lua`, `particles.lua`, `style.lua` | Drawing the board |
-| `game/ui.lua`, `home.lua`, `widgets.lua` | The bars, Home and Settings |
+| `game/ui.lua`, `widgets.lua` | The bar and the tray around a board, hints, the way on |
+| `game/home.lua`, `miniature.lua` | The title, the levels, the settings, and the small boards on them |
+| `game/modal.lua` | The glass that asks before a reset, and shows the first flashing ring |
 | `game/sounds.lua`, `synth.lua` | Sounds, made from tones and noise when the game starts |
 | `game/save.lua`, `screen.lua` | Saving, and the part of the screen without a notch |
 | `spec/` | Tests: `lua spec/run_tests.lua` (or `luajit`), about a minute |
@@ -38,13 +41,14 @@ Windows. It still runs on 11.5 too, the LÖVE app of the App Store. The places t
 | `tools/play.ps1` | Plays the real game by script and puts pictures of it on a sheet |
 | `tools/ios/`, `.github/workflows/ios.yml` | The iPhone app: LÖVE 12 with the game inside. `gh workflow run ios.yml` tries it in the simulator, with `-f upload=true` it goes to TestFlight |
 | `tools/lab/` | For making levels: finds every solution of a board, checks brightness |
+| `spec/boards.lua` | Machines the tests run |
 | `spec/own_ways.lua` | For each level with spare pieces, an answer that isn't ours; the tests play them |
 | `docs/vision.md` | Where the game is going |
 | `docs/visual-guide.md` | How it looks and moves, and what it never does |
 
 ## License
 
-MIT, see [LICENSE](LICENSE). What others made, a font and a part of the sounds, is in
+MIT, see [LICENSE](LICENSE). What others made, the fonts and a part of the sounds, is in
 [THIRD-PARTY.md](THIRD-PARTY.md).
 
 This started inside love2d-iphone, a private collection of prototypes, and moved here at build 75.

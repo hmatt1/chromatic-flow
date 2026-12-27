@@ -1,11 +1,13 @@
--- What the board's controls and the menus are both made of: buttons that give when they are
--- pressed, their faces, and a few small pictures and bits of text.
+-- What the board's controls and the menus are both made of: rings, corners, open lines, and how
+-- they answer a finger.
 
-local Style = require "game.style"
+local Levels = require "game.level_book"
+local Style  = require "game.style"
 
 local W = {}
 
 local pressT = {}                     -- button id -> 0..1 press amount
+local RELEASE = 0.08
 
 function W.reset() pressT = {} end
 
@@ -13,7 +15,7 @@ function W.update(view, dt)
     if view.pressed then pressT[view.pressed] = 1 end
     for id, v in pairs(pressT) do
         if id ~= view.pressed then
-            v = v - dt * 7
+            v = v - dt / RELEASE
             pressT[id] = v > 0 and v or nil
         end
     end
@@ -25,34 +27,26 @@ function W.background(L, a)
     Style.color(Style.bg, a)
     love.graphics.rectangle("fill", -Style.BLEED, -Style.BLEED, L.sw + Style.BLEED * 2, L.sh + Style.BLEED * 2)
 end
-local function pressScale(id) return 1 - 0.07 * (pressT[id] or 0) end
 
--- Runs fn with the rect's centre as the origin, shrunk while pressed
+-- Pieces are things: they give under a finger. Runs fn with the rect's centre as the origin, shrunk while pressed
 function W.button(r, fn)
     love.graphics.push()
     love.graphics.translate(r.x + r.w / 2, r.y + r.h / 2)
-    love.graphics.scale(pressScale(r.id))
+    love.graphics.scale(1 - 0.07 * (pressT[r.id] or 0))
     fn(r.w, r.h)
     love.graphics.pop()
 end
 
-function W.plate(w, h, c, radius, edge)
-    radius = radius or 14
-    Style.color(c)
-    love.graphics.rectangle("fill", -w / 2, -h / 2, w, h, radius, radius)
-    if edge then
-        Style.color(edge)
-        love.graphics.setLineWidth(1)
-        love.graphics.rectangle("line", -w / 2, -h / 2, w, h, radius, radius)
-    end
-end
-
-function W.primary(r, label)
-    W.button(r, function(w, h)
-        W.plate(w, h, Style.glyph)
-        Style.color(Style.bg)
-        Style.textC(label, 0, 0, 17)
-    end)
+-- Everything else shows that it is touched: something round gets a ring, words get the corners that
+-- a selected piece has. Both are there at once and fade when the finger lifts. w, h: half the size of
+-- the words, or w alone for a ring's radius.
+function W.touched(id, x, y, w, h)
+    local k = pressT[id]
+    if not k then return end
+    Style.color(Style.glyph, k)
+    love.graphics.setLineWidth(2)
+    if not h then return love.graphics.circle("line", x, y, w, 64) end
+    for _, l in ipairs(W.frame(x, y, w, h, 6)) do love.graphics.line(l) end
 end
 
 -- The largest size, up to `size`, at which str takes no more than two lines
@@ -66,26 +60,36 @@ function W.twoLines(str, size, w)
     end
 end
 
-local GATE = { E = math.pi, S = -math.pi / 2, W = 0, N = math.pi / 2 }
--- part: how much of the light a bright ring asks for is arriving, 0 to 1
-function W.miniRing(x, y, ring, color, thick, part)
-    local a, r = GATE[ring.entryDir], 13
+-- Part of a circle, or all of it
+function W.arc(x, y, r, color, width, from, to)
     Style.color(color)
-    love.graphics.setLineWidth(thick and 5 or 2.2)
-    local n, gap = ring.flashes or ring.order and #ring.order or 1, 0.22
-    local each = (math.pi * 2 - 1.1 - gap * (n - 1)) / n
-    for i = 0, n - 1 do
-        local from = a + 0.55 + i * (each + gap)
-        if ring.order then Style.color(Style.light(ring.order[i + 1].r, ring.order[i + 1].g, ring.order[i + 1].b)) end
-        love.graphics.arc("line", "open", x, y, r, from, from + each, 20)
-    end
-    if part then
-        love.graphics.setLineWidth(2)
-        love.graphics.arc("line", "open", x, y, 7.5, a + 0.55, a + 0.55 + (math.pi * 2 - 1.1) * math.min(1, part), 20)
-    end
+    love.graphics.setLineWidth(width)
+    if from then love.graphics.arc("line", "open", x, y, r, from, to, 48) else love.graphics.circle("line", x, y, r, 64) end
+end
+
+-- A ring that waits for its light: open on one side, the left one unless told otherwise
+function W.gate(x, y, r, color, side)
+    side = side or math.pi
+    W.arc(x, y, r, color, 2, side + 0.47, side + 2 * math.pi - 0.47)
+end
+
+-- And one that has it. color: the light
+function W.ring(x, y, r, color)
+    Style.glowSpot(x, y, r * 1.95, color, 0.38)
+    W.arc(x, y, r, color, r > 10 and 3 or 2.5)
+end
+
+-- A solved level is a ring in the light of its first one
+function W.lightOf(level)
+    local t = Levels.read(level).rings[1].target
+    return Style.light(t.r, t.g, t.b)
+end
+
+-- A mirror, between two words to choose from
+function W.slash(x, y, k, color)
     Style.color(color)
-    local dx, dy = Style.dir(ring.entryDir)
-    Style.arrow(x - dx * 9, y - dy * 9, dx, dy, 8, 6)
+    love.graphics.setLineWidth(2.2)
+    love.graphics.line(x - k, y + k, x + k, y - k)
 end
 
 -- Controls on the board are thin, flat, open lines: light glows and pieces have volume, so
@@ -111,22 +115,23 @@ function W.marks(lines, width, color, alpha)
     pass(color, alpha, width)
 end
 
--- Four corners of a frame
-function W.corners(cx, cy, half, len)
+-- Four corners of a frame. w, h: half its size
+function W.frame(cx, cy, w, h, len)
     return {
-        { cx - half, cy - half + len, cx - half, cy - half, cx - half + len, cy - half },
-        { cx + half - len, cy - half, cx + half, cy - half, cx + half, cy - half + len },
-        { cx + half, cy + half - len, cx + half, cy + half, cx + half - len, cy + half },
-        { cx - half + len, cy + half, cx - half, cy + half, cx - half, cy + half - len },
+        { cx - w, cy - h + len, cx - w, cy - h, cx - w + len, cy - h },
+        { cx + w - len, cy - h, cx + w, cy - h, cx + w, cy - h + len },
+        { cx + w, cy + h - len, cx + w, cy + h, cx + w - len, cy + h },
+        { cx - w + len, cy + h, cx - w, cy + h, cx - w, cy + h - len },
     }
 end
+function W.corners(cx, cy, half, len) return W.frame(cx, cy, half, half, len) end
 
--- The way back
-function W.chevron(x, y, scale, color)
-    local k = scale or 1
-    Style.color(color or Style.glyph, color and 1 or 0.85)
-    love.graphics.setLineWidth(2.6 * k)
-    love.graphics.line(x + 5 * k, y - 10 * k, x - 5 * k, y, x + 5 * k, y + 10 * k)
+-- An open arrow. way: 1 on, -1 back. size: 1 next to words, larger by itself
+function W.chevron(x, y, way, color, size)
+    local k = 7 * (size or 1)
+    Style.color(color or Style.glyph)
+    love.graphics.setLineWidth(2)
+    love.graphics.line(x - way * k / 2, y - k, x + way * k / 2, y, x - way * k / 2, y + k)
 end
 
 return W

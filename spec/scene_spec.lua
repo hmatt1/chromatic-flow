@@ -58,7 +58,7 @@ local function handle(s, id)
     for _, h in ipairs(Layout.gripOf(s.view).handles) do if h.id == id then return h.x, h.y end end
     error("no handle " .. id)
 end
--- Taps a button on Home, in the settings or in the dock, once it can be touched
+-- Taps a button on a menu or on the glass that asks, and lets the change settle
 local function go(s, r) frames(s, 15); tap(s, centre(r)); frames(s, 15) end
 local function pick(s, list, id)
     for _, r in ipairs(s.view.layout[list]) do if r.id == id then return go(s, r) end end
@@ -211,7 +211,7 @@ describe("Chromatic controls: tapping pieces", function()
         s:_move({ x = 6, y = 9 }, { x = 7, y = 9 }); assert.equal("10,9 7,9", mixed(s)); s:_move({ x = 7, y = 9 }, { x = 6, y = 9 }); mixed(s)
         s:_configure(2, 9, { color = "G", dir = "E" }); assert.equal("10,9 6,9", mixed(s))              -- a handle
         s:_select(6, 9); s:_handle("out_N"); assert.equal("", mixed(s))                               -- the same mix, going more ways
-        s:_rotate(2, 9); assert.equal("10,9 6,9", mixed(s)); s:_goto("sandbox"); assert.is_nil(s.view.mixes); s:_goto(nil)
+        s:_rotate(2, 9); assert.equal("10,9 6,9", mixed(s)); s:_goto("title"); assert.is_nil(s.view.mixes); s:_goto(nil)
         s.view.prefs.calm = true; s:_rotate(2, 9); assert.equal("", mixed(s)); s.view.prefs.calm = false
         s:_rotate(2, 9); s:_reset(); assert.equal("", mixed(s))
         -- A Boost whose glass turns the beam from yellow to red
@@ -532,11 +532,11 @@ describe("Chromatic controls: dragging pieces", function()
         remove(s, 5, 5)
         local g = s.view.gone
         local ended = rendered.ended; frames(s, 5); assert.equal(ended, rendered.ended)
-        s:_goto("sandbox"); s:_goto(nil); assert(rendered.ended > ended); assert.is_nil(s.view.gone); s.view.gone = g; frames(s, 20)
+        s:_goto("title"); s:_goto(nil); assert(rendered.ended > ended); assert.is_nil(s.view.gone); s.view.gone = g; frames(s, 20)
         assert.equal("SOURCE", g.type); assert.equal("B", g.config.color); assert(g.t <= s.view.time)
         near(at(s, 5, 5), g.x); assert(g.y > s.view.layout.dock.y); assert.is_nil(s.grid:get(5, 5))
         s:_rotate(9, 9); assert.is_nil(s.view.gone)
-        remove(s, 9, 9); s:_goto("sandbox"); assert.is_nil(s.view.gone); s:_goto(nil)
+        remove(s, 9, 9); s:_goto("title"); assert.is_nil(s.view.gone); s:_goto(nil)
         frames(s, 20); s:_select(12, 12); s:deleteSelected(); assert.equal(0, count(s)); assert.is_nil(s.view.gone)
         put(s, 5, 5); s:_reset(); assert.is_nil(s.view.gone)
         put(s, 5, 5); local px, py = at(s, 5, 5)                                  -- called off
@@ -963,18 +963,18 @@ describe("Chromatic: pausing", function()
         return s, function() return s.grid:get(7, 5).glass.r end
     end
 
-    it("on Home the machine waits and the board can't be touched, and it is all there afterwards", function()
+    it("on the title the machine waits and the board can't be touched, and it is all there afterwards", function()
         local s, full = filling()
         frames(s, 6)
         s.view.selected = { x = 7, y = 5 }; s.cam:zoomAt(195, 388, 60, 0.01); frames(s, 6)
         local zoom = s.cam:targetCs()
-        tap(s, centre(s.view.layout.home)); assert.equal("sandbox", s.view.screen)
+        tap(s, centre(s.view.layout.home)); assert.equal("title", s.view.screen)
         local was = full()
         assert(was > 0 and was < 1)
         frames(s, 120)
         assert.equal(was, full())
         s:wheelmoved(0, 5)
-        pick(s, "boards", "open_mine")
+        go(s, s.view.layout.resume)
         assert.is_nil(s.view.screen); assert.equal(7, s.view.selected.x); assert.equal(zoom, s.cam:targetCs())
         assert(full() > was)
     end)
@@ -1035,7 +1035,7 @@ describe("Chromatic: pausing", function()
         for _, id in ipairs({ "toggle_sound", "toggle_shapes", "toggle_calm" }) do pick(s, "toggles", id) end
         local n = #sounds
         go(s, s.view.layout.back)
-        assert.equal("sandbox", s.view.screen); assert.equal(n, #sounds)
+        assert.equal("title", s.view.screen); assert.equal(n, #sounds)
         s:load()
         assert.is_false(s.view.prefs.sound)
         assert.is_true(s.view.prefs.shapes); assert.is_true(s.view.prefs.calm)
@@ -1043,63 +1043,48 @@ describe("Chromatic: pausing", function()
         assert.equal(1, settings.sound)
     end)
 
-    it("the help is in the settings, in two parts", function()
+    it("tapping the build number goes through the strengths of the effects", function()
         local s = playing()
         go(s, s.view.layout.home); go(s, s.view.layout.gear)
-        pick(s, "helpTabs", "help_pieces"); assert.equal("pieces", s.view.helpPage)
-        pick(s, "helpTabs", "help_controls"); assert.equal("controls", s.view.helpPage)
-    end)
-
-    it("examples open from Home, and never touch the player's own board", function()
-        local s = playing()
-        local function open(id)
-            go(s, s.view.layout.home)
-            assert.equal("sandbox", s.view.screen)
-            pick(s, "boards", id)
+        for _, strength in ipairs({ 0, 0.55, 1 }) do
+            go(s, s.view.layout.build)
+            assert.equal(strength, s.view.prefs.effects); assert.equal(strength, settings.effects)
         end
-        open("open_rhythm")
-        assert.is_nil(s.view.screen); assert.equal("Rhythm", s.view.example.name)
-        assert.equal(13, count(s))
-        -- Changes to it are kept while visiting other boards
-        remove(s, 6, 8)
-        open("open_memory")
-        assert.equal(10, count(s))
-        open("open_rhythm")
-        assert.equal(12, count(s))
-        local again = setmetatable({}, { __index = CF })
-        again:load()
-        assert.equal("Rhythm", again.view.example.name); assert.equal(12, count(again))
-        -- Reset brings it back as it came
-        go(s, s.view.layout.reset); pick(s, "confirm", "reset_yes")
-        assert.equal(13, count(s))
-        frames(s, 2); again:load()
-        assert.equal(13, count(again))
-        open("open_mine")
-        assert.is_nil(s.view.example); assert.equal(1, count(s))
-        isAt(s, 5, 5, "SOURCE")
-        open("open_mine")
-        assert.is_nil(s.view.screen); assert.equal(1, count(s))
     end)
 
-    it("clearing the board asks first, in another place, and doesn't wait forever", function()
+    it("clearing the board asks first, on a glass of its own that waits for an answer", function()
         local s = playing(); frames(s, 1)
-        local x, y = centre(s.view.layout.reset)
-        tap(s, x, y); assert.is_not_nil(s.view.confirm)
-        tap(s, x, y); assert.is_not_nil(s.view.confirm)          -- a nervous second tap is just that
-        for _, r in ipairs(s.view.layout.confirm) do tap(s, centre(r)) end
-        assert.equal(1, count(s))                                -- the buttons have only just come up
-        pick(s, "confirm", "cancel"); assert.is_nil(s.view.confirm)
-        go(s, s.view.layout.reset); tapCell(s, 9, 9); assert.is_nil(s.view.confirm)      -- anywhere else is a no
-        go(s, s.view.layout.reset); s:back(); assert.is_nil(s.view.confirm); assert.is_nil(s.view.screen)
-        go(s, s.view.layout.reset); frames(s, 60 * 5); assert.is_nil(s.view.confirm)
+        local L = s.view.layout
+        local cancel, yes = L.ask[1], L.ask[2]
+        go(s, L.reset); assert.equal("clear", s.view.modal.kind)
+        tap(s, cancel.x + cancel.w + 12, L.ask.panel.y + 20); assert.is_not_nil(s.view.modal)     -- the glass itself is no answer
+        tap(s, centre(cancel)); assert.is_nil(s.view.modal); assert.equal("back", sounds[#sounds])
+        go(s, L.reset); tapCell(s, 9, 2); assert.is_nil(s.view.modal); assert.is_nil(s.view.selected)      -- anywhere else is a no, and only that
+        go(s, L.reset); tap(s, centre(L.tray[2])); assert.is_nil(s.view.modal); assert.is_nil(s.view.armed)
+        go(s, L.reset); s:back(); assert.is_nil(s.view.modal); assert.is_nil(s.view.screen)
+        go(s, L.reset); s:deleteSelected(); s:wheelmoved(0, 5)
+        local time = s.view.time; frames(s, 60 * 20)
+        assert.is_not_nil(s.view.modal); assert(s.view.time > time + 19, "the board stood still")       -- it doesn't go away by itself
         assert.equal(1, count(s))
-        go(s, s.view.layout.reset); pick(s, "confirm", "reset_yes")
-        assert.equal(0, count(s)); assert.is_nil(s.view.confirm)
+        tap(s, centre(yes))
+        assert.equal(0, count(s)); assert.is_nil(s.view.modal); frames(s, 1)
         assert.is_nil(next(s.view.beams))
-        go(s, s.view.layout.reset); assert.is_nil(s.view.confirm)       -- nothing left to clear
+        go(s, L.reset); assert.is_nil(s.view.modal)             -- nothing left to clear
         local again = setmetatable({}, { __index = CF })
         again:load()
         assert.equal(0, count(again))
+    end)
+
+    it("the tap that asks can't answer, and neither can a finger that was there before", function()
+        local s = playing(); frames(s, 1)
+        local L = s.view.layout
+        local x, y = centre(L.ask[2])
+        s:touchpressed(2, x, y)                                  -- a finger resting on the board, where Clear will be
+        s:_button("reset"); s:touchreleased(2, x, y)
+        assert.is_not_nil(s.view.modal); assert.equal(1, count(s))
+        -- One that goes down on Cancel and lifts somewhere else did nothing
+        s:touchpressed(1, centre(L.ask[1])); s:touchmoved(1, 195, 100); s:touchreleased(1, 195, 100); assert.is_not_nil(s.view.modal)
+        tap(s, x, y); assert.equal(0, count(s))
     end)
 
     it("a phone turned sideways freezes the machine and takes no input", function()
@@ -1261,18 +1246,19 @@ describe("Chromatic simulation", function()
 end)
 
 describe("Chromatic: leaving", function()
-    it("escape goes back one step at a time, and Home is where it ends", function()
+    it("escape goes back one step at a time, and the title is where it ends", function()
         local s = new_scene()
-        s:back(); assert.equal("sandbox", s.view.screen)
-        go(s, s.view.layout.gear); s:back(); assert.equal("sandbox", s.view.screen)
-        s:back(); frames(s, 10); assert.equal("sandbox", s.view.screen)
+        s:back(); assert.equal("title", s.view.screen)
+        go(s, s.view.layout.gear); s:back(); assert.equal("title", s.view.screen)
+        local n = #sounds
+        s:back(); frames(s, 10); assert.equal("title", s.view.screen); assert.equal(n, #sounds)
     end)
 
     it("delete on a keyboard removes the selected piece", function()
         local s = new_scene(); put(s, 5, 5); put(s, 9, 9)
         s:deleteSelected(); assert.equal(2, count(s))
-        tapCell(s, 5, 5); s:back(); s:deleteSelected(); assert.equal(2, count(s))       -- not from Home
-        pick(s, "boards", "open_mine"); s:deleteSelected(); assert.equal(1, count(s)); isAt(s, 9, 9, "MIRROR")
+        tapCell(s, 5, 5); s:back(); s:deleteSelected(); assert.equal(2, count(s))       -- not from the title
+        go(s, s.view.layout.resume); s:deleteSelected(); assert.equal(1, count(s)); isAt(s, 9, 9, "MIRROR")
     end)
 
     it("a swipe in from the left edge goes back; anything else there works as always", function()
@@ -1282,13 +1268,14 @@ describe("Chromatic: leaving", function()
             for i = 1, 10 do s:touchmoved(1, 5 + dx * i / 10, y + dy * i / 10); frames(s, 1) end
             s:touchreleased(1, 5 + dx, y + dy)
         end
-        swipe(120, 40, 0); assert.is_nil(s.view.screen)
+        swipe(120, 30, 0); assert.is_nil(s.view.screen)
         swipe(120, 80, 70); assert.is_nil(s.view.screen)
         clean(s)
-        swipe(120, 80, 6); assert.equal("sandbox", s.view.screen); clean(s)
-        pick(s, "boards", "open_mine"); go(s, s.view.layout.home); go(s, s.view.layout.gear)
-        swipe(500, 80, 0); assert.equal("sandbox", s.view.screen)
-        pick(s, "boards", "open_mine")
+        swipe(120, 44, 6); assert.equal("title", s.view.screen); clean(s)
+        swipe(500, 80, 0); assert.equal("title", s.view.screen)
+        go(s, s.view.layout.gear); swipe(500, 80, 0); assert.equal("title", s.view.screen)
+        go(s, s.view.layout.levels); swipe(500, 80, 0); assert.equal("title", s.view.screen)
+        go(s, s.view.layout.resume); s:_ask("clear"); swipe(500, 80, 0); assert.is_nil(s.view.modal); assert.is_nil(s.view.screen)
         local _, y = at(s, 1, 9)
         s:touchpressed(1, 12, y); s:touchreleased(1, 12, y); assert.equal(1, s.view.selected.x)    -- a tap on a piece there
         dragTo(s, 1, 9, 6, 9); assert.is_nil(s.view.screen); isAt(s, 6, 9, "MIRROR")

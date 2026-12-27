@@ -24,7 +24,6 @@ Style.bg        = { 0.027, 0.031, 0.051 }
 Style.board     = { 0.051, 0.059, 0.090 }
 Style.grid      = { 0.62,  0.70,  0.95,  0.075 }
 Style.slab      = { 0.082, 0.095, 0.142 }     -- under pieces that belong to a level
-Style.tile      = { 0.150, 0.172, 0.235 }
 Style.tile_hi   = { 0.205, 0.232, 0.310 }
 Style.tile_edge = { 0.390, 0.435, 0.550 }
 Style.glyph     = { 0.94,  0.96,  1.00 }
@@ -39,13 +38,32 @@ Style.backing   = { 0.460, 0.510, 0.630 }
 Style.steel_off = { 0.70,  0.71,  0.74 }      -- shades a booster's cap on the board
 Style.groove    = { 0.400, 0.440, 0.530 }
 Style.groove_off = { 0.225, 0.250, 0.315 }
-Style.dock      = { 0.066, 0.075, 0.114 }
-Style.button    = { 0.140, 0.160, 0.225 }
-Style.button_edge = { 0.400, 0.445, 0.560 }
 Style.warn      = { 1.00,  0.66,  0.20 }
 Style.danger    = { 1.00,  0.44,  0.49 }
 Style.white     = { 1, 1, 1 }
 Style.black     = { 0, 0, 0 }
+
+-- Every chapter has its own dark: the background, the board, the slabs, and its lines as they look
+-- on the board. None is lighter than the usual one, so nothing gets harder to see.
+local function rgb(n) return { math.floor(n / 65536) / 255, math.floor(n / 256) % 256 / 255, n % 256 / 255 } end
+local DARK = { [0] = { Style.bg, Style.board, Style.slab, Style.grid } }
+for i, c in ipairs({
+    { 0x03070f, 0x080f1c, 0x0e182b, 0x131b2d },        -- ink
+    { 0x030609, 0x081010, 0x0e1a19, 0x121d21 },        -- sea glass
+    { 0x07040f, 0x110b1d, 0x1d132c, 0x1c182d },        -- plum
+    { 0x0b0403, 0x160c08, 0x24140e, 0x211919 },        -- copper
+    { 0x040506, 0x0e0e0e, 0x181818, 0x191b1f },        -- graphite
+}) do
+    local d, thin = { rgb(c[1]), rgb(c[2]), rgb(c[3]), rgb(c[4]) }, 20 / 255
+    for k = 1, 3 do d[4][k] = d[2][k] + (d[4][k] - d[2][k]) / thin end
+    d[4][4] = thin
+    DARK[i] = d
+end
+-- chapter: nil for the menus and the sandbox
+function Style.setChapter(chapter)
+    local d = DARK[chapter or 0]
+    Style.bg, Style.board, Style.slab, Style.grid = d[1], d[2], d[3], d[4]
+end
 
 -- How far backgrounds extend past the layout, to cover the notch and home-bar strips
 Style.BLEED = 120
@@ -130,21 +148,38 @@ Style.B = { 0.24, 0.54, 1.00 }
 Style.textScale = 1
 Style.MIN_TEXT  = 11
 
-local fonts = {}
-function Style.font(size)
-    size = math.floor(size * Style.textScale + 0.5)
-    if fonts[size] == nil then
-        local ok, f = pcall(love.graphics.newFont, size)
-        fonts[size] = ok and f or false
+-- The faces: "text" and "bold" for whatever has to be read at a glance, "book" and "italic" for names
+-- and the way on. drop: how far down a face sits, as a share of its size, to look centred.
+local FACES = {
+    text   = { file = "assets/SpaceGrotesk-Medium.ttf", drop = -0.035 },
+    bold   = { file = "assets/SpaceGrotesk-Bold.ttf", drop = -0.035 },
+    book   = { file = "assets/Newsreader-Regular.ttf", drop = 0.09 },
+    italic = { file = "assets/Newsreader-Italic.ttf", drop = 0.09 },
+    icons  = { file = "assets/MaterialIcons-Regular.ttf", drop = 0 },
+}
+for _, face in pairs(FACES) do face.sizes = {} end
+
+-- Every file is read once, every size made once. LÖVE's own font stands in for one that is missing
+local function load(face, size)
+    if face.data == nil then
+        local ok, data = pcall(function() return love.filesystem.newFileData(face.file) end)
+        face.data = ok and data or false
     end
-    if fonts[size] then love.graphics.setFont(fonts[size]) end
-    return fonts[size]
+    local ok, f = pcall(love.graphics.newFont, face.data or face.file, size)
+    if not ok and face ~= FACES.icons then ok, f = pcall(love.graphics.newFont, size) end
+    return ok and f or false
 end
 
-local iconFonts = {}
+function Style.font(size, name)
+    local face = FACES[name or "text"]
+    size = math.floor(size * Style.textScale + 0.5)
+    if face.sizes[size] == nil then face.sizes[size] = load(face, size) end
+    if face.sizes[size] then love.graphics.setFont(face.sizes[size]) end
+    return face.sizes[size], size * face.drop
+end
+
 Style.ICON = {
     delete  = "\xee\xa1\xb2",
-    help    = "\xee\xa2\x87",
     reset   = "\xee\x81\x82",
     settings = "\xee\xa2\xb8",
     turn    = "\xee\x87\x81",
@@ -157,11 +192,9 @@ Style.ICON = {
 function Style.icon(name, cx, cy, size, base)
     local k = base and size / base or 1
     size = base or size
-    if iconFonts[size] == nil then
-        local ok, f = pcall(love.graphics.newFont, "assets/MaterialIcons-Regular.ttf", size)
-        iconFonts[size] = ok and f or false
-    end
-    local f = iconFonts[size]
+    local icons = FACES.icons.sizes              -- not Style.font: icons don't follow the text size
+    if icons[size] == nil then icons[size] = load(FACES.icons, size) end
+    local f = icons[size]
     if not f then return end
     love.graphics.setFont(f)
     local s = Style.ICON[name]
@@ -169,32 +202,41 @@ function Style.icon(name, cx, cy, size, base)
 end
 
 -- Largest whole size, up to `size`, at which str fits in maxW
-function Style.fitSize(str, size, maxW)
+function Style.fitSize(str, size, maxW, face)
     while size * Style.textScale > Style.MIN_TEXT do
-        local f = Style.font(size)
+        local f = Style.font(size, face)
         if not f or f:getWidth(str) <= maxW then break end
         size = size - 1
     end
     return size
 end
 
--- Left-aligned text wrapped to width w, starting at y
-function Style.textWrap(str, x, y, w, size, align)
+-- Text wrapped to width w and centred, starting at y
+function Style.textWrap(str, x, y, w, size)
     if not Style.font(size) then return end
-    love.graphics.printf(str, x, y, w, align or "left")
+    love.graphics.printf(str, x, y, w, "center")
 end
 
--- Text centred on cx, vertically centred on cy
-function Style.textC(str, cx, cy, size)
-    local f = Style.font(size)
+-- Text vertically centred on cy. at: which part of it is at x, 0 its left end, 0.5 its middle, 1 its right end
+local function text(str, x, cy, size, face, at)
+    local f, drop = Style.font(size, face)
     if not f then return end
-    love.graphics.print(str, math.floor(cx - f:getWidth(str) / 2 + 0.5), math.floor(cy - f:getHeight() / 2 + 0.5))
+    love.graphics.print(str, math.floor(x - f:getWidth(str) * at + 0.5), math.floor(cy - f:getHeight() / 2 + drop + 0.5))
 end
+function Style.textC(str, cx, cy, size, face) text(str, cx, cy, size, face, 0.5) end
+function Style.textL(str, x, cy, size, face) text(str, x, cy, size, face, 0) end
+function Style.textR(str, x, cy, size, face) text(str, x, cy, size, face, 1) end
 
-function Style.textL(str, x, cy, size)
-    local f = Style.font(size)
+-- The name of a place: small wide capitals, centred
+function Style.caps(str, cx, cy)
+    local f, space = Style.font(12, "bold"), 2
     if not f then return end
-    love.graphics.print(str, math.floor(x + 0.5), math.floor(cy - f:getHeight() / 2 + 0.5))
+    local x = cx - (f:getWidth(str) + (#str - 1) * space) / 2
+    for i = 1, #str do
+        local c = str:sub(i, i)
+        text(c, x, cy, 12, "bold", 0)
+        x = x + f:getWidth(c) + space
+    end
 end
 
 -- Soft falloff textures. A stretched gradient is far cheaper than stacking
