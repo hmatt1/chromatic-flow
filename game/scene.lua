@@ -11,6 +11,7 @@ local Layout   = require "game.layout"
 local Camera   = require "game.camera"
 local Gestures = require "game.gestures"
 local Mini     = require "game.miniature"
+local Snippets = require "game.snippets"
 local Objects  = require "game.objects"
 local Sounds   = require "game.sounds"
 local Haptics  = require "game.haptics"
@@ -334,7 +335,7 @@ function CF:_win()
     local before = Levels.solvedIn(chapter, self.solved)
     view.won = { quiet = again }
     view.selected, view.armed, view.note = nil, nil, nil
-    view.level.text, view.level.picture = nil, nil
+    view.level.text, view.level.picture, view.level.snippet, view.level.ways = nil, nil, nil, nil
     if not self.solved[id] then
         self.solved[id] = true
         saveSet(DONE_KEY, self.solved)
@@ -351,6 +352,10 @@ function CF:_hint()
     local l, def, view = self.view.level, self.level, self.view
     view.note = nil
     play("hint")
+    if Snippets.on and #l.shown == 0 and self:_showIdea() then return end
+    for _, p in ipairs(l.shown) do
+        if p.spot and not p.done then p.spot = nil; return self:_hintState(true) end
+    end
     -- The question goes when the player tries something. Asking again brings it back; only a tap
     -- while it is there asks for more
     if #l.shown == 0 and l.text ~= def.hint and not (def.steps and l.asked > 1) then
@@ -387,6 +392,43 @@ function CF:_hint()
     self:_hintState(true)
 end
 
+-- The first taps: the idea, as a machine of its own or as the way back from the rings; in Paths then
+-- that way in any case; and then the square that matters next, and not what goes there. Returns false once
+-- it is time for the piece itself. A machine that was sent away comes back first.
+function CF:_showIdea()
+    local l, view = self.view.level, self.view
+    local name = Snippets.OF[self.level.id]
+    view.selected, view.armed = nil, nil
+    if not l.stage or l.stage == "idea" and name ~= "back" and not l.snippet then
+        l.stage, l.asked = "idea", 1
+        if name == "back" then l.ways = view.time else l.snippet = Snippets.new(name) end
+    elseif l.stage == "idea" and name ~= "back" and Levels.chapterOf(Levels.number(self.level)) == 1 then
+        l.stage, l.snippet, l.ways = "ways", nil, view.time
+    else
+        l.snippet, l.ways, l.asked = nil, nil, 2
+        local next = self.level.steps and Levels.step(self.level, self.goals) or self:_nextPiece()
+        if not next then return false end
+        local p = { x = next.x, y = next.y, type = next.type, config = next.config, spot = true }
+        l.shown[1], l.shown[p.x .. "," .. p.y] = p, p
+    end
+    return true
+end
+
+-- A piece of the solution that isn't there yet, one that a beam already reaches if there is any
+function CF:_nextPiece()
+    local dark
+    for _, p in ipairs(Levels.read(self.level).solution) do
+        if not Levels.same(p, self.grid:get(p.x, p.y)) then
+            for _, d in ipairs({ "N", "E", "S", "W" }) do
+                local b = self.view.beams[p.x .. "," .. p.y .. "," .. d]
+                if b and b.r + b.g + b.b > 0 then return p end
+            end
+            dark = dark or p
+        end
+    end
+    return dark
+end
+
 function CF:_checkShown()
     for _, p in ipairs(self.view.level.shown) do p.done = Levels.same(p, self.grid:get(p.x, p.y)) end
 end
@@ -398,7 +440,7 @@ function CF:_stepState()
     local p = l.shown[1]
     if not p then return end
     p.done = Levels.same(p, self.grid:get(p.x, p.y))
-    l.text = p.done and "Wait for the color to change, then lift it." or nil
+    l.text = p.done and not p.spot and "Wait for the color to change, then lift it." or nil
     if p.wasThere and not p.done then l.shown = {} end
     p.wasThere = p.done
 end
@@ -411,7 +453,7 @@ function CF:_hintState(asked)
     local open, right, needed = nil, 0, Levels.read(self.level).solution
     l.text, l.picture = nil, nil
     for _, p in ipairs(l.shown) do
-        if not p.done then open = open or p end
+        if not p.done and not p.spot then open = open or p end
     end
     local belongs = {}
     for _, p in ipairs(needed) do
@@ -787,6 +829,8 @@ function CF:hit(x, y)
         local r = rectAt({ L.home, L.reset, L.hint }, x, y)
         if r == L.reset and not self:_canReset() or r and r == L.hint and view.won then return nil end      -- it isn't there
         if r then return "button", r end
+    elseif view.level and view.level.snippet then
+        return "button", { x = 0, y = L.strip.y, w = L.sw, h = L.sh - L.strip.y, id = "snippet" }
     else
         local on = Layout.nextOf(view)
         if on and Layout.hit(on, x, y) then return "button", on end
@@ -855,6 +899,7 @@ end
 
 function CF:press(kind, data)
     local view = self.view
+    if view.level and view.level.snippet and data and data.id ~= "hint" then view.level.snippet = nil end
     if kind == "turn" or kind == "handle" then self.cam:hold() end      -- it stays put meanwhile
     if kind == "turn" then
         view.pressed = data.way > 0 and "turn_cw" or "turn_ccw"
@@ -1500,6 +1545,7 @@ function CF:_reset()
         Levels.fill(self.level, self.grid)
         local l = view.level
         l.left, l.text, l.picture, l.shown, l.asked = Levels.left(self.level, self.grid), nil, nil, {}, 0
+        l.stage, l.snippet, l.ways = nil, nil, nil
         view.note = nil
         self.goals:reset(true)
         Save.set(self:_boardKey(), "")

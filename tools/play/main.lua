@@ -11,6 +11,11 @@ love.window.hasFocus = function() return true end
 
 assert(loadfile(repo .. "/main.lua"))()
 local Screen, Save, Scene = require "game.screen", require "game.save", require "game.scene"
+-- $env:PLAY_SCALE = 2: as many pixels for a point as an iPhone SE has. The window is that much larger then
+local SCALE = tonumber(os.getenv("PLAY_SCALE") or 1)
+if SCALE ~= 1 then
+    Screen.update = function() Screen.w, Screen.h, Screen.left, Screen.top = love.graphics.getWidth() / SCALE, love.graphics.getHeight() / SCALE, 0, 0 end
+end
 local Layout, Levels = require "game.layout", require "game.level_book"
 
 local folder, scene, picture, count
@@ -18,6 +23,7 @@ local P = { Save = Save, Levels = Levels, Layout = Layout }
 
 function P.wait(n) for _ = 1, n or 1 do coroutine.yield() end end
 function P.view() return scene.view end
+P.SCALE = SCALE
 function P.scene() return scene end
 function P.check(ok, what) print((ok and "ok    " or "WRONG ") .. what) end
 
@@ -25,8 +31,9 @@ function P.check(ok, what) print((ok and "ok    " or "WRONG ") .. what) end
 function P.shot(frames)
     P.wait(frames or 20)
     count = (count or 0) + 1
-    picture = ("%02d"):format(count)
+    picture = ("%03d"):format(count)
     P.wait(2)
+    return count
 end
 
 -- The finger. Coordinates are the scene's, without notch and margins
@@ -105,6 +112,7 @@ function love.update()
 end
 function love.draw()
     if not scene then return end
+    love.graphics.scale(SCALE)
     realDraw()
     if not picture then return end
     local path = folder .. "/" .. picture .. ".png"

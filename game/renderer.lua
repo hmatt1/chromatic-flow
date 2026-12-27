@@ -14,6 +14,7 @@ local Layout    = require "game.layout"
 local Levels    = require "game.level_book"
 local Mini      = require "game.miniature"
 local Modal     = require "game.modal"
+local Snippets  = require "game.snippets"
 local W         = require "game.widgets"
 
 local Renderer = {}
@@ -575,6 +576,7 @@ end
 function Renderer.drawHints(view)
     local hints = view.level and view.level.shown
     if not hints or view.won then return end
+    if view.level.ways then Snippets.drawWays(view, view.level.ways) end
     local cam, cs = view.cam, view.cam.cs
     local calm = view.prefs and view.prefs.calm
     local k = calm and 0.5 or 0.5 + 0.5 * math.sin((view.time or 0) * 3.5)
@@ -585,7 +587,7 @@ function Renderer.drawHints(view)
             love.graphics.rectangle("fill", cx - cs / 2, cy - cs / 2, cs, cs, cs * 0.12, cs * 0.12)
             Style.color(Style.white, 0.60 + 0.35 * k)
             dashes(cx, cy, cs * 0.5, math.max(1.5, cs * 0.04))
-            if not view.grid:get(p.x, p.y) then
+            if not view.grid:get(p.x, p.y) and not p.spot then
                 Pieces.draw(p.type, p.config, cx, cy, cs, { alpha = 0.40 + 0.25 * k })
             end
         end
@@ -1025,6 +1027,7 @@ local function drawPlay(view)
     love.graphics.setScissor()
 
     UI.draw(view)
+    UI.drawGesture(view)
     Renderer.drawHeld(view)
 end
 

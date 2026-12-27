@@ -216,6 +216,162 @@ function S.menus(P)
     love.system = real
 end
 
+-- Every level as it comes. S.boards1 to S.boards5: by chapter
+for chapter = 1, 5 do
+    S["boards" .. chapter] = function(P)
+        P.knowsAll()
+        for i, level in ipairs(P.Levels.LIST) do
+            if P.Levels.chapterOf(i) == chapter then P.open("level:" .. level.id); P.shot(90) end
+        end
+    end
+end
+
+-- The snippets by themselves, for a look and for the strips: one row for each, before, while and after its acts.
+-- MOMENTS: for those that change by themselves. $env:ONLY = "bend,swap" for some of them. $env:TIMES = "0.5,1.3" for other moments than these
+local MOMENTS = {
+    circle = { 0.7, 1.31, 2.2, 3.5, 5, 6.5, 8 }, chain = { 0.7, 1.31, 2.2, 4.7 }, wash = { 0.7, 1.31, 2.3, 4.1 },
+    memory = { 0.7, 1.31, 3.1, 3.72, 6.1 }, between = { 0.7, 1.31, 2.3 },
+}
+function S.snippets(P)
+    local Snippets, Style, Renderer = require "game.snippets", require "game.style", require "game.renderer"
+    P.open("level:first")
+    local s, names, only = P.scene(), {}, os.getenv("ONLY")
+    for name in pairs(Snippets.LIST) do if not only or ("," .. only .. ","):find("," .. name .. ",") then names[#names + 1] = name end end
+    table.sort(names)
+    local player, back
+    s.draw = function()
+        love.graphics.push("all"); love.graphics.origin(); love.graphics.scale(P.SCALE); love.graphics.setLineStyle("smooth")
+        love.graphics.clear(Style.bg)
+        Style.beginFrame()
+        if player then player:draw({}, { x = 8, y = 4, w = love.graphics.getWidth() / P.SCALE - 16, h = 140 }) end
+        love.graphics.pop()
+    end
+    s.update = function() if player and not back then player:update(1 / 60) end end
+    for _, name in ipairs(names) do
+        player = Snippets.new(name)
+        local acts, times = player.acts, {}
+        if os.getenv("TIMES") then for t in os.getenv("TIMES"):gmatch("[%d.]+") do times[#times + 1] = tonumber(t) end
+        else
+            times[1] = 0.7
+            for i, act in ipairs(acts) do
+                times[#times + 1] = act.done - 0.24
+                times[#times + 1] = (acts[i + 1] and acts[i + 1].t or acts.length) - 0.3
+            end
+        end
+        if not os.getenv("TIMES") and MOMENTS[name] then times = MOMENTS[name] end
+        local from, to
+        for _, t in ipairs(times) do
+            while player.t < t do P.wait() end
+            back = true; to = P.shot(1); back = false
+            from = from or to
+        end
+        print("strip", name, from, to, ("%.1f s"):format(acts.length))
+    end
+end
+
+-- The ladder of hints in the game: the machine, the way back, the square, the piece. $env:ONLY = "wall,mix"
+function S.ladder(P)
+    P.knowsAll(); require("game.snippets").on = true
+    for id in (os.getenv("ONLY") or "wall,shared,middle,heartbeat"):gmatch("%w+") do
+        P.open("level:" .. id); P.wait(60)
+        for i = 1, P.Levels.chapterOf(P.Levels.number(P.Levels.get(id))) == 1 and 4 or 3 do P.press("hint"); P.shot(i == 1 and 30 or 60) end
+    end
+end
+-- Only the way back from the rings, on the boards of $env:ONLY, as it runs out
+function S.ways(P)
+    P.knowsAll(); require("game.snippets").on = true
+    for id in (os.getenv("ONLY") or "turns,detour,sieve"):gmatch("%w+") do
+        P.open("level:" .. id); local from = P.shot(60); P.view().level.ways = P.view().time; P.shot(12); P.shot(60)
+        print("strip", "way_" .. id, from, from + 2, 0, 56, 375, 463)
+    end
+end
+
+-- A phone gets up
+function S.phone(P)
+    local Snippets, Style, t = require "game.snippets", require "game.style", 0
+    P.scene().draw = function()
+        love.graphics.clear(Style.bg); love.graphics.setLineStyle("smooth")
+        Snippets.drawPhone(187, 200, t)
+    end
+    for _, at in ipairs({ 0.4, 0.85, 1.6 }) do t = at; P.shot(1) end
+    print("strip", "phone", 1, 3, 87, 100, 200, 200)
+end
+
+-- What a hand shows on the board, one after the other: before, the finger down, what comes of it
+function S.lessons(P)
+    require("game.snippets").on = true
+    local s = P.scene()
+    local function known(...)
+        P.Save.set("seen", "FLASH"); P.Save.set("known", table.concat({ "run", ... }, ","))
+        for _, level in ipairs(P.Levels.LIST) do P.Save.set("board_level_" .. level.id, "") end
+    end
+    local only = os.getenv("ONLY")
+    -- at: frames until the hand comes, about, and then the moments to look at
+    -- where: what of the screen to cut out for a strip, x, y, w, h; or a square of the board, with what is around it
+    local function show(name, start, where)
+        if only and not ("," .. only .. ","):find("," .. name .. ",") then return end
+        start()
+        local Snippets, since = require "game.snippets", nil
+        local gesture = Snippets.gesture
+        Snippets.gesture = function(view, g, t) since = t; return gesture(view, g, t) end
+        for _ = 1, 900 do if since then break end P.wait() end
+        P.check(since ~= nil, name)
+        local from, to
+        for _, t in ipairs(name == "fill" and { 0.01, 0.12, 0.30, 0.48 } or { 0.02, 0.48, 0.80, 1.20 }) do
+            while since and P.view().time - since < t do P.wait() end
+            to = P.shot(0)
+            from = from or to
+        end
+        local x, y, w, h = where[1], where[2], where[3], where[4]
+        if not w then
+            local cx, cy = P.cell(x, y)
+            w, h = 200, 200
+            x, y = math.max(0, math.min(375 - w, cx - w / 2)), math.max(56, math.min(667 - h, cy - h / 2))
+        end
+        print("strip", name, from, to, x, y, w, h)
+        Snippets.gesture = gesture
+    end
+    local all = { "place_MIRROR", "place_ORB", "place_PRISM", "place_SOURCE", "place_BOOSTER", "place_WALL", "place" }
+    show("place", function() known("nothing"); P.open("level:turns") end, { 60, 380, 255, 287 })
+    show("armed", function() known("nothing"); P.open("level:turns"); P.press("tray", 1) end, { 60, 300, 315, 367 })
+    local function first(id, x, y, kind, config, selected, ...)
+        known("select"); P.Save.set("known", table.concat(all, ",") .. ",run," .. table.concat({ ... }, ","))
+        P.open("level:" .. id); s:_place(x, y, kind, config or s.view.configs[kind])
+        s.view.selected = selected and { x = x, y = y } or nil
+    end
+    show("select", function() first("below", 4, 2, "BOOSTER") end, { 4, 2 })
+    show("select_ORB", function() first("share", 4, 5, "ORB") end, { 4, 5 })
+    show("mirror", function() first("turns", 4, 2, "MIRROR", nil, true, "select") end, { 4, 2 })
+    show("arrow_off", function() first("share", 4, 5, "ORB", nil, true, "select") end, { 4, 5 })
+    show("arrow_on", function() first("share", 4, 5, "ORB", nil, true, "select", "arrow_off") end, { 4, 5 })
+    show("turn", function() first("recipe", 2, 4, "PRISM", nil, true, "select") end, { 2, 4 })
+    show("color", function() first("yourlight", 4, 7, "SOURCE", nil, true, "select") end, { 4, 7 })
+    show("flip", function() first("below", 4, 1, "BOOSTER", nil, true, "select") end, { 4, 1 })
+    show("fill", function() first("below", 4, 1, "BOOSTER", { passFace = "W", feedFace = "S", exitFace = "E" }, false, "select", "flip", "mirror") end, { 80, 130, 295, 230 })
+    show("move", function() known("place"); P.open("level:faster") end, { 1, 4 })
+    P.knowsAll()
+    local function asked(id, n) P.open("level:" .. id); local l = s.view.level; l.stage, l.asked = "spot", 2; return l, P.Levels.read(P.Levels.get(id)).solution end
+    show("room", function()
+        P.knowsAll(); local l, solution = asked("mix"); local p = solution[1]
+        s:_place(p.x, p.y, "MIRROR", s.view.configs.MIRROR); s.view.selected = nil
+        l.shown = { { x = p.x, y = p.y, type = p.type, config = p.config } }; s:_hintState(true)
+    end, { 80, 90, 295, 260 })
+    show("extra", function()
+        P.knowsAll(); local l = asked("crossing")
+        P.Levels.solve(s.level, s.grid); s:_place(5, 5, "MIRROR", s.view.configs.MIRROR); s.view.selected = nil
+        l.shown = {}; s.goals.update = function() return false end; s:_hintState(true)
+    end, { 0, 60, 375, 607 })
+    show("wait", function()
+        P.knowsAll(); asked("heartbeat"); P.Levels.solve(s.level, s.grid); s:_edited(); P.wait(120); s:_hintState(true)
+    end, { 30, 90, 300, 290 })
+    show("lift", function()
+        P.knowsAll(); P.open("level:memory"); P.wait(120)
+        local l = s.view.level
+        l.stage, l.asked = "spot", 2; l.shown = { { x = 2, y = 4, type = "WALL", config = {} } }
+        s:_place(2, 4, "WALL", {}); s.view.selected = nil
+    end, { 0, 100, 375, 567 })
+end
+
 -- The two levels that remember
 function S.memory(P)
     P.knowsAll()
