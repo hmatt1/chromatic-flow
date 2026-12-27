@@ -8,10 +8,10 @@ local Style   = require "game.style"
 local Pieces  = require "game.pieces"
 local Layout  = require "game.layout"
 local Coach   = require "game.coach"
-local Levels  = require "game.level_book"
 local Modal   = require "game.modal"
 local Snippets = require "game.snippets"
 local W       = require "game.widgets"
+local FinaleView = require "game.finale_view"
 
 local UI = {}
 
@@ -22,14 +22,12 @@ local FIRST_DELAY, ARMED_DELAY, HAND_DELAY = 3, 1.5, 4.5
 local LOOK_AGAIN = 0.25                               -- seconds until the coach has another look, if nothing was changed
 local PIECE, FREE_PIECE = 44, 52                      -- size of a piece in the tray of a level, and in the sandbox
 
-local nextT = 0                       -- goes 0 -> 1 once the level is solved
 local gesture = nil                   -- what a hand shows on the board, see snippets.lua
 local lesson, lessonT = nil, 0        -- what coach.lua has to teach now, and for how long without a touch
 local picked, pickedT = nil, 0        -- the piece of the tray that is picked, and the same
 local seen = { t = 0 }                -- the board as it was when the coach looked at it last, and how long ago
 
 function UI.reset()
-    nextT = 0
     W.reset()
     gesture, lesson, lessonT, picked, pickedT, seen.grid = nil, nil, 0, nil, 0, nil
 end
@@ -85,7 +83,6 @@ function UI.update(view, dt)
     if view.screen then return end
 
     if view.note and view.time - view.note.t >= NOTE_TIME then view.note = nil end
-    nextT = not view.won and 0 or view.won.quiet and 1 or math.min(1, nextT + dt / Layout.fade(view))
 
     teach(view, dt)
     pickedT = view.armed == picked and pickedT + dt or 0
@@ -201,50 +198,6 @@ local function drawTray(view)
     end
 end
 
--- A finished chapter is one moment for eye, ear and hand: its ten rings are lit all at once, with the chord that
--- opens after the level's own, see chapter in sounds.lua and haptics.lua. Until then they wait, a little dark.
--- How much of their light they have now
-local CHORD, FILL = 0.56, 0.08
-UI.CHORD = CHORD
-local function chapterLight(view)
-    local t = view.time - (view.won.t or 0) - CHORD
-    if calm(view) then return t >= 0 and 1 or 0 end
-    return 1 - (1 - math.max(0, math.min(1, t / FILL))) ^ 3
-end
-
--- Solved: the way on, an arrow into the ring of the next level. It is there with the last ring that lights
--- up, only its arrow still flies. The board and the tray stay as they are, so players can enjoy what they
--- made and go on building. With the last level that was missing in a chapter, its ten rings are there too. If
--- nothing comes next, the way on is the door to the levels.
-local function drawNext(view)
-    local r = Layout.nextOf(view)
-    if not r then return end
-    local n, solved, p = view.level.number, view.solved, view.layout.progress
-    local on, y = Levels.after(n, solved), r.y + r.h / 2
-
-    local chapter = view.won.chapter
-    local lit = chapter and chapterLight(view)
-    if chapter then
-        local step = math.min(18, (p.w - 11) / (Levels.PER_CHAPTER - 1))
-        for i = 1, Levels.PER_CHAPTER do
-            local c, x = W.lightOf(Levels.LIST[(chapter - 1) * Levels.PER_CHAPTER + i]), p.x + (i - 1) * step
-            Style.color(c, 0.30)
-            love.graphics.setLineWidth(1.5)
-            love.graphics.circle("line", x, y, 5.5, 24)
-            Style.glowSpot(x, y, 11, c, 0.38 * lit)
-            Style.color(c, lit)
-            love.graphics.setLineWidth(2.5)
-            love.graphics.circle("line", x, y, 5.5, 24)
-        end
-    end
-
-    local x = r.x + r.w / 2
-    if on then
-        local k = calm(view) and 1 or 1 - (1 - Layout.ease(nextT)) * (view.prefs and view.prefs.effects or 1)
-        W.way("next", x, y, 20, Levels.number(on), nil, k)
-    else W.levels("next", x, y, 19, Levels.chapterOf(n), solved, lit) end
-end
-
 local function drawTurn(view)
     local L = view.layout
     W.background(L, 0.96)
@@ -258,12 +211,12 @@ function UI.draw(view)
     if view.screen then return end            -- a menu is coming up: two headings at once can't be read
     drawHud(view)
     drawPicture(view)
-    drawNext(view)
     if view.level and view.level.snippet then          -- in the place of the tray, so that the board stays in sight
         local L = view.layout
         STAGE.x, STAGE.y, STAGE.w, STAGE.h = 8, L.strip.y + 6, L.sw - 16, L.strip.h + L.dock.h - 10
         view.level.snippet:draw(view.prefs, STAGE)
     else drawTray(view) end
+    FinaleView.drawWay(view)          -- light flows over everything on its way there
 end
 
 function UI.drawOverlay(view)

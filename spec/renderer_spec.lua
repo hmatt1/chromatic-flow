@@ -1538,14 +1538,16 @@ describe("Renderer.draw states", function()
         local again = newView(); again.grid:place(7, 5, { type = "SOURCE", config = { color = "R", dir = "E" } }); solve(again, 2)
         drawChecked(again); again.time = again.time + 0.05; assert.equal(0, halos(again))
         again.won = { quiet = true }; drawChecked(again); again.time = again.time + 0.05; assert.equal(0, halos(again))
-        -- One with parts only once everything is solved, dark or not, and not again with each beat after that
+        -- One with parts only once everything is solved and the light of the finale is there, dark or not, and not
+        -- again with each beat after that
         for _, more in ipairs({ { flashes = 3 }, { order = { { r = 1, g = 0, b = 0 }, { r = 0, g = 1, b = 0 } } } }) do
             local view = newView()
             for k, v in pairs(more) do view.grid.holes[1][k] = v end
             view.grid:place(7, 5, { type = "SOURCE", config = { color = "R", dir = "E" } }); solve(view, 2)
-            local lit = view.beams
+            local lit, score = view.beams, require("game.finale").compose(view.grid, nil, { x = 0, y = 0 })
             drawChecked(view); view.time = view.time + 0.1; assert.equal(0, halos(view))
-            view.won = {}; drawChecked(view); view.time = view.time + 0.1; assert.equal(1, halos(view)); view.beams = {}; assert.equal(1, halos(view)); view.beams = lit
+            view.won = { t = view.time, score = score }; drawChecked(view); view.time = view.time + score.rings[1].t - 0.05; assert.equal(0, halos(view))
+            view.time = view.time + 0.15; assert.equal(1, halos(view)); view.beams = {}; assert.equal(1, halos(view)); view.beams = lit
             view.time = view.time + 1; view.beams = {}; drawChecked(view); view.beams = lit; drawChecked(view); assert.equal(0, halos(view))
         end
     end)
@@ -1773,29 +1775,26 @@ describe("Feel: what is only there to feel good", function()
         assert(ok, err)
     end)
 
-    it("the ten rings of a chapter are lit together, in the moment of the chord and of the strong tap, and then stay as they are", function()
-        local Levels, Haptics, Sounds, UI = require "game.level_book", require "game.haptics", require "game.sounds", require "game.ui"
-        local strong; for _, e in ipairs(Haptics.PATTERNS.chapter) do if not strong or e.intensity > strong.intensity then strong = e end end
-        assert.equal(UI.CHORD, strong.time)
-        local chord = 0; for _, l in ipairs(Sounds.SPECS.chapter) do if l.at and math.abs(l.at - UI.CHORD) < 1e-9 then chord = chord + 1 end end
-        assert.equal(1, chord)
+    it("the ten rings of a chapter wait dark around the way on, are lit once all light is home, and stay", function()
+        local Levels, Finale, W = require "game.level_book", require "game.finale", require "game.widgets"
         for _, last in ipairs({ { 10, 10 }, { 50, 50 }, { 13, 50 }, { 3, 20 } }) do modes(function(prefs)            -- the level, and how many are solved: with and without something next
-            local n, view, real = last[1], newView(), Style.glowSpot
+            local n, view, real, lit = last[1], newView(), W.ring, 0
             view.prefs, view.solved, view.level = prefs, {}, { def = Levels.LIST[n], number = n, fixed = {}, left = {}, asked = 0 }
             for i = 1, last[2] do view.solved[Levels.LIST[i].id] = true end
             view.layout, view.goals = Layout.compute(390, 766, 7, 9, { "MIRROR" }), Goals.new({})
-            local start = view.time
-            view.won = { chapter = Levels.chapterOf(n), t = start }
-            for i = 0, 120 do
-                view.time = start + i / 100
-                local all = {}
-                Style.glowSpot = function(_, y, r, _, a) if r == 11 and y > view.layout.strip.y then all[#all + 1] = a end end
-                drawChecked(view); assert.equal(10, #all); assert.is_not_nil(Layout.nextOf(view))
-                for k = 2, 10 do assert.equal(all[1], all[k]) end
-                if i < 56 then assert.equal(0, all[1]) elseif i > 64 or prefs.calm and i > 56 then assert(approx(all[1], 0.38)) end
-                if i == 58 then assert(all[1] > 0.2, "it should be there with the sound") end
+            view.grid:place(7, 5, { type = "SOURCE", config = { color = "R", dir = "E" } })
+            local start, score = view.time, Finale.compose(view.grid, nil, { x = 195, y = 690 })
+            view.won = { chapter = Levels.chapterOf(n), t = start, score = score, last = n == 50 }
+            W.ring = function(x, y, r, c) if r == 6 then lit = lit + 1 end; return real(x, y, r, c) end
+            local was = 0
+            for i = 0, 220 do
+                view.time = start + i / 60
+                lit = 0; drawChecked(view); assert.is_not_nil(Layout.nextOf(view))
+                if i / 60 < score.length - 0.001 then assert.equal(0, lit)
+                else assert(lit >= was); was = lit end
+                if i / 60 > score.length + 0.5 then assert.equal(10, lit) end
             end
-            Style.glowSpot = real
+            W.ring = real
         end) end
     end)
 
@@ -1806,12 +1805,13 @@ describe("Feel: what is only there to feel good", function()
         for k, v in pairs(ring or {}) do view.grid.holes[1][k] = v end
         view.grid:place(7, 5, { type = "SOURCE", config = CONFIGS.SOURCE }); solve(view, 2)
         local real = {}
+        if won and not won.quiet then won.score = require("game.finale").compose(view.grid, nil, { x = 0, y = 0 }) end
         for _, name in ipairs({ "ring", "spray" }) do
             real[name] = Particles[name]
             Particles[name] = function(...) asked[#asked + 1] = { name, select(4, ...), view.time }; return real[name](...) end
         end
         record(); Particles.clear()
-        for _ = 1, seconds * 60 do view.time = view.time + 1 / 60; Renderer.update(view, 1 / 60); view.won = won end
+        for _ = 1, seconds * 60 do view.time = view.time + 1 / 60; Renderer.update(view, 1 / 60); view.won = won; if won then won.t = won.t or view.time end end
         for name, f in pairs(real) do Particles[name] = f end
         return asked, view
     end
@@ -1820,18 +1820,17 @@ describe("Feel: what is only there to feel good", function()
         modes(function(prefs, k)
             for _, ring in ipairs({ {}, { flashes = 3 } }) do
                 assert.equal(0, #sparks(prefs, ring, 2))
-                local asked = sparks(prefs, ring, 1, {})
+                local won = {}
+                local asked = sparks(prefs, ring, 2, won)
                 assert.equal(k > 0 and 1 or 0, #asked)
-                if k > 0 then assert.equal("ring", asked[1][1]); assert.equal(12, asked[1][2]) end
+                if k > 0 then assert.equal("ring", asked[1][1]); assert(math.abs(asked[1][3] - won.t - won.score.rings[1].t) < 0.04, "when its light is there") end
             end
         end)
     end)
 
-    it("solved: every ring throws 12 at once, unless it was solved before", function()
+    it("solved: every ring throws them once, unless it was solved before", function()
         for _, quiet in ipairs({ false, true }) do modes(function(prefs, k)
-            local n = 0
-            for _, a in ipairs(sparks(prefs, nil, 2, { quiet = quiet })) do if a[2] == 12 then n = n + 1 end end
-            assert.equal((quiet or k == 0) and 0 or 1, n)
+            assert.equal((quiet or k == 0) and 0 or 1, #sparks(prefs, nil, 3, { quiet = quiet }))
         end) end
     end)
 
@@ -2171,13 +2170,16 @@ describe("Overlays", function()
         end
         local view = won(26, 25); assert(hasText("27") and hasText("7") and not hasText("Next") and not hasText("/"))
         won(10, 9, { chapter = 1, t = 0 }); assert(hasText("11") and not hasText("/"))
-        -- Nothing next: the circle of the levels instead
-        local W, real, doors = require "game.widgets", nil, 0
-        real = W.levels; W.levels = function(...) doors = doors + 1; return real(...) end
-        won(50, 49, { chapter = 5, t = 0 }); assert.equal(1, doors); assert(not hasText("/") and not hasText("51"))
-        won(3, 0); assert.equal(1, doors); assert(hasText("4"))
-        won(20, 12); assert.equal(2, doors)
-        W.levels = real
+        -- Nothing next: the circle of the levels around it, and no number in it
+        local W, real, all = require "game.widgets", nil, 0
+        real = { W.ring, W.gate, W.closed }
+        W.ring = function(x, y, r, c) if r == 6 then all = all + 1 end; return real[1](x, y, r, c) end
+        W.gate = function(x, y, r, ...) if r == 6 then all = all + 1 end; return real[2](x, y, r, ...) end
+        W.closed = function(x, y, r, c) if r == 2 then all = all + 1 end; return real[3](x, y, r, c) end
+        won(50, 49, { chapter = 5, t = 0 }); assert.equal(10, all); assert(not hasText("/") and not hasText("51"))
+        won(3, 0); assert.equal(10, all); assert(hasText("4"))
+        won(20, 12); assert.equal(20, all)
+        W.ring, W.gate, W.closed = unpack(real)
     end)
 
     it("the tray stays while a piece is in the hand, and says how many only where that can't be seen", function()
@@ -3040,9 +3042,18 @@ describe("Layout", function()
             for _, types in ipairs({ { "MIRROR" }, { "MIRROR", "ORB", "PRISM", "BOOSTER" }, Layout.TRAY_TYPES }) do
                 local level = Layout.compute(w, h, 7, 9, types)
                 assert.equal(#types, #level.tray)
-                groups[#groups + 1] = { level.hint, level.home, level.reset, level.next, unpack(level.tray) }
+                groups[#groups + 1] = { level.hint, level.home, level.reset, unpack(level.tray) }
                 assert(level.play.y + level.play.h <= level.strip.y + 0.01 and level.strip.y + level.strip.h <= level.dock.y + 0.01)
-                assert(level.progress.x + level.progress.w <= level.next.x and level.progress.w >= 100)
+                -- Solved: the way on in the middle, large, below the board, and the tray on both sides of it. No level has more than four
+                if #types <= 4 then
+                    local won = Layout.compute(w, h, 7, 9, types)
+                    for _ = 1, 9 do Layout.makeRoom({ layout = won, won = {} }, 1 / 60) end
+                    groups[#groups + 1] = { won.hint, won.home, won.reset, won.next, unpack(won.tray) }
+                    assert(won.next.w >= 76 and won.next.h >= 76 and won.next.x + won.next.w / 2 == w / 2 and won.next.y >= won.strip.y)
+                    local back = Layout.compute(w, h, 7, 9, types)
+                    for i = 1, 18 do Layout.makeRoom({ layout = back, won = i <= 9 and {} or nil }, 1 / 60) end
+                    for i, r in ipairs(back.tray) do assert.equal(level.tray[i].x, r.x); assert.equal(level.tray[i].w, r.w) end
+                end
             end
             for _, group in ipairs(groups) do
                 for i, r in ipairs(group) do

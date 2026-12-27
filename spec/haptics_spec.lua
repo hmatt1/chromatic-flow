@@ -64,6 +64,24 @@ describe("Haptics", function()
         clock = clock + 0.06; assert(Haptics.play("snap"))
     end))
 
+    it("plays the score of a solved board: quiet taps in its rhythm, never a buzz, and strongest at the end", after(function()
+        local strengths, real = {}, love.system.playHaptic
+        love.system.playHaptic = function(style, strength) strengths[#strengths + 1] = strength; return real(style, strength) end
+        local function e(kind, more) local out = { kind = kind, strength = 1, index = 1, count = 1 }; for k, v in pairs(more or {}) do out[k] = v end return out end
+        for _, kind in ipairs({ "light", "mirror", "orb", "mix", "prism", "boost", "block", "ring" }) do clock = clock + 0.2; assert(Haptics.perform(e(kind)), kind) end
+        clock = clock + 0.2; assert(not Haptics.perform(e("cross")), "that is only seen")
+        clock = clock + 0.2; assert(Haptics.perform(e("ring", { index = 1, count = 3 }))); local first = strengths[#strengths]
+        clock = clock + 0.03; assert(not Haptics.perform(e("mirror")), "too close")
+        clock = clock + 0.2; assert(Haptics.perform(e("ring", { index = 3, count = 3 }))); assert(strengths[#strengths] > first)
+        clock = clock + 0.01; assert(Haptics.perform(e("home"))); assert.equal(Haptics.PATTERNS.home, felt[#felt])          -- that one always
+        clock = clock + 1; assert(Haptics.perform(e("home", { chapter = true }))); assert.equal(Haptics.PATTERNS.chapter, felt[#felt])
+        for _, name in ipairs({ "home", "chapter" }) do assert.equal(1, Haptics.PATTERNS[name][1].intensity) end
+        for _, s in ipairs(strengths) do assert(s < 0.85, "nothing before it is as strong") end
+        Haptics.setOn(false); clock = clock + 1; local n = #felt; assert(not Haptics.perform(e("ring")) and not Haptics.perform(e("home"))); assert.equal(n, #felt)
+        Haptics.setOn(true); love.system.playHaptic = function() error("the motor is gone") end; assert(not Haptics.perform(e("ring")))
+        love.system = {}; assert(not Haptics.perform(e("home")))
+    end))
+
     it("switched off nothing is felt, and what plays stops", after(function()
         Haptics.setOn(false); assert.same({ "stop" }, felt)
         Haptics.prepare(); assert(not Haptics.play("drop", "ORB")); assert.equal(1, #felt)

@@ -16,6 +16,7 @@ local Mini      = require "game.miniature"
 local Modal     = require "game.modal"
 local Snippets  = require "game.snippets"
 local W         = require "game.widgets"
+local FinaleView = require "game.finale_view"
 
 local Renderer = {}
 
@@ -27,10 +28,7 @@ local litHoles = {}         -- which targets are lit
 local opened = true          -- a board has just come up: what is lit on it isn't news
 local litAt = setmetatable({}, { __mode = "k" })     -- when each target last sent out a halo
 local HALO_TIME = 0.25
-local celebrated = nil     -- the win that has had its sparks
--- Sparks off every ring when the level is solved, and only then. They start outside of it
-local SOLVED = { from = 0.50, slow = 2.0, fast = 2.4, short = 0.45, long = 0.55, small = 0.055, big = 0.055, alpha = 0.90 }
-local SOLVES = 12
+local celebrated = nil     -- the win whose rings have been told when to send out theirs
 local SPRAY_RATE = 14                      -- sparks a second off each of two beams that run into each other
 
 -- ── Helpers ──────────────────────────────────────────────────────────────────
@@ -876,6 +874,7 @@ function Renderer.update(view, dt)
         Particles.clear()
         UI.reset()
     end
+    FinaleView.opened(view, dt)
     UI.update(view, dt)
     Grip.update(view, dt)
     Home.update(view, dt)
@@ -901,18 +900,16 @@ function Renderer.update(view, dt)
         Particles.spray(e.x, e.y, e.dx, e.dy, e.one, SPRAY_RATE, dt, k * e.strongOne)
         Particles.spray(e.x, e.y, -e.dx, -e.dy, e.two, SPRAY_RATE, dt, k * e.strongTwo)
     end
-    -- Solved: every ring lights up once more, all together
-    if view.won and view.won ~= celebrated and not view.won.quiet then
-        for _, hole in ipairs(view.grid:getHoles()) do
-            litAt[hole] = view.time
-            local t = hole.target
-            if k > 0 then
-                Particles.ring(hole.x - 0.5, hole.y - 0.5, Style.light(t.r, t.g, t.b), SOLVES, SOLVED, k)
-            end
-        end
+    -- Solved: every ring lights up once more, each when the light gets there
+    FinaleView.update(view, dt)
+    if view.won and view.won ~= celebrated and view.won.score then
+        for _, hole in ipairs(view.grid:getHoles()) do litAt[hole] = view.won.t + FinaleView.ringAt(hole) end
     end
     celebrated = view.won
 end
+
+-- The way on has been pressed, on the board that is still there
+function Renderer.open(view) FinaleView.open(view) end
 
 -- A mirror that was just turned catches the light: along the new way of the beam a little more
 -- of its color opens up and is gone again. The beam itself is there at once and stays as it is.
@@ -979,10 +976,12 @@ local function drawPlay(view)
     love.graphics.setScissor(px, py, math.max(0, qx - px), math.max(0, qy - py))
 
     Renderer.drawBoard(view)
+    FinaleView.drawRipples(view)
     Renderer.drawFixed(view)
     drawFlick(view)
     drawMixes(view)
     Renderer.drawBeams(view)
+    FinaleView.drawRun(view)
     local d = view.drag
     if d and d.cell and d.valid and not d.overTrash then
         Renderer.drawGuides(view, d.type, d.config, d.cell.x, d.cell.y)
@@ -992,6 +991,7 @@ local function drawPlay(view)
     end
     Renderer.drawHoles(view)
     Renderer.drawPieces(view)
+    FinaleView.drawAnswers(view)
     if not (view.prefs and view.prefs.calm) then Particles.draw(view.cam) end
     Renderer.drawHints(view)
     Renderer.drawLock(view)
@@ -1024,6 +1024,7 @@ function Renderer.draw(view)
         Home.draw(view, home)
         UI.drawOverlay(view)
     end
+    FinaleView.drawOpening(view)
     love.graphics.pop()
 end
 

@@ -191,6 +191,9 @@ Shaders.MANY = 64
 CODE.beam_one = "#define MANY 1\n" .. CODE.beam
 CODE.beam = "#define MANY " .. Shaders.MANY .. "\n" .. CODE.beam
 
+-- One that belongs to somebody else, see finale_view.lua. Compiled with all the others
+function Shaders.add(name, code) CODE[name] = code end
+
 local compiled = {}
 function Shaders.get(name)
     if compiled[name] == nil then

@@ -110,10 +110,18 @@ function Layout.compute(sw, sh, gridW, gridH, types)
         r.type = t
         L.tray[i] = r
     end
-    -- Solved: the way on, and before it the ten rings of a chapter that is finished
+    -- Solved: the way on, large and in the middle, where a thumb is. The tray makes room for it to both sides
     if types then
-        L.next = rect(sw - L.margin - 92, L.strip.y + 4, 76, 44, "next")
-        L.progress = rect(L.margin + 30, L.strip.y + 4, L.next.x - L.margin - 42, 44, "progress")
+        L.next = around(sw / 2, L.strip.y + (L.strip.h + L.dock.h) / 2, 96, 96, "next")
+        local left = math.ceil(n / 2)
+        local gap = math.max(L.next.w, math.min(150, sw - pad * 2 - 2 * left * 46))
+        local wide = math.min(slotW, (sw - pad * 2 - gap) / 2 / left)
+        for i, r in ipairs(L.tray) do
+            local on = i <= left and left or n - left
+            local middle = sw / 2 + (i <= left and -1 or 1) * (gap / 2 + math.min(wide * left, (sw / 2 - pad - gap / 2)) / 2)
+            r.x0, r.w0, r.w1 = r.x, r.w, wide
+            r.x1 = middle + ((i <= left and i or i - left) - 1 - on / 2) * wide
+        end
     end
 
     -- Whole board visible at this cell size
@@ -410,10 +418,23 @@ function Layout.gripOf(view)
     return Layout.grip(view.layout, view.cam, view.grid, s.x, s.y)
 end
 
--- The way on from a level that is solved, or nil: it steps aside for what the player is doing
+-- The way on from a level that is solved, or nil: it waits while the player has something in the hand
 function Layout.nextOf(view)
-    if not view.won or view.drag or view.turn or view.adjust or view.armed then return nil end
+    if not view.won or view.drag or view.turn or view.adjust then return nil end
     return view.layout.next
+end
+
+-- The tray goes aside for the way on, and comes back when something is changed. Never while a finger is on it
+local ROOM = 0.14
+function Layout.makeRoom(view, dt)
+    local L = view.layout
+    local to, at = view.won and 1 or 0, L.aside or 0
+    if at == to or not L.next or view.pressed and view.pressed:find("^tray") then return end
+    if view.won and view.won.quiet or view.prefs and view.prefs.calm then at = to end
+    at = to > at and math.min(1, at + dt / ROOM) or math.max(to, at - dt / ROOM)
+    L.aside = at
+    local k = Layout.ease(at)
+    for _, r in ipairs(L.tray) do r.x, r.w = r.x0 + (r.x1 - r.x0) * k, r.w0 + (r.w1 - r.w0) * k end
 end
 
 -- slop grows the rect on every side, for generous touch targets

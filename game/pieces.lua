@@ -897,4 +897,34 @@ function Pieces.draw(objType, config, cx, cy, size, opts)
     love.graphics.pop()
 end
 
+-- A piece that light runs through once more, when a level is solved: all of its glass lights up in the color of
+-- it, over what is there. k: how much, 0 to 1. The caller has set the blend mode to add
+function Pieces.flare(objType, config, cx, cy, s, c, k)
+    love.graphics.push()
+    love.graphics.translate(cx, cy)
+    if objType == "MIRROR" then
+        -- Along its edge, which it has two of
+        local way = (config.orient == "NW" or config.orient == "SE") and 1 or -1
+        local h = s * 0.36
+        Style.color(Style.hot(c), 0.9 * k)
+        love.graphics.setLineWidth(s * 0.13)
+        love.graphics.line(-h, h * way, h, -h * way)
+        love.graphics.rotate(math.atan2(-way, 1))
+        love.graphics.scale(1, 0.42)
+        Style.glowDot(0, 0, s * 1.05, c, k)
+    else
+        local shape = objType == "SOURCE" and emitters[config.dir or "E"] or objType == "ORB" and orb(config) or objType == "PRISM" and domes[config.inputFace or "W"]
+            or objType == "BOOSTER" and tube(config.passFace, config.feedFace, config.exitFace) or objType == "WALL" and pane
+        if shape and shape.body then
+            Style.color(c, k)
+            love.graphics.draw(shape.body, 0, 0, 0, s, s)
+            love.graphics.draw(shape.glow, 0, 0, 0, s, s)
+            Style.color(Style.hot(c), 0.8 * k)
+            love.graphics.draw(shape.rim, 0, 0, 0, s, s)
+        end
+        Style.glowDot(0, 0, s * 0.62, c, 0.7 * k)
+    end
+    love.graphics.pop()
+end
+
 return Pieces
