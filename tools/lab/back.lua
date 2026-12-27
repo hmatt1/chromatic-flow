@@ -26,7 +26,7 @@ do
     local function add(kind, a, b, name) OPTIONS[kind] = OPTIONS[kind] or {}; table.insert(OPTIONS[kind], { kind, a, b, name }) end
     for c = 0, 2 do for d = 0, 3 do add(LAMP, c, d, ("RGB"):sub(c + 1, c + 1) .. ways[d]) end end
     add(MIRROR, 0, 0, "/"); add(MIRROR, 1, 0, "\\")
-    for mask = 1, 14 do
+    for mask = 0, 14 do                        -- with all four it does the same as with none
         local name = "@"
         for f = 0, 3 do if has(mask, f) then name = name .. names[f] end end
         add(ORB, mask, 0, name)

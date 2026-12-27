@@ -59,11 +59,9 @@ local function needed(level)
             n.flip = n.flip or c.feedFace ~= Objects.Dir.rotateRight(c.passFace)
             n.turn = n.turn or c.passFace ~= "W"
         elseif p.type == "ORB" then
-            -- Two arrows next to each other can be had by turning it
-            local count = #c.outputs
-            local across = count == 2 and Objects.Dir.opposite(c.outputs[1]) == c.outputs[2]
-            n.arrow_off = n.arrow_off or count == 1 or across
-            n.arrow_on = n.arrow_on or count == 3 or across
+            local on = sides(c, true)
+            n.arrow_off = n.arrow_off or not (on.out_N and on.out_E)
+            n.arrow_on = n.arrow_on or on.out_S or on.out_W
         end
     end
     return out

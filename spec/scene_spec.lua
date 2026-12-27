@@ -179,17 +179,6 @@ describe("Chromatic controls: tapping pieces", function()
         end
     end)
 
-    it("a side of an Orb pulled out and put back is as it was", function()
-        local s = new_scene(); put(s, 6, 6, "ORB", { outputs = { "E" } }); s:_edited(); s:_select(6, 6); frames(s, 2)
-        for _, h in ipairs(Layout.gripOf(s.view).handles) do
-            if h.id == "out_N" then
-                s:touchpressed(1, h.x, h.y); s:touchmoved(1, h.x, h.y - 6); s:touchmoved(1, h.x, h.y - 13); frames(s, 1)
-                s:touchmoved(1, h.x, h.y); frames(s, 1); s:touchreleased(1, h.x, h.y)
-            end
-        end
-        assert.same({ "E" }, s.grid:get(6, 6).config.outputs)
-    end)
-
     it("a mirror lit from both sides catches both colors", function()
         local s = new_scene(); s.grid.holes = {}
         put(s, 2, 9, "SOURCE", { color = "G", dir = "E" }); put(s, 12, 9, "SOURCE", { color = "R", dir = "W" }); put(s, 8, 9)
@@ -366,7 +355,8 @@ describe("Chromatic controls: tapping pieces", function()
     it("in every level the middle of the piece and of all others stay theirs, and nothing is drawn on them", function()
         Map.each(openLevel, function(phone, number, s, p, g)
             local where = ("%s level %d, %s %d,%d"):format(phone.name, number, p.type, p.x, p.y)
-            for dx = -8, 8, 8 do for dy = -8, 8, 8 do assert.equal("own", Map.at(s, g.x + dx, g.y + dy)) end end
+            local still = g.sides and 5 or 8                    -- of an Orb only the very middle does nothing
+            for dx = -still, still, still do for dy = -still, still, still do assert.equal("own", Map.at(s, g.x + dx, g.y + dy)) end end
             local function free(x, y, what)
                 if x == p.x and y == p.y then return end
                 local px, py = at(s, x, y)
@@ -687,44 +677,156 @@ describe("Chromatic controls: handles", function()
         tapCell(s, 5, 5)
         local function out() return table.concat(s.grid:get(5, 5).config.outputs) end
         tapHandle(s, "out_S"); assert.equal("NES", out())
-        tapHandle(s, "out_W"); assert.equal("NSW", out())       -- needs an input, so the side across becomes one
-        tapHandle(s, "out_N"); assert.equal("SW", out())
-        tapHandle(s, "out_S"); assert.equal("W", out())
-        tapHandle(s, "out_W"); assert.equal("E", out())         -- needs an arrow, so it moves across
+        tapHandle(s, "out_W"); assert.equal("NESW", out())      -- all four: nothing can go in
+        for _, side in ipairs({ "N", "E", "S" }) do tapHandle(s, "out_" .. side) end
+        assert.equal("W", out()); tapHandle(s, "out_W"); assert.equal("", out())         -- and none: nothing comes out
+        assert.same({}, s.view.configs.ORB.outputs)             -- the next one starts as this one was left
+        tapHandle(s, "out_W"); assert.equal("W", out())
         math.randomseed(7)
         local seen = {}
         for _ = 1, 400 do
             local face = ({ "N", "E", "S", "W" })[math.random(4)]
-            local had = out():find(face) ~= nil
+            local was = out()
             tapHandle(s, "out_" .. face)
             local now = out()
-            assert((now:find(face) ~= nil) ~= had, "the side that was tapped must change")
-            assert(#now >= 1 and #now <= 3, "arrows: " .. now)
+            for f in ("NESW"):gmatch(".") do
+                assert(((now:find(f) ~= nil) ~= (was:find(f) ~= nil)) == (f == face), "only the side that was tapped changes: " .. was .. " " .. face .. " " .. now)
+            end
             seen[now] = true
         end
         local n = 0
         for _ in pairs(seen) do n = n + 1 end
-        assert.equal(14, n, "every arrangement can be reached")
+        assert.equal(16, n, "every arrangement can be reached")
     end)
 
-    it("rotating an orb turns all its arrows", function()
-        local s = new_scene(); put(s, 5, 5, "ORB", { outputs = { "N", "S", "W" } })
-        tapCell(s, 5, 5); tapCell(s, 5, 5)
-        assert.equal("EWN", table.concat(s.grid:get(5, 5).config.outputs))
+    -- An Orb in the middle of the board, selected, in squares of cs points; under 34 it has a larger copy
+    local function orbScene(cs, outputs)
+        local s = new_scene(); s.grid.holes = {}; put(s, 8, 9, "ORB", { outputs = outputs or { "N" } }); s:_edited()
+        s.cam:zoomAt(195, 380, cs, 0.01); frames(s, 5); s:_select(8, 9); frames(s, 1)
+        assert.equal(cs < 34, Layout.gripOf(s.view).copy)
+        return s, function() return table.concat(s.grid:get(8, 9).config.outputs) end
+    end
+    local FACES = { "N", "E", "S", "W" }
+    local function meant(dx, dy) return math.abs(dx) > math.abs(dy) and (dx > 0 and "E" or "W") or (dy > 0 and "S" or "N") end
+    local function changed(was, now)
+        local all = ""
+        for _, f in ipairs(FACES) do if (was:find(f) ~= nil) ~= (now:find(f) ~= nil) then all = all .. f end end
+        return all
+    end
+
+    it("a tap anywhere on a selected Orb changes the side it is nearest to, and in the very middle none", function()
+        for _, cs in ipairs({ 24, 48, 62 }) do
+            local s, out = orbScene(cs)
+            local cx, cy = at(s, 8, 9); local half, n = math.floor(cs / 2) - 1, { 0, 0 }
+            for dy = -half, half, 3 do for dx = -half, half, 3 do if math.abs(dx) ~= math.abs(dy) or dx == 0 then
+                local far = math.sqrt(dx * dx + dy * dy)
+                local was = out(); tap(s, cx + dx, cy + dy)
+                assert.equal(far >= 8 and meant(dx, dy) or "", changed(was, out())); n[far >= 8 and 1 or 2] = n[far >= 8 and 1 or 2] + 1
+                assert.equal(8, s.view.selected.x); clean(s)
+            end end end
+            assert(n[1] > 10 and n[2] > 0)
+        end
+        -- And on the copy, up to its rim and beyond
+        local s, out = orbScene(24); local g = Layout.gripOf(s.view)
+        for _, r in ipairs({ 10, 25, 40, 55 }) do for a = 5, 355, 10 do
+            local dx, dy = math.cos(math.rad(a)) * r, math.sin(math.rad(a)) * r
+            local was = out(); tap(s, g.x + dx, g.y + dy); if a % 90 ~= 45 then assert.equal(meant(dx, dy), changed(was, out())) end
+        end end
+        local was = out(); tap(s, g.x, g.y); assert.equal(was, out()); assert.is_not_nil(s.view.selected)
     end)
 
-    it("a side of an orb is pulled out to be an arrow, and pushed in to be flat", function()
-        local s = new_scene(); s.grid.holes = {}; put(s, 8, 9, "ORB", { outputs = { "N" } })
-        s.cam:zoomAt(195, 380, 48, 0.01); frames(s, 5); tapCell(s, 8, 9); assert.is_false(Layout.gripOf(s.view).copy)
-        local function out() return table.concat(s.grid:get(8, 9).config.outputs) end
-        pull(s, "out_E", 20, 0); assert.equal("NE", out())
-        pull(s, "out_E", 20, 0); assert.equal("NE", out())           -- it is one already
-        pull(s, "out_E", -20, 0); assert.equal("N", out())
-        pull(s, "out_S", 0, 20, true); assert.equal("NS", out())
-        s:touchmoved(1, handle(s, "out_S")); assert.equal("N", out())       -- back again before letting go
-        s:touchreleased(1, handle(s, "out_S")); assert.equal("N", out()); clean(s)
-        pull(s, "out_W", 5, 6); assert.equal("NW", out())            -- a tap that slipped
-        isAt(s, 8, 9, "ORB")
+    it("the space around an Orb belongs to its sides as well, up to where the next piece begins", function()
+        local s, out = orbScene(48)
+        local cx, cy = at(s, 8, 9)
+        for _, r in ipairs({ 30, 45, 60, 75 }) do for a = 5, 355, 10 do if a % 90 ~= 45 then
+            local dx, dy = math.cos(math.rad(a)) * r, math.sin(math.rad(a)) * r
+            local was = out(); tap(s, cx + dx, cy + dy); assert.equal(meant(dx, dy), changed(was, out()))
+        end end end
+        s, out = orbScene(56); cx, cy = at(s, 8, 9); put(s, 9, 9); s:_edited(); frames(s, 1); assert.is_false(Layout.gripOf(s.view).copy)
+        local was = out(); tapCell(s, 9, 9); assert.equal(was, out()); assert.equal(9, s.view.selected.x)
+        s:_select(8, 9); tap(s, cx + 32, cy); assert.equal("E", changed(was, out()))
+        was = out(); tap(s, cx, cy + 90); assert.equal(was, out()); assert.is_nil(s.view.selected)                 -- far away: let go of it
+    end)
+
+    it("the mark of the side that is meant answers while the finger is down", function()
+        for _, cs in ipairs({ 24, 48 }) do
+            local s, out = orbScene(cs); local cx, cy = at(s, 8, 9)
+            s:touchpressed(1, cx + 10, cy); assert.equal("out_E", s.view.pressed); assert.equal("N", out())        -- nothing yet
+            s:touchreleased(1, cx + 10, cy); assert.equal("NE", out()); clean(s)
+            s:touchpressed(1, cx, cy); assert.equal("cell", s.view.pressed); s:touchreleased(1, cx, cy); assert.equal("NE", out()); clean(s)
+            s:touchpressed(1, handle(s, "out_W")); assert.equal("out_W", s.view.pressed); s:touchcancelled(1); assert.equal("NE", out()); clean(s)
+        end
+        -- One that isn't selected is only selected by a tap, wherever that is
+        local s, out = orbScene(48); s.view.selected = nil; local cx, cy = at(s, 8, 9)
+        tap(s, cx + 18, cy); assert.equal("N", out()); assert.equal(8, s.view.selected.x)
+    end)
+
+    it("next to an Orb a finger can slide to another side, or off it all, before it lifts", function()
+        for _, cs in ipairs({ 24, 48 }) do
+            local s, out = orbScene(cs); local g = Layout.gripOf(s.view)
+            local function slide(from, x, y, keep)
+                local x0, y0 = handle(s, from)
+                s:touchpressed(1, x0, y0)
+                for i = 1, 10 do s:touchmoved(1, x0 + (x - x0) * i / 10, y0 + (y - y0) * i / 10); frames(s, 1) end
+                if not keep then s:touchreleased(1, x, y); clean(s); assert.is_nil(s.view.adjust) end
+            end
+            local sx, sy = handle(s, "out_S")
+            slide("out_E", sx, sy, true); assert.equal("out_S", s.view.adjust.id); assert.equal("N", out())
+            s:touchreleased(1, sx, sy); assert.equal("NS", out()); clean(s)
+            slide("out_E", g.x + 130, g.y, true); assert.is_nil(s.view.adjust.id); s:touchreleased(1, g.x + 130, g.y); assert.equal("NS", out()); clean(s)
+            slide("out_E", g.x + 45, g.y); assert.equal("NES", out())                    -- further out is still the same side,
+            slide("out_E", g.x + 130, g.y, true); s:touchmoved(1, handle(s, "out_E")); s:touchreleased(1, handle(s, "out_E")); assert.equal("NS", out())        -- and so is back again
+            slide("out_E", sx, sy, true); s:back(); assert.equal("NS", out()); clean(s); assert.is_nil(s.view.screen)
+            slide("out_E", sx, sy, true); s:touchcancelled(1); assert.equal("NS", out()); clean(s)
+            isAt(s, 8, 9, "ORB")
+        end
+    end)
+
+    it("a drag that begins on an Orb moves it, from any side, and changes nothing about it", function()
+        for _, off in ipairs({ { 0, 0 }, { 18, 0 }, { -18, 0 }, { 0, 18 }, { 0, -18 } }) do
+            local s, out = orbScene(48, { "N", "W" }); local cx, cy = at(s, 8, 9)
+            s:touchpressed(1, cx + off[1], cy + off[2])
+            for i = 1, 12 do s:touchmoved(1, cx + off[1] + i * 4, cy + off[2] + i * 8); frames(s, 1) end
+            assert.is_not_nil(s.view.drag); assert.is_nil(s.view.pressed); assert.is_nil(s.view.adjust); frames(s, 30)
+            local x, y = at(s, 9, 11); s:touchmoved(1, x + off[1], y + 44); s:touchmoved(1, x, y + 44); frames(s, 10); s:touchreleased(1, x, y + 44)
+            assert.is_nil(s.grid:get(8, 9)); assert.same({ "N", "W" }, isAt(s, 9, 11, "ORB").config.outputs); clean(s)
+        end
+        -- One that slipped during a tap is a tap on that side
+        local s, out = orbScene(48); local cx, cy = at(s, 8, 9)
+        s:touchpressed(1, cx + 15, cy); s:touchmoved(1, cx + 24, cy + 3); assert.is_not_nil(s.view.drag); s:touchreleased(1, cx + 24, cy + 3)
+        assert.equal("NE", out()); isAt(s, 8, 9, "ORB"); clean(s)
+    end)
+
+    it("an Orb never turns, and only the side under the finger ever changes, whatever fingers do", function()
+        for _, cs in ipairs({ 24, 48 }) do
+            local s, out = orbScene(cs); put(s, 8, 8); put(s, 10, 9); s:_edited()
+            for way = -1, 1, 2 do s:_rotate(8, 9, way) end; assert.equal("N", out()); assert.is_nil(s.view.anims["8,9"])
+            local seed = 4711
+            local function rnd(n) seed = (seed * 16807) % 2147483647; return seed % n end
+            local flips, camX, camY, camCs = 0, s.cam.x, s.cam.y, s.cam.cs
+            for i = 1, 1500 do
+                s.cam:stop(); s.cam.x, s.cam.y, s.cam.cs = camX, camY, camCs
+                if not s.grid:get(8, 9) then s.grid:clear(); put(s, 8, 9, "ORB", { outputs = { "N" } }); put(s, 8, 8); put(s, 10, 9); s:_edited() end
+                s:_select(8, 9); frames(s, 1)
+                local cell, was, grip = s.grid:get(8, 9), out(), Layout.gripOf(s.view)
+                local on = grip.copy and rnd(2) == 0 and grip or nil
+                local cx, cy = at(s, 8, 9); if on then cx, cy = on.x, on.y end
+                local x, y = cx + rnd(161) - 80, cy + rnd(161) - 80
+                s:touchpressed(1, x, y)
+                for _ = 1, rnd(4) do x, y = x + rnd(41) - 20, y + rnd(41) - 20; s:touchmoved(1, x, y); frames(s, rnd(3)) end
+                -- What answers now is all that may change
+                local lit = s.view.adjust and (s.view.adjust.id or "") or s.view.pressed or ""
+                local dragged = s.view.drag ~= nil
+                if rnd(8) == 0 then s:touchcancelled(1); lit, dragged = "", false else s:touchreleased(1, x, y) end
+                local now = changed(was, table.concat(cell.config.outputs))
+                assert(now == "" or #now == 1 and (dragged or lit == "out_" .. now), ("%d: %s changed, %s was lit"):format(i, now, lit))
+                if not dragged then assert.equal(lit:match("^out_(.)$") or "", now) end
+                assert(not s.view.anims["8,9"] or s.view.anims["8,9"].angle == 0, "turned")
+                if now ~= "" then flips = flips + 1 end
+                clean(s)
+            end
+            assert(flips > 200, "only " .. flips)
+        end
     end)
 
     it("the bolt can be dragged across", function()
@@ -1070,10 +1172,12 @@ describe("Chromatic: pausing", function()
 
     it("the board is saved on every edit and is back the next time", function()
         local s = new_scene()
-        tap(s, centre(slot(s, "ORB"))); tapCell(s, 3, 3); tapCell(s, 3, 3)
+        tap(s, centre(slot(s, "ORB"))); tapCell(s, 3, 3)
         local again = setmetatable({}, { __index = CF })
-        again:load()
-        assert.equal("ES", table.concat(again.grid:get(3, 3).config.outputs))
+        for _, step in ipairs({ { "S", "NES" }, { "W", "NESW" }, { "N", "ESW" }, { "E", "SW" }, { "S", "W" }, { "W", "" } }) do
+            tapHandle(s, "out_" .. step[1]); again:load()
+            assert.equal(step[2], table.concat(again.grid:get(3, 3).config.outputs))
+        end
         dragTo(s, 3, 3, 9, 9); remove(s, 9, 9)
         again:load()
         assert.equal(0, count(again))

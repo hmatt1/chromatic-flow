@@ -31,7 +31,8 @@ function Pieces.ports(objType, config)
     elseif objType == "MIRROR" then
         return FACES, FACES
     elseif objType == "ORB" then
-        return Objects.orbInputs(config), config.outputs or {}
+        local ins = Objects.orbInputs(config)
+        return ins, #ins > 0 and config.outputs or {}               -- with four points nothing gets in, so nothing leaves
     elseif objType == "PRISM" then
         return { config.inputFace }, { config.outputR, config.outputG, config.outputB }
     elseif objType == "BOOSTER" then
@@ -397,15 +398,48 @@ function DRAW.MIRROR(config, s, o)
     end
 end
 
+-- With shapes on, glass full of color carries the shapes of what is in it
+local function stamp(x, y, s, c)
+    local top, n = math.max(c.r, c.g, c.b) * 0.3, 0
+    for _, ch in ipairs({ "R", "G", "B" }) do if c[ch:lower()] > top then n = n + 1 end end
+    local i, size = 0, s * (n > 1 and 0.062 or 0.085)
+    for _, ch in ipairs({ "R", "G", "B" }) do
+        if c[ch:lower()] > top then
+            i = i + 1
+            local at = x + (i - (n + 1) / 2) * s * 0.17
+            Style.color(Style.bg, 0.75)
+            Style.symbol(ch, at, y, size * 1.35)
+            Style.color(Style.white)
+            Style.symbol(ch, at, y, size)
+        end
+    end
+end
+
+-- All the light that comes into a piece, as one; nil if there is none. Used again for the next piece
+local ALL = {}
+local function held(light, faces)
+    ALL.r, ALL.g, ALL.b = 0, 0, 0
+    for _, f in ipairs(faces) do
+        local beam = light and light.into[f]
+        if beam then ALL.r, ALL.g, ALL.b = ALL.r + beam.r, ALL.g + beam.g, ALL.b + beam.b end
+    end
+    return intensity(ALL) > 0 and ALL or nil
+end
+
 -- An orb adds up the light on its flat sides and shares it between its points. In use,
 -- the beams melt into a pool in the middle, in the colour they make together and only as
--- bright as they are.
+-- bright as they are. Without a point nothing gets out of it, and the glass glows in what it holds.
 function DRAW.ORB(config, s, o)
     local outs, ins, light, lit = config.outputs or NONE, Objects.orbInputs(config), o.light, nil
     local shape = orb(config)
     for _, f in ipairs(outs) do
         lit = lit or light and light.out[f]
         lost(shape, f, s, light)
+    end
+    local kept = #outs == 0
+    if kept then
+        lit = held(light, ins)
+        if lit then Style.glowSpot(0, 0, s * 0.85, hue(lit), 0.45 * (1 - math.exp(-2 * intensity(lit)))) end      -- as a Block does
     end
     body(shape, s, light, lit)
     for _, f in ipairs(ins) do facet(f, s, CUT, CUT_HALF, light) end
@@ -415,11 +449,12 @@ function DRAW.ORB(config, s, o)
         tip(f, s, light)
     end
     if lit then
-        local total = intensity(lit) * #outs
+        local total = intensity(lit) * math.max(1, #outs)
         Style.pool(0, 0, s * 0.30, hue(lit), 1 - math.exp(-3.2 * total))
         Style.glowSpot(0, 0, s * 0.34, hue(lit), 0.28 * (1 - math.exp(-2 * total)))
     end
     shine(shape, s, light, lit)
+    if kept and lit and Pieces.shapes then stamp(0, 0, s, lit) end          -- no beam that leaves could show them
 end
 
 -- Half a disc of glass with its flat side to the light. In use, the beam opens into a
@@ -592,22 +627,6 @@ end
 -- through, as the glass strengthens or weakens it, or fades to nothing.
 -- glass: how full it is of each colour, 1 in all being full
 local UP = { N = { 0, -1 }, E = { 1, 0 }, S = { 0, 1 }, W = { -1, 0 } }
--- With shapes on, glass full of color carries the shapes of what is in it
-local function stamp(x, y, s, c)
-    local top, n = math.max(c.r, c.g, c.b) * 0.3, 0
-    for _, ch in ipairs({ "R", "G", "B" }) do if c[ch:lower()] > top then n = n + 1 end end
-    local i, size = 0, s * (n > 1 and 0.062 or 0.085)
-    for _, ch in ipairs({ "R", "G", "B" }) do
-        if c[ch:lower()] > top then
-            i = i + 1
-            local at = x + (i - (n + 1) / 2) * s * 0.17
-            Style.color(Style.bg, 0.75)
-            Style.symbol(ch, at, y, size * 1.35)
-            Style.color(Style.white)
-            Style.symbol(ch, at, y, size)
-        end
-    end
-end
 
 function DRAW.BOOSTER(config, s, o)
     local light, glass = o.light, o.glass

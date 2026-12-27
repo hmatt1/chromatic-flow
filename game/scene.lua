@@ -50,7 +50,6 @@ local TRASH_TIME       = 0.18   -- or for how long
 local ARROW_REACH      = 21     -- a touch this near to a turning arrow is on it,
 local ARROW_MIDDLE     = 29     -- or this near to its middle
 local HANDLE_REACH     = 24     -- a touch this near to the middle of a handle is on it
-local PULL             = 12     -- a side of an Orb pulled out or pushed in this far changes
 local ARROW_MISS       = 37     -- a tap this near to its middle was meant for it
 local ARROW_AGAIN      = 0.35   -- and the second one in this time turns the piece
 local TOUCHES_PIECE    = 0.32   -- but this near to another piece, in cells, it is that piece
@@ -222,7 +221,6 @@ function CF:load(screen)
         goals = self.goals,      -- follows the rings of a level
         won = nil,               -- { quiet, chapter, t } once the level is solved, until the player changes something. t: since when
         canHint = false,         -- is there anything to hint at?
-        note = nil,              -- both sides of an Orb that just changed together: { t, buttons }
         touching = false,        -- is there a finger on the screen, wherever it is?
         tapped = false,          -- has one come down since the last frame, even where there is nothing?
         hand = nil,              -- what a hand that shows something is doing, see snippets.lua
@@ -286,7 +284,7 @@ function CF:_ask(kind)
         modal.now.clip, modal.after.clip = true, true
     else modal.now, modal.after = Mini.ofBoard(text), Mini.ofBoard(text, true) end
     self.view.modal = modal
-    self.view.armed, self.view.note = nil, nil
+    self.view.armed = nil
 end
 
 -- What the title shows: the board on the table, which goes on running there while the real one waits as
@@ -311,7 +309,7 @@ function CF:_win()
     local chapter = Levels.chapterOf(Levels.number(self.level))
     local before = Levels.solvedIn(chapter, self.solved)
     view.won = { quiet = again, t = view.time }
-    view.selected, view.armed, view.note = nil, nil, nil
+    view.selected, view.armed = nil, nil
     self:_endHints()
     if not self.solved[id] then
         self.solved[id] = true
@@ -789,10 +787,10 @@ function CF:hit(x, y)
     end
     if Layout.hit(L.play, x, y) then
         local control, data = self:_gripAt(x, y)
-        if control then return control, data end
+        if control and not self:_onOrb(x, y) then return control, data end
         local gx, gy, crowded = self:_pieceAt(x, y)
         -- A level's own pieces can't be picked up: a finger there moves the board
-        if gx and not self:_isFixed(gx, gy) then return "piece", { x = gx, y = gy, crowded = crowded } end
+        if gx and not self:_isFixed(gx, gy) then return "piece", { x = gx, y = gy, crowded = crowded, side = self:_sideOf(gx, gy, x, y) } end
         return "board"
     elseif y < L.play.y then
         -- What isn't there isn't in the way of the one beside it either
@@ -818,6 +816,21 @@ function CF:_toOther(s, x, y)
     if (gx == s.x and gy == s.y) or not (self.grid:get(gx, gy) or self.grid:getHole(gx, gy)) then return nil end
     local px, py = self.cam:cellCentre(gx, gy)
     return math.sqrt((px - x) ^ 2 + (py - y) ^ 2)
+end
+
+-- Is this the square of the selected Orb? There a finger can take it along, and a tap is for one of its sides
+function CF:_onOrb(x, y)
+    local cell, s = self:_selectedPiece(), self.view.selected
+    local g = cell and cell.type == "ORB" and Layout.gripOf(self.view)
+    return g and not g.copy and sameCell(s, self.cam:toCell(x, y)) or false
+end
+
+-- The side of a piece that a finger on it means: only the selected Orb has any. With a larger copy next to it as well
+function CF:_sideOf(gx, gy, x, y)
+    local g = sameCell(self.view.selected, gx, gy) and Layout.gripOf(self.view)
+    if not g or not g.sides then return nil end
+    local px, py = self.cam:cellCentre(gx, gy)
+    return Layout.sideAt(g, g.x + x - px, g.y + y - py)
 end
 
 -- What of the selected piece's grip is here? "turn" and { way }, or "handle" and { id }: a
@@ -889,6 +902,7 @@ function CF:press(kind, data)
     if kind == "piece" or kind == "board" then
         self.caughtGlide = self.cam:speed() > CATCH_SPEED
         self.cam:stop()
+        if data and data.side and not self.caughtGlide then view.pressed = data.side end
     end
 end
 
@@ -914,16 +928,18 @@ function CF:tap(kind, data, x, y)
         if data.crowded and self.cam:targetCs() < CROWD_CS and not sameCell(self.view.selected, data.x, data.y) then
             self:_zoom(x, y, ZOOM_IN_CS)
         else
-            self:_tapPiece(data.x, data.y)
+            self:_tapPiece(data.x, data.y, data.side)
         end
     else
         self:_tapBoard(x, y)
     end
 end
 
-function CF:_tapPiece(x, y)
+-- side: of the selected Orb, if one is meant
+function CF:_tapPiece(x, y, side)
     if not self.grid:get(x, y) then return end
     local before = self.view.selected
+    if side then return self:_handle(side) end
     if sameCell(before, x, y) then return self:_change(x, y) end
     self:_select(x, y)
     if self.view.selected then
@@ -933,7 +949,7 @@ function CF:_tapPiece(x, y)
 end
 
 -- A tap on the piece that is selected: a mirror flips, a block changes between glass and
--- steel, the others turn
+-- steel, the others turn. An Orb has only sides
 function CF:_change(x, y)
     local cell = self.grid:get(x, y)
     if cell.type ~= "WALL" then
@@ -948,7 +964,6 @@ end
 function CF:_tapBoard(x, y)
     local view = self.view
     local gx, gy = self.cam:toCell(x, y)
-    view.note = nil
     if not view.armed then
         -- A near miss of a turning arrow doesn't take the arrows away, and trying again works
         local _, _, missed = self:_gripAt(x, y)
@@ -1093,37 +1108,36 @@ end
 
 -- Handles -----------------------------------------------------------------------
 
--- A handle can be tapped, or dragged: a side of an Orb outwards to let light out and inwards
--- to take it in, the bolt of a Boost across to the other side, the color of a Source from one
--- to the next. The piece changes meanwhile, so the light answers, and if the finger goes back
--- it is all as it was.
--- view.adjust: { id, x, y, grip, dx, dy, at } dx, dy: how far the mark of a side is drawn off
--- its place. at: where the one of the bolt is, from grip.mark on its own side to -grip.mark on the other
+-- A handle can be tapped, or dragged: the bolt of a Boost across to the other side, the color of a
+-- Source from one to the next. The piece changes meanwhile, so the light answers, and if the finger
+-- goes back it is all as it was. Next to an Orb a finger can slide from one side to another: the one
+-- it is on when it lifts changes, and none if it has left them.
+-- view.adjust: { id, x, y, grip, at } id: nil while the finger is on no side. at: where the mark of the
+-- bolt is, from grip.mark on its own side to -grip.mark on the other
 function CF:_adjustStart(id, s, g, x0, y0, x, y)
+    if g.sides then
+        self.view.adjust = { id = id, x = s.x, y = s.y, grip = g }
+        return self:turnMove(x, y)
+    end
     if id == "copy" or id == "none" then return end
     local h
     for _, one in ipairs(g.handles) do if one.id == id then h = one end end
-    self.view.adjust = { id = id, x = s.x, y = s.y, grip = g, dx = 0, dy = 0, x0 = x0, y0 = y0, far = 0,
+    self.view.adjust = { id = id, x = s.x, y = s.y, grip = g, x0 = x0, y0 = y0, far = 0,
         ux = math.cos(h.a), uy = math.sin(h.a), config = copyConfig(self.grid:get(s.x, s.y).config) }
     self:turnMove(x, y)
 end
 
-local function sameOutputs(a, b)
-    return table.concat(a.outputs or {}) == table.concat(b.outputs or {}) and a.feedFace == b.feedFace and a.color == b.color
-end
+local function sameSetting(a, b) return a.feedFace == b.feedFace and a.color == b.color end
 
 function CF:_adjustMove(x, y)
     local a = self.view.adjust
+    if a.grip.sides then
+        a.id = Layout.sideAt(a.grip, x, y, not a.grip.copy and self:_toOther(a, x, y) or nil)
+        return
+    end
     a.far = math.max(a.far, math.sqrt((x - a.x0) ^ 2 + (y - a.y0) ^ 2))
-    local along = (x - a.x0) * a.ux + (y - a.y0) * a.uy          -- how far out it was pulled
-    local face, want = a.id:match("^out_([NESW])$"), a.config
-    if face then
-        local had = false
-        for _, f in ipairs(a.config.outputs) do had = had or f == face end
-        if along >= PULL and not had or along <= -PULL and had then want = CF._withArrow(a.config, face) end
-        local off = math.max(-5, math.min(5, along * 0.4))
-        a.dx, a.dy = a.ux * off, a.uy * off
-    elseif a.id == "bolt" then
+    local want = a.config
+    if a.id == "bolt" then
         -- The mark travels with the finger, along the frame's middle, and it goes over as the
         -- finger crosses the piece
         local at = (x - a.grip.x) * a.ux + (y - a.grip.y) * a.uy
@@ -1142,43 +1156,37 @@ function CF:_adjustMove(x, y)
         want = copyConfig(a.config)
         want.color = a.color or a.config.color
     end
-    if not sameOutputs(want, self.grid:get(a.x, a.y).config) then
+    if not sameSetting(want, self.grid:get(a.x, a.y).config) then
         self:_configure(a.x, a.y, copyConfig(want))
         a.changed = true
-        if a.id == "bolt" then play("flip")
-        elseif face then play(table.concat(want.outputs):find(face) and "open" or "close")
-        else play("color", want.color) end
+        if a.id == "bolt" then play("flip") else play("color", want.color) end
     end
 end
 
 function CF:_adjustEnd()
     local a = self.view.adjust
     self.view.adjust = nil
+    if a.grip.sides then return a.id and self:_handle(a.id) end
     local now = self.grid:get(a.x, a.y).config
-    if sameOutputs(now, a.config) then
+    if sameSetting(now, a.config) then
         if a.far < TWITCH_DIST and not a.changed then self:_handle(a.id) end     -- the finger slipped during a tap
         return
     end
-    self:_learnHandle(a.id, a.config, now)
+    self:_learnHandle(a.id, a.config)
 end
 
 function CF:_adjustCancel()
     local a = self.view.adjust
     self.view.adjust = nil
-    if not sameOutputs(self.grid:get(a.x, a.y).config, a.config) then self:_configure(a.x, a.y, a.config) end
+    if a.grip.sides then return end
+    if not sameSetting(self.grid:get(a.x, a.y).config, a.config) then self:_configure(a.x, a.y, a.config) end
 end
 
--- What the player has found out by changing a piece from one config to another
-function CF:_learnHandle(id, before, now)
+-- What the player has found out by using a handle. before: how the piece was set
+function CF:_learnHandle(id, before)
     local face = id:match("^out_([NESW])$")
-    if not face then
-        self:_learn(id == "bolt" and "flip" or "color")
-        return
-    end
-    self:_learn(table.concat(before.outputs):find(face) and "arrow_off" or "arrow_on")
-    if #before.outputs == #now.outputs then                         -- so the side across changed too
-        self.view.note = { t = self.view.time, buttons = { ["out_" .. face] = true, ["out_" .. Objects.Dir.opposite(face)] = true } }
-    end
+    if face then self:_learn(table.concat(before.outputs):find(face) and "arrow_off" or "arrow_on")
+    else self:_learn(id == "bolt" and "flip" or "color") end
 end
 
 -- A tap on a handle of the selected piece
@@ -1193,7 +1201,7 @@ function CF:_handle(id)
     elseif color == before.color then return
     else now.color = color end
     self:_configure(s.x, s.y, now)
-    self:_learnHandle(id, before, now)
+    self:_learnHandle(id, before)
     self:_animate(s.x, s.y, { scale = 0.88 })
     if face then play(table.concat(before.outputs):find(face) and "close" or "open")
     elseif color then play("color", color)
@@ -1461,7 +1469,7 @@ function CF:_edited()
     if self.level then
         local view = self.view
         self.goals:reset()
-        view.won, view.note = nil, nil
+        view.won = nil
         view.level.left = Levels.left(self.level, self.grid)
         if view.armed and self:_left(view.armed) == 0 then view.armed = nil end
         if view.level.near then
@@ -1521,7 +1529,6 @@ function CF:_reset()
         self:_endHints()
         l.left, l.asked, l.put = Levels.left(self.level, self.grid), 0, nil
         self:_checkRight()
-        view.note = nil
         self.goals:reset(true)
         Save.set(self:_boardKey(), "")
         self.changed = false
@@ -1536,9 +1543,7 @@ function CF._rotated(config)
     local turn = Objects.Dir.rotateRight
     local out = copyConfig(config)
     for k, v in pairs(out) do
-        if type(v) == "table" then
-            for i, d in ipairs(v) do v[i] = turn(d) end
-        elseif k == "orient" then
+        if k == "orient" then
             out[k] = ORIENT_CW[v]
         elseif k ~= "color" and k ~= "look" and type(v) == "string" then
             out[k] = turn(v)
@@ -1547,15 +1552,10 @@ function CF._rotated(config)
     return out
 end
 
--- Turns one side of an orb from arrow to input or back. An orb needs at least one of
--- each, so when that would run out, the opposite side turns the other way.
+-- Turns one side of an orb from arrow to input or back, and only that one
 function CF._withArrow(config, face)
-    local on, count = {}, 0
-    for _, f in ipairs(config.outputs) do on[f], count = true, count + 1 end
-    if count == (on[face] and 1 or 3) then
-        local across = Objects.Dir.opposite(face)
-        on[across] = not on[across]
-    end
+    local on = {}
+    for _, f in ipairs(config.outputs) do on[f] = true end
     on[face] = not on[face]
     local outputs = {}
     for _, f in ipairs({ "N", "E", "S", "W" }) do
@@ -1638,7 +1638,7 @@ end
 function CF:_rotate(x, y, way)
     way = way or 1
     local cell = self.grid:get(x, y)
-    if not cell then return end
+    if not cell or cell.type == "ORB" then return end           -- that one can't be turned
     self:_turnConfig(x, y, way)
     local a = self.view.anims[x .. "," .. y]
     local angle = -way * math.pi / 2 + (a and a.angle or 0)

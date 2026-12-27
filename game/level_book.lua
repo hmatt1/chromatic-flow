@@ -279,7 +279,8 @@ function Levels.same(a, b)
     local p, q = a.config, b.config
     if a.type == "SOURCE" then return p.color == q.color and p.dir == q.dir
     elseif a.type == "MIRROR" then return Objects.MIRROR_REDIRECT[p.orient] == Objects.MIRROR_REDIRECT[q.orient]
-    elseif a.type == "ORB" then return sameSet(p.outputs, q.outputs)
+    elseif a.type == "ORB" then       -- with no point nothing comes out, and with four nothing gets in
+        return sameSet(p.outputs, q.outputs) or #p.outputs % 4 == 0 and #q.outputs % 4 == 0
     elseif a.type == "PRISM" then return p.inputFace == q.inputFace
     elseif a.type == "BOOSTER" then return p.passFace == q.passFace and p.feedFace == q.feedFace end
     return true

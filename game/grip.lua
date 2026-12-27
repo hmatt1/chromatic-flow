@@ -9,7 +9,6 @@ local Style     = require "game.style"
 local Pieces    = require "game.pieces"
 local Layout    = require "game.layout"
 local W         = require "game.widgets"
-local UI        = require "game.ui"
 local TurnArrow = require "game.turn_arrow"
 
 local Grip = {}
@@ -46,7 +45,7 @@ function Grip.update(view, dt)
     shownT = key ~= nil and not new and shownT + dt or 0
     shownKey = key
 
-    local working = g ~= nil and (view.turn ~= nil or view.adjust ~= nil)
+    local working = g ~= nil and (view.turn ~= nil or view.adjust ~= nil and view.adjust.id ~= nil)
     others = new and 1 or toward(others, working and OTHERS or 1, dt * (1 - OTHERS), calm and 1e-3 or working and ASIDE or BACK)
 end
 
@@ -88,10 +87,10 @@ local function facing(g, a, fn)
 end
 
 -- A side of an Orb. Where light goes in, the frame is closed by a bar; where it comes out, it
--- opens into a point. The beam itself is the shaft of that arrow.
-local function drawSide(g, h, open, off, active)
+-- opens into a point. The beam itself is the shaft of that arrow. It gives a little under a finger.
+local function drawSide(g, h, open, active)
     local wide, deep = h.w / 2, h.d / 2
-    local y = -g.mark - off
+    local y = -g.mark + (active and 2 or 0)
     facing(g, h.a, function()
         W.marks({ open and { -wide, y + deep, 0, y - deep, wide, y + deep } or { -wide, y, wide, y } },
             math.max(open and 0 or 3, W.strokeWidth(g.cs)) + (active and 0.75 or 0), active and Style.white or W.IVORY)
@@ -143,16 +142,12 @@ local function drawHandles(view, g, cell, turned)
     if adjust and cell.type == "SOURCE" then mine = "color_" .. cell.config.color end
     for _, h in ipairs(g.handles) do
         local active = mine == h.id
-        if UI.pointed(view, h.id) then                  -- a note is about it
-            Style.glowSpot(h.x, h.y, 26, Style.white, 0.5)
-            active = true
-        end
-        Style.withAlpha(mine == h.id and 1 or others, function()
+        Style.withAlpha(active and 1 or others, function()
             local face = h.id:match("^out_(%a)$")
             if face then
                 local open = false
                 for _, f in ipairs(cell.config.outputs) do open = open or f == face end
-                drawSide(g, h, open, adjust and adjust.id == h.id and adjust.dx * math.cos(h.a) + adjust.dy * math.sin(h.a) or 0, active)
+                drawSide(g, h, open, active)
             elseif h.id == "bolt" then
                 drawAcross(g, h, h.a + turned, adjust and adjust.at, active)
             else

@@ -15,7 +15,6 @@ local FinaleView = require "game.finale_view"
 
 local UI = {}
 
-local NOTE_TIME = 1.2                                 -- how long both sides of an Orb stay marked that changed together
 -- How long nobody has touched anything before a hand comes: for the very first move, which everything else
 -- needs; with a piece of the tray picked; and for all other lessons
 local FIRST_DELAY, ARMED_DELAY, HAND_DELAY = 3, 1.5, 4.5
@@ -82,8 +81,6 @@ function UI.update(view, dt)
     Modal.update(view, dt)
     if view.screen then return end
 
-    if view.note and view.time - view.note.t >= NOTE_TIME then view.note = nil end
-
     teach(view, dt)
     pickedT = view.armed == picked and pickedT + dt or 0
     picked = view.armed
@@ -101,12 +98,6 @@ end
 -- The hand, over everything there
 function UI.drawHand(view)
     if gesture and not view.screen and not view.modal then Snippets.drawHand(view, gesture) end
-end
-
--- Is a note about this button?
-function UI.pointed(view, id)
-    local n = view.note
-    return n and n.buttons and n.buttons[id] or false
 end
 
 -- ── The bar ──────────────────────────────────────────────────────────────────

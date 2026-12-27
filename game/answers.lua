@@ -12,7 +12,7 @@ local Answers = {}
 -- Without " and \, so that they can stand in a string as they are
 local SIGNS = "!#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~"
 local PIECES = [[ / \ # @N @E @NE @S @NS @ES @NES @W @NW @EW @NEW @SW @NSW @ESW %N %E %S %W +NE +NW +ES +EN +SW +SE +WN +WS
-    R^ R> Rv R< G^ G> Gv G< B^ B> Bv B< ]]
+    R^ R> Rv R< G^ G> Gv G< B^ B> Bv B< @ ]]
 
 -- What sort of piece it is and how it is set, in one word; two that do the same have the same one
 local function word(p)
@@ -22,7 +22,7 @@ local function word(p)
     elseif p.type == "ORB" then
         local mask = 0
         for _, f in ipairs(c.outputs) do mask = mask + (f == "N" and 1 or f == "E" and 2 or f == "S" and 4 or 8) end
-        return "@" .. mask
+        return "@" .. mask % 15                        -- none or all four: no light goes on either way
     elseif p.type == "PRISM" then return "%" .. c.inputFace
     elseif p.type == "BOOSTER" then return "+" .. c.passFace .. c.feedFace end
     return p.type
