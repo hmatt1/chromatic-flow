@@ -1,0 +1,103 @@
+# The iPhone app: LÖVE 12, built from source, with the game inside. Only runs when started by hand,
+# since minutes on a Mac cost ten times as much in a private repo.
+#   gh workflow run ios.yml                    builds it, starts it in the simulator, takes pictures
+#   gh workflow run ios.yml -f upload=true     builds it for the iPhone and sends it to TestFlight
+name: iPhone
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: Send it to TestFlight
+        type: boolean
+        default: false
+
+concurrency: iphone
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      # The same LÖVE as in tools/build-love.ps1, and the libraries that belong to it
+      LOVE: cd273035e9b06cc3d5e2e73a3df0deaada25443d
+      LIBRARIES: a5522634f1e581a1ebab73bf3ab4bd7a853b7a3e
+      SIGN: ${{ inputs.upload && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: game }
+      - uses: actions/checkout@v4
+        with: { repository: love2d/love, ref: "${{ env.LOVE }}", path: love }
+      - uses: actions/checkout@v4
+        with: { repository: love2d/love-apple-dependencies, ref: "${{ env.LIBRARIES }}", path: libraries }
+
+      - name: Put the game into LÖVE
+        run: |
+          mv libraries/iOS/libraries love/platform/xcode/ios
+          mv libraries/shared love/platform/xcode
+          python3 game/tools/ios/prepare.py love
+          plutil -lint love/platform/xcode/love.xcodeproj/project.pbxproj love/platform/xcode/game/*.plist love/platform/xcode/game/*.xcprivacy
+          unzip -l love/platform/xcode/game/game.love | tail -1
+          xcodebuild -version
+
+      - name: Start it in the simulator
+        if: ${{ !inputs.upload }}
+        run: |
+          set -o pipefail
+          xcodebuild -project love/platform/xcode/love.xcodeproj -scheme love-ios -configuration Release \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || { grep -E "error:|FAILED" build.log | head -40; tail -30 build.log; exit 1; }
+          APP=build/Build/Products/Release-iphonesimulator/ChromaticFlow.app
+          ls "$APP"; test -f "$APP/game.love"; test -f "$APP/PrivacyInfo.xcprivacy"
+          PHONE=$(xcrun simctl list devices available | grep -E '^ +iPhone 1[67]' | head -1 | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl boot "$PHONE"; xcrun simctl bootstatus "$PHONE" -b > /dev/null
+          xcrun simctl install "$PHONE" "$APP"
+          mkdir pictures
+          xcrun simctl launch "$PHONE" com.hmatt1.chromaticflow
+          for i in 1 2 3; do sleep 8; xcrun simctl io "$PHONE" screenshot "pictures/$i.png"; done
+          xcrun simctl spawn "$PHONE" launchctl list | grep chromaticflow || { echo "It isn't running any more"; find ~/Library/Logs/DiagnosticReports -name 'ChromaticFlow*' -exec head -60 {} \; ; exit 1; }
+          xcrun simctl terminate "$PHONE" com.hmatt1.chromaticflow
+          xcrun simctl io "$PHONE" screenshot pictures/icon.png
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.upload && !cancelled() }}
+        with: { name: pictures, path: pictures, if-no-files-found: ignore, retention-days: 7 }
+
+      - name: Send it to TestFlight
+        if: inputs.upload
+        env:
+          CERT: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          PROFILE: ${{ secrets.IOS_PROFILE_APP_BASE64 }}
+          KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          KEY: ${{ secrets.APPSTORE_P8_KEY }}
+        run: |
+          set -o pipefail
+          for name in CERT CERT_PASSWORD PROFILE KEY_ID ISSUER_ID KEY; do
+            [ -n "${!name}" ] || { echo "The secret for $name is missing: see tools/ios/setup-signing.py"; exit 1; }
+          done
+          # The Mac is thrown away afterwards, and with it this keychain
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"; PASSWORD=$(uuidgen)
+          security create-keychain -p "$PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$PASSWORD" "$KEYCHAIN"
+          printf '%s' "$CERT" | openssl base64 -d -A > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          printf '%s' "$PROFILE" | openssl base64 -d -A > "$RUNNER_TEMP/app.mobileprovision"
+          UUID=$(/usr/libexec/PlistBuddy -c 'Print :UUID' /dev/stdin <<< "$(security cms -D -i "$RUNNER_TEMP/app.mobileprovision")")
+          for dir in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$dir"; cp "$RUNNER_TEMP/app.mobileprovision" "$dir/$UUID.mobileprovision"
+          done
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s\n' "$KEY" | tr -d '\r' > ~/.appstoreconnect/private_keys/AuthKey_"$KEY_ID".p8
+
+          xcodebuild archive -project love/platform/xcode/love.xcodeproj -scheme love-ios -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath app.xcarchive > build.log 2>&1 \
+            || { grep -E "error:|FAILED" build.log | head -40; tail -30 build.log; exit 1; }
+          test -f app.xcarchive/Products/Applications/ChromaticFlow.app/game.love
+          xcodebuild -exportArchive -archivePath app.xcarchive -exportOptionsPlist game/tools/ios/export.plist -exportPath export
+          xcrun altool --upload-app -t ios -f export/*.ipa --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"

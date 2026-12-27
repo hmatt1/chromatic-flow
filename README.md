@@ -36,6 +36,7 @@ Windows. It still runs on 11.5 too, the LÖVE app of the App Store. The places t
 | `spec/` | Tests: `lua spec/run_tests.lua` (or `luajit`), about a minute |
 | `tools/build-love.ps1` | Builds LÖVE 12 |
 | `tools/play.ps1` | Plays the real game by script and puts pictures of it on a sheet |
+| `tools/ios/`, `.github/workflows/ios.yml` | The iPhone app: LÖVE 12 with the game inside. `gh workflow run ios.yml` tries it in the simulator, with `-f upload=true` it goes to TestFlight |
 | `tools/lab/` | For making levels: finds every solution of a board, checks brightness |
 | `spec/own_ways.lua` | For each level with spare pieces, an answer that isn't ours; the tests play them |
 | `docs/vision.md` | Where the game is going |
