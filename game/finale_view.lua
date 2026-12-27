@@ -336,7 +336,9 @@ local function begin(view)
     won, score, sparked, sent = view.won, view.won and view.won.score, 0, false
     if not won then return end
     local colors = {}
-    for i, ring in ipairs(view.grid:getHoles()) do colors[i] = { ring.target.r, ring.target.g, ring.target.b } end
+    for _, ring in ipairs(view.grid:getHoles()) do
+        for _, t in ipairs(ring.order or { ring.target }) do colors[#colors + 1] = { t.r, t.g, t.b } end
+    end
     setLights(score and score.colors or colors)
     -- The colors of the levels that are shown with it are looked up now, not while it plays
     for _, level in ipairs(won.last and Levels.LIST or won.chapter and { unpack(Levels.LIST, (won.chapter - 1) * Levels.PER_CHAPTER + 1, won.chapter * Levels.PER_CHAPTER) } or {}) do W.lightOf(level) end

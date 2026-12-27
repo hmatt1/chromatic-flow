@@ -292,7 +292,8 @@ function Finale.compose(grid, goals, home, machine)
     for _, a in ipairs(kept) do
         if a.kind == "ring" then
             rings[#rings + 1] = { hole = a.hole, x = a.x, y = a.y, t = a.t, color = a.color, d = a.from }
-            colors[#colors + 1] = a.color
+            if not a.hole.order then colors[#colors + 1] = a.color end
+            for _, t in ipairs(a.hole.order or {}) do colors[#colors + 1] = hue(t.r, t.g, t.b) end          -- all it had
             r, g, b = r + a.color[1], g + a.color[2], b + a.color[3]
         end
     end

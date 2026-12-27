@@ -62,6 +62,15 @@ end
 
 describe("Finale: the score", function()
 
+    it("the way on has every color of a ring that takes several, not only the one it has right now", function()
+        for id, want in pairs({ blink = { "001", "100" }, memory = { "010", "100" }, first = { "100" } }) do
+            local level = Levels.get(id); local g, seen, list = board(level), {}, {}
+            for _, c in ipairs(Finale.compose(g, nil, HOME).colors) do seen[("%d%d%d"):format(c[1] + 0.5, c[2] + 0.5, c[3] + 0.5)] = true end
+            for k in pairs(seen) do list[#list + 1] = k end; table.sort(list)
+            assert.equal(table.concat(want, " "), table.concat(list, " "))
+        end
+    end)
+
     it("every level, with every answer we know: in order, within its limits, a ring for each ring, and home at the end", function()
         for _, level in ipairs(Levels.LIST) do
             local list = level.steps and { false } or Answers.of(level)
