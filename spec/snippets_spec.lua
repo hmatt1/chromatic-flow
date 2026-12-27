@@ -62,7 +62,7 @@ describe("Small machines", function()
         without = "wrong_color>lit", between = "idle lit>idle lit", pass = "idle lit>lit lit", split = "idle wrong_color idle>lit lit lit",
         join = "lit idle>lit lit", trade = "idle wrong_color>lit lit", together = "wrong_color>lit", boost = "faint>lit", bolt = "faint>lit",
         wash = "idle>lit", through = "wrong_color>lit", itself = "faint>lit", row = "faint>lit", chain = "idle>lit",
-        memory = "idle lit>lit idle", nearer = "faint>lit", circle = ">",
+        opens = "idle>lit", memory = "idle lit>lit idle", nearer = "faint>lit", circle = ">",
     }
     local function rings(p)
         local out = {}
@@ -187,13 +187,14 @@ describe("Hints", function()
 
     it("the bulb is gone while a board that is right only has to run, doesn't flicker, and comes back if that leads nowhere", function()
         local s = open("heartbeat"); frames(s, 0.1); assert.is_true(s.view.canHint)
-        put(s, solution(s)[1])
+        local function all() for _, p in ipairs(solution(s)) do put(s, p) end end
+        all()
         while not s.view.won do frames(s, 1 / 60); assert(not s.view.canHint, "flickers") end
         frames(s, 0.1); assert.is_false(s.view.canHint)
         s:_delete(solution(s)[1].x, solution(s)[1].y); frames(s, 0.1); assert.is_true(s.view.canHint)       -- something to hint at again
 
         s = open("heartbeat"); s.goals.update = function() return false end
-        put(s, solution(s)[1]); frames(s, 39); assert.is_false(s.view.canHint)
+        all(); frames(s, 39); assert.is_false(s.view.canHint)
         tap(s, centre(s.view.layout.hint)); assert.equal(0, s.view.level.asked)                              -- what isn't there can't be touched
         frames(s, 2); assert.is_true(s.view.canHint)
         for _ = 1, 4 do hint(s); assert.is_not_nil(s.view.level.snippet) end                                  -- the idea is all there is to say

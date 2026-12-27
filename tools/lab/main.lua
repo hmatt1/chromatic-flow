@@ -11,6 +11,7 @@
 --   lua tools/lab/main.lua room <id> <squares>          does it stay the same with more room around it? see room.lua
 --   lua tools/lab/main.lua audit                        is every Prism and Orb used for what it is for?
 --   lua tools/lab/main.lua series <id> <secs> <step>    the light at every ring over time
+--   lua tools/lab/main.lua blink <id> ["x,y piece ..."]  how evenly a ring gets its two colors in turn
 --   lua tools/lab/main.lua gen ...                      random boards worth a look; see gen.lua
 --
 -- sim.lua is a quick tracer of its own for the search. It leaves out what changes over time, so

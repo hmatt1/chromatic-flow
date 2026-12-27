@@ -5,7 +5,7 @@
 --
 -- Where they come from: back.lua finds all answers of a level that stands still. For machines it is the search in
 -- machines.lua, and where that would take too long, a walk from our answers to others. In a level that starts with
--- pieces on the board, each of them is moved along its own beam.
+-- nothing but Lights on the board, each of them is moved along its own beam.
 -- Which ones stay: those that win in the game itself, with every piece needed, also when the glass of the Boosts is
 -- full of any color to begin with, since a player's is. If there are more than fit, the ones that agree with the most
 -- boards one or two pieces short of an answer.
@@ -39,9 +39,14 @@ local function wins(level, g, glass)
     end
     return false
 end
+-- A level that starts with nothing but Lights on the board is about where they stand
+local function onlyLights(level)
+    for kind in pairs(Levels.read(level).give) do if kind ~= "SOURCE" then return false end end
+    return level.start ~= nil
+end
 local function good(level, pieces)
     if not wins(level, board(level, pieces)) then return false end
-    if not level.start then
+    if not onlyLights(level) then
         for i = 1, #pieces do if wins(level, board(level, pieces, i)) then return false end end
     end
     local boosts = false
@@ -54,7 +59,7 @@ end
 local function find(level)
     local list, seen = {}, {}
     local function add(text) if not seen[text] then seen[text] = true; list[#list + 1] = text end end
-    if level.start then
+    if onlyLights(level) then
         local g, own = Grid.new(), {}
         Levels.lay(level, g); Levels.fill(level, g)
         g.room = 0                                      -- answers keep to the map

@@ -126,6 +126,16 @@ describe("Levels", function()
         end
     end
 
+    it("the beam that changes between two colors does so evenly, quickly and without a gap, whatever is in the glass", function()
+        local measure, level = require("tools.lab.blink").measure, Levels.get("blink")
+        for _, glass in ipairs({ "clear", "R", "G", "B" }) do
+            local m = assert(measure(level, Levels.read(level).solution, glass), "comes to rest")
+            assert(math.abs(m.first - m.second) < 0.05, m.first .. " s and " .. m.second .. " s")
+            assert(m.first > 2.2 and m.change < 0.45 and m.mixed < 0.3, m.first .. " " .. m.change .. " " .. m.mixed)
+            assert(m.low >= Goals.FAINT, "goes dark: " .. m.low)
+        end
+    end)
+
     it("use a Prism only to split light, with at least two of its colors needed", function()
         local found = 0
         for _, level in ipairs(Levels.LIST) do
@@ -219,6 +229,21 @@ describe("Goals", function()
         run(g, ON, 1); assert.equal(1, g:count(r)); assert.equal(r.order[2], g:wants(r))
         run(g, { ["1,1,E"] = r.order[2] }, 0.5); assert.equal(2, g:count(r)); assert(g.times[r][2] > 0.9)
         g:reset(true); assert.equal(0, g:count(r)); assert.equal(r.order[1], r.target)
+    end)
+
+    it("a ring whose colors take turns fills with them one after the other, and by itself: a change on the board starts it over", function()
+        local red, blue = { r = 1, g = 0, b = 0 }, { r = 0, g = 0, b = 1 }
+        local r = ring({ flashes = 4 }); r.order = { red, blue, red, blue }
+        local RED, BLUE, MIX = { ["1,1,E"] = red }, { ["1,1,E"] = blue }, { ["1,1,E"] = { r = 1, g = 0, b = 1 } }
+        local g = Goals.new({ r }); run(g, MIX, 1); assert.equal(0, g:count(r)); assert.equal("wrong_color", Goals.state(r, MIX))
+        run(g, BLUE, 1); assert.equal(0, g:count(r)); assert.is_true(g.on[r]); assert.equal(blue, r.target)     -- the red one comes first
+        run(g, RED, 1); assert.equal(1, g:count(r)); run(g, RED, 5); assert.equal(1, g:count(r))
+        run(g, MIX, 0.4); assert.equal("faint", Goals.state(r, MIX))                    -- a glimpse on the way is not wrong
+        run(g, MIX, 0.5); assert.equal("wrong_color", Goals.state(r, MIX))              -- but one that stays is
+        run(g, BLUE, 1); assert.equal(2, g:count(r))
+        g:reset(); assert.equal(0, g:count(r)); assert.equal(red, g:wants(r))           -- nobody can fill it by hand
+        run(g, RED, 1); run(g, BLUE, 1); run(g, RED, 1); assert.is_false(run(g, RED, 5)); assert.is_true(run(g, BLUE, 1))
+        run(g, RED, 1); assert.is_true(g.on[r]); assert.equal(red, r.target)            -- solved, it goes on in both
     end)
 
     it("a ring in a hurry forgets flashes that are too long ago", function()

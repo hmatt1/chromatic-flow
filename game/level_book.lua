@@ -7,7 +7,8 @@
 --   *Y>   a target ring: its color and the way light must travel into it. After it, ! is
 --         a ring that needs bright light (level.bright) and ~ one that must flash (level.flashes,
 --         and level.within for how many seconds that may take). Several colors, as in *RGR^,
---         have to come one after the other
+--         have to come one after the other; as in *RB^~ they have to take turns by themselves, each
+--         level.flashes times
 --   ?     in front of a piece: not on the board, but part of the solution
 --
 -- The player gets exactly the pieces of the solution, unless level.give says otherwise.
@@ -88,13 +89,15 @@ local function parse(level)
                 local order
                 if #color > 1 then
                     order = {}
-                    for c in color:gmatch(".") do order[#order + 1] = COLORS[c] end
+                    for _ = 1, kind:find("~") and level.flashes or 1 do
+                        for c in color:gmatch(".") do order[#order + 1] = COLORS[c] end
+                    end
                     color = color:sub(1, 1)
                 end
                 out.rings[#out.rings + 1] = {
                     x = x, y = y, entryDir = WAY[way], target = COLORS[color],
                     min = kind:find("!") and (level.bright or Goals.BRIGHT) or nil,
-                    flashes = kind:find("~") and (level.flashes or 3) or nil,
+                    flashes = kind:find("~") and (order and #order or level.flashes or 3) or nil,
                     within = kind:find("~") and level.within or nil,
                     match = MATCH[color], order = order,
                 }
