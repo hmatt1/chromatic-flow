@@ -13,6 +13,7 @@ local Camera   = require "game.camera"
 local Gestures = require "game.gestures"
 local Objects  = require "game.objects"
 local Sounds   = require "game.sounds"
+local Haptics  = require "game.haptics"
 local Save     = require "game.save"
 local Screen   = require "game.screen"
 local Renderer = require "game.renderer"
@@ -79,6 +80,7 @@ local soundOn = true
 -- kind, config: the piece it is about, or the color for "color"
 local function play(name, kind, config)
     if soundOn then Sounds.play(name, kind, config) end
+    Haptics.play(name, kind)
 end
 
 local function copyConfig(c)
@@ -99,7 +101,7 @@ local function sameCell(a, x, y)
 end
 
 -- Stored as 1 or 0
-local PREF_KEYS = { sound = "sound", shapes = "shapes", calm = "reduce_motion" }
+local PREF_KEYS = { sound = "sound", shapes = "shapes", calm = "reduce_motion", haptics = "haptics" }
 -- The player's own board; what is open: "level:" and an id, an example's id, or "mine";
 -- the levels that are solved; whether the card about flashing rings was seen; the controls used so far
 local BOARD_KEY, OPEN_KEY, DONE_KEY, SEEN_KEY, KNOWN_KEY = "board", "open", "solved", "seen", "known"
@@ -123,9 +125,11 @@ local function loadPrefs()
         sound  = Save.get(PREF_KEYS.sound) ~= 0,
         shapes = Save.get(PREF_KEYS.shapes) == 1,
         calm   = Save.get(PREF_KEYS.calm) == 1,
+        haptics = Save.get(PREF_KEYS.haptics) ~= 0,
         effects = Save.get("effects") or 1,          -- strength of what is only there to feel good
     }
     soundOn = prefs.sound
+    Haptics.setOn(prefs.haptics)
     return prefs
 end
 
@@ -469,7 +473,7 @@ function CF:_togglePref(name)
     if name == "sound" then
         soundOn = prefs.sound
         Sounds.setVolume(soundOn and 1 or 0)
-    end
+    elseif name == "haptics" then Haptics.setOn(prefs.haptics) end
     Save.set(PREF_KEYS[name], prefs[name] and 1 or 0)
 end
 
@@ -492,6 +496,7 @@ function CF:_noSwipe()
 end
 
 function CF:touchpressed(id, x, y)
+    Haptics.prepare()
     if self.swipe then self:_noSwipe() end
     if self:_edgeSwipe(x, y) then self.swipe = { id = id, x = x, y = y }
     else self.gestures:down(id, x, y, false) end
@@ -1628,7 +1633,7 @@ function CF:_simulate(dt)
         self.owed = self.owed - GLASS_STEP
         local won = self.level and self.goals:update(view.beams, GLASS_STEP,
             not view.drag and not view.turn and not view.adjust)
-        Sounds.observe(self.grid, self.goals, self.touched and not won and not view.won and not view.drag and not view.turn and not view.adjust)
+        if Sounds.observe(self.grid, self.goals, self.touched and not won and not view.won and not view.drag and not view.turn and not view.adjust) then Haptics.play("ring") end
         if won then self:_win() end
     end
 end

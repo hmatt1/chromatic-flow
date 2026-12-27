@@ -293,11 +293,11 @@ function Sounds.edited()
 end
 
 -- After every step of the machine. goals: of a level, or nil. hear: false to only keep up.
+-- Returns whether a ring has just lit up to stay.
 function Sounds.observe(grid, goals, hear)
     hear = hear and not first
-    local sang = false
+    local sang, news = false, false
     if goals then
-        local news = false
         for _, ring in ipairs(goals.rings) do
             local on = goals.on[ring] == true
             if hear and on and wasLit[ring] == false then
@@ -340,6 +340,7 @@ function Sounds.observe(grid, goals, hear)
         end
     end
     first, edited = false, false
+    return news
 end
 
 return Sounds
