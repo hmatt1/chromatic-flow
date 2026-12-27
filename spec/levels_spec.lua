@@ -419,7 +419,7 @@ describe("Playing levels", function()
     it("a tap on a ring opens nothing, it only lets go of what is selected", function()
         local s = new_scene("level:first")
         place(s, "MIRROR", 2, 2); s:_select(2, 2)
-        tapCell(s, 4, 2); assert.is_nil(s.view.selected); assert.is_nil(s.view.note); assert.is_nil(s.view.lockMark)
+        tapCell(s, 4, 2); assert.is_nil(s.view.selected); assert.is_nil(s.view.lockMark)
     end)
 
     it("no level asks or explains anything before it can be played, whoever opens it", function()
@@ -609,7 +609,7 @@ describe("Playing levels", function()
         local s = new_scene("level:first")
         place(s, "MIRROR", 4, 6); frames(s, 2); assert.is_not_nil(s.view.won)
         s:touchpressed(1, centre(s.view.layout.tray[1])); assert.is_nil(s.view.pressed); s:touchreleased(1, centre(s.view.layout.tray[1]))
-        assert.is_nil(s.view.armed); assert.is_nil(s.view.note); assert.is_not_nil(Layout.nextOf(s.view))        -- there is nothing
+        assert.is_nil(s.view.armed); assert.is_not_nil(Layout.nextOf(s.view))        -- there is nothing
         tapCell(s, 4, 6); assert.is_not_nil(s.view.won); change(s, "again"); frames(s, 2)
         assert.is_nil(s.view.won); assert.is_nil(Layout.nextOf(s.view)); assert.is_true(s.solved.first)
         change(s, "again"); frames(s, 2); assert.is_not_nil(s.view.won)
@@ -629,7 +629,8 @@ describe("The coach", function()
         tapCell(s, 4, 5); assert.equal("arrow_on", now(s).key)
         local b = now(s).buttons; assert(not b.out_N and not b.out_E and b.out_S and b.out_W)
         for _ = 1, 4 do change(s, "again") end
-        assert.equal("arrow_on", now(s).key)                   -- turning it isn't it
+        assert.equal("arrow_on", now(s).key); assert.is_nil(s.known.turn)          -- a tap in its middle isn't it
+        assert.same({ "N", "E" }, s.grid:get(4, 5).config.outputs)
         change(s, "out_W")
         assert.equal("arrow_off", now(s).key)                  -- the light can't get in any more
         b = now(s).buttons; assert(b.out_N and b.out_E and not b.out_S and b.out_W)
@@ -662,14 +663,25 @@ describe("The coach", function()
         assert.equal("arrow_on", now(s).key)
         s = new_scene("level:mix"); s:_learn("place_MIRROR"); s:_place(4, 5, "ORB", { outputs = { "N", "E" } }); s:_select(4, 5)
         assert.equal("arrow_off", now(s).key)
+        -- Two next to each other can't be had by turning it any more: both have to be known
+        s = new_scene("level:twice"); s:_learn("place_MIRROR"); s:_place(4, 3, "ORB", { outputs = { "N", "E" } }); s:_select(4, 3)
+        assert.equal("arrow_on", now(s).key); change(s, "out_S"); assert.equal("arrow_off", now(s).key)
     end)
 
-    it("points at both sides when the one across changes too, for a moment", function()
-        local s = new_scene("level:share")
-        place(s, "ORB", 4, 5)
-        change(s, "out_N"); change(s, "out_E")
-        assert.is_true(s.view.note.buttons.out_E and s.view.note.buttons.out_W)
-        change(s, "out_W"); assert.is_true(s.view.note.buttons.out_E)
+    it("no hand shows how to turn an Orb, and none is lost when it has no point left or all four", function()
+        for _, level in ipairs(Levels.LIST) do
+            if (Levels.read(level).give.ORB or 0) > 0 then
+                local s = new_scene("level:" .. level.id)
+                for kind in pairs(Levels.read(level).give) do if kind ~= "ORB" then s:_learn("place_" .. kind) end end
+                local x, y = 1, 1
+                while s.grid:get(x, y) or s.grid:getHole(x, y) do x = x + 1 end
+                for _, outputs in ipairs({ { "N", "E" }, {}, { "N", "E", "S", "W" } }) do
+                    s.grid:remove(x, y); s:_place(x, y, "ORB", outputs and { outputs = outputs }); s:_select(x, y)
+                    local l = now(s); assert(l.key ~= "turn", level.id)
+                    if l.buttons and l.key and l.key:find("^arrow") then assert(l.buttons.out_N ~= nil) end
+                end
+            end
+        end
     end)
 
     it("teaches flipping a mirror, turning, colors and moving the bolt", function()

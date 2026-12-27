@@ -24,14 +24,14 @@ function Map.controls(g)
     return out
 end
 
--- What a tap does: the id of a control, "own" for the piece itself, "other" for another one,
+-- What a tap does: the id of a control, "own" for the piece itself (or the middle of an Orb), "other" for another one,
 -- "ring", "miss" for the second chance of an arrow, or "board"
 function Map.at(s, x, y)
     local kind, data = s:hit(x, y)
     local sel = s.view.selected
     if kind == "turn" then return data.way > 0 and "turn_cw" or "turn_ccw" end
     if kind == "handle" then return data.id == "copy" and "own" or data.id end
-    if kind == "piece" then return data.x == sel.x and data.y == sel.y and "own" or "other" end
+    if kind == "piece" then return data.x == sel.x and data.y == sel.y and (data.side or "own") or "other" end
     if kind ~= "board" then return "off" end
     local gx, gy = s.cam:toCell(x, y)
     if s.grid:getHole(gx, gy) then return "ring" end

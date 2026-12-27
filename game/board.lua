@@ -34,9 +34,10 @@ local TYPES = {
         read = function(s) return ORIENT[s] and { orient = s } or nil end,
     },
     ORB = {
-        write = function(c) return table.concat(c.outputs) end,
+        write = function(c) return c.outputs[1] and table.concat(c.outputs) or "none" end,
         read = function(s)
-            if not faces(s, 1, 3) then return nil end
+            if s == "none" then return { outputs = {} } end
+            if not faces(s, 1, 4) then return nil end
             local outputs = {}
             for f in s:gmatch(".") do outputs[#outputs + 1] = f end
             return { outputs = outputs }

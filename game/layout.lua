@@ -130,7 +130,8 @@ end
 -- the gaps between pieces, so that it hides nothing that a player wants to watch: on every side
 -- of an Orb a mark, open outwards or closed; on the side of a Boost that has the bolt a mark
 -- pointing across; two arrows to turn a piece; and the three colors of a Source. A Mirror and a
--- Block need none, a tap on them is enough. What can be touched is much larger than what shows.
+-- Block need none, a tap on them is enough. What can be touched is much larger than what shows. An Orb
+-- can't be turned, so all of it and the space around it belong to its four sides, see Layout.sideAt.
 --
 -- The arrows sit on the diagonals, where no beam runs, on the side of the piece where they are
 -- furthest from other pieces and rings, above it if that makes no difference.
@@ -293,7 +294,7 @@ end
 
 -- The grip of the piece at a cell, or nil if it has none or can't be seen:
 -- x, y: its middle. cs: the size of its cell. h: from there to its frame. mark: to the middle of
--- the marks on it. r: radius of the circle the arrows are on. cw, ccw: the angles of the
+-- the marks on it. sides: is it an Orb's? r: radius of the circle the arrows are on. cw, ccw: the angles of the
 -- clockwise and the counterclockwise one, nil without arrows. handles: { id, a, x, y, w, d },
 -- with the ids out_N/E/S/W, bolt and color_R/G/B; x, y is the middle of its mark, w and d how
 -- wide and deep that is. reach: how far out the colors are. copy: is it around a copy? rim: the
@@ -305,7 +306,7 @@ local function makeGrip(p, cam, grid, cell, gx, gy)
 
     local orb, boost, source = cell.type == "ORB", cell.type == "BOOSTER", cell.type == "SOURCE"
     local g = { x = cx, y = cy, cs = cs, h = cs * Layout.FRAME, r = math.max(cs * 0.94 + 6, boost and ARROW_OUT or 54),
-        reach = math.max(cs * 1.04, 60), copy = false }
+        reach = math.max(cs * 1.04, 60), copy = false, sides = orb }
     local best, facing = -1, nil
     local others = cs >= SMALLEST and neighbors(grid, gx, gy, cs)
     g.mark = others and markOut(cs, others.beside, boost)
@@ -373,13 +374,26 @@ function Layout.grip(L, cam, grid, gx, gy)
     return k.grip
 end
 
--- The handle at a point, and how far off the finger is; nil if there is none. A side of the
--- frame is touched anywhere between its two diagonals, from inside the frame to well outside.
--- The bolt can be touched where it is and where it would go. other: how far the finger is from
--- the middle of another piece or ring; whatever is nearer has it, but for the circle that is
--- the mark's alone.
+-- The side of an Orb that a finger means: the one in whose direction it is from the middle. The whole piece
+-- counts, and the space around it to well outside of the marks. Right in the middle no side is meant.
+-- other: how far the finger is from the middle of another piece or ring; outside of the Orb's own square
+-- whatever is nearer has it, but for the circle that is the mark's alone.
+local MIDDLE = 8
+function Layout.sideAt(g, x, y, other)
+    local dx, dy = x - g.x, y - g.y
+    local far, across = math.sqrt(dx * dx + dy * dy), math.abs(dx) > math.abs(dy)
+    if far < MIDDLE or far > g.mark + (g.copy and 29 or 46) then return nil end
+    local ux, uy = across and (dx > 0 and 1 or -1) or 0, across and 0 or (dy > 0 and 1 or -1)
+    local mark = math.sqrt((dx - ux * g.mark) ^ 2 + (dy - uy * g.mark) ^ 2)
+    if other and other < mark and mark > Layout.CLEAR and math.max(math.abs(dx), math.abs(dy)) > g.h then return nil end
+    return ux > 0 and "out_E" or ux < 0 and "out_W" or uy > 0 and "out_S" or "out_N"
+end
+
+-- The handle at a point, and how far off the finger is; nil if there is none. The bolt can be touched where
+-- it is and where it would go. other: as above.
 local TOUCH_WIDTH, TOUCH_COLOR = 24, 24
 function Layout.handleAt(g, x, y, other)
+    if g.sides then return Layout.sideAt(g, x, y, other), 0 end
     local near, id = math.huge, nil
     for _, h in ipairs(g.handles) do
         local d, mark = math.huge, math.sqrt((h.x - x) ^ 2 + (h.y - y) ^ 2)
@@ -387,13 +401,9 @@ function Layout.handleAt(g, x, y, other)
             if mark <= TOUCH_COLOR then d = mark end
         else
             local ux, uy = math.cos(h.a), math.sin(h.a)
-            local out, across = (x - g.x) * ux + (y - g.y) * uy, math.abs((y - g.y) * ux - (x - g.x) * uy)
-            if h.id == "bolt" then
-                out = math.abs(out)
-                mark = math.sqrt((out - g.mark) ^ 2 + across ^ 2)
-            end
-            local furthest = g.mark + ((g.copy or h.id == "bolt") and 29 or 46)
-            if out >= g.mark - Layout.CLEAR and out <= furthest and across <= math.min(out, TOUCH_WIDTH) then d = across end
+            local out, across = math.abs((x - g.x) * ux + (y - g.y) * uy), math.abs((y - g.y) * ux - (x - g.x) * uy)
+            mark = math.sqrt((out - g.mark) ^ 2 + across ^ 2)
+            if out >= g.mark - Layout.CLEAR and out <= g.mark + 29 and across <= math.min(out, TOUCH_WIDTH) then d = across end
         end
         if other and other < mark and mark > Layout.CLEAR then d = math.huge end
         if d < near then near, id = d, h.id end

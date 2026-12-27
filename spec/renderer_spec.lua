@@ -130,6 +130,23 @@ describe("Orbs", function()
         end
     end)
 
+    it("without a point nothing comes out, with four nothing gets in, and both stop the light like a Block", function()
+        for _, outs in ipairs({ {}, { "N", "E", "S", "W" } }) do
+            assert.is_nil(next(Solver.through("ORB", { outputs = outs }, { N = R, E = G, S = B, W = R })))
+            local function at(kind, config)
+                local g = Grid.new(); g.holes = {}
+                g:place(2, 5, { type = "SOURCE", config = { color = "R", dir = "E" } }); g:place(5, 2, { type = "SOURCE", config = { color = "B", dir = "S" } })
+                g:place(5, 5, { type = kind, config = config })
+                local m, text = Solver.compile(g:toLayout()), {}
+                for _ = 1, 30 do m:step(1 / 30) end
+                assert.is_true(m.settled)
+                for key, b in pairs(m.beams) do if b.r + b.g + b.b > 0 then text[#text + 1] = ("%s %.4f %.4f"):format(key, b.r, b.b) end end
+                table.sort(text); return table.concat(text, " ")
+            end
+            assert.equal(at("WALL", {}), at("ORB", { outputs = outs }))
+        end
+    end)
+
     it("the mix leans towards the stronger beam, and looks like it", function()
         local function mix(r, b)
             local out = Solver.through("ORB", { outputs = { "E" } }, { W = { r = r, g = 0, b = 0 }, S = { r = 0, g = 0, b = b } }).E
@@ -516,6 +533,8 @@ describe("Saving a board", function()
         g:place(5, 1, { type = "BOOSTER", config = { passFace = "N", exitFace = "S", feedFace = "E" }, glass = { r = 0.25, g = 0, b = 0.5 } })
         g:place(6, 1, { type = "WALL", config = {} })
         g:place(7, 1, { type = "WALL", config = { look = "steel" } })
+        g:place(8, 1, { type = "ORB", config = { outputs = {} } })
+        g:place(9, 1, { type = "ORB", config = { outputs = { "N", "E", "S", "W" } } })
         return g
     end
 
@@ -535,7 +554,7 @@ describe("Saving a board", function()
 
     it("leaves out whatever makes no sense", function()
         local good = Board.encode(sample())
-        for _, bad in ipairs({ "", "2;1,1,WALL,steel", "1;99,1,WALL,steel", "1;1,1,WALL,wood", "1;1,1,ORB,NESW", "1;1,1,ORB,NN",
+        for _, bad in ipairs({ "", "2;1,1,WALL,steel", "1;99,1,WALL,steel", "1;1,1,WALL,wood", "1;1,1,ORB,NESWN", "1;1,1,ORB,nose", "1;1,1,ORB,", "1;1,1,ORB,NN",
                 "1;1,1,BOOSTER,NES", "1;1,1,BOOSTER,NS", "1;1,1,SOURCE,XE", "1;1,1,PRISM,NNES", "1;1,1,ROCKET,N", "1;;;,,", "nonsense" }) do
             local g = Grid.new()
             Board.decode(bad, g)
@@ -950,6 +969,21 @@ describe("Pieces carry the light that is really in them", function()
         assert(used(YELLOW), "blend")
         drawn({ { 5, 5, "ORB", { outputs = { "E" } } }, { 4, 5, "SOURCE", { color = "G", dir = "E" } } })
         assert(used(GREEN) and not used(YELLOW), "half fed: no blend yet")
+    end)
+
+    it("an orb without a point glows in what it holds; one with four stays dark, with the light on its outside", function()
+        local red, green = { 4, 5, "SOURCE", { color = "G", dir = "E" } }, { 5, 4, "SOURCE", { color = "R", dir = "S" } }
+        for _, shapes in ipairs({ false, true }) do
+            Pieces.shapes = shapes
+            drawn({ { 5, 5, "ORB", { outputs = {} } }, red, green }); assert(used(YELLOW), "it holds both")
+            drawn({ { 5, 5, "ORB", { outputs = { "N", "E", "S", "W" } } }, red, green }); assert(not used(YELLOW), "nothing gets in")
+            for _, outputs in ipairs({ {}, { "N", "E", "S", "W" } }) do
+                drawn({ { 5, 5, "ORB", { outputs = outputs } } })
+                assert(used(Style.asleep)); for _, c in ipairs(log.colors) do assert(math.max(c[1], c[2], c[3]) - math.min(c[1], c[2], c[3]) < 0.25, "a color without light") end
+                record(); Pieces.draw("ORB", { outputs = outputs }, 0, 0, 44); assert.equal(log.push, log.pop)
+            end
+        end
+        Pieces.shapes = false
     end)
 
     it("light in a piece stays with the beam outside while the piece gives or turns", function()
@@ -1392,7 +1426,7 @@ describe("Renderer.draw states", function()
                         view.pressed = g.handles[1] and g.handles[1].id; drawChecked(view)
                         view.turn = { x = c[1], y = c[2], angle = 0.3, total = 0.3, way = 1, grip = g }; if g.cw then drawChecked(view) end
                         view.turn = nil
-                        if g.handles[1] then view.adjust = { id = g.handles[1].id, dx = 3, dy = 4, grip = g }; drawChecked(view) end
+                        if g.handles[1] then view.adjust = { id = g.handles[1].id, grip = g }; drawChecked(view); if g.sides then view.adjust.id = nil; drawChecked(view) end; view.adjust = nil end
                     end
                     at[objType] = g and #g.handles or -1
                 end
@@ -1432,7 +1466,7 @@ describe("Renderer.draw states", function()
                 local corners = 4 + (g.copy and 4 or 0)
                 assert.equal(corners + 1, rest[6]); assert.is_nil(rest[8])
                 view.pressed = "bolt"; assert.equal(corners + 1, count()[6]); assert.is_nil(marks[8]); view.pressed = nil
-                view.adjust = { id = "bolt", dx = 0, dy = 0, grip = g, at = g.mark / 2 }; assert.equal(1, count()[8]); assert.equal(corners + 1, marks[6])
+                view.adjust = { id = "bolt", grip = g, at = g.mark / 2 }; assert.equal(1, count()[8]); assert.equal(corners + 1, marks[6])
                 view.adjust.at = -g.mark; assert.is_nil(count()[8])
             end)
             W.marks = was
@@ -1445,7 +1479,7 @@ describe("Renderer.draw states", function()
             local view = newView(); view.prefs = { calm = calm }
             view.grid:place(8, 10, { type = "SOURCE", config = { color = "B", dir = "E" } }); view.selected = { x = 8, y = 10 }
             for _ = 1, 20 do drawChecked(view) end
-            view.adjust = { id = "color_R", color = "B", dx = 0, dy = 0, grip = Layout.gripOf(view) }        -- from red to blue
+            view.adjust = { id = "color_R", color = "B", grip = Layout.gripOf(view) }        -- from red to blue
             for _ = 1, 20 do drawChecked(view) end
             local alpha, S = {}, require "game.style"
             local was = S.withAlpha
@@ -1469,6 +1503,7 @@ describe("Renderer.draw states", function()
         end
         local both = dots({ outputs = { "N", "E" } }); local up = dots({ outputs = { "N" } })
         assert(up > 0 and both > up)
+        assert.equal(0, dots({ outputs = {} })); assert.equal(0, dots({ outputs = { "N", "E", "S", "W" } }))          -- no light would leave these
         for x = 6, 16 do view.beams[x .. ",5,E"] = { r = 1, g = 0, b = 0 } end
         assert.equal(up, dots({ outputs = { "N", "E" } })); assert.equal(0, dots({ outputs = { "E" } }))
         for x = 6, 16 do view.beams[x .. ",5,E"] = nil; view.beams[x .. ",5,W"] = { r = 1, g = 0, b = 0 } end
@@ -1525,7 +1560,7 @@ describe("Renderer.draw states", function()
             solve(view, 2)
             -- While a piece is being turned or set it waits, as its note does
             for _, how in ipairs({ "turn", "adjust" }) do
-                view[how] = { id = "out_N", dx = 0, dy = -1, at = 0, way = 1, angle = 0 }; record(); Renderer.update(view, 0.016); view.time = view.time + 0.01; assert.equal(0, halos(view)); view[how] = nil
+                view[how] = { id = "out_N", at = 0, way = 1, angle = 0 }; record(); Renderer.update(view, 0.016); view.time = view.time + 0.01; assert.equal(0, halos(view)); view[how] = nil
             end
             drawChecked(view)
             view.time = view.time + 0.1

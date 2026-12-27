@@ -10,9 +10,70 @@ function S.start(P)
     P.press("next"); P.place("MIRROR", 4, 2); P.shot(100); P.shot(250); P.tap(P.cell(4, 2)); P.shot()
 end
 
+-- $env:AREAS = 1 lays over the board what a tap does: every control in a color of its own, the piece itself in
+-- white, other pieces in gray
+local function areas(P)
+    local s = P.scene()
+    if os.getenv("AREAS") then
+        local Map, draw, shown, dots = require "spec.touch_map", s.draw, nil, nil
+        local COLORS = { out_N = { 1, 0.4, 0.2 }, out_E = { 0.2, 0.9, 0.4 }, out_S = { 0.3, 0.6, 1 }, out_W = { 1, 0.9, 0.2 },
+            bolt = { 1, 0.4, 0.9 }, turn_cw = { 0.2, 0.9, 0.9 }, turn_ccw = { 1, 0.6, 0.2 }, own = { 1, 1, 1 }, other = { 0.5, 0.5, 0.6 },
+            color_R = { 1, 0.2, 0.2 }, color_G = { 0.2, 1, 0.2 }, color_B = { 0.3, 0.4, 1 } }
+        s.draw = function(self)
+            draw(self)
+            local p, sel = self.view.layout.play, self.view.selected
+            if not sel then return end
+            if sel ~= shown then                -- thousands of taps: once for every piece is enough
+                shown, dots = sel, {}
+                for y = p.y + 1, p.y + p.h - 1, 3 do
+                    for x = p.x + 1, p.x + p.w - 1, 3 do
+                        local c = COLORS[Map.at(self, x, y)]
+                        if c then dots[#dots + 1] = { x, y, c } end
+                    end
+                end
+            end
+            for _, d in ipairs(dots) do
+                love.graphics.setColor(d[3][1], d[3][2], d[3][3], 0.42)
+                love.graphics.rectangle("fill", d[1] - 1.5, d[2] - 1.5, 3, 3)
+            end
+            love.graphics.setColor(1, 1, 1)
+        end
+    end
+end
+
+-- An Orb with no point and with all four, next to a glass Block: without light, with one color, with a mix, and with
+-- shapes. Then a finger on one of its sides, and taps on the real one and on the larger copy
+function S.orb(P)
+    P.knowsAll()
+    local Board, s = require "game.board", P.scene()
+    for _, shapes in ipairs({ 0, 1 }) do
+        P.Save.set("shapes", shapes); P.open("mine"); P.view().prefs.shapes = shapes == 1
+        s.grid:clear()
+        Board.decode("1;3,3,ORB,none;5,3,ORB,NESW;7,3,WALL,glass;3,6,ORB,none;2,6,SOURCE,RE;6,6,ORB,NESW;5,6,SOURCE,RE;9,6,WALL,glass;8,6,SOURCE,RE;"
+            .. "3,9,ORB,none;2,9,SOURCE,RE;3,8,SOURCE,BS;6,9,ORB,NESW;5,9,SOURCE,RE;6,8,SOURCE,BS;9,9,WALL,glass;8,9,SOURCE,RE;9,8,SOURCE,BS", s.grid)
+        s:_edited(); s.view.selected = nil
+        s.cam.cs = 40; s.cam.x, s.cam.y = -20, 100; P.shot(40)
+    end
+    P.Save.set("shapes", 0); P.open("level:share"); P.place("ORB", 4, 5); P.shot(20)
+    local x, y = P.cell(4, 5)
+    P.down(x + 18, y); P.shot(6); P.up(x + 18, y); P.check(#s.grid:get(4, 5).config.outputs == 1, "right side closed"); P.shot(20)
+    P.tap(x, y); P.check(#s.grid:get(4, 5).config.outputs == 1, "the middle does nothing")
+    P.tap(x, y - 20); P.check(#s.grid:get(4, 5).config.outputs == 0, "none left"); P.shot(20)
+    local ex, ey = P.handle("out_E")
+    local sx, sy = P.handle("out_S")
+    P.down(ex, ey); P.move(ex, ey, sx, sy); P.shot(6); P.up(sx, sy); P.check(s.grid:get(4, 5).config.outputs[1] == "S", "slid from the right to the bottom"); P.shot(20)
+    P.tap(P.handle("out_N")); P.shot(40); P.check(P.view().won ~= nil, "solved"); P.tap(x, y)
+    for _, id in ipairs({ "out_E", "out_W" }) do P.tap(P.handle(id)) end
+    P.check(#s.grid:get(4, 5).config.outputs == 4, "all four"); P.shot(20)
+    local mx, my = P.cell(3, 7)
+    P.down(x + 18, y); P.move(x + 18, y, mx, my + 44); P.wait(10); P.shot(1); P.up(mx, my + 44); P.wait(20)
+    P.check(s.grid:get(3, 7) ~= nil and #s.grid:get(3, 7).config.outputs == 4, "a drag moves it")
+end
+
 -- What there is around every piece
 function S.controls(P)
     P.knowsAll()
+    areas(P)
     P.open("level:share"); P.place("ORB", 4, 5); P.shot(30); P.tap(P.handle("out_S")); P.shot(30)
     P.open("level:below"); P.place("BOOSTER", 4, 1); P.shot(30)
     local x, y = P.handle("bolt")
@@ -47,41 +108,16 @@ end
 -- The controls where they are most in the way: crowded levels, solved and running
 function S.crowded(P)
     P.knowsAll()
+    areas(P)
     for _, id in ipairs({ "common", "orange", "takeout", "strongred", "round", "five", "onebeam", "yours" }) do
         selectBusiest(solved(P, id)); P.shot(25)
     end
 end
 
--- Every kind of piece alone, then levels 12, 20, 30, 40, 43, 45, 47 and 50. $env:AREAS = 1 lays over it what a
--- tap does: every control in a color of its own, the piece itself in white, other pieces in gray
+-- Every kind of piece alone, then levels 12, 20, 30, 40, 43, 45, 47 and 50
 function S.touch(P)
     P.knowsAll()
-    local s = P.scene()
-    if os.getenv("AREAS") then
-        local Map, draw, shown, dots = require "spec.touch_map", s.draw, nil, nil
-        local COLORS = { out_N = { 1, 0.4, 0.2 }, out_E = { 0.2, 0.9, 0.4 }, out_S = { 0.3, 0.6, 1 }, out_W = { 1, 0.9, 0.2 },
-            bolt = { 1, 0.4, 0.9 }, turn_cw = { 0.2, 0.9, 0.9 }, turn_ccw = { 1, 0.6, 0.2 }, own = { 1, 1, 1 }, other = { 0.5, 0.5, 0.6 },
-            color_R = { 1, 0.2, 0.2 }, color_G = { 0.2, 1, 0.2 }, color_B = { 0.3, 0.4, 1 } }
-        s.draw = function(self)
-            draw(self)
-            local p, sel = self.view.layout.play, self.view.selected
-            if not sel then return end
-            if sel ~= shown then                -- thousands of taps: once for every piece is enough
-                shown, dots = sel, {}
-                for y = p.y + 1, p.y + p.h - 1, 3 do
-                    for x = p.x + 1, p.x + p.w - 1, 3 do
-                        local c = COLORS[Map.at(self, x, y)]
-                        if c then dots[#dots + 1] = { x, y, c } end
-                    end
-                end
-            end
-            for _, d in ipairs(dots) do
-                love.graphics.setColor(d[3][1], d[3][2], d[3][3], 0.42)
-                love.graphics.rectangle("fill", d[1] - 1.5, d[2] - 1.5, 3, 3)
-            end
-            love.graphics.setColor(1, 1, 1)
-        end
-    end
+    areas(P)
     P.open("level:share"); P.place("ORB", 4, 5); P.shot(30)
     P.open("level:below"); P.place("BOOSTER", 4, 1); P.shot(30)
     P.open("level:yourlight"); P.place("SOURCE", 4, 8); P.shot(30)

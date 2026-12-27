@@ -110,6 +110,7 @@ for mask = 1, 14 do
   for f = 1, 4 do if math.floor(mask / 2 ^ (f - 1)) % 2 == 1 then out[#out + 1] = f; on[f] = true; s = s .. NAMES[f] end end
   OPT.O[#OPT.O + 1] = { t = "O", out = out, on = on, s = s }
 end
+OPT.O[15] = { t = "O", out = {}, on = {}, s = "@" }      -- without a point nothing goes on; all four do the same
 for i = 1, 4 do OPT.P[i] = { t = "P", into = i, r = i % 4 + 1, g = ACROSS[i], b = ACROSS[i % 4 + 1], s = "%" .. NAMES[i] } end
 local WAY = { "^", ">", "v", "<" }
 for c = 1, 3 do for d = 1, 4 do OPT.L[#OPT.L + 1] = { t = "L", c = c, d = d, s = ("RGB"):sub(c, c) .. WAY[d] } end end
