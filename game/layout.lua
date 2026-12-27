@@ -416,7 +416,7 @@ end
 
 -- The way on from a level that is solved, or nil: it steps aside for what the player is doing
 function Layout.nextOf(view)
-    if not view.won or view.drag or view.turn or view.adjust or view.armed or view.note and view.note.text then return nil end
+    if not view.won or view.drag or view.turn or view.adjust or view.armed then return nil end
     return view.layout.next
 end
 

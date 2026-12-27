@@ -29,6 +29,7 @@ Windows.
 | `game/layout.lua`, `camera.lua`, `gestures.lua` | Where everything is on the screen, and what a finger means |
 | `game/renderer.lua`, `pieces.lua`, `glass.lua`, `grip.lua`, `turn_arrow.lua`, `shaders.lua`, `particles.lua`, `style.lua` | Drawing the board |
 | `game/ui.lua`, `widgets.lua` | The bar and the tray around a board, hints, the way on |
+| `game/snippets.lua` | What is shown instead of said: small machines for hints, dots, a hand on the board |
 | `game/home.lua`, `miniature.lua` | The title, the levels, the settings, and the small boards on them |
 | `game/modal.lua` | The glass that asks before a reset, and shows the first flashing ring |
 | `game/sounds.lua`, `synth.lua` | Sounds, made from tones and noise when the game starts |

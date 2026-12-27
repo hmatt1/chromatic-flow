@@ -77,7 +77,7 @@ understands why it works. (By Astra, the game's art director.)
 - Lines are 2 points, thin ones 1, rings in their light 3. Ivory-white is for what counts now, silver for
   what is there, mute for what is closed or used up, the darkest for what does nothing right now.
 - Newsreader for the names of the game and its chapters (55 to 68, 40), italic for a word that starts
-  something (25). Space Grotesk for what is read at a glance: numbers 14 to 23, hints 15. Nothing under 11.
+  something (25). Space Grotesk for what is read at a glance: numbers 14 to 23. Nothing under 11.
 - Touch targets are at least 44 points and never overlap. Icons are 24.
 - Every chapter has its own dark, in its levels only (Style.setChapter). It is never lighter than the
   usual one. Menus and the sandbox have the usual one.
@@ -86,6 +86,18 @@ understands why it works. (By Astra, the game's art director.)
 - Coming takes 0.12 s, going, a switch and another chapter 0.10 s, a button let go 0.08 s: 1-(1-t)^3 both
   ways, so most of it is in the first frames. A new board is simply there. Reduce motion: a fade of 0.08 s.
 - What is there but closed only says no, and shows why. It doesn't give under the finger.
+
+## Words
+- Show it first. A word is for what no picture can say, and there is none on or around the board.
+- One is usually enough, an everyday one: Play, not Start level. It sounds like a friend who sits next
+  to you, never like a manual. No questions, no warnings, no praise.
+- An idea is shown by a small real machine in the place of the tray (game/snippets.lua): how it is, one
+  thing a hand does, what the light makes of it. Real rules, other colors than the level, not its answer.
+- A hand on the board shows only what to do, never what comes of it. It looks like a real one at work,
+  comes when somebody hesitates, and is gone with a touch.
+- Dots run where light is wanted, into a ring or a bolt, always the way light would go.
+- What the board shows already, or what needs nothing from the player, isn't shown again.
+- Try every new picture on somebody who doesn't know the game. If they need a word, change the picture.
 
 ## References: take the qualities, not the looks
 - LYNE: the board explains itself; almost nothing competes with the path.

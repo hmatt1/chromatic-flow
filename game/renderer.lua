@@ -571,26 +571,27 @@ local function dashes(cx, cy, half, width)
     end
 end
 
--- Pieces of the solution that a hint has shown. On an empty cell the piece itself appears,
--- see-through. If something is there already, the tip below the board has the picture.
+local hintOpts = {}
+-- What a hint shows on the board: the way light has to come to the rings; and then the square that matters
+-- next, view.level.goal, first only marked (spot), later with the piece itself, see-through. If the same
+-- piece is there already but set wrong, the picture below the board shows how it should be.
 function Renderer.drawHints(view)
-    local hints = view.level and view.level.shown
-    if not hints or view.won then return end
-    if view.level.ways then Snippets.drawWays(view, view.level.ways) end
-    local cam, cs = view.cam, view.cam.cs
-    local calm = view.prefs and view.prefs.calm
-    local k = calm and 0.5 or 0.5 + 0.5 * math.sin((view.time or 0) * 3.5)
-    for _, p in ipairs(hints) do
-        if not p.done then
-            local cx, cy = center(cam, p.x, p.y)
-            Style.color(Style.white, 0.05 + 0.05 * k)
-            love.graphics.rectangle("fill", cx - cs / 2, cy - cs / 2, cs, cs, cs * 0.12, cs * 0.12)
-            Style.color(Style.white, 0.60 + 0.35 * k)
-            dashes(cx, cy, cs * 0.5, math.max(1.5, cs * 0.04))
-            if not view.grid:get(p.x, p.y) and not p.spot then
-                Pieces.draw(p.type, p.config, cx, cy, cs, { alpha = 0.40 + 0.25 * k })
-            end
-        end
+    local l = view.level
+    if not l or view.won then return end
+    if l.ways then Snippets.drawWays(view, l.ways) end
+    local p = l.goal
+    if not p then return end
+    local cs, cx, cy = view.cam.cs, center(view.cam, p.x, p.y)
+    local k = view.prefs and view.prefs.calm and 0.5 or 0.5 + 0.5 * math.sin((view.time or 0) * 3.5)
+    Style.color(Style.white, 0.05 + 0.05 * k)
+    love.graphics.rectangle("fill", cx - cs / 2, cy - cs / 2, cs, cs, cs * 0.12, cs * 0.12)
+    Style.color(Style.white, 0.60 + 0.35 * k)
+    dashes(cx, cy, cs * 0.5, math.max(1.5, cs * 0.04))
+    local hand = view.hand
+    local free = not view.grid:get(p.x, p.y) or hand and hand.lifted and hand.x == p.x and hand.y == p.y
+    if free and not p.spot then
+        hintOpts.alpha = 0.40 + 0.25 * k
+        Pieces.draw(p.type, p.config, cx, cy, cs, hintOpts)
     end
 end
 
@@ -666,10 +667,10 @@ local function joinsOf(key, p, view)
     return joins, blockHeat
 end
 
--- Is a lesson or a note pointing at this cell? Then that is its frame
+-- Is a lesson pointing at this cell? Then that is its frame
 local function outlined(key, view)
-    local l, n = view.lesson, view.note
-    return l and l.cells and l.cells[key] or n and n.cells and n.cells[key]
+    local l = view.lesson
+    return l and l.cells and l.cells[key]
 end
 
 -- part: for a steel block, "body" or "light"; nil for everything else
@@ -685,6 +686,12 @@ local function drawPiece(key, cell, view, pulse, part)
     local scale = a and a.scale or 1
     local lifted = from and from.x == p.x and from.y == p.y
     local held = view.pressedCell and view.pressedCell.x == p.x and view.pressedCell.y == p.y
+    local hand = view.hand                       -- one that shows what to do holds it like a real one
+    if hand and hand.x == p.x and hand.y == p.y then
+        local goal = view.level and view.level.goal
+        if hand.lifted and goal and goal.x == p.x and goal.y == p.y then return end      -- the one that belongs there shows, see drawHints
+        held, lifted = true, lifted or hand.lifted
+    end
     if held and not lifted then scale = scale * 0.92 end
 
     local o = pieceOpts
@@ -768,25 +775,17 @@ local function drawRefused(view)
     corners(cx, cy, cs * 0.5, cs * 0.19, math.max(1.5, cs * 0.05))
 end
 
--- Outlines around cells: what a lesson from coach.lua or a note is about
-local function outline(view, key, strength, grow)
-    local p = parseKey(key)
-    local cam, cs = view.cam, view.cam.cs
-    local cx, cy = center(cam, p.x, p.y)
-    local half = cs * (0.52 + 0.04 * grow)
-    Style.color(Style.white, strength)
-    love.graphics.setLineWidth(math.max(2, cs * 0.045))
-    love.graphics.rectangle("line", cx - half, cy - half, half * 2, half * 2, cs * 0.24, cs * 0.24)
-end
-
+-- Outlines around the pieces a lesson from coach.lua is about
 function Renderer.drawLesson(view)
-    local k = view.pulse or 1
-    if view.lesson and view.lesson.cells then
-        for key in pairs(view.lesson.cells) do outline(view, key, 0.20 + 0.80 * k, k) end
-    end
-    local n = view.note
-    if n and n.cells then
-        for key in pairs(n.cells) do outline(view, key, 0.85, 1) end
+    if not view.lesson or not view.lesson.cells then return end
+    local k, cs = view.pulse or 1, view.cam.cs
+    local half = cs * (0.52 + 0.04 * k)
+    Style.color(Style.white, 0.20 + 0.80 * k)
+    love.graphics.setLineWidth(math.max(2, cs * 0.045))
+    for key in pairs(view.lesson.cells) do
+        local p = parseKey(key)
+        local cx, cy = center(view.cam, p.x, p.y)
+        love.graphics.rectangle("line", cx - half, cy - half, half * 2, half * 2, cs * 0.24, cs * 0.24)
     end
 end
 
@@ -1027,7 +1026,7 @@ local function drawPlay(view)
     love.graphics.setScissor()
 
     UI.draw(view)
-    UI.drawGesture(view)
+    UI.drawHand(view)
     Renderer.drawHeld(view)
 end
 

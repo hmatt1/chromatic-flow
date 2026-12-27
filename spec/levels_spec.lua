@@ -347,62 +347,6 @@ describe("Playing levels", function()
         tapCell(s, 4, 2); assert.is_nil(s.view.selected); assert.is_nil(s.view.note); assert.is_nil(s.view.lockMark)
     end)
 
-    it("hints: words first, then one piece at a time, and following them solves any level", function()
-        for _, level in ipairs(Levels.LIST) do
-            local s = new_scene("level:" .. level.id); close(s)
-            if level.start then for key in pairs(s.grid.cells) do if not s.view.level.fixed[key] then s.grid.cells[key] = nil end end; s:_edited() end
-            frames(s, 0.1)
-            local function hint() tap(s, centre(s.view.layout.hint)) end
-            hint()
-            assert.equal(level.hint, s.view.level.text); assert.equal(0, #s.view.level.shown)     -- and nothing on the board
-            local needed = level.steps and 0 or #Levels.read(level).solution
-            for _ = 1, level.steps and #Levels.read(level).solution or 0 do      -- one after the other, and off again
-                frames(s, 6); hint(); hint()
-                local p = s.view.level.shown[1]
-                s:_place(p.x, p.y, p.type, p.config); assert(s.view.level.text:find("lift"))
-                frames(s, 9); assert.is_nil(s.view.won)
-                s:_delete(p.x, p.y); assert.is_nil(s.view.level.text); assert.equal(0, #s.view.level.shown)
-            end
-            for i = 1, needed do
-                hint(); hint()                             -- asking again shows nothing new until it is placed
-                assert.equal(i, #s.view.level.shown)
-                local p = s.view.level.shown[i]
-                assert.is_false(p.done)
-                assert.is_nil(s.view.level.text)            -- the board shows it
-                s:_place(p.x, p.y, p.type, p.config)
-                assert.is_true(p.done)
-                frames(s, 0.1)
-            end
-            for _ = 1, 35 do if not s.view.won then frames(s, 1) end end
-            assert(s.view.won, level.id .. " isn't solved")
-        end
-    end)
-
-    it("a hint about a piece that is there but set wrong shows both", function()
-        local s = new_scene("level:share")
-        frames(s, 0.1)
-        place(s, "ORB", 4, 5); s.view.selected = nil
-        tap(s, centre(s.view.layout.hint)); tap(s, centre(s.view.layout.hint))
-        assert.same({ "N", "E" }, s.view.level.picture.from.config.outputs)
-        assert.same({ "N", "S" }, s.view.level.picture.to.config.outputs)
-        s:_configure(4, 5, { outputs = { "S", "N" } })
-        assert.is_nil(s.view.level.picture)
-    end)
-
-    it("the question goes once the player tries something, and pieces in the way are pointed out", function()
-        local s = new_scene("level:detour"); frames(s, 0.1)
-        tap(s, centre(s.view.layout.hint)); assert.is_not_nil(s.view.level.text)
-        place(s, "MIRROR", 5, 5); assert.is_nil(s.view.level.text); s.view.armed = nil
-        tap(s, centre(s.view.layout.hint))               -- the question again, not a piece of the answer
-        assert.equal(s.level.hint, s.view.level.text); assert.equal(0, #s.view.level.shown)
-        for _ = 1, 9 do
-            tap(s, centre(s.view.layout.hint))
-            local p = s.view.level.shown[#s.view.level.shown]
-            if p and not p.done then s:_place(p.x, p.y, p.type, p.config); frames(s, 0.05) end
-        end
-        assert.equal("Remove the marked pieces.", s.view.note.text); assert.is_true(s.view.note.cells["5,5"])
-    end)
-
     it("only rings that flash get a card, once it is closed never again, and it really flashes", function()
         for _, level in ipairs(Levels.LIST) do
             local s = new_scene("level:" .. level.id)
@@ -432,7 +376,7 @@ describe("Playing levels", function()
 
     it("winning with a finger on a button lets go of it", function()
         local s = new_scene("level:first"); close(s); s.goals.hold = 1.2
-        place(s, "MIRROR", 4, 6); s.view.selected = nil
+        place(s, "MIRROR", 4, 6); s.view.selected = nil; s.view.level.right = false       -- as if it was an answer nobody knows
         local x, y = centre(s.view.layout.hint)
         s:touchpressed(1, x, y); assert.equal("hint", s.view.pressed)
         frames(s, 2); assert.is_not_nil(s.view.won)
@@ -589,13 +533,12 @@ describe("The coach", function()
         assert.equal("arrow_off", now(s).key)
     end)
 
-    it("points at both sides when the one across changes too, and says why once", function()
+    it("points at both sides when the one across changes too, for a moment", function()
         local s = new_scene("level:share")
         place(s, "ORB", 4, 5)
         change(s, "out_N"); change(s, "out_E")
-        assert.equal("Keep one way in and one way out.", s.view.note.text)
         assert.is_true(s.view.note.buttons.out_E and s.view.note.buttons.out_W)
-        change(s, "out_W"); assert.is_nil(s.view.note.text); assert.is_true(s.view.note.buttons.out_E)
+        change(s, "out_W"); assert.is_true(s.view.note.buttons.out_E)
     end)
 
     it("teaches flipping a mirror, turning, colors and moving the bolt", function()
@@ -618,12 +561,6 @@ describe("The coach", function()
         local n = 0; for key in pairs(now(s).cells) do n = n + 1; assert.equal("SOURCE", s.grid.cells[key].type) end
         assert.equal(3, n)
         s:_move({ x = 1, y = 4 }, { x = 3, y = 4 }); assert.equal(NONE, now(s))
-    end)
-
-    it("says it the first time a change costs a count", function()
-        local s = new_scene("level:heartbeat"); close(s); put(s.level, s.grid); s:_edited(); frames(s, 8)
-        s:_rotate(3, 3); assert.equal("Changes restart the count.", s.view.note.text)
-        s = load(); put(s.level, s.grid); s:_edited(); frames(s, 8); s:_rotate(3, 3); assert.is_nil(s.view.note)
     end)
 
     it("keeps to the levels", function() assert.equal(NONE, now(new_scene("mine"))) end)

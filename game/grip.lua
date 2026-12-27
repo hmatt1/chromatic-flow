@@ -32,7 +32,7 @@ end
 -- The part under the finger: "turn_cw", "turn_ccw", or the id of a handle
 local function used(view)
     if view.turn then return view.turn.way > 0 and "turn_cw" or "turn_ccw" end
-    return view.adjust and view.adjust.id or view.pressed
+    return view.adjust and view.adjust.id or view.pressed or view.hand and view.hand.control or nil      -- or the hand that shows it
 end
 
 function Grip.update(view, dt)
@@ -48,8 +48,7 @@ function Grip.update(view, dt)
     shownT = key ~= nil and not new and shownT + dt or 0
     shownKey = key
 
-    local note = view.note
-    local pointing = view.lesson and view.lesson.buttons or note and note.buttons and (view.time or 0) - note.t < 1.2
+    local pointing = view.lesson and view.lesson.buttons or view.note or view.hand
     idle = (new or view.pressed or view.turn or view.adjust or pointing) and 0 or idle + dt
     local working = g ~= nil and (view.turn ~= nil or view.adjust ~= nil)
     local alone = idle > IDLE and not calm          -- with reduced motion nothing changes by itself

@@ -50,17 +50,6 @@ function W.touched(id, x, y, w, h)
     for _, l in ipairs(W.frame(x, y, w, h, 6)) do love.graphics.line(l) end
 end
 
--- The largest size, up to `size`, at which str takes no more than two lines
-function W.twoLines(str, size, w)
-    while true do
-        local f = Style.font(size)
-        if not f or not f.getWrap then return size, 1, 14 end
-        local lines = #select(2, f:getWrap(str, w))
-        if lines <= 2 or (size - 1) * Style.textScale < Style.MIN_TEXT then return size, lines, f:getHeight() end
-        size = size - 1
-    end
-end
-
 -- Part of a circle, or all of it
 function W.arc(x, y, r, color, width, from, to, alpha)
     Style.color(color, alpha)

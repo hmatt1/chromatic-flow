@@ -220,7 +220,10 @@ function CF:load(screen)
         prefs = loadPrefs(),
         goals = self.goals,      -- follows the rings of a level
         won = nil,               -- { quiet, chapter } once the level is solved, until the player changes something
-        note = nil,              -- a line about what just happened: { text, t, buttons, cells to point at }
+        canHint = false,         -- is there anything to hint at?
+        note = nil,              -- both sides of an Orb that just changed together: { t, buttons }
+        touching = false,        -- is there a finger on the screen, wherever it is?
+        hand = nil,              -- what a hand that shows something is doing, see snippets.lua
         solved = self.solved,    -- ids of solved levels
     }
     if Renderer.enter and not self.opening then Renderer.enter(self.view) end
@@ -240,10 +243,6 @@ function CF:_learn(what)
     return true
 end
 
-function CF:_note(text, buttons, cells)
-    self.view.note = { text = text, t = self.view.time, buttons = buttons, cells = cells }
-end
-
 function CF:_layout(sw, sh)
     return Layout.compute(sw, sh, self.grid.gridW, self.grid.gridH, self.types)
 end
@@ -255,11 +254,18 @@ function CF:_beginLevel()
     view.level = {
         def = level, number = Levels.number(level), fixed = Levels.read(level).fixed,
         left = Levels.left(level, self.grid),
-        text = nil,              -- the hint in words
-        picture = nil,           -- a piece to set differently: { from, to }
-        shown = {},              -- pieces of the solution a hint has shown: x, y, type, config, done
-        asked = 0,               -- how often the hint button was used
+        asked = 0,               -- how often the hint button was used. The rest belongs to the hints: see CF:_hint
+        edited = 0,              -- when the board was changed last
+        right = false,           -- is all there? Then it only has to run. put: in a level with steps, since when the last Block lies there
+        stage = nil,             -- how far the hints are: "idea", "ways" or "piece"
+        snippet = nil,           -- a small machine that plays the idea, see snippets.lua
+        ways = nil,              -- the ways light has to come to the rings
+        near = nil,              -- the answer they lead to, see CF:_closest
+        goal = nil,              -- the piece of it that is shown now: x, y, type, config, spot
+        picture = nil,           -- that piece is there but set wrong: { from, to }
+        show = nil,              -- what a hand shows about it: { key, cells, to, at }
     }
+    self:_checkRight()
     if not view.screen then self:_introduce() end
 end
 
@@ -335,7 +341,7 @@ function CF:_win()
     local before = Levels.solvedIn(chapter, self.solved)
     view.won = { quiet = again }
     view.selected, view.armed, view.note = nil, nil, nil
-    view.level.text, view.level.picture, view.level.snippet, view.level.ways = nil, nil, nil, nil
+    self:_endHints()
     if not self.solved[id] then
         self.solved[id] = true
         saveSet(DONE_KEY, self.solved)
@@ -346,134 +352,125 @@ function CF:_win()
     self:_flush()
 end
 
--- First a question that points at the idea, then the solution one piece at a time. The next
--- piece is one that a beam already reaches, so it makes sense from what is on the board now.
+-- Hints -------------------------------------------------------------------------
+
+local TURN_OVER = 2      -- seconds a Block has to lie there in a level with steps; both machines have turned over after 1.6
+local PATIENCE  = 40     -- a board that is right is solved by itself within 32 seconds. If not, something is odd: hints again
+
+-- One step for every tap: the idea, as a small machine of its own or as the way light has to come to the rings;
+-- in Paths that way in any case; then the square that matters next; then the piece, and so on piece by piece.
+-- A machine that was sent away comes back first.
 function CF:_hint()
-    local l, def, view = self.view.level, self.level, self.view
-    view.note = nil
+    local l, view = self.view.level, self.view
+    if not self:_canHint() then return end
+    local idea = Snippets.OF[self.level.id]
     play("hint")
-    if Snippets.on and #l.shown == 0 and self:_showIdea() then return end
-    for _, p in ipairs(l.shown) do
-        if p.spot and not p.done then p.spot = nil; return self:_hintState(true) end
-    end
-    -- The question goes when the player tries something. Asking again brings it back; only a tap
-    -- while it is there asks for more
-    if #l.shown == 0 and l.text ~= def.hint and not (def.steps and l.asked > 1) then
-        l.asked, l.text = 1, def.hint
-        return
-    end
     l.asked = l.asked + 1
-    if def.steps then
-        local p = Levels.step(def, self.goals)
-        l.shown = { { x = p.x, y = p.y, type = p.type, config = p.config } }
-        self:_stepState()
+    if not l.stage or l.stage == "idea" and idea ~= "back" and not l.snippet then return self:_showIdea() end
+    l.snippet = nil
+    if l.stage == "idea" and idea ~= "back" and Levels.chapterOf(l.number) == 1 then
+        l.stage, l.ways = "ways", Snippets.ways(self.level, self.grid, view.time)
         return
     end
-    self:_checkShown()
-    local waiting, next, dark = false, nil, nil
-    for _, p in ipairs(Levels.read(def).solution) do
-        local shown = l.shown[p.x .. "," .. p.y]
-        if shown then
-            waiting = waiting or not shown.done
-        elseif not Levels.same(p, self.grid:get(p.x, p.y)) then
-            for _, d in ipairs({ "N", "E", "S", "W" }) do
-                local b = view.beams[p.x .. "," .. p.y .. "," .. d]
-                if b and b.r + b.g + b.b > 0 then next = next or p end
-            end
-            dark = dark or p
-        end
+    local first = l.stage ~= "piece"
+    l.stage, l.ways = "piece", nil
+    if l.goal then
+        l.goal.spot = nil                   -- nothing new until that one is there
+    else
+        l.near = self:_closest(l.near)
+        local p = l.near.next
+        if p then l.goal = { x = p.x, y = p.y, type = p.type, config = p.config, spot = first or nil }
+        elseif not l.near.lift and not next(l.near.extra) then return self:_showIdea() end       -- all is right: begin again
     end
-    next = next or dark
-    if next and not waiting then
-        local p = { x = next.x, y = next.y, type = next.type, config = next.config }
-        l.shown[#l.shown + 1], l.shown[p.x .. "," .. p.y] = p, p
-    end
-    self:_checkShown()
-    self:_hintState(true)
+    self:_followHint()
 end
 
--- The first taps: the idea, as a machine of its own or as the way back from the rings; in Paths then
--- that way in any case; and then the square that matters next, and not what goes there. Returns false once
--- it is time for the piece itself. A machine that was sent away comes back first.
 function CF:_showIdea()
     local l, view = self.view.level, self.view
-    local name = Snippets.OF[self.level.id]
+    local idea = Snippets.OF[self.level.id]
+    self:_endHints()
     view.selected, view.armed = nil, nil
-    if not l.stage or l.stage == "idea" and name ~= "back" and not l.snippet then
-        l.stage, l.asked = "idea", 1
-        if name == "back" then l.ways = view.time else l.snippet = Snippets.new(name) end
-    elseif l.stage == "idea" and name ~= "back" and Levels.chapterOf(Levels.number(self.level)) == 1 then
-        l.stage, l.snippet, l.ways = "ways", nil, view.time
-    else
-        l.snippet, l.ways, l.asked = nil, nil, 2
-        local next = self.level.steps and Levels.step(self.level, self.goals) or self:_nextPiece()
-        if not next then return false end
-        local p = { x = next.x, y = next.y, type = next.type, config = next.config, spot = true }
-        l.shown[1], l.shown[p.x .. "," .. p.y] = p, p
-    end
-    return true
+    l.stage = "idea"
+    if idea == "back" then l.ways = Snippets.ways(self.level, self.grid, view.time) else l.snippet = Snippets.new(idea) end
 end
 
--- A piece of the solution that isn't there yet, one that a beam already reaches if there is any
-function CF:_nextPiece()
-    local dark
-    for _, p in ipairs(Levels.read(self.level).solution) do
-        if not Levels.same(p, self.grid:get(p.x, p.y)) then
-            for _, d in ipairs({ "N", "E", "S", "W" }) do
+function CF:_endHints()
+    local l = self.view.level
+    l.stage, l.snippet, l.ways, l.near, l.goal, l.picture, l.show = nil, nil, nil, nil, nil, nil, nil
+end
+
+-- The answer that hints lead to, and what is next on the way there. The only place that chooses.
+-- last: what this gave before. Returns, as Levels.closest does:
+--   next: the piece that comes next, nil if all are there. there: the player's piece on that square, if any.
+--   from: { x, y } of a piece on the board to take for it, if the tray has none. extra: a set of "x,y", pieces that
+--   aren't part of the answer. lift: in a level with steps, the piece that has to be taken off again
+function CF:_closest(last)
+    if Levels.closest then return Levels.closest(self.level, self.grid, last, self.goals) end
+    local grid, fixed, near, dark = self.grid, Levels.read(self.level).fixed, { extra = {} }, nil
+    for key in pairs(grid.cells) do if not fixed[key] then near.extra[key] = true end end
+    local pieces = self.level.steps and { Levels.step(self.level, self.goals) } or Levels.read(self.level).solution
+    for _, p in ipairs(pieces) do
+        local there = grid:get(p.x, p.y)
+        if there and there.type == p.type then near.extra[p.x .. "," .. p.y] = nil end
+        if Levels.same(p, there) then near.lift = self.level.steps and p or nil
+        else
+            for _, d in ipairs({ "N", "E", "S", "W" }) do       -- one that a beam reaches makes sense from what is there
                 local b = self.view.beams[p.x .. "," .. p.y .. "," .. d]
-                if b and b.r + b.g + b.b > 0 then return p end
+                if b and b.r + b.g + b.b > 0 then near.next = near.next or p end
             end
             dark = dark or p
         end
     end
-    return dark
+    near.next = near.next or dark
+    near.there = near.next and grid:get(near.next.x, near.next.y)
+    return near
 end
 
-function CF:_checkShown()
-    for _, p in ipairs(self.view.level.shown) do p.done = Levels.same(p, self.grid:get(p.x, p.y)) end
+-- What goes with a hint on the board as it is now: a picture, or a hand that takes a piece up. After every
+-- change, and after every tap on the bulb.
+function CF:_followHint()
+    local l, view = self.view.level, self.view
+    local near, p = l.near, l.near.next
+    if l.goal and not (p and p.x == l.goal.x and p.y == l.goal.y) then l.goal = nil end         -- it is there, or there is a better way
+    if l.goal then l.goal.type, l.goal.config = p.type, p.config end
+    local was, there = l.show, near.there
+    l.show, l.picture = nil, nil
+    if near.lift then              -- once the machine has turned over; until then there is that to see
+        l.show = { key = "back", cells = { [near.lift.x .. "," .. near.lift.y] = true }, at = view.time + TURN_OVER }
+    elseif l.goal and not l.goal.spot then
+        if there and there.type == p.type then l.picture = { from = there, to = p }
+        elseif there then l.show = { key = "room", cells = { [p.x .. "," .. p.y] = true }, at = view.time }
+        elseif near.from then l.show = { key = "bring", cells = { [near.from.x .. "," .. near.from.y] = true }, to = p, at = view.time } end
+    elseif not p and next(near.extra) then l.show = { key = "back", cells = near.extra, at = view.time } end
+    -- The same as before goes on as it was
+    local now = l.show
+    if was and now and was.key == now.key and next(was.cells) == next(now.cells) and not next(was.cells, next(was.cells))
+        and not next(now.cells, next(now.cells)) then l.show = was end
 end
 
--- The same in a level where a piece does its job and is taken off again: once it has been
--- where the hint showed it, the hint is over
-function CF:_stepState()
+-- Where a board is right and only has to run there is nothing to hint at. That depends on the pieces alone, not on
+-- the light, so it can't flicker. Only called when a piece has changed.
+function CF:_checkRight()
+    local l, near = self.view.level, self.view.level.near
+    l.edited = self.view.time
+    if self.level.steps then       -- right once the last Block has done its work and is gone
+        local pieces = Levels.read(self.level).solution
+        local p = pieces[#pieces]
+        local there = Levels.same(p, self.grid:get(p.x, p.y))
+        l.right = not there and l.put ~= nil and self.view.time - l.put >= TURN_OVER
+        l.put = there and (l.put or Levels.step(self.level, self.goals) == p and self.view.time) or nil
+        return
+    end
+    local n, all = 0, Levels.read(self.level).solution
+    for key in pairs(self.grid.cells) do if not l.fixed[key] then n = n + 1 end end
+    l.right = n == #all
+    for _, p in ipairs(all) do l.right = l.right and Levels.same(p, self.grid:get(p.x, p.y)) end
+    if near and not near.next and not near.lift and not next(near.extra) then l.right = true end       -- another answer
+end
+
+function CF:_canHint()
     local l = self.view.level
-    local p = l.shown[1]
-    if not p then return end
-    p.done = Levels.same(p, self.grid:get(p.x, p.y))
-    l.text = p.done and not p.spot and "Wait for the color to change, then lift it." or nil
-    if p.wasThere and not p.done then l.shown = {} end
-    p.wasThere = p.done
-end
-
--- What goes with the pieces a hint has shown. Mostly nothing: the board shows them. asked is
--- whether the player just asked, or only changed something.
-function CF:_hintState(asked)
-    local l = self.view.level
-    if self.level.steps then return self:_stepState() end
-    local open, right, needed = nil, 0, Levels.read(self.level).solution
-    l.text, l.picture = nil, nil
-    for _, p in ipairs(l.shown) do
-        if not p.done and not p.spot then open = open or p end
-    end
-    local belongs = {}
-    for _, p in ipairs(needed) do
-        belongs[p.x .. "," .. p.y] = true
-        if Levels.same(p, self.grid:get(p.x, p.y)) then right = right + 1 end
-    end
-    if open then
-        local there = self.grid:get(open.x, open.y)
-        if there and there.type == open.type then l.picture = { from = there, to = open }
-        elseif there then l.text = "Make room here." end
-    elseif asked and right == #needed then
-        local extra = nil
-        for key in pairs(self.grid.cells) do
-            if not l.fixed[key] and not belongs[key] then
-                extra = extra or {}
-                extra[key] = true
-            end
-        end
-        if extra then self:_note("Remove the marked pieces.", nil, extra) else self:_note("Let it run.") end
-    end
+    return l ~= nil and not self.view.won and (not l.right or self.view.time - l.edited > PATIENCE)
 end
 
 -- Forgets whatever finger is on the screen
@@ -827,7 +824,7 @@ function CF:hit(x, y)
         return "board"
     elseif y < L.play.y then
         local r = rectAt({ L.home, L.reset, L.hint }, x, y)
-        if r == L.reset and not self:_canReset() or r and r == L.hint and view.won then return nil end      -- it isn't there
+        if r == L.reset and not self:_canReset() or r and r == L.hint and not self:_canHint() then return nil end      -- it isn't there
         if r then return "button", r end
     elseif view.level and view.level.snippet then
         return "button", { x = 0, y = L.strip.y, w = L.sw, h = L.sh - L.strip.y, id = "snippet" }
@@ -899,7 +896,7 @@ end
 
 function CF:press(kind, data)
     local view = self.view
-    if view.level and view.level.snippet and data and data.id ~= "hint" then view.level.snippet = nil end
+    if view.level and not (data and data.id == "hint") then view.level.snippet = nil end        -- a touch anywhere sends it away
     if kind == "turn" or kind == "handle" then self.cam:hold() end      -- it stays put meanwhile
     if kind == "turn" then
         view.pressed = data.way > 0 and "turn_cw" or "turn_ccw"
@@ -1205,8 +1202,7 @@ function CF:_learnHandle(id, before, now)
     end
     self:_learn(table.concat(before.outputs):find(face) and "arrow_off" or "arrow_on")
     if #before.outputs == #now.outputs then                         -- so the side across changed too
-        self:_note(self:_learn("across") and "Keep one way in and one way out." or nil,
-            { ["out_" .. face] = true, ["out_" .. Objects.Dir.opposite(face)] = true })
+        self.view.note = { t = self.view.time, buttons = { ["out_" .. face] = true, ["out_" .. Objects.Dir.opposite(face)] = true } }
     end
 end
 
@@ -1483,20 +1479,15 @@ function CF:_edited()
     self:_saveBoard()
     if self.level then
         local view = self.view
-        -- The count starts again: say so the first time it hurts
-        local lost = false
-        for _, ring in ipairs(self.grid.holes) do lost = lost or ring.flashes and self.goals:count(ring) > 0 and not view.won end
         self.goals:reset()
         view.won, view.note = nil, nil
-        if lost and self:_learn("run") then self:_note("Changes restart the count.") end
         view.level.left = Levels.left(self.level, self.grid)
         if view.armed and self:_left(view.armed) == 0 then view.armed = nil end
-        if view.level.asked > 1 then
-            self:_checkShown()
-            self:_hintState(false)
-        else
-            view.level.text = nil
+        if view.level.near then
+            view.level.near = self:_closest(view.level.near)
+            self:_followHint()
         end
+        self:_checkRight()
     end
 end
 
@@ -1544,8 +1535,9 @@ function CF:_reset()
         Levels.lay(self.level, self.grid)
         Levels.fill(self.level, self.grid)
         local l = view.level
-        l.left, l.text, l.picture, l.shown, l.asked = Levels.left(self.level, self.grid), nil, nil, {}, 0
-        l.stage, l.snippet, l.ways = nil, nil, nil
+        self:_endHints()
+        l.left, l.asked, l.put = Levels.left(self.level, self.grid), 0, nil
+        self:_checkRight()
         view.note = nil
         self.goals:reset(true)
         Save.set(self:_boardKey(), "")
@@ -1785,10 +1777,11 @@ function CF:update(dt)
     local step = math.min(dt, MAX_STEP)
     Sounds.update(dt)
     local frozen = view.screen or view.layout.turned
-    view.canReset = self:_canReset()
+    view.canReset, view.canHint = self:_canReset(), self:_canHint()
     if not frozen then view.time = view.time + dt end
 
     self.gestures:update(dt)
+    view.touching = not self.gestures:isIdle()
     self.cam:update(step)
     self:_updateDrag(step)
     self:_updateTurn(step)

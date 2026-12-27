@@ -891,7 +891,7 @@ describe("The dark around everything", function()
         for _, n in ipairs({ false, 1, 11, 21, 31, 41 }) do
             local view = newView()
             if n then
-                view.level = { def = Levels.LIST[n], number = n, fixed = {}, left = {}, shown = {}, asked = 0 }
+                view.level = { def = Levels.LIST[n], number = n, fixed = {}, left = {}, asked = 0 }
                 view.layout = Layout.compute(390, 766, 16, 20, { "MIRROR" })
                 view.goals = require("game.goals").new(view.grid.holes); view.solved, view.known = {}, {}
             end
@@ -1344,7 +1344,7 @@ describe("Renderer.draw states", function()
             Levels.lay(level, view.grid); Levels.fill(level, view.grid)
             view.goals = Goals.new(view.grid.holes); view.known, view.solved = {}, {}
             view.level = { def = level, number = Levels.number(level), fixed = Levels.read(level).fixed,
-                left = Levels.left(level, view.grid), shown = {}, asked = 0 }
+                left = Levels.left(level, view.grid), asked = 0 }
             view.layout = Layout.compute(390, 766, view.grid.gridW, view.grid.gridH, { "MIRROR", "ORB" })
             view.cam.cellCentre = function(_, x, y) return x * 24, y * 24 end
             solve(view, 1.5); drawChecked(view)
@@ -1557,8 +1557,7 @@ describe("Renderer.draw states", function()
         local real = W.marks; W.marks = function(...) n = n + 1; return real(...) end
         record()
         Renderer.drawPieces(view); assert.equal(1, n)
-        view.note = { t = view.time, cells = { ["3,3"] = true } }; Renderer.drawPieces(view); assert.equal(1, n)
-        view.note, view.lesson = nil, { cells = { ["3,3"] = true } }; Renderer.drawPieces(view); assert.equal(1, n)
+        view.lesson = { cells = { ["3,3"] = true } }; Renderer.drawPieces(view); assert.equal(1, n)
         view.lesson.cells = { ["4,4"] = true }; Renderer.drawPieces(view); assert.equal(2, n)
         W.marks = real
     end)
@@ -1706,7 +1705,7 @@ describe("Feel: what is only there to feel good", function()
         local Levels = require "game.level_book"
         modes(function(prefs, k)
             local view, real = newView(), Style.glowSpot
-            view.prefs, view.solved, view.level = prefs, {}, { def = Levels.LIST[10], number = 10, fixed = {}, left = {}, shown = {}, asked = 0 }
+            view.prefs, view.solved, view.level = prefs, {}, { def = Levels.LIST[10], number = 10, fixed = {}, left = {}, asked = 0 }
             for i = 1, 10 do view.solved[Levels.LIST[i].id] = true end
             view.layout, view.won, view.goals = Layout.compute(390, 766, 7, 9, { "MIRROR" }), { chapter = 1 }, Goals.new({})
             local most, last, before = 0, nil, 0
@@ -1932,11 +1931,6 @@ describe("Accessibility", function()
         Pieces.shapes = false
     end)
 
-    it("text never goes below 11pt, however little room there is", function()
-        record()
-        assert(Style.fitSize(string.rep("w", 200), 17, 50) >= 11)
-    end)
-
     it("reduced motion draws the same picture at any moment", function()
         local function trace(time)
             local view = newView()
@@ -2025,7 +2019,7 @@ describe("Overlays", function()
         view.screen = "settings"; settle(); assert.equal(0, #log.texts)
         view.screen = nil; drawChecked(view); view.screen = "settings"; drawChecked(view); view.screen = nil; settle()
         view.layout = Layout.compute(844, 370, 16, 20); drawChecked(view)
-        assert(hasText("Turn your phone"))
+        assert.equal(0, #log.texts)                              -- a phone that gets up says it
         Renderer.enter(newView())
     end)
 
@@ -2080,13 +2074,12 @@ describe("Overlays", function()
             view.goals, view.solved, view.prefs = Goals.new(view.grid.holes), {}, { effects = 1 }
             for i = 1, done do view.solved[Levels.LIST[i].id] = true end
             view.solved[level.id] = true
-            view.level = { def = level, number = n, fixed = Levels.read(level).fixed, left = { MIRROR = 7 }, shown = {}, asked = 0 }
+            view.level = { def = level, number = n, fixed = Levels.read(level).fixed, left = { MIRROR = 7 }, asked = 0 }
             view.layout, view.won = Layout.compute(320, 568, 7, 9, { "MIRROR" }), { quiet = true }
             for k, v in pairs(extra or {}) do view.won[k] = v end
             drawChecked(view); return view
         end
         local view = won(26, 25); assert(hasText("27") and hasText("7") and not hasText("Next") and not hasText("/"))
-        view.note = { text = "Let it run.", t = view.time }; drawChecked(view); assert(hasText("Let it run.") and not hasText("27"))
         won(10, 9, { chapter = 1 }); assert(hasText("11") and not hasText("/"))
         -- Nothing next: the circle of the levels instead, ten rings, that light up if the chapter was just finished
         local W, real, doors = require "game.widgets", nil, 0
@@ -2099,7 +2092,7 @@ describe("Overlays", function()
 
     it("the tray stays while a piece is in the hand, and says how many only where that can't be seen", function()
         local view = newView(); view.prefs, view.solved, view.goals = { effects = 1 }, {}, Goals.new({})
-        view.level = { def = Levels.LIST[2], number = 2, fixed = {}, left = { MIRROR = 3, ORB = 1, PRISM = 0 }, shown = {}, asked = 0 }
+        view.level = { def = Levels.LIST[2], number = 2, fixed = {}, left = { MIRROR = 3, ORB = 1, PRISM = 0 }, asked = 0 }
         view.layout = Layout.compute(390, 766, 7, 9, { "MIRROR", "ORB", "PRISM" })
         local real, seen = Pieces.draw, nil
         Pieces.draw = function(kind) seen[#seen + 1] = kind end
@@ -2166,7 +2159,7 @@ describe("Overlays", function()
 
     it("a piece let go over the tray of a level goes back to its slot, which is empty until then", function()
         local view = newView(); view.prefs, view.solved, view.goals = { effects = 1 }, {}, Goals.new({})
-        view.level = { def = Levels.LIST[2], number = 2, fixed = {}, left = { MIRROR = 1, ORB = 1 }, shown = {}, asked = 0 }
+        view.level = { def = Levels.LIST[2], number = 2, fixed = {}, left = { MIRROR = 1, ORB = 1 }, asked = 0 }
         view.layout = Layout.compute(390, 766, 7, 9, { "MIRROR", "ORB" })
         local slot, seen = view.layout.tray[1], nil
         local real = Pieces.draw
@@ -2197,17 +2190,14 @@ describe("Overlays", function()
         Renderer.enter(newView())
     end)
 
-    it("the opening demo plays until the first move", function()
-        local real, demos = Pieces.draw, 0
-        Pieces.draw = function(objType, config, x, y, size, opts)
-            if size == 46 then demos = demos + 1 end
-            return real(objType, config, x, y, size, opts)
-        end
+    it("a hand shows the first move until it is made, on one's own board too", function()
+        local Snippets, shown = require "game.snippets", 0
+        local real = Snippets.drawHand
+        Snippets.drawHand = function(view, g) if g.name == "place" and view.hand and view.hand.lifted then shown = shown + 1 end return real(view, g) end
         local function plays(view)
-            demos = 0
-            record()
-            for _ = 1, 40 do Renderer.update(view, 0.05); Renderer.draw(view) end
-            return demos > 0
+            shown = 0
+            for _ = 1, 60 do view.time = view.time + 0.05; Renderer.update(view, 0.05); drawChecked(view) end
+            return shown > 0
         end
         local view = newView()
         view.known = {}
@@ -2217,9 +2207,71 @@ describe("Overlays", function()
         local afterMove = plays(view)
         view.grid:remove(3, 3)
         local emptiedLater = plays(view)
-        Pieces.draw = real
-        assert(first, "never played")
-        assert(not afterMove and not emptiedLater, "played again")
+        Snippets.drawHand = real
+        assert(first, "never shown")
+        assert(not afterMove and not emptiedLater, "shown again")
+    end)
+
+    -- A level with hints, as the scene has it, on this view
+    local function levelView(id, calm)
+        local view, level = newView(), Levels.get(id)
+        view.grid = Grid.new(); Levels.lay(level, view.grid)
+        view.goals, view.solved, view.known, view.prefs, view.canHint = Goals.new(view.grid.holes), {}, {}, { effects = 1, calm = calm }, true
+        view.level = { def = level, number = Levels.number(level), fixed = Levels.read(level).fixed, left = Levels.left(level, view.grid), asked = 0 }
+        view.layout = Layout.compute(375, 667, view.grid.gridW, view.grid.gridH, { "MIRROR", "ORB", "BOOSTER" })
+        view.cam = require("game.camera").new(view.layout, view.grid.gridW, view.grid.gridH)
+        solve(view); return view
+    end
+
+    it("small machines, ways and hands are drawn without a word, moving or still, and leave nothing behind", function()
+        local Snippets = require "game.snippets"
+        for _, calm in ipairs({ false, true }) do
+            for name in pairs(Snippets.LIST) do
+                local view = levelView("mix", calm)
+                view.level.snippet = Snippets.new(name)
+                for _ = 1, 45 do Renderer.update(view, 0.25); view.time = view.time + 0.25; drawChecked(view); assert.equal(2, #log.texts) end     -- the level's number and the bulb
+            end
+            for _, id in ipairs({ "turns", "sieve", "recipe" }) do
+                local view = levelView(id, calm)
+                view.level.ways = Snippets.ways(view.level.def, view.grid, view.time)
+                for _ = 1, 30 do view.time = view.time + 0.1; Renderer.update(view, 0.1); drawChecked(view) end
+            end
+            local view = levelView("mix", calm); view.grid:place(4, 5, { type = "MIRROR", config = CONFIGS.MIRROR })
+            view.level.goal = { x = 4, y = 5, type = "ORB", config = CONFIGS.ORB }
+            for _, show in ipairs({ { key = "room", cells = { ["4,5"] = true }, at = 0 }, { key = "back", cells = { ["4,5"] = true }, at = 0 },
+                { key = "bring", cells = { ["4,5"] = true }, to = { x = 2, y = 2 }, at = 0 } }) do
+                view.level.show = show
+                for _ = 1, 40 do view.time = view.time + 0.1; Renderer.update(view, 0.1); drawChecked(view) end
+                if calm then assert(view.hand and view.hand.lifted, "it should rest there") end
+            end
+        end
+        Renderer.enter(newView())
+    end)
+
+    it("what is shown makes hardly any garbage while it plays", function()
+        local Snippets = require "game.snippets"
+        local function each(view, draw)
+            for _ = 1, 30 do draw(view) end
+            collectgarbage(); collectgarbage("stop")
+            local before = collectgarbage("count")
+            for _ = 1, 100 do draw(view) end
+            local kb = (collectgarbage("count") - before) / 100
+            collectgarbage("restart"); return kb
+        end
+        local view = levelView("mix")
+        for _, name in ipairs({ "setColor", "polygon", "print", "printf", "push", "pop" }) do love.graphics[name] = function() end end
+        local player, box = Snippets.new("memory"), { x = 8, y = 500, w = 359, h = 138 }
+        player:update(1 / 60)
+        local machine = each(view, function() player.t = 1.3; player:update(1 / 600); player:draw(view.prefs, box) end)
+        local bare = each(view, function() Mini.paint(player.mini) end)          -- what any small board costs
+        assert(each(view, function(v) v.junk = { 1, 2, 3 } end) > 0.05, "this can't measure anything")
+        view.level.ways = Snippets.ways(view.level.def, view.grid, view.time)
+        local ways = each(view, function() view.time = view.time + 1 / 60; Snippets.drawWays(view, view.level.ways) end)
+        view.grid:place(4, 5, { type = "MIRROR", config = CONFIGS.MIRROR })
+        local g = Snippets.show(view, { key = "back", cells = { ["4,5"] = true } })
+        local hand = each(view, function() view.time = view.time + 1 / 60; Snippets.move(view, g); Snippets.drawHand(view, g) end)
+        assert(machine - bare < 0.3 and ways < 0.1 and hand < 0.1, ("%.2f %.2f %.2f %.2f KB a frame"):format(machine, bare, ways, hand))
+        assert(view.hand); Renderer.enter(newView())
     end)
 
     it("turning reduced motion off doesn't replay old sparks", function()

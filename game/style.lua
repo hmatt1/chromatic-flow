@@ -150,7 +150,6 @@ Style.B = { 0.24, 0.54, 1.00 }
 
 -- Follows the app's text-size setting, within what the fixed layout can hold
 Style.textScale = 1
-Style.MIN_TEXT  = 11
 
 -- The faces: "text" and "bold" for whatever has to be read at a glance, "book" and "italic" for names
 -- and the way on. drop: how far down a face sits, as a share of its size, to look centred.
@@ -186,7 +185,6 @@ Style.ICON = {
     delete  = "\xee\xa1\xb2",
     reset   = "\xee\x81\x82",
     settings = "\xee\xa2\xb8",
-    turn    = "\xee\x87\x81",
     hint    = "\xee\x83\xb0",
     lock    = "\xee\xa2\x97",
 }
@@ -203,22 +201,6 @@ function Style.icon(name, cx, cy, size, base)
     love.graphics.setFont(f)
     local s = Style.ICON[name]
     love.graphics.print(s, cx - f:getWidth(s) * k / 2, cy - f:getHeight() * k / 2, 0, k, k)
-end
-
--- Largest whole size, up to `size`, at which str fits in maxW
-function Style.fitSize(str, size, maxW, face)
-    while size * Style.textScale > Style.MIN_TEXT do
-        local f = Style.font(size, face)
-        if not f or f:getWidth(str) <= maxW then break end
-        size = size - 1
-    end
-    return size
-end
-
--- Text wrapped to width w and centred, starting at y
-function Style.textWrap(str, x, y, w, size)
-    if not Style.font(size) then return end
-    love.graphics.printf(str, x, y, w, "center")
 end
 
 -- Text vertically centred on cy. at: which part of it is at x, 0 its left end, 0.5 its middle, 1 its right end

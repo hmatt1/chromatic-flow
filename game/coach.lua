@@ -1,8 +1,8 @@
 -- Helps players find the controls, in any level and any order. It shows how to do something,
 -- never what to do: which button there is, not which way to set it.
 --
--- It points first and speaks later: ui.lua outlines the button or piece after a moment, and
--- only if nothing happens do the few words come up. A lesson is over for good once the player
+-- It points first: ui.lua outlines the button or piece after a moment, and only if nothing happens does a
+-- hand come and show it, see snippets.lua. A lesson is over for good once the player
 -- has done the thing. What they have done is in view.known, a set the scene saves. A lesson
 -- only comes up in a level whose solution needs that control.
 
@@ -24,18 +24,18 @@ local function sides(config, arrows)
     return out
 end
 
--- What there is to learn about each piece: its name in view.known, the words, the buttons
+-- What there is to learn about each piece: its name in view.known, the buttons
 -- (without buttons it is about the piece itself)
-local turning = { "turn", "Tap or drag an arrow to turn.", TURN }
+local turning = { "turn", TURN }
 local CONTROLS = {
-    MIRROR  = { { "mirror", "Tap the Mirror to flip it." } },
+    MIRROR  = { { "mirror" } },
     ORB     = {
-        { "arrow_off", "Tap an arrow to make it flat.", function(c) return sides(c, true) end },
-        { "arrow_on", "Tap a flat side to add an arrow.", function(c) return sides(c, false) end },
+        { "arrow_off", function(c) return sides(c, true) end },
+        { "arrow_on", function(c) return sides(c, false) end },
     },
     PRISM   = { turning },
-    SOURCE  = { { "color", "Choose a color.", COLORS }, turning },
-    BOOSTER = { { "flip", "Tap or drag the bolt across.", BOLT }, turning },
+    SOURCE  = { { "color", COLORS }, turning },
+    BOOSTER = { { "flip", BOLT }, turning },
 }
 
 -- Which controls the solution of a level takes, starting from pieces as they come out of the
@@ -90,7 +90,8 @@ local function unfed(view, key, cell)
     return intensity(view.beams[(x + dx) .. "," .. (y + dy) .. "," .. Objects.Dir.opposite(from)]) > 0.05
 end
 
--- What to teach now: { key, text, buttons = set of ids, cells = set of "x,y" }, or nil. text may be nil, if pointing says enough.
+-- What to teach now, or nil: { key, buttons = set of ids, cells = set of "x,y", hand, first }. hand: may a hand show it, or is
+-- it enough to point there? first: nothing was ever placed, so nobody has to wait for it
 function Coach.next(view)
     local l, known, goals = view.level, view.known, view.goals
     if not l or not known or not goals or view.won or view.drag or view.turn or view.adjust or view.screen or view.modal or view.armed then return nil end
@@ -98,7 +99,7 @@ function Coach.next(view)
 
     if def.start and not known.move_start then
         local cells = placed(view)
-        if cells then return { key = "move", text = "You can move these.", cells = cells } end
+        if cells then return { key = "move", hand = true, cells = cells } end
     end
 
     local sel = view.selected
@@ -111,19 +112,19 @@ function Coach.next(view)
             local cells = placed(view, kind)
             if not cells then
                 if n > 0 and not known["place_" .. kind] then
-                    return { key = "place_" .. kind, text = not known.place and "Drag a piece onto the board." or nil,
+                    return { key = "place_" .. kind, hand = not known.place, first = not known.place,
                         buttons = { ["tray_" .. kind] = true } }
                 end
             else
                 for _, control in ipairs(CONTROLS[kind] or {}) do
                     if takes[kind][control[1]] and not known[control[1]] then
                         if selCell and selCell.type == kind then
-                            local buttons = control[3]
+                            local buttons = control[2]
                             if type(buttons) == "function" then buttons = buttons(selCell.config) end
-                            return { key = control[1], text = control[2], buttons = buttons, cells = not buttons and { [selKey] = true } or nil }
+                            return { key = control[1], hand = true, buttons = buttons, cells = not buttons and { [selKey] = true } or nil }
                         elseif not sel then
                             return { key = "select_" .. kind, cells = cells,
-                                text = not known.select and "Tap a piece to see its controls." or nil }
+                                hand = not known.select }
                         end
                     end
                 end
@@ -134,7 +135,7 @@ function Coach.next(view)
     if not known.fill then
         for key, cell in pairs(view.grid.cells) do
             if cell.type == "BOOSTER" and not l.fixed[key] and unfed(view, key, cell) then
-                return { key = "fill", text = "The bolt fills the glass.", cells = { [key] = true } }
+                return { key = "fill", hand = true, cells = { [key] = true } }
             end
         end
     end

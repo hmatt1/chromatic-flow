@@ -1,9 +1,8 @@
--- Everything around the board: the bar on top, the tray, the line above it for hints and the way on, and
--- the turn-your-phone screen. The menus are in home.lua, the glass
--- that asks is in modal.lua.
+-- Everything around the board: the bar on top, the tray, what is above it for hints and the way on, and
+-- the turn-your-phone screen. The menus are in home.lua, the glass that asks is in modal.lua.
 --
--- Words are for what a player asks for: hints and menus. The board speaks for itself, so by
--- default there are none. If something seems to need a sentence, first try to show it.
+-- There is nothing to read here. What players need to know is shown, by snippets.lua: a hint is a small
+-- machine in the place of the tray, a lesson a hand on the board.
 
 local Style   = require "game.style"
 local Pieces  = require "game.pieces"
@@ -16,49 +15,65 @@ local W       = require "game.widgets"
 
 local UI = {}
 
-local NOTE_TIME = 3                                   -- how long a note stays
-local POINT_DELAY, TALK_DELAY = 0.8, 4.5              -- how long a lesson waits before it points, and before it speaks
-local DEMO_START, DEMO_EVERY, DEMOS = 1, 3, 2         -- the piece that lifts out of the tray, before the words take over
+local NOTE_TIME = 1.2                                 -- how long both sides of an Orb stay marked that changed together
+local POINT_DELAY, HAND_DELAY = 0.8, 4.5              -- how long a lesson waits before it points, and before a hand shows it
+local FIRST_DELAY = 1                                 -- the very first one is what everything else needs: no waiting there
+local LOOK_AGAIN = 0.25                               -- seconds until the coach has another look, if nothing was changed
 local PIECE, FREE_PIECE = 44, 52                      -- size of a piece in the tray of a level, and in the sandbox
-local TURN_OVER = 2                                   -- both machines that remember have turned over after 1.6 s
 
 local nextT = 0                       -- goes 0 -> 1 once the level is solved
-local demoT = 0
-local gesture = nil                   -- what a hand shows on the board, see snippets.lua: { key, cells, buttons, since }
+local gesture = nil                   -- what a hand shows on the board, see snippets.lua
 local lesson, lessonT, pulse = nil, 0, 1    -- what coach.lua has to teach now, since when, and how bright its outlines are
+local seen = { t = 0 }                -- the board as it was when the coach looked at it last, and how long ago
 
 function UI.reset()
     nextT = 0
     W.reset()
-    demoT = 0
-    lesson, lessonT = nil, 0
+    gesture, lesson, lessonT, seen.grid = nil, nil, 0, nil
 end
 
-local calm, button, twoLines = W.calm, W.button, W.twoLines
+local calm, button = W.calm, W.button
 
--- Shows how to move a piece, before the first one ever placed: the piece in the first slot
-local function demoMove(view)
-    if view.selected or not view.known or view.known.place or next(view.grid.cells) and not view.level then return nil end
-    local kind = view.layout.tray[1].type
-    return (not view.level or (view.level.left[kind] or 0) > 0) and kind or nil
+local function busy(view)
+    return view.drag or view.turn or view.adjust or view.modal or view.won or view.armed
 end
 
--- What there is to show now, instead of words: a note, what goes with a hint, or a lesson
-local function toShow(view)
-    local n, l = view.note, view.level
-    if view.drag or view.pressed or view.modal or view.won or l and l.snippet then return nil end
-    if n and n.text == "Remove the marked pieces." then return { key = "back", cells = n.cells } end
-    if n and n.text == "Let it run." then return { key = "wait" } end
-    local p = l and l.text and l.shown[1]
-    for _, one in ipairs(p and l.shown or {}) do if not one.done then p = one end end
-    if p and l.text == "Make room here." then return { key = "move", cells = { [p.x .. "," .. p.y] = true } } end
-    if p and l.text == "Wait for the color to change, then lift it." then
-        p.since = p.since or view.time               -- until the machine has turned over, there is that to see
-        if view.time - p.since < TURN_OVER then return nil end
-        return { key = "back", cells = { [p.x .. "," .. p.y] = true } }
+local function sameSet(a, b)
+    if not a or not b then return a == b end
+    for k, v in pairs(a) do if v and not b[k] then return false end end
+    for k, v in pairs(b) do if v and not a[k] then return false end end
+    return true
+end
+
+-- In the sandbox there is only the very first lesson
+local FREE = { key = "place_SOURCE", hand = true, first = true }
+
+-- Asks the coach, but only when something has changed, or now and then because light and glass do by themselves
+local function teach(view, dt)
+    seen.t = seen.t + dt
+    local s, left, stop = view.selected, view.level and view.level.left, busy(view) and true or false
+    if seen.grid ~= view.grid or seen.left ~= left or seen.s ~= s or seen.stop ~= stop or seen.t >= LOOK_AGAIN then
+        seen.grid, seen.left, seen.s, seen.stop, seen.t = view.grid, left, s, stop, 0
+        local now = not stop and Coach.next(view) or nil
+        if not view.level and not stop and view.known and not view.known.place and not next(view.grid.cells) then now = FREE end
+        -- The same lesson about the same things goes on
+        if not (now and lesson and now.key == lesson.key and sameSet(now.buttons, lesson.buttons) and sameSet(now.cells, lesson.cells)) then
+            if (now and now.key) ~= (lesson and lesson.key) then lessonT = 0 end
+            lesson = now
+        end
     end
-    if view.armed and l and view.known and not view.known.place then return { key = "armed" } end
-    if lesson and lessonT > (lesson.key:find("^place_") and DEMO_START or TALK_DELAY) then return lesson end
+    lessonT = lessonT + dt
+end
+
+-- What a hand shows now: what goes with a hint, or a lesson. It is gone with the first touch
+local ARMED = { key = "armed" }
+local function toShow(view)
+    local l = view.level
+    if view.touching or view.modal or view.won or l and l.snippet then return nil end
+    if l and l.show then return view.time >= l.show.at and l.show or nil end
+    if view.armed then return view.known and not view.known.place and ARMED or nil end
+    if l and l.goal and not l.picture or not lesson or not lesson.hand then return nil end          -- a hint shows a square: that is what to look at
+    return lessonT > (lesson.first and FIRST_DELAY or HAND_DELAY) and lesson or nil
 end
 
 function UI.update(view, dt)
@@ -69,38 +84,33 @@ function UI.update(view, dt)
 
     if view.note and view.time - view.note.t >= NOTE_TIME then view.note = nil end
     nextT = not view.won and 0 or view.won.quiet and 1 or math.min(1, nextT + dt / Layout.fade(view))
-    demoT = demoMove(view) and not view.drag and not view.armed and not view.modal and demoT + dt or 0
 
-    local now = Coach.next(view)
-    if (now and now.key) ~= (lesson and lesson.key) then lessonT = 0 end
-    lesson = now
-    lessonT = lessonT + dt
-    -- Two quick pulses, and once more to stay
+    teach(view, dt)
+    if view.touching then lessonT = 0 end
+    local what = toShow(view)
+    if not what then gesture = nil
+    elseif not gesture or gesture.what ~= what then gesture = Snippets.show(view, what) end
+    view.hand = nil
+    if gesture then Snippets.move(view, gesture) end
+
+    -- Until the hand comes, two quick pulses, and once more to stay
     local t = lessonT - POINT_DELAY
     pulse = calm(view) and 1 or t < 1 and 0.5 - 0.5 * math.cos(t / 0.5 * 2 * math.pi) or 0.65 * math.min(1, (t - 1) / 0.16)
-    view.lesson = lesson and lessonT > POINT_DELAY and lesson or nil
+    view.lesson = lesson and not gesture and t > 0 and lesson or nil
     view.pulse = pulse
-    if Snippets.on then
-        if view.pressed or view.drag then lessonT = 0 end
-        local g = toShow(view)
-        if not g then gesture = nil
-        elseif not gesture or gesture.key ~= g.key then gesture = { key = g.key, since = view.time } end
-        if gesture then gesture.cells, gesture.buttons = g.cells, g.buttons end
-        if gesture then view.lesson = nil end                -- one thing at a time
-        if view.level and view.level.snippet then view.level.snippet:update(dt) end
-    end
+    if view.level and view.level.snippet then view.level.snippet:update(dt) end
 end
 
--- The hand that shows something on the board, over everything there
-function UI.drawGesture(view)
-    if Snippets.on and gesture and not view.screen then Snippets.gesture(view, gesture, gesture.since) end
+-- The hand, over everything there
+function UI.drawHand(view)
+    if gesture and not view.screen and not view.modal then Snippets.drawHand(view, gesture) end
 end
 
 -- Is a button being pointed at, by a lesson or by a note?
 function UI.pointed(view, id)
     if view.lesson and view.lesson.buttons and view.lesson.buttons[id] then return true end
     local n = view.note
-    return n and n.buttons and n.buttons[id] and (view.time or 0) - n.t < 1.2 or false
+    return n and n.buttons and n.buttons[id] or false
 end
 
 -- ── Goals the rings can't show ───────────────────────────────────────────────
@@ -159,7 +169,7 @@ local function drawHud(view)
     W.chevron(L.home.x + 24, y, -1, Style.glyph, 1.23)
     bar(L.reset, l and "reset" or "delete", view.canReset)
     if not l then return end
-    bar(L.hint, "hint", not view.won)
+    bar(L.hint, "hint", view.canHint)
     if view.won then W.ring(cx, y, 18, W.lightOf(l.def)) else W.gate(cx, y, 18, Style.silver) end
     Style.color(Style.glyph)
     Style.textC(tostring(l.number), cx, y, 17)
@@ -175,92 +185,17 @@ local function pointAt(view, id, w, h, radius)
     love.graphics.rectangle("line", -w / 2 - grow, -h / 2 - grow, w + grow * 2, h + grow * 2, radius, radius)
 end
 
--- ── The line above the tray ──────────────────────────────────────────────────
+-- ── Above the tray ──────────────────────────────────────────────────
 
--- Where something w x h goes. In the sandbox that is over the board, so it gets a dark ground there
-local function place(view, w, h)
-    local L = view.layout
-    local x, y = (L.sw - w) / 2, L.dock.y - h - (L.strip and math.max(3, (L.strip.h - h) / 2) or 8)
-    if not L.strip then
-        Style.color(Style.bg, 0.88)
-        love.graphics.rectangle("fill", x, y, w, h)
-    end
-    return x, y
-end
-
--- The words to show, if any
-local function words(view)
-    if Snippets.on then return nil end
-    local l, n = view.level, view.note
-    if n and n.text then return n.text end
-    if l and l.text and l.asked > 1 then return l.text end
-    local delay = TALK_DELAY
-    if demoMove(view) and not calm(view) then delay = DEMO_START + DEMO_EVERY * DEMOS - 1 end
-    if lesson and lesson.text and lessonT > delay then
-        local shown = false                     -- a hint is showing a piece: that is what to look at now
-        for _, p in ipairs(l and l.shown or {}) do shown = shown or not p.done end
-        if not shown and not (l and l.text) then return lesson.text end
-    end
-    if l and l.text then return l.text end
-    if view.armed and view.known and not view.known.place then return "Tap a square." end
-end
-
-local function drawLine(view)
-    if view.drag or view.won and Layout.nextOf(view) then return end
+local WRONG = { alpha = 0.55 }
+-- A piece that is there but set wrong, as it is and as it should be
+local function drawPicture(view)
     local l, L = view.level, view.layout
-    if l and l.picture and not (view.note and view.note.text) then                     -- a piece as it is, and as it should be
-        local x, y = place(view, 146, 50)
-        local from, to = l.picture.from, l.picture.to
-        Pieces.draw(from.type, from.config, x + 35, y + 25, 38, { alpha = 0.55 })
-        W.chevron(x + 72, y + 25, 1, Style.silver)
-        Pieces.draw(to.type, to.config, x + 111, y + 25, 38)
-        return
-    end
-    local str = words(view)
-    if not str then return end
-    local size, lines, lineH = Style.fitSize(str, 15, L.sw - 64), 1, 0
-    local f = Style.font(size)
-    if not f then return end
-    local w, h = f:getWidth(str) + 32, 36
-    if w > L.sw - 24 or size < 14 or str:find("\n") then
-        w = math.min(L.sw - 24, 330)
-        size, lines, lineH = twoLines(str, 15, w - 28)
-        h = lines * lineH + 10
-    end
-    local x, y = place(view, w, h)
-    Style.color(Style.glyph)
-    if lines > 1 then Style.textWrap(str, x + 14, y + 5, w - 28, size)
-    else Style.textC(str, L.sw / 2, y + h / 2, size) end
-end
-
--- Shows that pieces can be dragged: the first one lifts out of the tray under a fingertip and
--- is gone before it gets anywhere. Where to put it is for the player to find out.
-local function drawDemo(view)
-    local kind = demoMove(view)
-    if not kind or demoT < DEMO_START or view.pressed or Snippets.on then return end
-    local l = view.level       -- once there are words, they have that place
-    if l and (l.text or demoT > (calm(view) and TALK_DELAY or DEMO_START + DEMO_EVERY * DEMOS - 1.5)) then return end
-    local slot = view.layout.tray[1]
-    local x, y0 = slot.x + slot.w / 2, slot.y + slot.h / 2
-    if calm(view) then
-        Style.color(Style.white, 0.8)
-        love.graphics.setLineWidth(2.5)
-        love.graphics.line(x, slot.y - 10, x, slot.y - 40)
-        Style.arrow(x, slot.y - 52, 0, -1, 14, 9)
-        return
-    end
-    local t = (demoT - DEMO_START) % DEMO_EVERY
-    local move = math.max(0, math.min(1, (t - 0.3) / 0.9))
-    move = move * move * (3 - 2 * move)
-    local a = math.min(1, t / 0.2) * math.min(1, math.max(0, (1.6 - t) / 0.4))
-    if a <= 0 then return end
-    local y = y0 - 92 * move
-    Pieces.draw(kind, view.configs[kind], x, y - 24 * move, 46, { alpha = a * 0.9 })
-    Style.color(Style.white, 0.20 * a)
-    love.graphics.circle("fill", x, y + 14, 20)
-    Style.color(Style.white, 0.75 * a)
-    love.graphics.setLineWidth(2)
-    love.graphics.circle("line", x, y + 14, 20)
+    if not l or not l.picture or l.snippet or view.drag or view.won then return end
+    local from, to, x, y = l.picture.from, l.picture.to, L.sw / 2, L.strip.y + L.strip.h / 2
+    Pieces.draw(from.type, from.config, x - 38, y, 38, WRONG)
+    W.chevron(x, y, 1, Style.silver)
+    Pieces.draw(to.type, to.config, x + 38, y, 38)
 end
 
 -- ── Dock ─────────────────────────────────────────────────────────────────────
@@ -290,9 +225,10 @@ end
 -- What is used up is on the board, so it isn't here. Its place stays free, or the others would
 -- move under the finger.
 local function drawTray(view)
-    local l, back = view.level, returning(view)
+    local l, back, d, h = view.level, returning(view), view.drag, view.hand
+    local out = d and not d.from and d.type or h and h.out and h.type           -- one that is in the hand isn't here
     for _, r in ipairs(view.layout.tray) do
-        local left = l and (l.left[r.type] or 0)
+        local left = l and (l.left[r.type] or 0) - (out == r.type and 1 or 0)
         local empty = left == 0 or left == 1 and back and view.gone.type == r.type       -- or it isn't there yet
         local x, y, size = r.x + r.w / 2, r.y + r.h / 2, math.min(l and PIECE or FREE_PIECE, r.w * 0.9)
         if not empty then
@@ -303,9 +239,9 @@ local function drawTray(view)
         end
         -- As on the board: this is what the next tap is about. And the piece in hand belongs here: let go
         -- over the tray, it is off the board
-        local home = view.drag and view.drag.type == r.type
+        local home = d and d.type == r.type or h and h.lifted and h.type == r.type
         if view.armed == r.type or home then
-            Style.color(home and not view.drag.overTrash and Style.mute or Style.glyph)
+            Style.color(home and not (d and d.overTrash or h and h.over) and Style.mute or Style.glyph)
             love.graphics.setLineWidth(2)
             for _, c in ipairs(W.corners(x, y, size / 2 + 5, 8)) do love.graphics.line(c) end
         end
@@ -371,24 +307,22 @@ end
 local function drawTurn(view)
     local L = view.layout
     W.background(L, 0.96)
-    Style.color(Style.glyph)
-    if Snippets.on then return Snippets.drawPhone(L.sw / 2, L.sh / 2, love.timer.getTime(), calm(view)) end
-    Style.icon("turn", L.sw / 2, L.sh / 2 - 24, 48)
-    Style.textC("Turn your phone upright.", L.sw / 2, L.sh / 2 + 30, 17)
+    Snippets.drawPhone(L.sw / 2, L.sh / 2, love.timer.getTime(), calm(view))
 end
 
 -- ── Entry points ─────────────────────────────────────────────────────────────
 
+local STAGE = {}                          -- where a small machine plays
 function UI.draw(view)
     if view.screen then return end            -- a menu is coming up: two headings at once can't be read
     drawHud(view)
-    drawLine(view)
+    drawPicture(view)
     drawNext(view)
     if view.level and view.level.snippet then          -- in the place of the tray, so that the board stays in sight
         local L = view.layout
-        view.level.snippet:draw(view.prefs, { x = 8, y = L.strip.y + 6, w = L.sw - 16, h = L.strip.h + L.dock.h - 10 })
+        STAGE.x, STAGE.y, STAGE.w, STAGE.h = 8, L.strip.y + 6, L.sw - 16, L.strip.h + L.dock.h - 10
+        view.level.snippet:draw(view.prefs, STAGE)
     else drawTray(view) end
-    if not view.modal then drawDemo(view) end
 end
 
 function UI.drawOverlay(view)

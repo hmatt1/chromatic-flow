@@ -229,7 +229,7 @@ end
 -- The snippets by themselves, for a look and for the strips: one row for each, before, while and after its acts.
 -- MOMENTS: for those that change by themselves. $env:ONLY = "bend,swap" for some of them. $env:TIMES = "0.5,1.3" for other moments than these
 local MOMENTS = {
-    circle = { 0.7, 1.31, 2.2, 3.5, 5, 6.5, 8 }, chain = { 0.7, 1.31, 2.2, 4.7 }, wash = { 0.7, 1.31, 2.3, 4.1 },
+    circle = { 0.7, 1.31, 2.15, 3.2, 4.45, 5.83, 6.73 }, chain = { 0.7, 1.31, 2.2, 4.7 }, wash = { 0.7, 1.31, 2.3, 4.1 },
     memory = { 0.7, 1.31, 3.1, 3.72, 6.1 }, between = { 0.7, 1.31, 2.3 },
 }
 function S.snippets(P)
@@ -243,7 +243,7 @@ function S.snippets(P)
         love.graphics.push("all"); love.graphics.origin(); love.graphics.scale(P.SCALE); love.graphics.setLineStyle("smooth")
         love.graphics.clear(Style.bg)
         Style.beginFrame()
-        if player then player:draw({}, { x = 8, y = 4, w = love.graphics.getWidth() / P.SCALE - 16, h = 140 }) end
+        if player then player:draw({ calm = os.getenv("CALM") ~= nil }, { x = 8, y = 4, w = love.graphics.getWidth() / P.SCALE - 16, h = 140 }) end
         love.graphics.pop()
     end
     s.update = function() if player and not back then player:update(1 / 60) end end
@@ -271,7 +271,7 @@ end
 
 -- The ladder of hints in the game: the machine, the way back, the square, the piece. $env:ONLY = "wall,mix"
 function S.ladder(P)
-    P.knowsAll(); require("game.snippets").on = true
+    P.knowsAll(); P.Save.set("reduce_motion", os.getenv("CALM") and 1 or 0)
     for id in (os.getenv("ONLY") or "wall,shared,middle,heartbeat"):gmatch("%w+") do
         P.open("level:" .. id); P.wait(60)
         for i = 1, P.Levels.chapterOf(P.Levels.number(P.Levels.get(id))) == 1 and 4 or 3 do P.press("hint"); P.shot(i == 1 and 30 or 60) end
@@ -279,10 +279,13 @@ function S.ladder(P)
 end
 -- Only the way back from the rings, on the boards of $env:ONLY, as it runs out
 function S.ways(P)
-    P.knowsAll(); require("game.snippets").on = true
+    P.knowsAll(); P.Save.set("reduce_motion", os.getenv("CALM") and 1 or 0)
     for id in (os.getenv("ONLY") or "turns,detour,sieve"):gmatch("%w+") do
-        P.open("level:" .. id); local from = P.shot(60); P.view().level.ways = P.view().time; P.shot(12); P.shot(60)
-        print("strip", "way_" .. id, from, from + 2, 0, 56, 375, 463)
+        P.open("level:" .. id); local from = P.shot(60); 
+        P.view().level.ways = require("game.snippets").ways(P.scene().level, P.scene().grid, P.view().time)
+        local to
+        for _, frames in ipairs(id == "sieve" and { 14, 68, 126, 126 } or { 14, 60 }) do to = P.shot(frames) end
+        print("strip", "way_" .. id, from, to, 0, 56, 375, 463)
     end
 end
 
@@ -297,30 +300,29 @@ function S.phone(P)
     print("strip", "phone", 1, 3, 87, 100, 200, 200)
 end
 
--- What a hand shows on the board, one after the other: before, the finger down, what comes of it
+-- What a hand shows on the board, one after the other. $env:ONLY = "mirror,room" for some, $env:CALM = 1 for reduced motion
+local LOOKS = { move = { 0.02, 0.44, 1.30, 2.55 }, once = { 0.02, 0.62, 1.04 }, tap = { 0.02, 0.62, 2.82 }, lift = { 0.02, 0.44, 0.95, 1.75 }, dots = { 0.10, 0.25, 0.60, 1.20 } }
 function S.lessons(P)
-    require("game.snippets").on = true
-    local s = P.scene()
-    local function known(...)
-        P.Save.set("seen", "FLASH"); P.Save.set("known", table.concat({ "run", ... }, ","))
+    local Snippets, s, only, calm = require "game.snippets", P.scene(), os.getenv("ONLY"), os.getenv("CALM")
+    local ALL = "place_MIRROR,place_ORB,place_PRISM,place_SOURCE,place_BOOSTER,place_WALL,place"
+    local function open(id, known)
+        P.Save.set("seen", "FLASH"); P.Save.set("known", known); P.Save.set("reduce_motion", calm and 1 or 0)
         for _, level in ipairs(P.Levels.LIST) do P.Save.set("board_level_" .. level.id, "") end
+        P.open("level:" .. id)
     end
-    local only = os.getenv("ONLY")
-    -- at: frames until the hand comes, about, and then the moments to look at
     -- where: what of the screen to cut out for a strip, x, y, w, h; or a square of the board, with what is around it
-    local function show(name, start, where)
+    local function show(name, where, start)
         if only and not ("," .. only .. ","):find("," .. name .. ",") then return end
+        local begin, g = Snippets.show, nil
+        Snippets.show = function(...) g = begin(...); return g end
         start()
-        local Snippets, since = require "game.snippets", nil
-        local gesture = Snippets.gesture
-        Snippets.gesture = function(view, g, t) since = t; return gesture(view, g, t) end
-        for _ = 1, 900 do if since then break end P.wait() end
-        P.check(since ~= nil, name)
+        for _ = 1, 900 do if g then break end P.wait() end
+        P.check(g ~= nil, name)
         local from, to
-        for _, t in ipairs(name == "fill" and { 0.01, 0.12, 0.30, 0.48 } or { 0.02, 0.48, 0.80, 1.20 }) do
-            while since and P.view().time - since < t do P.wait() end
-            to = P.shot(0)
-            from = from or to
+        for _, t in ipairs(calm and { 0.5 } or g.kind == "tap" and #g.list == 1 and LOOKS.once or LOOKS[g.name] or LOOKS[g.kind]) do
+            if name == "room" or name == "extra" then t = t + 2.8 end          -- the second time: the first one began while the bulb was tapped
+            while P.view().time - g.since < t do P.wait() end
+            to = P.shot(0); from = from or to
         end
         local x, y, w, h = where[1], where[2], where[3], where[4]
         if not w then
@@ -329,47 +331,39 @@ function S.lessons(P)
             x, y = math.max(0, math.min(375 - w, cx - w / 2)), math.max(56, math.min(667 - h, cy - h / 2))
         end
         print("strip", name, from, to, x, y, w, h)
-        Snippets.gesture = gesture
+        Snippets.show = begin
     end
-    local all = { "place_MIRROR", "place_ORB", "place_PRISM", "place_SOURCE", "place_BOOSTER", "place_WALL", "place" }
-    show("place", function() known("nothing"); P.open("level:turns") end, { 60, 380, 255, 287 })
-    show("armed", function() known("nothing"); P.open("level:turns"); P.press("tray", 1) end, { 60, 300, 315, 367 })
-    local function first(id, x, y, kind, config, selected, ...)
-        known("select"); P.Save.set("known", table.concat(all, ",") .. ",run," .. table.concat({ ... }, ","))
-        P.open("level:" .. id); s:_place(x, y, kind, config or s.view.configs[kind])
+    local function piece(id, x, y, kind, config, selected, known)
+        open(id, ALL .. "," .. known); s:_place(x, y, kind, config or s.view.configs[kind])
         s.view.selected = selected and { x = x, y = y } or nil
     end
-    show("select", function() first("below", 4, 2, "BOOSTER") end, { 4, 2 })
-    show("select_ORB", function() first("share", 4, 5, "ORB") end, { 4, 5 })
-    show("mirror", function() first("turns", 4, 2, "MIRROR", nil, true, "select") end, { 4, 2 })
-    show("arrow_off", function() first("share", 4, 5, "ORB", nil, true, "select") end, { 4, 5 })
-    show("arrow_on", function() first("share", 4, 5, "ORB", nil, true, "select", "arrow_off") end, { 4, 5 })
-    show("turn", function() first("recipe", 2, 4, "PRISM", nil, true, "select") end, { 2, 4 })
-    show("color", function() first("yourlight", 4, 7, "SOURCE", nil, true, "select") end, { 4, 7 })
-    show("flip", function() first("below", 4, 1, "BOOSTER", nil, true, "select") end, { 4, 1 })
-    show("fill", function() first("below", 4, 1, "BOOSTER", { passFace = "W", feedFace = "S", exitFace = "E" }, false, "select", "flip", "mirror") end, { 80, 130, 295, 230 })
-    show("move", function() known("place"); P.open("level:faster") end, { 1, 4 })
-    P.knowsAll()
-    local function asked(id, n) P.open("level:" .. id); local l = s.view.level; l.stage, l.asked = "spot", 2; return l, P.Levels.read(P.Levels.get(id)).solution end
-    show("room", function()
-        P.knowsAll(); local l, solution = asked("mix"); local p = solution[1]
-        s:_place(p.x, p.y, "MIRROR", s.view.configs.MIRROR); s.view.selected = nil
-        l.shown = { { x = p.x, y = p.y, type = p.type, config = p.config } }; s:_hintState(true)
-    end, { 80, 90, 295, 260 })
-    show("extra", function()
-        P.knowsAll(); local l = asked("crossing")
-        P.Levels.solve(s.level, s.grid); s:_place(5, 5, "MIRROR", s.view.configs.MIRROR); s.view.selected = nil
-        l.shown = {}; s.goals.update = function() return false end; s:_hintState(true)
-    end, { 0, 60, 375, 607 })
-    show("wait", function()
-        P.knowsAll(); asked("heartbeat"); P.Levels.solve(s.level, s.grid); s:_edited(); P.wait(120); s:_hintState(true)
-    end, { 30, 90, 300, 290 })
-    show("lift", function()
-        P.knowsAll(); P.open("level:memory"); P.wait(120)
-        local l = s.view.level
-        l.stage, l.asked = "spot", 2; l.shown = { { x = 2, y = 4, type = "WALL", config = {} } }
-        s:_place(2, 4, "WALL", {}); s.view.selected = nil
-    end, { 0, 100, 375, 567 })
+    show("place", { 60, 350, 255, 317 }, function() open("turns", "nothing") end)
+    show("armed", { 0, 56, 375, 611 }, function() open("turns", "nothing"); P.press("tray", 1) end)
+    show("select", { 4, 2 }, function() piece("below", 4, 2, "BOOSTER", nil, false, "") end)
+    show("select_ORB", { 4, 5 }, function() piece("share", 4, 5, "ORB", nil, false, "") end)
+    show("mirror", { 4, 2 }, function() piece("turns", 4, 2, "MIRROR", nil, true, "select") end)
+    show("arrow_off", { 4, 5 }, function() piece("share", 4, 5, "ORB", nil, true, "select") end)
+    show("arrow_on", { 4, 5 }, function() piece("share", 4, 5, "ORB", nil, true, "select,arrow_off") end)
+    show("turn", { 2, 4 }, function() piece("recipe", 2, 4, "PRISM", nil, true, "select") end)
+    show("color", { 4, 7 }, function() piece("yourlight", 4, 7, "SOURCE", nil, true, "select") end)
+    show("flip", { 4, 1 }, function() piece("below", 4, 1, "BOOSTER", nil, true, "select") end)
+    show("fill", { 80, 130, 295, 230 }, function()
+        piece("below", 4, 1, "BOOSTER", { passFace = "W", feedFace = "S", exitFace = "E" }, false, "select,flip,mirror")
+    end)
+    show("move", { 0, 125, 150, 150 }, function() open("faster", ALL) end)
+    local function hints(n) P.wait(20); for _ = 1, n do P.press("hint") end end
+    show("room", { 80, 90, 295, 300 }, function() P.knowsAll(); open("mix", P.Save.get("known")); s:_place(4, 5, "MIRROR", s.view.configs.MIRROR); s.view.selected = nil; hints(3) end)
+    show("extra", { 0, 56, 375, 611 }, function()
+        P.knowsAll(); open("crossing", P.Save.get("known")); P.Levels.solve(s.level, s.grid); s:_place(5, 5, "MIRROR", s.view.configs.MIRROR)
+        s.view.selected = nil; s.goals.update = function() return false end; hints(3)
+    end)
+    show("lift", { 0, 100, 375, 567 }, function()
+        P.knowsAll(); open("memory", P.Save.get("known")); P.wait(100); hints(3); s:_place(2, 4, "WALL", {}); s.view.selected = nil
+    end)
+    if not only then                              -- right, and only has to run: no bulb
+        P.knowsAll(); open("heartbeat", P.Save.get("known")); P.shot(30); s:_place(3, 3, "BOOSTER", P.Levels.read(s.level).solution[1].config); s.view.selected = nil; P.shot(60)
+        P.check(not s.view.canHint, "no bulb while it runs")
+    end
 end
 
 -- The two levels that remember
