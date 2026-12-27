@@ -24,13 +24,12 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
-	<!-- The game uses none of these. LÖVE and SDL can, and Apple wants a reason for what is in the code -->
+	<!-- Never asked for: the game uses neither. But SDL, inside LÖVE, has code for both, and Apple turns
+	     down an app that has the code and not these texts. Only add one here if Apple demands it -->
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Chromatic Flow does not use Bluetooth.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Chromatic Flow does not use the camera.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>Chromatic Flow does not use the microphone.</string>
 	<key>UILaunchStoryboardName</key>
 	<string>Launch Screen</string>
 	<key>UIRequiredDeviceCapabilities</key>
