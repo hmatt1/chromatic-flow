@@ -154,8 +154,8 @@ end
 
 -- Ten rings in a circle that a finger can turn. A solved level is a ring in its light, an open one a ring that
 -- waits for it, and of those that are closed the first has a lock. The arrow stands still, and shows which is in
--- the middle. It is white if that can be played
-local RADIUS = 20
+-- the middle. It is white if that can be played, and gives a little with every tooth, its tip where it is
+local RADIUS, TOOTH = 20, 0.065
 local function drawRings(view, d)
     local L, first, locked = view.layout, (d.chapter - 1) * Levels.PER_CHAPTER, false
     for i = 1, Levels.PER_CHAPTER do
@@ -180,9 +180,9 @@ local function drawRings(view, d)
             love.graphics.pop()
         end
     end
-    local c = L.dial
+    local c, u = L.dial, W.calm(view) and 1 or math.min(1, (d.tooth or TOOTH) / TOOTH)
     Style.color(d.mini and Style.glyph or Style.mute)
-    Style.arrow(c.x, c.y - c.r + RADIUS + W.ASIDE, 0, -1, 11, 7)
+    Style.arrow(c.x, c.y - c.r + RADIUS + W.ASIDE, 0, -1, 11 - 2 * (1 - u) ^ 3, 7)
 end
 
 -- A chapter that is closed: a lock, and around it as many rings as it takes to open it. Those that are
@@ -226,14 +226,18 @@ local function drawChapter(view, d)
 end
 
 -- The five chapters, the one that shows larger: closed in white, all light together, once all of it is
--- solved, open while there is something to solve, and a gray dot if nobody can get in yet
+-- solved, open while there is something to solve, and a gray dot if nobody can get in yet. One that has just opened
+-- lights up, once: from one end of the ring to the other
+local OPENS = 0.24
 local function drawChapters(view, d)
+    local new = view.opened
     for i, r in ipairs(view.layout.chapters) do
         local x, y = middle(r)
         local here = i == d.chapter
         local size = here and 11 or 6
         W.touched(r.id, x, y, 19)
         if Levels.solvedIn(i, view.solved) == Levels.PER_CHAPTER then W.ring(x, y, size, Style.white)
+        elseif new and new.chapter == i and new.t < OPENS and not W.calm(view) then W.opening(x, y, size, math.max(0, new.t / OPENS))
         elseif Levels.chapterOpen(i, view.solved) then W.gate(x, y, size, Style.glyph)
         else W.closed(x, y, here and 5 or 3) end
     end

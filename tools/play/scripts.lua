@@ -109,7 +109,7 @@ end
 function S.crowded(P)
     P.knowsAll()
     areas(P)
-    for _, id in ipairs({ "common", "orange", "takeout", "strongred", "round", "five", "onebeam", "yours" }) do
+    for _, id in ipairs({ "common", "orange", "takeout", "sum", "round", "five", "onebeam", "yours" }) do
         selectBusiest(solved(P, id)); P.shot(25)
     end
 end
@@ -397,8 +397,8 @@ end
 -- The snippets by themselves, for a look and for the strips: one row for each, before, while and after its acts.
 -- MOMENTS: for those that change by themselves. $env:ONLY = "bend,swap" for some of them. $env:TIMES = "0.5,1.3" for other moments than these
 local MOMENTS = {
-    circle = { 0.7, 1.31, 2.15, 3.2, 4.45, 5.83, 6.73 }, chain = { 0.7, 1.31, 2.2, 4.7 }, wash = { 0.7, 1.31, 2.3, 4.1 },
-    memory = { 0.7, 1.31, 3.1, 3.72, 6.1 }, between = { 0.7, 1.31, 2.3 },
+    circle = { 0.7, 1.31, 1.9, 2.4, 2.85, 3.3, 3.8 }, chain = { 0.7, 1.31, 1.75, 3.3 }, wash = { 0.7, 1.31, 1.75, 3.1 },
+    memory = { 0.7, 1.31, 2.7, 3.26, 5.0 }, between = { 0.7, 1.31, 2.3 },
 }
 function S.snippets(P)
     local Snippets, Style, Renderer = require "game.snippets", require "game.style", require "game.renderer"
@@ -448,7 +448,7 @@ end
 -- Only the way back from the rings, on the boards of $env:ONLY, as it runs out
 function S.ways(P)
     P.knowsAll(); P.Save.set("reduce_motion", os.getenv("CALM") and 1 or 0)
-    for id in (os.getenv("ONLY") or "turns,detour,sieve"):gmatch("%w+") do
+    for id in (os.getenv("ONLY") or "turns,sieve"):gmatch("%w+") do
         P.open("level:" .. id); local from = P.shot(60); 
         P.view().level.ways = require("game.snippets").ways(P.scene().level, P.scene().grid, P.view().time)
         local to
@@ -559,12 +559,12 @@ function S.flashes(P)
     local function age() local ring = s.goals.rings[1]; local t = s.goals.times[ring][s.goals:count(ring)]; return t and s.goals.clock - t or 0 end
     local function first() return s.goals.times[s.goals.rings[1]][1] or 0 end
     local one
-    strip("slow", "faster", false, nil, { 1, function() return age() > 4 end, 2,
-        function() one = first(); return s.goals.clock - one > 8.7 end, function() return first() ~= one end, 2 }, 60, 90, 260, 300)
+    strip("slow", "faster", false, nil, { 1, function() return age() > 1.6 end, 2,
+        function() one = first(); return s.goals.clock - one > s.goals.rings[1].within - 0.12 end, function() return first() ~= one end, 2 }, 60, 90, 260, 300)
     strip("fast", "faster", false, function()
         for _, p in ipairs({ { 1, 4 }, { 7, 1 }, { 10, 8 } }) do s.grid:remove(p[1], p[2]) end
         P.Levels.solve(s.level, s.grid); s:_edited()
-    end, { 1, function() return age() > 1.8 end, 2, 3, won }, 60, 90, 260, 300)
+    end, { 1, function() return age() > 0.7 end, 2, 3, won }, 60, 90, 260, 300)
 end
 
 -- The end of a chapter, moment by moment: with something next, with the last level of all, and with one that was left out
@@ -601,7 +601,7 @@ function S.finale(P)
         P.Save.set("solved", table.concat(ids, ",")); P.Save.set("board_level_" .. level.id, ""); P.open("level:" .. level.id)
         if level.steps then
             for _, p in ipairs(P.Levels.read(level).solution) do
-                P.wait(100); s:_place(p.x, p.y, p.type, {}); P.wait(400); s:_delete(p.x, p.y)
+                P.wait(60); s:_place(p.x, p.y, p.type, {}); P.wait(160); s:_delete(p.x, p.y)
             end
         else
             for _, p in ipairs(Answers.pieces(level, Answers.of(level)[tonumber(os.getenv("ANSWER") or 1)])) do s:_place(p.x, p.y, p.type, p.config) end
@@ -640,10 +640,10 @@ end
 -- The two levels that remember
 function S.memory(P)
     P.knowsAll()
-    P.open("level:memory"); P.shot(200)
-    P.place("WALL", 2, 4); P.shot(360); P.remove(2, 4); P.shot(100)
-    P.place("WALL", 5, 4); P.shot(400); P.remove(5, 4); P.shot(150); P.check(P.view().won ~= nil, "48 solved")
-    P.open("level:wake"); P.shot(200); P.place("WALL", 2, 5); P.shot(500); P.remove(2, 5); P.shot(840)
+    P.open("level:memory"); P.shot(80)
+    P.place("WALL", 2, 4); P.shot(144); P.remove(2, 4); P.shot(60)
+    P.place("WALL", 5, 4); P.shot(160); P.remove(5, 4); P.shot(90); P.check(P.view().won ~= nil, "48 solved")
+    P.open("level:wake"); P.shot(80); P.place("WALL", 2, 5); P.shot(200); P.remove(2, 5); P.shot(340)
     P.check(P.view().won ~= nil, "49 solved")
 end
 
@@ -804,31 +804,9 @@ for _, id in ipairs({ "takeout", "yours" }) do
         for _, p in ipairs(P.Levels.read(level).solution) do if p.type == "ORB" or p.type == "PRISM" then first = p; break end end
         s.grid:remove(first.x, first.y); s:_edited(); P.wait(60)
         s:_place(first.x, first.y, first.type, first.config); show(P, 6)
-        P.wait(id == "takeout" and 72 or 900); show(P, 6)
+        P.wait(id == "takeout" and 72 or 360); show(P, 6)
         P.remove(first.x, first.y); P.shot(1)
     end }
-end
-
--- The icon of the app, drawn by the game itself: a Prism takes white apart. It is tools/ios/icon.png: PLAY_W and PLAY_H are 1024
-function S.icon(P)
-    local Renderer, Style, Board = require "game.renderer", require "game.style", require "game.board"
-    P.open("mine")
-    local s = P.scene()
-    Board.decode("1;2,6,SOURCE,RE;3,5,SOURCE,GS;3,7,SOURCE,BN;3,6,ORB,E;6,6,PRISM,WNES", s.grid)
-    s:_edited()
-    s.draw = function()
-        local g, view = love.graphics, s.view
-        local w, cam = g.getWidth(), view.cam
-        g.push("all"); g.origin(); g.setLineStyle("smooth")
-        Style.color(Style.bg); g.rectangle("fill", 0, 0, w, w)
-        view.cam = setmetatable({ cs = w * 0.62 }, { __index = cam })
-        view.cam.x, view.cam.y = w * 0.47 - 5.5 * view.cam.cs, w * 0.5 - 5.5 * view.cam.cs
-        Style.beginFrame()
-        Renderer.drawBeams(view); Renderer.drawPieces(view)
-        view.cam = cam
-        g.pop()
-    end
-    P.wait(60); P.shot(47)
 end
 
 return S

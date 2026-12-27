@@ -126,6 +126,15 @@ local function zoomIn(s)
     frames(s, 30)
 end
 
+-- What the hand is told while fn runs
+local function felt(fn)
+    local Haptics, out = require "game.haptics", {}
+    local play = Haptics.play
+    Haptics.play = function(name) out[#out + 1] = name end
+    local ok, err = pcall(fn); Haptics.play = play; assert(ok, err)
+    return out
+end
+
 describe("Chromatic controls: tapping pieces", function()
     it("shows the press on touch down", function()
         local s = new_scene(); put(s, 5, 5)
@@ -536,6 +545,93 @@ describe("Chromatic controls: dragging pieces", function()
         assert.is_nil(s.view.anims["2,2"])
     end)
 
+    it("a square that is taken says no and shows where, however a piece is tried there; the space next to the board doesn't", function()
+        local function full()                        -- a ring, and Blocks all around it
+            local s = new_scene(); s.grid.holes = { { x = 9, y = 9, entryDir = "W", target = { r = 1, g = 0, b = 0 } } }
+            for x = 8, 10 do for y = 8, 10 do if x ~= 9 or y ~= 9 then put(s, x, y, "WALL", {}) end end end
+            return s
+        end
+        for _, how in ipairs({ "tap", "tray", "board" }) do
+            local s = full(); local x, y = centre(slot(s, "ORB")); local names
+            if how == "tap" then tap(s, x, y); names = felt(function() tapCell(s, 9, 9) end)
+            else
+                if how == "board" then put(s, 3, 3); x, y = at(s, 3, 3) end
+                local ex, ey = hold(s, x, y, 9, 9); assert.is_nil(s.view.refused); names = felt(function() s:touchreleased(1, ex, ey) end)
+            end
+            local r = s.view.refused; assert(r and r.x == 9 and r.y == 9 and r.t == s.view.time, how)
+            assert.equal("reject", names[#names]); assert.equal("reject", sounds[#sounds])
+            put(s, 4, 4); s:_rotate(4, 4); assert.is_nil(s.view.refused)                     -- never on a board that has changed since
+        end
+        -- One that is only moved aside is where it was shown, and nothing says no
+        local s = new_scene(); put(s, 9, 9); local x, y = centre(slot(s, "ORB"))
+        local ex, ey = hold(s, x, y, 9, 9); assert.is_true(s.view.drag.valid); s:touchreleased(1, ex, ey); assert.is_nil(s.view.refused); assert.equal("drop", sounds[#sounds]); assert.equal(2, count(s))
+        -- Over the bar on top there is no square
+        for _, from in ipairs({ "tray", "board" }) do
+            s = full(); x, y = centre(slot(s, "ORB")); if from == "board" then put(s, 3, 3); x, y = at(s, 3, 3) end
+            s:touchpressed(1, x, y); s:touchmoved(1, x, y - 12); frames(s, 40); s:touchmoved(1, 200, 10); frames(s, 20); assert.is_nil(s.view.drag.cell)
+            s:touchreleased(1, 200, 10); assert.is_nil(s.view.refused); assert.equal(from == "tray" and "seat" or "drop", sounds[#sounds])
+        end
+    end)
+
+    it("what shows under a piece in the hand is what happens to it, wherever and whenever it is let go of", function()
+        local s = new_scene(); s.grid.holes = {}; math.randomseed(7)
+        local seen = { placed = 0, refused = 0, bin = 0, back = 0, kept = 0 }
+        for round = 1, 400 do
+            s.grid:clear(); for _ = 1, 170 do s.grid:place(math.random(16), math.random(20), { type = "WALL", config = {} }) end
+            s.grid:remove(8, 8); put(s, 8, 8); s.view.selected, s.view.armed, s.view.anims = nil, nil, {}; s:_edited()
+            local board = round % 2 == 0; local x, y = at(s, 8, 8); if not board then x, y = centre(slot(s, "ORB")) end
+            s:touchpressed(1, x, y); s:touchmoved(1, x, y - 12); frames(s, 10)
+            local px, py = math.random(10, 380), math.random(60, 830)
+            s:touchmoved(1, px, py); frames(s, math.random(4, 14))
+            for _ = 1, 2 do px, py = px + math.random(-26, 26), py + math.random(-26, 26); s:touchmoved(1, px, py); frames(s, math.random(0, 6)) end
+            local d, before = s.view.drag, count(s)
+            local cell, valid, bin = d.cell, d.valid, d.overTrash
+            assert(not (valid and bin), "both")
+            if s.held.sure and valid and s.held.cell and (s.held.cell.x ~= cell.x or s.held.cell.y ~= cell.y) then seen.kept = seen.kept + 1 end
+            s:touchreleased(1, px, py)
+            if bin then assert.equal(before - 1, count(s)); assert.is_nil(s.grid:get(8, 8)); seen.bin = seen.bin + 1
+            elseif valid then isAt(s, cell.x, cell.y, board and "MIRROR" or "ORB"); seen.placed = seen.placed + 1
+            else
+                assert.equal(before, count(s)); isAt(s, 8, 8, "MIRROR")
+                local r = s.view.refused; assert.equal(cell and cell.x, r and r.x); assert.equal(cell and cell.y, r and r.y)
+                local how = cell and "refused" or "back"; seen[how] = seen[how] + 1
+            end
+            s.view.refused = nil; frames(s, 25)
+        end
+        for how, n in pairs(seen) do assert(n >= 5, how .. " only " .. n .. " times") end
+    end)
+
+    it("a finger that rolls off its square keeps it for a moment, and that shows; then it is the next one", function()
+        local s = new_scene(); put(s, 5, 5); local x, y = at(s, 5, 5); local ex, ey = hold(s, x, y, 9, 9); frames(s, 12)
+        assert.equal(9, s.view.drag.cell.x); local n = #sounds
+        s:touchmoved(1, ex + 0.7 * s.cam.cs, ey); assert.equal(9, s.view.drag.cell.x); assert.equal(n, #sounds)
+        frames(s, 6); assert.equal(10, s.view.drag.cell.x); assert.equal(n + 1, #sounds); assert.equal("snap", sounds[#sounds])
+        s:touchreleased(1, ex + 0.7 * s.cam.cs, ey); isAt(s, 10, 9, "MIRROR")
+    end)
+
+    it("squares that are swept over tick for the ear and the hand alike, and never closer than 0.095 s", function()
+        local s = new_scene(); put(s, 2, 9); local x, y = at(s, 2, 9); hold(s, x, y, 2, 9); frames(s, 30); sounds = {}
+        local when = {}
+        local names = felt(function()
+            for i = 1, 60 do
+                local px, py = at(s, 2 + 12 * i / 60, 9); local n = #sounds
+                s:touchmoved(1, px, py + 44); frames(s, 1); if #sounds > n then when[#when + 1] = s.view.time end
+            end
+        end)
+        assert(#when >= 5, #when .. " ticks"); assert.equal(#sounds, #names)
+        for i, name in ipairs(names) do assert.equal("snap", name); assert(i == 1 or when[i] - when[i - 1] >= 0.095 - 1e-9) end
+        s:back()
+    end)
+
+    it("back in the tray, into the bin and a reset are three things for the ear and the hand", function()
+        local s = new_scene(); put(s, 5, 5); put(s, 9, 9)
+        local names = felt(function() remove(s, 5, 5) end); assert.equal("gone", names[#names]); assert.equal("delete", sounds[#sounds])
+        names = felt(function() s:_reset() end); assert.same({ "reset" }, names); assert.equal("reset", sounds[#sounds])
+        local x, y = centre(slot(s, "ORB"))
+        names = felt(function() s:touchpressed(1, x, y); s:touchmoved(1, x, y - 20); frames(s, 20); s:touchmoved(1, x, 820); s:touchreleased(1, x, 820) end)
+        assert.equal("seat", names[#names])
+    end)
+
     it("dropping on the dock deletes", function()
         local s = new_scene(); put(s, 5, 5)
         local x, y = at(s, 5, 5)
@@ -679,7 +775,7 @@ describe("Chromatic controls: tray", function()
         local gone, sound, was = letGo(9, 9)
         assert.is_true(gone.back); assert.equal("ORB", gone.type); assert.equal("reject", sound)
         assert.equal(was.x, gone.x); assert.equal(was.y, gone.y)                  -- from where the hand held it
-        gone, sound = letGo(); assert.is_true(gone.back); assert.equal("drop", sound)
+        gone, sound = letGo(); assert.is_true(gone.back); assert.equal("seat", sound)
         -- One that finds its square doesn't
         local s = new_scene(); local x, y = centre(slot(s, "ORB")); s:touchreleased(1, hold(s, x, y, 6, 6)); assert.is_nil(s.view.gone)
     end)
@@ -1080,6 +1176,32 @@ describe("Chromatic controls: forgiveness", function()
         assert.equal("S", by(10, 3))
     end)
 
+    it("what a control does, its mark answers, and never the whole piece; the same setting again answers nothing", function()
+        local s = new_scene(); s.grid.holes = {}; put(s, 5, 5, "ORB", { outputs = { "N", "E" } }); tapCell(s, 5, 5); s.view.anims = {}
+        tapHandle(s, "out_S"); assert.equal("out_S", s.view.give.id); assert.equal(s.view.time, s.view.give.t); assert.is_nil(next(s.view.anims))
+        put(s, 11, 12, "SOURCE", { color = "R", dir = "E" }); frames(s, 40); tapCell(s, 11, 12); assert.equal("SOURCE", s.grid:get(11, 12).type); s.view.anims, s.view.give = {}, nil
+        tapHandle(s, "color_R"); assert.is_nil(s.view.give)
+        tapHandle(s, "color_G"); assert.equal("color_G", s.view.give.id); assert.is_nil(next(s.view.anims))
+        -- Slid instead of tapped it is the same answer, and none when the finger lifts
+        frames(s, 20); s.view.give = nil; local x0, y0 = handle(s, "color_G"); local x1, y1 = handle(s, "color_B"); local n = #sounds
+        s:touchpressed(1, x0, y0); for i = 1, 10 do s:touchmoved(1, x0 + (x1 - x0) * i / 10, y0 + (y1 - y0) * i / 10); frames(s, 1) end
+        local give = s.view.give; assert.equal("color_B", give.id); assert.equal(n + 1, #sounds); assert.equal("color", sounds[#sounds])
+        s:touchreleased(1, x1, y1); assert.equal(give, s.view.give); assert.equal(n + 1, #sounds); assert.is_nil(next(s.view.anims))
+        put(s, 5, 12, "BOOSTER", { passFace = "W", feedFace = "N", exitFace = "E" }); frames(s, 40); s:_select(5, 12); s.view.anims = {}
+        tapHandle(s, "bolt"); assert.equal("bolt", s.view.give.id); assert.is_nil(next(s.view.anims))
+    end)
+
+    it("a quarter that goes on after the finger has let go is a turn, like that of a tap; under the finger it is a notch", function()
+        local s = new_scene(); s.grid.holes = {}; put(s, 8, 9, "SOURCE", { color = "R", dir = "E" }); tapCell(s, 8, 9)
+        local names = felt(function() turnBy(s, math.rad(95)) end); assert.same({ "notch" }, names)
+        frames(s, 30); names = felt(function()
+            s:touchpressed(1, arrowAt(s, 1)); local x, y
+            for i = 1, 6 do x, y = arrowAt(s, 1, math.rad(8 * i)); s:touchmoved(1, x, y); frames(s, 1) end
+            s:touchreleased(1, x, y)
+        end)
+        assert.same({ "rotate" }, names); assert.equal("rotate", sounds[#sounds])
+    end)
+
     it("four quick taps on an arrow are four turns, without winding up", function()
         local s = new_scene(); s.grid.holes = {}; put(s, 8, 9, "SOURCE", { color = "R", dir = "E" }); tapCell(s, 8, 9)
         for _, want in ipairs({ "S", "W", "N", "E" }) do
@@ -1182,12 +1304,12 @@ describe("Chromatic: pausing", function()
         return s
     end
 
-    -- How full the glass of a booster at 7,5 is, with red light on its side
+    -- How full the glass of a booster at 7,5 is, with red light on its side, from so far that this takes a while
     local function filling()
         local s = playing()
         s.grid:remove(5, 5)
-        put(s, 7, 5, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" })
-        put(s, 7, 2, "SOURCE", { color = "R", dir = "S" })
+        put(s, 7, 5, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "S" })
+        put(s, 7, 14, "SOURCE", { color = "R", dir = "N" })
         s.solverDirty = true
         return s, function() return s.grid:get(7, 5).glass.r end
     end

@@ -632,8 +632,11 @@ function Renderer.drawHints(view)
     local cs, cx, cy = view.cam.cs, center(view.cam, p.x, p.y)
     Style.color(Style.white, 0.075)
     love.graphics.rectangle("fill", cx - cs / 2, cy - cs / 2, cs, cs, cs * 0.12, cs * 0.12)
-    Style.color(Style.white, 0.78)
-    dashes(cx, cy, cs * 0.5, math.max(1.5, cs * 0.04))
+    -- It closes in on its square, and is brighter then: from the bulb the eye has to come down here
+    local u = view.prefs and view.prefs.calm and 1 or math.min(1, (view.time - (p.t or -1)) / 0.16)
+    local more = (1 - u) ^ 3 * math.min(1, effects(view))
+    Style.color(Style.white, 0.78 + 0.17 * more)
+    dashes(cx, cy, cs * (0.5 + 0.16 * more), math.max(1.5, cs * 0.04))
     local hand = view.hand
     local free = not view.grid:get(p.x, p.y) or hand and hand.lifted and hand.x == p.x and hand.y == p.y
     if free and not p.spot then
@@ -803,7 +806,7 @@ function Renderer.drawLock(view)
     Style.icon("lock", bx, by, 18)
 end
 
--- A tap that can't put the piece there: the corners a piece in hand gets on such a square
+-- It can't go there, whether tapped or let go of: the corners a piece in hand gets on such a square
 local REFUSED_TIME = 0.25
 local function drawRefused(view)
     local r = view.refused

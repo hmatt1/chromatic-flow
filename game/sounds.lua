@@ -3,6 +3,7 @@
 -- under it. Only light has a room. On a win the board plays the whole instrument.
 
 local Synth = require "game.synth"
+local SPEED = require("game.objects").Rules.SPEED
 local Sounds = {}
 
 Sounds.PEAK = 0.16
@@ -173,6 +174,12 @@ cues.gone = {
     tone(1034, 2, 76, .095), rub(1570, 2, 24, 90, .206, 32, 0, 500, 71),
     bend(725, 274, 54, 5, 132, .114, 19), seat(88, .09), rub(447, 1, 4, 68, .148, 87, 87),
 }
+-- Nothing comes back from this one: the cloth gives further than in the bin, and what it stops on is wide and low.
+-- No glass in it
+cues.reset = {
+    rub(480, 1.2, 10, 98, .22, 41, 0, 280, 70), bend(372, 261, 60, 6, 128, .08, 8),
+    seat(70, .17), bend(333, 221, 34, 2, 190, .12, 70), rub(390, 1.2, 2, 104, .22, 42, 70),
+}
 cues.on = { seat(0, .09), rub(1540, 2, 1, 25, .189, 3, 12), tone(B, 2, 86, .131, 15), tone(2*B, 2, 61, .052, 15) }
 cues.off = { tone(B, 2, 72, .108), rub(1120, 2, 1, 28, .205, 5, 14), seat(15, .135) }
 cues.enter = { tone(R, 5, 132, .123), rub(770, 3, 39, 86, .18, 62), tone(2*R, 31, 165, .087, 15), flecks({ 2*R, 2*B }, 3, 19, 83, .038, 9, 39) }
@@ -242,14 +249,17 @@ local EVENTS = {
     look     = { false,       1.00, .62, .080, 3, true },
     reject   = { "felt",      1.00, .56, .250, 3 },
     delete   = { "gone",      1.00, .59, .100, 4 },
+    seat     = { false,       1.00, .40, .060, 3, true },       -- back in the tray
+    reset    = { "reset",     1.00, .66, .100, 4 },
     button   = { "touch",     1.19, .42, .065, 2, true },
     enter    = { "enter",     1.00, .36, .065, 3 },
     back     = { "back",      1.00, .38, .065, 3 },
     on       = { "on",        1.00, .43, .065, 3 },
     off      = { "off",       1.00, .46, .065, 3 },
     hint     = { "hint",      1.00, .59, .400, 4 },
-    full     = { "full",      1.00, .47, 1.20, 1 },
-    empty    = { "empty",     1.00, .42, 4.00, 1 },
+    step     = { "touch",     1.00, .32, .100, 2, true },       -- the next hint
+    full     = { "full",      1.00, .47, 1.20 / SPEED, 1 },
+    empty    = { "empty",     1.00, .42, 4.00 / SPEED, 1 },
     next_down = { "next_down", 1.00, .69, .065, 4 },
     next     = { "next",      1.00, .76, .065, 5 },
     unlock   = { "unlock",    1.00, .78, 1.50, 5 },

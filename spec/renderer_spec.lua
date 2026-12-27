@@ -59,6 +59,9 @@ local Renderer = require "game.renderer"
 
 -- ── Helpers ──────────────────────────────────────────────────────────────────
 
+-- How long glass is given is written for a speed of 1, and is as much shorter as it is faster
+local SPEED, STEP = Objects.Rules.SPEED, Objects.Rules.STEP
+
 local function approx(a, b, eps)
     return math.abs(a - b) < (eps or 1e-6)
 end
@@ -181,10 +184,10 @@ describe("Boosters", function()
     local BOOST = { feedFace = "N", passFace = "W", exitFace = "E" }
     local function beam(r, g, b) return { r = r, g = g, b = b } end
     local function through(light, glass) return Solver.through("BOOSTER", BOOST, { W = light }, glass).E or beam(0, 0, 0) end
-    -- Glass after `time` seconds of side light with a beam of brightness I going through
+    -- Glass after `time` seconds of side light with a beam of brightness I going through, at a speed of 1
     local function filled(side, I, time, glass)
         glass = glass or beam(0, 0, 0)
-        for _ = 1, time * 30 do Objects.fillGlass(glass, side.r, side.g, side.b, I, 1 / 30) end
+        for _ = 1, time / SPEED / STEP do Objects.fillGlass(glass, side.r, side.g, side.b, I, STEP) end
         return glass
     end
     local CLEAR = beam(0, 0, 0)
@@ -257,8 +260,8 @@ describe("Machines", function()
     local function boost(pass, feed, exit) return { type = "BOOSTER", config = { passFace = pass, feedFace = feed, exitFace = exit } } end
     local function compile(cells) return Solver.compile({ cells = cells, gridW = 16, gridH = 20 }) end
     local function run(m, seconds, step)
-        step = step or 1 / 30
-        for _ = 1, seconds / step do m:step(step) end
+        step = step or STEP
+        for _ = 1, seconds / SPEED / step do m:step(step) end
     end
     -- Two boosters whose beams each weaken the other
     local function memory()
@@ -274,7 +277,7 @@ describe("Machines", function()
         local m = compile(cells)
         run(m, 120)
         assert(red(m) > 1 and green(m) < 0.05, "red should have stayed")
-        -- Take the red light away for two seconds
+        -- Take the red light away for a moment
         local lamp = cells["3,5"]
         cells["3,5"] = nil
         run(compile(cells), 2)
@@ -289,10 +292,10 @@ describe("Machines", function()
         local m = compile({ [(4 - far) .. ",6"] = src("R", "E"), ["4,6"] = boost("W", "S", "E"),
             ["7," .. (6 - far)] = src("G", "S"), ["7,6"] = boost("N", "W", "S"),
             [(7 + far) .. ",9"] = src("B", "W"), ["7,9"] = boost("E", "N", "W"), ["4,9"] = mirror("SW") })
-        step = step or 1 / 30
+        step = step or STEP
         run(m, 60, step)
         local low, high, first, last, n, was = 9, 0, nil, nil, 0, nil
-        for i = 1, 120 / step do
+        for i = 1, 120 / SPEED / step do
             m:step(step)
             local now = Solver.intensity(m.beams["4,6,E"])
             low, high = math.min(low, now), math.max(high, now)
@@ -308,9 +311,9 @@ describe("Machines", function()
     it("three colors chase each other for ever, faster when the lights are closer", function()
         local near, low, high = beat(1)
         assert(low < 0.1 and high > 0.7, "it should swing all the way")
-        assert(near > 1.5 and near < 8, "a beat every " .. near .. " s")
+        assert(near > 1.5 / SPEED and near < 8 / SPEED and near > 1 / 3, "a beat every " .. near .. " s")          -- never more than three flashes a second
         assert(beat(3) > near * 1.2)
-        assert(math.abs(beat(1, 1 / 60) - near) < near * 0.04, "same beat at a finer step")
+        assert(math.abs(beat(1, STEP / 2) - near) < near * 0.04, "same beat at a finer step")
     end)
 
     it("a booster in a loop with its own light works, and can't grow for ever", function()
@@ -321,6 +324,21 @@ describe("Machines", function()
         local I = Solver.intensity(m.beams["5,5,E"])
         assert(I > 4.5 and I <= Objects.BRIGHTEST, "brightness " .. I)
         assert(m.settled)
+    end)
+
+    it("no circle flashes more than three times a second, however strong its light is", function()
+        local Goals, Grid, Levels = require "game.goals", require "game.grid", require "game.level_book"
+        for _, lamp in ipairs({ 1.5, 6, 12, 40 }) do
+            local g, level = Grid.new(), Levels.get("heartbeat"); Levels.lay(level, g); Levels.solve(level, g)
+            local m, step, was, n = Solver.compile(g:toLayout(), lamp), Objects.Rules.STEP, nil, 0
+            for k = 1, 12 / step do
+                m:step(step)
+                local b = Goals.beamAt(g.holes[1], m.beams); local on = b.r + b.g + b.b > 0.3
+                if k > 4 / step and on and was == false then n = n + 1 end
+                was = on
+            end
+            assert(n / 8 < 2, n / 8)
+        end
     end)
 
     it("random boards stay within the limits and always settle", function()
@@ -369,7 +387,7 @@ describe("Whole machines", function()
         Board.decode(Boards[id], g)
         return g, Solver.compile(g:toLayout())
     end
-    local function run(m, seconds) for _ = 1, seconds * 30 do m:step(1 / 30) end end
+    local function run(m, seconds) for _ = 1, seconds / SPEED / STEP do m:step(STEP) end end
     -- The light on the block at x,y
     local function on(m, x, y)
         local c = { r = 0, g = 0, b = 0 }
@@ -385,8 +403,8 @@ describe("Whole machines", function()
     -- Seconds between flashes of the block at x,y, and its darkest and brightest
     local function flashes(m, x, y, seconds)
         local seen, low, high = {}, 99, 0
-        for i = 1, seconds * 30 do
-            m:step(1 / 30)
+        for i = 1, seconds / SPEED / STEP do
+            m:step(STEP)
             local _, I = on(m, x, y)
             seen[i], low, high = I, math.min(low, I), math.max(high, I)
         end
@@ -394,7 +412,7 @@ describe("Whole machines", function()
         for i = 2, #seen do
             if seen[i - 1] < mid and seen[i] >= mid then first, last, n = first or i, i, n + 1 end
         end
-        return n > 1 and (last - first) / 30 / (n - 1) or 0, low, high
+        return n > 1 and (last - first) * STEP / (n - 1) or 0, low, high
     end
     local function turn(g, key, dir)
         g.cells[key].config = { color = g.cells[key].config.color, dir = dir }
@@ -437,7 +455,7 @@ describe("Whole machines", function()
         end
     end)
 
-    it("memory stays red, and turning the red light away for 3 seconds makes it green for good", function()
+    it("memory stays red, and turning the red light away for a moment makes it green for good", function()
         local g, m = open("memory")
         run(m, 60)
         assert(on(m, 6, 7).r > 0.3 and on(m, 8, 13).g < 0.05)
@@ -453,14 +471,14 @@ describe("Whole machines", function()
                 local _, m = open(id)
                 run(m, 120)
                 local every, low, high = flashes(m, b[1], b[2], 60)
-                assert(every > 2 and every < 12 and high > 0.25 and low < high * 0.2, id .. " " .. b[1] .. "," .. b[2])
+                assert(every > 2 / SPEED and every < 12 / SPEED and high > 0.25 and low < high * 0.2, id .. " " .. b[1] .. "," .. b[2])
             end
         end
         local _, m = open("wheel")
         run(m, 60)
         local led = {}
-        for _ = 1, 600 do
-            m:step(1 / 30)
+        for _ = 1, 20 / SPEED / STEP do
+            m:step(STEP)
             local c = on(m, 8, 10)
             for _, k in ipairs({ "r", "g", "b" }) do if c[k] > 0.8 * (c.r + c.g + c.b) then led[k] = true end end
         end
@@ -1562,6 +1580,52 @@ describe("Renderer.draw states", function()
             end)
             W.marks = was
             assert(ok, err)
+        end
+    end)
+
+    it("a mark that was used is a little nearer to its piece and settles in 0.08 s, the others stay, and none with reduced motion", function()
+        local W = require "game.widgets"; local was = W.marks
+        for _, case in ipairs({ { "ORB", "out_S", 0, -1 }, { "ORB", "out_W", 1, 0 }, { "BOOSTER", "bolt" }, { "SOURCE", "color_R" } }) do
+            local kind, id = case[1], case[2]
+            local view = newView(); view.prefs = {}; view.grid:place(8, 10, { type = kind, config = CONFIGS[kind] }); view.selected = { x = 8, y = 10 }
+            for _ = 1, 20 do drawChecked(view) end
+            local rects, rect = {}, love.graphics.rectangle
+            local function look()
+                local out = {}; rects = {}
+                W.marks = function(lines, ...) for _, l in ipairs(lines) do out[#out + 1] = { l[1], l[2] } end; return was(lines, ...) end
+                record(); love.graphics.rectangle = function(m, x, y, w, h) if m == "line" then rects[#rects + 1] = w end end
+                Grip.draw(view); W.marks, love.graphics.rectangle = was, rect
+                return out, rects[1]
+            end
+            local rest, frame = look()
+            local function off(t)
+                view.give = { x = 8, y = 10, id = id, t = view.time - t }
+                local now, size = look(); local moved, most = 0, 0
+                for i, m in ipairs(now) do local d = math.abs(m[1] - rest[i][1]) + math.abs(m[2] - rest[i][2]); if d > 1e-6 then moved, most = moved + 1, math.max(most, d) end end
+                if frame then return size < frame - 1e-6 and 1 or 0, (frame - size) / 2 end
+                return moved, most
+            end
+            local n, far = off(0); assert.equal(1, n); assert(far > 1 and far <= 3 + 1e-6, id .. " by " .. far)
+            local _, later = off(0.03); assert(later > 0 and later < far * 0.5); assert.equal(0, (off(0.081)))
+            view.give = { x = 7, y = 10, id = id, t = view.time }; local other = look(); if other[1] then assert(approx(other[1][2], rest[1][2])) end
+            view.prefs = { calm = true }; assert.equal(0, (off(0)))
+        end
+    end)
+
+    it("the square of a hint is wider and brighter as it comes and closes in within 0.16 s, and just stands there with reduced motion", function()
+        for _, calm in ipairs({ false, true }) do
+            local view = newView(); view.prefs = { calm = calm }
+            local function dashes(t)
+                view.level = { fixed = {}, goal = { x = 3, y = 3, type = "ORB", config = CONFIGS.ORB, spot = true, t = t and view.time - t } }
+                record(); local line, left = love.graphics.line, math.huge
+                love.graphics.line = function(x, ...) if type(x) == "number" then left = math.min(left, x) end; return line(x, ...) end
+                Renderer.drawHints(view); love.graphics.line = line
+                return log.colors[#log.colors][4], left
+            end
+            local _, first = dashes(0); local _, last = dashes(0.16)
+            assert(approx(last - first, calm and 0 or 0.16 * view.cam.cs, 1e-6), last - first)
+            assert(approx(dashes(0), calm and 0.78 or 0.95, 1e-6)); assert(approx(dashes(0.16), 0.78, 1e-6)); assert(approx(dashes(nil), 0.78, 1e-6))
+            assert((dashes(0.03) > 0.79) == not calm)
         end
     end)
 

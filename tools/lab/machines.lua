@@ -24,7 +24,9 @@ local Goals, Grid, Solver = require "game.goals", require "game.grid", require "
 local S = require "sim"
 
 local M = {}
-local STEP, LIMIT = require("game.objects").Rules.STEP, 32
+local Rules = require("game.objects").Rules
+local STEP, LIMIT = Rules.STEP, 32 / Rules.SPEED
+local LOOK = math.floor(1 / Rules.SPEED / STEP + 0.5)      -- steps from one look at the glass to the next
 local ACROSS = { 3, 4, 1, 2 }
 local LETTER = { MIRROR = "M", ORB = "O", BOOSTER = "B", PRISM = "P", WALL = "#", SOURCE = "L" }
 local TYPE = {}; for t, l in pairs(LETTER) do TYPE[l] = t end
@@ -46,7 +48,7 @@ function M.run(cells, l, limit)
     for i = 1, (limit or LIMIT) / STEP do
         machine:step(STEP)
         if goals:update(machine.beams, STEP, true, machine) then return i * STEP, machine end
-        if i % 30 == 0 then
+        if i % LOOK == 0 then
             local change = 0
             for k, g in ipairs(glasses) do
                 local w = was[k] or { 9, 9, 9 }
@@ -54,7 +56,7 @@ function M.run(cells, l, limit)
                 was[k] = { g.r, g.g, g.b }
             end
             if goals.held == 0 and change < 0.002 then return nil, "still" end
-            if i == 420 then for _, r in ipairs(l.rings) do
+            if i == 14 * LOOK then for _, r in ipairs(l.rings) do
                 if r.flashes and goals:count(r) == 0 then return nil, "slow" end
             end end
         end

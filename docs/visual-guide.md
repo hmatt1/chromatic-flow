@@ -44,11 +44,16 @@ understands why it works. (By Astra, the game's art director.)
 - Light changes immediately. The response to that change may linger.
 - The answer to a finger is there in the next frame. What happens often is done in 0.10 s, only
   rare rewards take longer, and nothing blocks the next touch.
-- 0.08 s: touch and snap, controls appear and what is around them steps back (0.10 s to come again), the bin opens. 0.18 s: a piece falls into it and the tray is back.
+- 0.08 s: touch and snap, controls appear and what is around them steps back (0.10 s to come again), the bin opens. 0.18 s: a piece falls into it, where it lands after 0.088 s, for the eye, the ear and the hand, and the tray is back.
+- 0.08 s: the mark, the point or the color that was used gives a little (0.06 of a square, 3 points at most). Only that, never
+  the whole piece, and the same whether it was tapped or slid.
 - 0.10 s: settle and release. 0.12 s: a part of a ring fills. 0.14 s: a double tap zooms.
 - 0.16 s: light that has just changed. 0.25 s: a ring accepts light (a halo; sparks mean solved), a square refuses a piece.
 - Ease out for contact: 1-(1-t)^3. Smoothstep for a soft change. Fade light with (1-t)^2.
 - Springs only for physical pieces, and the dial of the levels. What belongs to the level stands still.
+- What shows under a piece in the hand is what happens if it is let go of now: its square, amber, the bin or nothing.
+- Missed, returned and lost are three things. Only a square that is taken says no, and amber corners show which, after a tap
+  and after a drag. Without a square a piece is just back where it was. A reset is lower and wider than the bin.
 - One answer to each event: a flash fills its part of a ring, and the whole ring stays quiet.
 - **A solved level plays what the player has built** (finale.lua, finale_view.lua). Light runs once more from every Light,
   what it passes answers, the rings keep it until the last one has its own. Then all let go together, and it comes home
@@ -97,14 +102,17 @@ understands why it works. (By Astra, the game's art director.)
   open it, and nothing else.
 - **The levels are a dial.** It turns one to one with a finger, with a notch for each; the arrow at the top stands
   still, and the board of the level there is in the middle. A tap on a ring turns it to the arrow, one there or in the middle
-  plays it. The small turn with which it comes to rest when the screen opens is all that says so.
+  plays it. Every level that comes to the middle is one tooth, heard, felt and seen on the arrow; what only goes by on the way to a
+  tap is none, and a closed one only says no. The small turn with which it comes to rest when the screen opens is all that says so.
+- A chapter that has just opened lights up along its ring, once, on the next visit to the levels, when the circle has come to
+  rest (0.24 s). Its ring is open, and can be touched, from the first frame.
 - The player's own board is seen from where it was left. The first time a square is 44 points on a phone of 390.
 - The sandbox comes with level 12, with the pieces of the levels that are solved. Nothing hints at it before. The next
   time on the title light goes on out of the board there, over Mirrors, to its place, and the pieces come along: once, 1.5 s.
   A new piece comes the same way.
 - Familiar signs stay where a new one would only slow people down: back, the gear, the bulb, two arrows in a
   circle, the can, the lock, the loudspeaker. The bulb has a screw of the steel a Boost's cap is made of, and is lit as
-  long as what it brought is there.
+  long as what it brought is there. It rings for the first hint; the next ones are a touch, and asking for the same again is silent.
 - While a piece that lay on the board is in the hand, the tray is a bin, from the first frame on: it opens and lights up
   under the piece, which gets smaller there, and takes it. Then the tray is back, in a level with that piece. It is white,
   not pink-red: nothing is lost. A piece that is just being taken out leaves the tray as it is, with corners at its place.
