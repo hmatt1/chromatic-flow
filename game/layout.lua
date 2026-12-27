@@ -5,6 +5,7 @@
 local Levels   = require "game.level_book"
 local Haptics = require "game.haptics"
 local TurnArrow = require "game.turn_arrow"
+local Dir     = require("game.objects").Dir
 
 local Layout = {}
 
@@ -153,298 +154,302 @@ end
 
 -- ?? The grip ?????????????????????????????????????????????????????????????????
 
--- What a selected piece can be changed with sits on the frame around it and just outside, in
--- the gaps between pieces, so that it hides nothing that a player wants to watch: on every side
+-- What a selected piece can be changed with sits on the frame around it and just outside: on every side
 -- of an Orb a mark, open outwards or closed; on the side of a Boost that has the bolt a mark
--- pointing across; two arrows to turn a piece; and the three colors of a Source. A Mirror and a
+-- pointing across; two arrows to turn a piece; and the three colors of a Light. A Mirror and a
 -- Block need none, a tap on them is enough. What can be touched is much larger than what shows. An Orb
 -- can't be turned, so all of it and the space around it belong to its four sides, see Layout.sideAt.
 --
--- The arrows sit on the diagonals, where no beam runs, on the side of the piece where they are
--- furthest from other pieces and rings, above it if that makes no difference.
---
--- A finger needs 44 points. Next to another piece there is less, but always a circle of 32
--- around the middle of a mark that is the mark's alone. Where there is no room for that, at an
--- edge, in a crowd or on a board seen from far away, it all goes around a larger copy of the
--- piece, put where it hides the least.
-local FACING = { -math.pi / 2, math.pi / 2, 0, math.pi }
+-- It is always at the piece itself, and never smaller than a finger needs, however small the squares are. What is
+-- around the piece steps back instead, see grip.lua. The arrows find the side with the most room, the colors are
+-- across from them. In a corner of the screen they share the part of the circle that is on it. Once they are
+-- somewhere they stay there while the piece is turned and changed, and go along with it when the board is moved.
+local FACING = { -math.pi / 2, math.pi / 2, 0, math.pi }            -- above comes first, if nothing else speaks for a side
 local ANGLE  = { N = -math.pi / 2, E = 0, S = math.pi / 2, W = math.pi }
-local SMALLEST = 34                       -- cells smaller than this always get the copy
-Layout.FRAME = 0.51                       -- half the size of the frame, in cells
+Layout.FRAME = 0.51                       -- half the size of the frame, in cells,
+local FRAME_LEAST = 18                    -- and in points at least, if there are controls on it
 Layout.SWATCH = 24                        -- size of a color
 Layout.CLEAR = 16                         -- this near to the middle of a mark, a touch is always the mark's
-local KEEP = 6.5                          -- and this near to the middle of another piece, always that piece's
 local MARK_WIDE, MARK_DEEP = 24, 9        -- size of the marks on the frame
-local MARK_OUT, MARK_NEAR = 31.5, 26      -- how far from the middle of the piece they are at least: alone, and in a crowd
-local ARROW_OUT = 60                      -- the radius for the arrows that leaves room for the bolt between them
-local EDGE = 20                           -- the middle of a mark is this far from the edge of the screen
-local OVERLAP = 0.32                      -- an arrow nearer than this to the middle of another piece, in cells, would cover it
-local COPY_CELL = 60                      -- the copy has the controls of a cell this big
-Layout.COPY = 52                          -- size of the copy
-local COPY_RIM = { ORB = 52, PRISM = 74, BOOSTER = 74, SOURCE = 78 }   -- the radius of the disc it is on
+local MARK_OUT = 25                       -- how far from the middle of the piece they are at least,
+local ARROW_OUT, BOLT_OUT = 52, 58        -- and the arrows; and with a bolt between them,
+local COLOR_OUT, COLOR_APART = 56, 48     -- and the colors; and those from each other
+local SECOND = 44                         -- where they don't fit next to the arrows: this far outside of them
+local ARROWS_APART = 46                   -- where the arrows don't fit on any side they come closer, down to this
+local EDGE, INSET = 20, 4                 -- the middle of a control is this far from the edge of the screen, and all of it this far
+local FROM_ARROW = 40                     -- from the middle of a color to an arrow
+local QUARTER = math.pi / 4
 
--- Everything else within two cells of (gx, gy), from its middle, in points
-local function neighbors(grid, gx, gy, cs)
-    local out = { beside = false }
-    for y = -2, 2 do
-        for x = -2, 2 do
-            if (x ~= 0 or y ~= 0) and (grid:get(gx + x, gy + y) or grid:getHole(gx + x, gy + y)) then
-                out[#out + 1] = { x = x * cs, y = y * cs }
-                out.beside = out.beside or math.abs(x) + math.abs(y) == 1
+-- Half the size of the corners around a piece
+function Layout.frame(cs, kind)
+    return kind ~= "MIRROR" and kind ~= "WALL" and math.max(FRAME_LEAST, cs * Layout.FRAME) or cs * Layout.FRAME
+end
+
+-- How far a point is from the edge of a part of the screen, less than 0 outside
+local function depth(p, x, y) return math.min(x - p.x, p.x + p.w - x, y - p.y, p.y + p.h - y) end
+
+-- How much room there is around an arrow, less than 0 if any of it would be cut off. a: its middle
+local function arrowRoom(p, cx, cy, r, a, way)
+    local function at(angle, rad) return depth(p, cx + math.cos(angle) * rad, cy + math.sin(angle) * rad) end
+    local neck = a + way * (TurnArrow.TIP - TurnArrow.HEAD / r)
+    return math.min(at(a, r) - EDGE, at(a - way * TurnArrow.BACK, r) - INSET, at(a + way * TurnArrow.TIP, r) - INSET,
+        at(neck, r - TurnArrow.WIDE / 2) - INSET, at(neck, r + TurnArrow.WIDE / 2) - INSET)
+end
+local function arrowsRoom(p, cx, cy, r, facing, spread)
+    return math.min(arrowRoom(p, cx, cy, r, facing + spread, 1), arrowRoom(p, cx, cy, r, facing - spread, -1))
+end
+
+-- How far an angle is off another one, 0 to pi
+local function off(a, b) return math.abs((a - b + math.pi) % (2 * math.pi) - math.pi) end
+
+-- Red is always on the left, then green and blue, or at the top if they are below each other
+local function inOrder(middle, step)
+    local s, c = math.sin(middle), math.cos(middle)
+    return math.abs(s) > 0.5 and (s > 0 and step or -step) or c > 0 and -step or step
+end
+
+-- Where the colors go: middle, the angle of the one in the middle, step, from there to the next, out, how far away, and
+-- whether that is on the second circle. Across from the arrows if they can be, or a little further along
+local ON_BEAM = 17                        -- a color nearer than this to the row or column of the Light would lie on its beam
+local function placeColors(p, cx, cy, c, cs)
+    local function room(middle, step, rad)
+        local least = math.huge
+        for i = -1, 1 do least = math.min(least, depth(p, cx + math.cos(middle + i * step) * rad, cy + math.sin(middle + i * step) * rad) - EDGE) end
+        return least
+    end
+    local out, across, tail = math.max(COLOR_OUT, cs * 1.04), c.facing + math.pi, c.spread + TurnArrow.BACK
+    for step = 60, 52, -4 do
+        for more = 0, 60, 5 do
+            for way = 1, more > 0 and -1 or 1, -2 do
+                local middle, s = across + way * math.rad(more), math.rad(step)
+                local free = off(middle + way * s, c.facing) - tail              -- from the outermost one to the arrow it comes near to
+                if room(middle, s, out) >= 0 and 2 * out * math.sin(math.min(math.pi, free) / 2) >= FROM_ARROW then
+                    c.middle, c.step, c.out, c.second = middle, inOrder(middle, s), out, false
+                    return
+                end
             end
         end
     end
-    return out
+    out = c.r + SECOND
+    local step = 2 * math.asin(COLOR_APART / 2 / out)
+    local best, middle = -math.huge, c.facing
+    for i = 0, 71 do
+        local a = c.facing + math.rad(i * 5)
+        local value = math.min(0, room(a, step, out)) - 2 * off(a, c.facing)
+        for k = -1, 1 do
+            if math.min(math.abs(math.sin(a + k * step)), math.abs(math.cos(a + k * step))) * out < ON_BEAM then value = value - 0.8 end
+        end
+        if value > best then best, middle = value, a end
+    end
+    c.middle, c.step, c.out, c.second = middle, inOrder(middle, step), out, true
 end
 
-local function clearance(others, x, y)
-    local best = math.huge
-    for _, o in ipairs(others) do best = math.min(best, math.sqrt((o.x - x) ^ 2 + (o.y - y) ^ 2)) end
+-- How much is under a control: a piece, a ring or a beam, 0 to 1
+local function under(grid, beams, cam, x, y)
+    local cs = cam.cs
+    local u, v = (x - cam.x) / cs, (y - cam.y) / cs
+    local gx, gy = math.floor(u) + 1, math.floor(v) + 1
+    local dx, dy = (u - gx + 0.5) * cs, (v - gy + 0.5) * cs
+    local here = (grid:get(gx, gy) or grid:getHole(gx, gy)) and (cs * 0.4 + 12 - math.sqrt(dx * dx + dy * dy)) / 12 or 0
+    for d in pairs(beams and ANGLE or {}) do
+        local b = beams[gx .. "," .. gy .. "," .. d]
+        if b and b.r + b.g + b.b > 0.012 then here = math.max(here, (14 - math.abs((d == "N" or d == "S") and dx or dy)) / 8) end
+    end
+    return math.max(0, math.min(1, here))
+end
+
+local function radius(cs, least) return math.max(least, cs * 0.94 + 6) end
+
+-- Where the controls of a piece go: { facing, spread, more, r } for the arrows, which are spread to both sides of
+-- facing, more points further out than they have to be; middle, step, out and second for the colors, see placeColors. plain:
+-- is it as it should be, or only the best that can be had here?
+local function choose(p, cam, grid, beams, cell, cx, cy)
+    local cs, boost, source = cam.cs, cell.type == "BOOSTER", cell.type == "SOURCE"
+    local best, value = nil, nil
+    for i, facing in ipairs(FACING) do
+        local c = { facing = facing, spread = QUARTER, least = ARROW_OUT, more = 0, plain = true }
+        local class = 0                                  -- the lower the better, before anything else
+        if boost then
+            local bolt = off(facing, ANGLE[cell.config.feedFace])
+            class = bolt > 3 and 0 or bolt > 1 and 1 or 2
+            if class == 2 then c.least = BOLT_OUT end
+        end
+        c.r = radius(cs, c.least)
+        if arrowsRoom(p, cx, cy, c.r, facing, QUARTER) >= 0 then
+            local v = i > 1 and 0.3 or 0
+            local function count(a, r) v = v + under(grid, beams, cam, cx + math.cos(a) * r, cy + math.sin(a) * r) end
+            for way = -1, 1, 2 do
+                for _, along in ipairs({ -TurnArrow.BACK, 0, TurnArrow.TIP }) do count(facing + way * (QUARTER + along), c.r) end
+            end
+            if source then
+                placeColors(p, cx, cy, c, cs)
+                for k = -1, 1 do count(c.middle + k * c.step, c.out) end
+                if c.second then class, c.plain = 1, false end
+            end
+            v = v + class * 100
+            if not best or v < value - 1e-6 then best, value = c, v end
+        end
+    end
+    if best then return best end
+    -- A corner: on the part of the circle that is on the screen, as far apart as they can be
+    for more = 0, 24, 6 do
+        local r = radius(cs, ARROW_OUT) + more
+        local least = math.asin(ARROWS_APART / 2 / r)
+        for k = 4, 0, -1 do
+            local spread = least + (QUARTER - least) * k / 4
+            for i = 0, 35 do
+                local a = math.rad(i * 10)
+                local room = arrowsRoom(p, cx, cy, r, a, spread)
+                local v = room >= 0 and 1000 - more * 10 + k * 20 + math.min(15, room) or room
+                if not best or v > value then
+                    best, value = { facing = a, spread = spread, least = ARROW_OUT, more = more, r = r, plain = false }, v
+                end
+            end
+        end
+        if value > 0 then break end
+    end
+    if source then placeColors(p, cx, cy, best, cs) end
     return best
 end
 
--- How far out the marks on the frame are; nil if they have no room. The one of a bolt is a
--- little further out, clear of its cap; the one of a side leaves the opening of a ring free
-local function markOut(cs, beside, boost)
-    local out = cs * Layout.FRAME + (boost and 4 or 2.5)
-    if not beside then return math.max(MARK_OUT, out) end
-    out = math.min(out, cs - Layout.CLEAR - KEEP, boost and out or math.max(MARK_NEAR, cs * 0.6 - MARK_DEEP / 2))
-    return out >= MARK_NEAR and out or nil
+-- A mark on the frame. At the edge of the screen it moves inwards, and in a corner two of them keep out of each other's way
+local CORNER = 25
+local function mark(p, g, id, face)
+    local a = ANGLE[face]
+    local ux, uy = math.cos(a), math.sin(a)
+    local flat = math.abs(ux) > 0.5
+    local w, d = MARK_WIDE / 2 + 2.5, MARK_DEEP / 2 + 2.5
+    if g.sides and depth(p, g.x + ux * g.mark, g.y + uy * g.mark) < d then w = CORNER end
+    local mx, my = flat and d or w, flat and w or d
+    g.handles[#g.handles + 1] = { id = id, a = a, w = MARK_WIDE, d = MARK_DEEP,
+        x = math.max(p.x + mx, math.min(p.x + p.w - mx, g.x + ux * g.mark)), y = math.max(p.y + my, math.min(p.y + p.h - my, g.y + uy * g.mark)) }
+    return g.handles[#g.handles]
 end
 
-local function handle(g, id, a, out, w, d)
-    g.handles[#g.handles + 1] = { id = id, a = a, x = g.x + math.cos(a) * out, y = g.y + math.sin(a) * out, w = w, d = d }
-end
-
-local function addHandles(g, cell, facing)
-    g.handles = {}
-    if cell.type == "ORB" then
-        for _, f in ipairs({ "N", "E", "S", "W" }) do handle(g, "out_" .. f, ANGLE[f], g.mark, MARK_WIDE, MARK_DEEP) end
-    elseif cell.type == "BOOSTER" then
-        handle(g, "bolt", ANGLE[cell.config.feedFace], g.mark, MARK_WIDE, MARK_DEEP)
-    elseif cell.type == "SOURCE" then
-        handle(g, "color_R", facing + math.pi * 4 / 3, g.reach, Layout.SWATCH, Layout.SWATCH)
-        handle(g, "color_G", facing + math.pi, g.reach, Layout.SWATCH, Layout.SWATCH)
-        handle(g, "color_B", facing + math.pi * 2 / 3, g.reach, Layout.SWATCH, Layout.SWATCH)
-    end
-end
-
-local function within(p, x, y, m)
-    return x >= p.x + m and x <= p.x + p.w - m and y >= p.y + m and y <= p.y + p.h - m
-end
-
--- The board as it was when the grip was last worked out: which squares are taken, and by what
--- doesn't matter. Looking whether it is still the same makes no garbage.
-local board = { grid = nil, w = 0, h = 0, cells = {}, n = 0, x = {}, y = {}, rings = 0 }    -- x, y: first the rings, then the pieces
-local function boardChanged(grid)
-    local rings, n = grid:getHoles(), 0
-    if board.grid ~= grid or board.w ~= grid.gridW or board.h ~= grid.gridH or board.rings ~= #rings then return true end
-    for i = 1, #rings do
-        if rings[i].x ~= board.x[i] or rings[i].y ~= board.y[i] then return true end
-    end
-    for key in pairs(grid.cells) do
-        if not board.cells[key] then return true end
-        n = n + 1
-    end
-    return n ~= board.n
-end
-local function readBoard(grid)
-    board.grid, board.w, board.h, board.cells, board.n, board.x, board.y = grid, grid.gridW, grid.gridH, {}, 0, {}, {}
-    local x, y = board.x, board.y
-    for i, ring in ipairs(grid:getHoles()) do x[i], y[i] = ring.x, ring.y end
-    board.rings = #x
-    for key in pairs(grid.cells) do
-        local gx, gy = key:match("^(-?%d+),(-?%d+)$")
-        board.cells[key], board.n = true, board.n + 1
-        x[#x + 1], y[#y + 1] = tonumber(gx), tonumber(gy)
-    end
-end
-
--- Where the copy goes: beside the board if it can, or else over as few pieces and rings as
--- possible, and not in the way of the light to and from the piece itself. Only the places of
--- things count, not their light, so that it stays where it is while the piece is changed.
-local SPOTS_X, SPOTS_Y = 5, 9
-local HIDES, IN_THE_WAY = 8, 6            -- what a hidden thing counts, and the piece's own row and column
-
--- What is wrong with a spot, all in all; how many things it hides; and how much it is in the way of the piece itself
-local function spotCost(cam, gx, gy, x, y, rim)
-    local cs = cam.cs
-    local cx, cy = cam.x + (gx - 0.5) * cs, cam.y + (gy - 0.5) * cs
-    local far, body = math.sqrt((x - cx) ^ 2 + (y - cy) ^ 2), cs * 0.4
-    local cost, hidden, way = far * 0.006, 0, 0
-    for i = 1, #board.x do
-        local tx, ty = board.x[i], board.y[i]
-        if tx ~= gx or ty ~= gy then
-            -- How much of the thing is under the disc, 0 to 1
-            local d = math.sqrt((cam.x + (tx - 0.5) * cs - x) ^ 2 + (cam.y + (ty - 0.5) * cs - y) ^ 2)
-            if d < rim + body then cost = cost + math.min(1, (rim + body - d) / (2 * body)) end
-            if d < rim then hidden = hidden + 1 end
-        end
-    end
-    local w = math.max(0, math.min(cam.x + board.w * cs, x + rim) - math.max(cam.x, x - rim))
-    local h = math.max(0, math.min(cam.y + board.h * cs, y + rim) - math.max(cam.y, y - rim))
-    cost = cost + 1.5 * w * h / (4 * rim * rim)
-    if w > 0 and h > 0 and (math.abs(x - cx) < rim or math.abs(y - cy) < rim) then way = IN_THE_WAY end
-    if far < rim + cs * 0.6 then way = 100 end                          -- never over the piece itself
-    return cost + hidden * HIDES + way, hidden, way
-end
-
--- The middle of the disc can be from x0 to x1 and y0 to y1: all that can be touched is on the board's part of the screen
-local function spotRange(p, rim)
-    local mx, my = math.min(p.w / 2, math.max(rim + 4, 64)), math.min(p.h / 2, math.max(rim + 4, 64))
-    return p.x + mx, p.x + p.w - mx, p.y + my, p.y + p.h - my
-end
-
--- Once found, the copy goes along with its piece when the board is moved or zoomed, until there is
--- no room on that side: it would be in the way of the piece, or hide more than one thing more.
--- dx, dy: from the piece, in cells
-local spot = { dx = nil, dy = nil, hidden = 0, way = 0 }
-local function copySpot(p, cam, gx, gy, cx, cy, rim)
-    local x0, x1, y0, y1 = spotRange(p, rim)
-    if spot.dx then
-        local x = math.max(x0, math.min(x1, cx + spot.dx * cam.cs))
-        local y = math.max(y0, math.min(y1, cy + spot.dy * cam.cs))
-        local _, hidden, way = spotCost(cam, gx, gy, x, y, rim)
-        if hidden <= spot.hidden + 1 and way <= spot.way then return x, y end
-    end
-    local best, bx, by = math.huge, x0, y0
-    for j = 0, SPOTS_Y - 1 do
-        for i = 0, SPOTS_X - 1 do
-            local x, y = x0 + (x1 - x0) * i / (SPOTS_X - 1), y0 + (y1 - y0) * j / (SPOTS_Y - 1)
-            local cost, hidden, way = spotCost(cam, gx, gy, x, y, rim)
-            if cost < best - 1e-6 then best, bx, by, spot.hidden, spot.way = cost, x, y, hidden, way end
-        end
-    end
-    spot.dx, spot.dy = (bx - cx) / cam.cs, (by - cy) / cam.cs
-    return bx, by
-end
-
--- The grip of the piece at a cell, or nil if it has none or can't be seen:
+-- The grip of a piece, c being what choose() has found:
 -- x, y: its middle. cs: the size of its cell. h: from there to its frame. mark: to the middle of
 -- the marks on it. sides: is it an Orb's? r: radius of the circle the arrows are on. cw, ccw: the angles of the
 -- clockwise and the counterclockwise one, nil without arrows. handles: { id, a, x, y, w, d },
 -- with the ids out_N/E/S/W, bolt and color_R/G/B; x, y is the middle of its mark, w and d how
--- wide and deep that is. reach: how far out the colors are. copy: is it around a copy? rim: the
--- radius of the disc that one is on.
-local function makeGrip(p, cam, grid, cell, gx, gy)
-    local cs, turn = cam.cs, math.pi / 4
-    local cx, cy = cam.x + (gx - 0.5) * cs, cam.y + (gy - 0.5) * cs
-    if not within(p, cx, cy, 0) then return nil end
-
-    local orb, boost, source = cell.type == "ORB", cell.type == "BOOSTER", cell.type == "SOURCE"
-    local g = { x = cx, y = cy, cs = cs, h = cs * Layout.FRAME, r = math.max(cs * 0.94 + 6, boost and ARROW_OUT or 54),
-        reach = math.max(cs * 1.04, 60), copy = false, sides = orb }
-    local best, facing = -1, nil
-    local others = cs >= SMALLEST and neighbors(grid, gx, gy, cs)
-    g.mark = others and markOut(cs, others.beside, boost)
-    if others and (g.mark or not (orb or boost)) then
-        for _, a in ipairs(FACING) do
-            local room = 1
-            if not orb then
-                for way = -1, 1, 2 do
-                    -- All along the arrow, from its tail to its tip
-                    for _, off in ipairs({ -TurnArrow.BACK, 0, TurnArrow.TIP }) do
-                        local at = a + way * (turn + off)
-                        local dx, dy = math.cos(at) * g.r, math.sin(at) * g.r
-                        local clear = clearance(others, dx, dy)
-                        if not within(p, cx + dx, cy + dy, off == 0 and EDGE or 10) or clear < OVERLAP * cs
-                            or off == 0 and clear < Layout.CLEAR + KEEP then room = -1
-                        elseif room >= 0 then room = math.min(room, clear / cs) end
-                    end
-                end
-            end
-            addHandles(g, cell, a)
-            if boost then                          -- it needs room on every side, for when it is turned
-                for _, f in pairs(ANGLE) do handle(g, "bolt", f, g.mark) end
-            end
-            for _, h in ipairs(g.handles) do
-                local clear = source and clearance(others, h.x - cx, h.y - cy) or math.huge
-                if not within(p, h.x, h.y, EDGE) or clear < Layout.CLEAR + KEEP then room = -1
-                elseif room >= 0 then room = math.min(room, clear / cs) end
-            end
-            if room > best + 0.05 then best, facing = room, a end
+-- wide and deep that is. far: how far from the middle the outermost of all this ends.
+-- mx, my: where the four sides of an Orb meet. to: where the mark of a bolt would be on the other side
+local function makeGrip(p, cam, cell, cx, cy, c)
+    local cs, boost = cam.cs, cell.type == "BOOSTER"
+    local g = { x = cx, y = cy, cs = cs, h = Layout.frame(cs, cell.type), sides = cell.type == "ORB", handles = {} }
+    g.mark = math.max(MARK_OUT, g.h + (boost and 4 or 2.5))
+    g.far = g.mark + MARK_DEEP / 2
+    if g.sides then
+        for _, f in ipairs({ "N", "E", "S", "W" }) do mark(p, g, "out_" .. f, f) end
+        g.mx, g.my = (g.handles[2].x + g.handles[4].x) / 2, (g.handles[1].y + g.handles[3].y) / 2
+        return g
+    elseif boost then
+        local bolt = cell.config.feedFace
+        mark(p, g, "bolt", bolt)
+        g.to = mark(p, g, "bolt", Dir.opposite(bolt))
+        g.handles[2] = nil
+    end
+    g.r = radius(cs, c.least) + c.more
+    g.cw, g.ccw = c.facing + c.spread, c.facing - c.spread
+    g.arrowLong, g.arrowWide = (TurnArrow.BACK + TurnArrow.TIP) * g.r, TurnArrow.WIDE
+    g.far = g.r + TurnArrow.WIDE / 2
+    if cell.type == "SOURCE" then
+        local out, inset = c.second and g.r + SECOND or math.max(COLOR_OUT, cs * 1.04), Layout.SWATCH / 2 + INSET
+        for i, id in ipairs({ "color_R", "color_G", "color_B" }) do
+            local a = c.middle + (2 - i) * c.step
+            g.handles[i] = { id = id, a = a, w = Layout.SWATCH, d = Layout.SWATCH,
+                x = math.max(p.x + inset, math.min(p.x + p.w - inset, cx + math.cos(a) * out)),
+                y = math.max(p.y + inset, math.min(p.y + p.h - inset, cy + math.sin(a) * out)) }
         end
+        g.far = math.max(g.far, out + Layout.SWATCH / 2)
     end
-    if not facing then
-        g.copy, facing, g.rim = true, FACING[1], COPY_RIM[cell.type]
-        g.x, g.y = copySpot(p, cam, gx, gy, cx, cy, g.rim)
-        g.cs, g.h, g.r, g.reach = COPY_CELL, COPY_CELL * Layout.FRAME, ARROW_OUT, 60
-        g.mark = markOut(COPY_CELL, false, boost)
-    else spot.dx = nil end
-    if not orb then
-        g.cw, g.ccw = facing + turn, facing - turn
-        g.arrowLong, g.arrowWide = (TurnArrow.BACK + TurnArrow.TIP) * g.r, TurnArrow.WIDE
-    end
-    addHandles(g, cell, facing)
     return g
 end
 
+-- How far something is from the middle of the piece in a direction
+function Layout.along(g, h, ux, uy) return (h.x - g.x) * ux + (h.y - g.y) * uy end
+
 -- This is asked for several times in every frame, so the answer is kept until something it
 -- depends on is different. Whoever has the old one may go on using it: it isn't changed.
-local kept = { x = nil, y = nil, key = nil, play = nil, camX = 0, camY = 0, cs = 0, type = nil, bolt = nil, grip = nil }
-local function keyOf(x, y)
-    if kept.x ~= x or kept.y ~= y then kept.x, kept.y, kept.key, kept.play, spot.dx = x, y, x .. "," .. y, nil, nil end
-    return kept.key
+-- choice: where everything is. That is looked at again only when the board has come to rest somewhere else, and
+-- then it only changes if it doesn't fit any more, or wasn't as it should be
+local kept = { piece = nil, key = nil, grid = nil, play = nil, type = nil, bolt = nil, camX = 0, camY = 0, cs = 0, restX = 0, restY = 0, restCs = 0, choice = nil, grip = nil }
+
+local function stillFits(p, cam, cx, cy, c)
+    if not c.plain or arrowsRoom(p, cx, cy, radius(cam.cs, c.least), c.facing, c.spread) < 0 then return false end
+    if not c.middle then return true end
+    c.r = radius(cam.cs, c.least)
+    placeColors(p, cx, cy, c, cam.cs)
+    return not c.second
 end
-function Layout.grip(L, cam, grid, gx, gy)
-    local cell, k = grid.cells[keyOf(gx, gy)], kept
-    if not cell or cell.type == "MIRROR" or cell.type == "WALL" then return nil end
-    local bolt = cell.config.feedFace
-    local changed = boardChanged(grid)
-    if not changed and k.play == L.play and k.cs == cam.cs and k.camX == cam.x and k.camY == cam.y and k.type == cell.type and k.bolt == bolt then
-        return k.grip
+
+-- The grip on the screen now, or nil: if nothing is selected, or something that has no controls, or that can't be
+-- seen. It stays as it was while a finger is working it.
+function Layout.gripOf(view)
+    local held = view.turn or view.adjust
+    if held then return held.grip end
+    local s, k, cam, grid, p = view.selected, kept, view.cam, view.grid, view.layout.play
+    if not s or view.drag then return nil end
+    if k.piece ~= s or k.grid ~= grid then k.piece, k.grid, k.key, k.type = s, grid, s.x .. "," .. s.y, nil end
+    local cell = grid.cells[k.key]
+    if not cell or cell.type == "MIRROR" or cell.type == "WALL" or view.level and view.level.fixed[k.key] then return nil end
+    local new, bolt = k.type ~= cell.type or k.play ~= p, cell.config.feedFace
+    local moved = k.camX ~= cam.x or k.camY ~= cam.y or k.cs ~= cam.cs
+    -- Not under a finger that is just pressing one of them
+    local rests = not view.pressed and (k.restX ~= cam.x or k.restY ~= cam.y or k.restCs ~= cam.cs) and (not cam.resting or cam:resting())
+    if not new and not moved and not rests and k.bolt == bolt then return k.grip end
+    k.type, k.play, k.bolt, k.camX, k.camY, k.cs = cell.type, p, bolt, cam.x, cam.y, cam.cs
+    local cx, cy = cam.x + (s.x - 0.5) * cam.cs, cam.y + (s.y - 0.5) * cam.cs
+    local seen = depth(p, cx, cy) >= 0
+    if new then k.choice = nil end
+    if cell.type ~= "ORB" and seen and (not k.choice or rests and not stillFits(p, cam, cx, cy, k.choice)) then
+        k.choice = choose(p, cam, grid, view.beams, cell, cx, cy)
     end
-    if changed then readBoard(grid) end
-    if changed or k.play ~= L.play or k.type ~= cell.type then spot.dx = nil end        -- look for a place again
-    k.play, k.cs, k.camX, k.camY, k.type, k.bolt = L.play, cam.cs, cam.x, cam.y, cell.type, bolt
-    k.grip = makeGrip(L.play, cam, grid, cell, gx, gy)
+    if rests or new then k.restX, k.restY, k.restCs = cam.x, cam.y, cam.cs end
+    k.grip = seen and makeGrip(p, cam, cell, cx, cy, k.choice) or nil
     return k.grip
 end
 
 -- The side of an Orb that a finger means: the one in whose direction it is from the middle. The whole piece
 -- counts, and the space around it to well outside of the marks. Right in the middle no side is meant.
--- other: how far the finger is from the middle of another piece or ring; outside of the Orb's own square
+-- other: how far the finger is from the middle of another piece or ring; outside of the Orb's own frame
 -- whatever is nearer has it, but for the circle that is the mark's alone.
 local MIDDLE = 8
+local SIDE_OF = { out_N = 1, out_E = 2, out_S = 3, out_W = 4 }
 function Layout.sideAt(g, x, y, other)
-    local dx, dy = x - g.x, y - g.y
+    local dx, dy = x - g.mx, y - g.my
     local far, across = math.sqrt(dx * dx + dy * dy), math.abs(dx) > math.abs(dy)
-    if far < MIDDLE or far > g.mark + (g.copy and 29 or 46) then return nil end
-    local ux, uy = across and (dx > 0 and 1 or -1) or 0, across and 0 or (dy > 0 and 1 or -1)
-    local mark = math.sqrt((dx - ux * g.mark) ^ 2 + (dy - uy * g.mark) ^ 2)
-    if other and other < mark and mark > Layout.CLEAR and math.max(math.abs(dx), math.abs(dy)) > g.h then return nil end
-    return ux > 0 and "out_E" or ux < 0 and "out_W" or uy > 0 and "out_S" or "out_N"
+    if far < MIDDLE or far > math.max(g.mark + 29, math.min(g.mark + 46, 1.5 * g.cs)) then return nil end
+    local id = across and (dx > 0 and "out_E" or "out_W") or not across and (dy > 0 and "out_S" or "out_N")
+    if other then
+        local h = g.handles[SIDE_OF[id]]
+        local mark = math.sqrt((x - h.x) ^ 2 + (y - h.y) ^ 2)
+        if other < mark and mark > Layout.CLEAR and math.max(math.abs(x - g.x), math.abs(y - g.y)) > g.h then return nil end
+    end
+    return id
 end
 
 -- The handle at a point, and how far off the finger is; nil if there is none. The bolt can be touched where
--- it is and where it would go. other: as above.
+-- it is and where it would go. other: as above, only for the marks. A color is never in doubt.
 local TOUCH_WIDTH, TOUCH_COLOR = 24, 24
+local function onBolt(g, h, x, y, other)
+    local ux, uy = math.cos(h.a), math.sin(h.a)
+    local out, across = (x - h.x) * ux + (y - h.y) * uy, math.abs((y - h.y) * ux - (x - h.x) * uy)
+    if out < -Layout.CLEAR or out > 29 or across > TOUCH_WIDTH then return math.huge end
+    local mark = math.sqrt(out * out + across * across)
+    return other and other < mark and mark > Layout.CLEAR and math.huge or across
+end
 function Layout.handleAt(g, x, y, other)
     if g.sides then return Layout.sideAt(g, x, y, other), 0 end
-    local near, id = math.huge, nil
-    for _, h in ipairs(g.handles) do
-        local d, mark = math.huge, math.sqrt((h.x - x) ^ 2 + (h.y - y) ^ 2)
-        if h.id:find("^color") then
-            if mark <= TOUCH_COLOR then d = mark end
-        else
-            local ux, uy = math.cos(h.a), math.sin(h.a)
-            local out, across = math.abs((x - g.x) * ux + (y - g.y) * uy), math.abs((y - g.y) * ux - (x - g.x) * uy)
-            mark = math.sqrt((out - g.mark) ^ 2 + across ^ 2)
-            if out >= g.mark - Layout.CLEAR and out <= g.mark + 29 and across <= math.min(out, TOUCH_WIDTH) then d = across end
-        end
-        if other and other < mark and mark > Layout.CLEAR then d = math.huge end
-        if d < near then near, id = d, h.id end
+    if g.to then
+        local d = math.min(onBolt(g, g.handles[1], x, y, other), onBolt(g, g.to, x, y, other))
+        return d < math.huge and "bolt" or nil, d
     end
-    return id, near
-end
-
--- The grip on the screen now. It stays as it was while a finger is working it.
-function Layout.gripOf(view)
-    local held = view.turn or view.adjust
-    if held then return held.grip end
-    local s = view.selected
-    if not s or view.drag or view.level and view.level.fixed[keyOf(s.x, s.y)] then return nil end
-    return Layout.grip(view.layout, view.cam, view.grid, s.x, s.y)
+    local near, id = TOUCH_COLOR, nil
+    for _, h in ipairs(g.handles) do
+        local d = math.sqrt((h.x - x) ^ 2 + (h.y - y) ^ 2)
+        if d <= near then near, id = d, h.id end
+    end
+    return id, id and near or math.huge
 end
 
 -- The way on from a level that is solved, or nil: it waits while the player has something in the hand

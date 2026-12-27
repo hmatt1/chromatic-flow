@@ -143,6 +143,14 @@ function Camera:stop()
     self.vx, self.vy = 0, 0
 end
 
+-- Has it come to rest: no finger moves it, and it isn't on its way anywhere?
+function Camera:resting()
+    if self.panning or self.pinch or self.anim or self.vx ~= 0 or self.vy ~= 0 or self.cs < self.minCs or self.cs > self.maxCs then return false end
+    local lx, hx = self:boundsX(self.cs)
+    local ly, hy = self:boundsY(self.cs)
+    return self.x >= lx and self.x <= hx and self.y >= ly and self.y <= hy
+end
+
 -- Stops everything, a zoom on its way too, so the board stays put under a piece in hand
 function Camera:hold()
     self:stop()

@@ -52,6 +52,7 @@ local TRASH_DEPTH      = 10     -- how far into the dock a piece must be to be d
 local TRASH_TIME       = 0.18   -- or for how long
 local ARROW_REACH      = 21     -- a touch this near to a turning arrow is on it,
 local ARROW_MIDDLE     = 29     -- or this near to its middle
+local ON_ARROW         = 9      -- and here it can't be meant for anything else
 local HANDLE_REACH     = 24     -- a touch this near to the middle of a handle is on it
 local ARROW_MISS       = 37     -- a tap this near to its middle was meant for it
 local ARROW_AGAIN      = 0.35   -- and the second one in this time turns the piece
@@ -971,11 +972,17 @@ function CF:hit(x, y)
         return nil
     end
     if Layout.hit(L.play, x, y) then
+        -- The selected piece comes first, and what is around it: nothing under an arrow or a color can take the touch.
+        -- On the piece itself a finger can take it along, and a tap on an Orb is for one of its sides
+        local s, g = view.selected, Layout.gripOf(view)
+        if g and math.max(math.abs(x - g.x), math.abs(y - g.y)) <= g.h then
+            return "piece", { x = s.x, y = s.y, side = g.sides and Layout.sideAt(g, x, y) or nil }
+        end
         local control, data = self:_gripAt(x, y)
-        if control and not self:_onOrb(x, y) then return control, data end
+        if control then return control, data end
         local gx, gy, crowded = self:_pieceAt(x, y)
         -- A level's own pieces can't be picked up: a finger there moves the board
-        if gx and not self:_isFixed(gx, gy) then return "piece", { x = gx, y = gy, crowded = crowded, side = self:_sideOf(gx, gy, x, y) } end
+        if gx and not self:_isFixed(gx, gy) then return "piece", { x = gx, y = gy, crowded = crowded } end
         return "board"
     elseif y < L.play.y then
         -- What isn't there isn't in the way of the one beside it either
@@ -1003,28 +1010,12 @@ function CF:_toOther(s, x, y)
     return math.sqrt((px - x) ^ 2 + (py - y) ^ 2)
 end
 
--- Is this the square of the selected Orb? There a finger can take it along, and a tap is for one of its sides
-function CF:_onOrb(x, y)
-    local cell, s = self:_selectedPiece(), self.view.selected
-    local g = cell and cell.type == "ORB" and Layout.gripOf(self.view)
-    return g and not g.copy and sameCell(s, self.cam:toCell(x, y)) or false
-end
-
--- The side of a piece that a finger on it means: only the selected Orb has any. With a larger copy next to it as well
-function CF:_sideOf(gx, gy, x, y)
-    local g = sameCell(self.view.selected, gx, gy) and Layout.gripOf(self.view)
-    if not g or not g.sides then return nil end
-    local px, py = self.cam:cellCentre(gx, gy)
-    return Layout.sideAt(g, g.x + x - px, g.y + y - py)
-end
-
--- What of the selected piece's grip is here? "turn" and { way }, or "handle" and { id }: a
--- handle, "copy" for the larger copy of the piece, or "none" for the disc that one is on.
+-- What of the selected piece's grip is here? "turn" and { way }, or "handle" and { id }.
 -- The third result is a turning arrow that was only just missed: 1 clockwise, -1 the other.
 function CF:_gripAt(x, y)
     local g, s = Layout.gripOf(self.view), self.view.selected
     if not g then return nil end
-    local other = not g.copy and self:_toOther(s, x, y) or nil
+    local other = self:_toOther(s, x, y)
     local id, near = Layout.handleAt(g, x, y, other)
     local best, way, missed = math.huge, nil, nil
     for w = -1, g.cw and 1 or -2, 2 do
@@ -1034,17 +1025,14 @@ function CF:_gripAt(x, y)
         local off = (math.atan2(y - g.y, x - g.x) - a + math.pi) % (2 * math.pi) - math.pi
         off = w * math.max(-TurnArrow.BACK, math.min(TurnArrow.TIP, w * off))
         local curve = math.sqrt((g.x + math.cos(a + off) * g.r - x) ^ 2 + (g.y + math.sin(a + off) * g.r - y) ^ 2)
-        local taken = other and other < curve and middle > Layout.CLEAR
-        if (curve <= ARROW_REACH or middle <= ARROW_MIDDLE) and curve < best and not taken then best, way = curve, w end
+        if (curve <= ARROW_REACH or middle <= ARROW_MIDDLE) and curve < best then best, way = curve, w end
         if middle <= ARROW_MISS then missed = missed or w end
     end
-    if id and near <= best + 4 then return "handle", { id = id } end
+    -- Right on an arrow it is that, also where the bolt of a Boost would land
+    if id and near <= best + 4 and best > ON_ARROW then return "handle", { id = id } end
 
     local toPiece = math.sqrt((g.x - x) ^ 2 + (g.y - y) ^ 2)
     if way and toPiece >= best then return "turn", { way = way } end
-    if g.copy and toPiece <= g.rim then
-        return "handle", { id = toPiece <= Layout.COPY * 0.6 and "copy" or "none" }
-    end
     return nil, nil, not way and not (other and other < TOUCHES_PIECE * self.cam.cs) and toPiece > self.cam.cs * 0.5 and missed or nil
 end
 
@@ -1300,13 +1288,12 @@ end
 -- goes back it is all as it was. Next to an Orb a finger can slide from one side to another: the one
 -- it is on when it lifts changes, and none if it has left them.
 -- view.adjust: { id, x, y, grip, at } id: nil while the finger is on no side. at: where the mark of the
--- bolt is, from grip.mark on its own side to -grip.mark on the other
+-- bolt is, seen from the middle of the piece: from where it was on its own side to grip.to on the other, less than 0
 function CF:_adjustStart(id, s, g, x0, y0, x, y)
     if g.sides then
         self.view.adjust = { id = id, x = s.x, y = s.y, grip = g }
         return self:turnMove(x, y)
     end
-    if id == "copy" or id == "none" then return end
     local h
     for _, one in ipairs(g.handles) do if one.id == id then h = one end end
     self.view.adjust = { id = id, x = s.x, y = s.y, grip = g, x0 = x0, y0 = y0, far = 0,
@@ -1319,7 +1306,7 @@ local function sameSetting(a, b) return a.feedFace == b.feedFace and a.color == 
 function CF:_adjustMove(x, y)
     local a = self.view.adjust
     if a.grip.sides then
-        a.id = Layout.sideAt(a.grip, x, y, not a.grip.copy and self:_toOther(a, x, y) or nil)
+        a.id = Layout.sideAt(a.grip, x, y, self:_toOther(a, x, y))
         return
     end
     a.far = math.max(a.far, math.sqrt((x - a.x0) ^ 2 + (y - a.y0) ^ 2))
@@ -1328,7 +1315,7 @@ function CF:_adjustMove(x, y)
         -- The mark travels with the finger, along the frame's middle, and it goes over as the
         -- finger crosses the piece
         local at = (x - a.grip.x) * a.ux + (y - a.grip.y) * a.uy
-        a.at = math.max(-a.grip.mark, math.min(a.grip.mark, at))
+        a.at = math.max(Layout.along(a.grip, a.grip.to, a.ux, a.uy), math.min(Layout.along(a.grip, a.grip.handles[1], a.ux, a.uy), at))
         if at < -4 or a.over and at < 4 then
             want = copyConfig(a.config)
             want.feedFace = Objects.Dir.opposite(want.feedFace)
@@ -1379,8 +1366,7 @@ end
 -- A tap on a handle of the selected piece
 function CF:_handle(id)
     local cell, s = self:_selectedPiece(), self.view.selected
-    if not cell or id == "none" then return end
-    if id == "copy" then return self:_change(s.x, s.y) end
+    if not cell then return end
     local before, now = cell.config, copyConfig(cell.config)
     local face, color = id:match("^out_([NESW])$"), id:match("^color_([RGB])$")
     if face then now = CF._withArrow(before, face)
