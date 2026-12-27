@@ -245,6 +245,17 @@ describe("Menus: getting about", function()
         s = start(save); assert.equal("", settings.board_level_sides); assert.equal(first(4), settings.solved); assert.equal("1;3,3,ORB,NE", settings.board); assert.equal(3, Levels.number(s.level))
     end)
 
+    it("a reset while another finger holds or turns a piece lets go of it", function()
+        local s = start({ open = "level:turns" }); s:_goto(nil); s:_place(4, 4, "MIRROR", { orient = "NW" }); s.view.selected = nil; frames(s, 2)
+        local x, y = s.cam:cellCentre(4, 4)
+        for _, how in ipairs({ "down", "drag" }) do
+            if not s.grid:get(4, 4) then s:_place(4, 4, "MIRROR", { orient = "NW" }); s.view.selected = nil end
+            s:touchpressed(1, x, y); if how == "drag" then s:touchmoved(1, x + 30, y - 40); frames(s, 2); assert.is_not_nil(s.view.drag) end
+            s:_button("reset"); s:_button("reset_yes"); frames(s, 1); assert.is_nil(s.view.drag); assert.is_nil(s.grid:get(4, 4))
+            s:touchmoved(1, x + 60, y - 60); frames(s, 1); s:touchreleased(1, x + 60, y - 60); frames(s, 1); assert.is_nil(s.view.drag)
+        end
+    end)
+
     it("light and pieces on the squares around a puzzle bring nothing down, on any screen", function()
         for _, level in ipairs(Levels.LIST) do
             local s = start({ open = "level:" .. level.id, solved = first(12), sandbox = "" }); s:_goto(nil)

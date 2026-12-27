@@ -323,6 +323,7 @@ end
 -- tap that asked is over, so it can't answer as well.
 -- It shows the board as it is, and as it would be
 function CF:_ask(kind)
+    self:_letGo()
     play("button")
     local modal, text = { kind = kind }, Board.encode(self.grid)
     if self.level then
@@ -1702,6 +1703,7 @@ end
 -- Empties the player's own board, or puts a level back to how it came
 function CF:_reset()
     local view = self.view
+    self:_letGo()               -- of a piece another finger still holds, too
     play("delete")
     self.grid:clear()
     view.selected, view.armed, view.anims = nil, nil, {}

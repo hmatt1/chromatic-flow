@@ -140,7 +140,7 @@ local function drawLight(way, from, to, flow)
         for _, leg in ipairs(way) do
             local a, z, v = math.max(0, from - leg.from), math.min(leg.length, to - leg.from), VEC[leg.dir]
             if z > a and pass == 1 then Style.glowLine(leg.x + v[1] * a, leg.y + v[2] * a, leg.x + v[1] * z, leg.y + v[2] * z, cs * 1.22, c, 0.30)
-            elseif z > a then Style.beam(leg.x, leg.y, v[1], v[2], a / cs, z / cs, cs, I, c, moved - leg.from / cs, 0, nil, z < leg.length) end
+            elseif z > a then Style.beam(leg.x, leg.y, v[1], v[2], a / cs, z / cs, cs, I, c, moved - leg.from / cs, 0, nil, z < leg.length and z / cs or nil) end
         end
         if pass == 1 then love.graphics.setBlendMode("alpha") else Style.endBeams() end
     end
