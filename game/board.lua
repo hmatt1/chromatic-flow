@@ -56,10 +56,10 @@ local TYPES = {
         end,
     },
     WALL = {
-        write = function(c) return c.look or "steel" end,
+        write = function(c) return c.look or "glass" end,
         read = function(s)
-            if s == "steel" then return {} end
-            return s == "glass" and { look = "glass" } or nil
+            if s == "glass" then return {} end
+            return s == "steel" and { look = "steel" } or nil
         end,
     },
 }

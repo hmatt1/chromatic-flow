@@ -78,7 +78,7 @@ Levels.LEVELS = {
   ]] },
 
 { id = "wall", name = "Over the wall", spare = { MIRROR = 2 },
-  learn = "Steel stops a beam. Plan a way around.",
+  learn = "A Block stops a beam. Plan a way around.",
   map = [[
     .    .    .    .    .    .    .
     .    .    ?/   .    .    ?\   .

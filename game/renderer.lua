@@ -635,7 +635,7 @@ local function lightAt(view, x, y) return view.beams and lightIn(parseKey(x .. "
 local AROUND = { { 0, -1 }, { 1, 0 }, { 0, 1 }, { -1, 0 }, { 1, -1 }, { 1, 1 }, { -1, 1 }, { -1, -1 } }
 local blockHeat = { n = 0 }
 
-local function isSteel(cell) return cell.type == "WALL" and cell.config.look ~= "glass" end
+local function isSteel(cell) return cell.type == "WALL" and cell.config.look == "steel" end
 
 -- Is there a steel block at this cell that is sitting still, not lifted or bouncing?
 local function restingBlock(key, view)

@@ -905,14 +905,14 @@ function CF:_tapPiece(x, y)
     elseif before then play("deselect") end
 end
 
--- A tap on the piece that is selected: a mirror flips, a block changes between steel and
--- glass, the others turn
+-- A tap on the piece that is selected: a mirror flips, a block changes between glass and
+-- steel, the others turn
 function CF:_change(x, y)
     local cell = self.grid:get(x, y)
     if cell.type ~= "WALL" then
         self:_rotate(x, y)
     else
-        self:_configure(x, y, { look = cell.config.look ~= "glass" and "glass" or nil })
+        self:_configure(x, y, { look = cell.config.look ~= "steel" and "steel" or nil })
         self:_animate(x, y, { scale = 0.85 })
         play("look", cell.type, cell.config)
     end

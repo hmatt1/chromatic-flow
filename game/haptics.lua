@@ -16,7 +16,7 @@ local MATERIAL = {
     SOURCE  = { "soft",   0.70 },
 }
 local function material(kind, config)
-    if kind == "WALL" and config and config.look == "glass" then kind = "ORB" end          -- glass like that one
+    if kind == "WALL" and not (config and config.look == "steel") then kind = "ORB" end          -- glass like that one
     return MATERIAL[kind] or MATERIAL.ORB
 end
 

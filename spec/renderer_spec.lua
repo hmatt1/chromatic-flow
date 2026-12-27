@@ -515,7 +515,7 @@ describe("Saving a board", function()
         g:place(16, 20, { type = "PRISM", config = { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" } })
         g:place(5, 1, { type = "BOOSTER", config = { passFace = "N", exitFace = "S", feedFace = "E" }, glass = { r = 0.25, g = 0, b = 0.5 } })
         g:place(6, 1, { type = "WALL", config = {} })
-        g:place(7, 1, { type = "WALL", config = { look = "glass" } })
+        g:place(7, 1, { type = "WALL", config = { look = "steel" } })
         return g
     end
 
@@ -1208,7 +1208,7 @@ describe("Blocks", function()
     local function board(...)
         local view = newView()
         view.grid.holes = {}
-        for _, c in ipairs({ ... }) do view.grid:place(c[1], c[2], { type = c[3] or "WALL", config = c[4] or {} }) end
+        for _, c in ipairs({ ... }) do view.grid:place(c[1], c[2], { type = c[3] or "WALL", config = c[4] or { look = "steel" } }) end
         solve(view, 2)
         return view
     end
@@ -1221,7 +1221,7 @@ describe("Blocks", function()
 
     it("come apart while one is lifted or bouncing", function()
         local view = board({ 5, 5 }, { 6, 5 })
-        view.drag = { from = { x = 6, y = 5 }, type = "WALL", config = {}, x = 0, y = 0 }
+        view.drag = { from = { x = 6, y = 5 }, type = "WALL", config = { look = "steel" }, x = 0, y = 0 }
         local j = joins(view)
         assert(j["5,5"] == 0 and j["6,5"] == 0, "lifted")
         view.drag = nil
@@ -1234,17 +1234,17 @@ describe("Blocks", function()
     it("draw in every arrangement, lit or not, and while lifted out of the light", function()
         for mask = 0, 255 do
             record()
-            Pieces.draw("WALL", {}, 0, 0, 50, { joins = mask })
+            Pieces.draw("WALL", { look = "steel" }, 0, 0, 50, { joins = mask })
             assert.equal(log.push, log.pop)
         end
         local view = board({ 5, 5 }, { 6, 5 }, { 3, 5, "SOURCE", CONFIGS.SOURCE })
         drawChecked(view)
-        view.drag = { from = { x = 5, y = 5 }, type = "WALL", config = {}, x = 50, y = 50 }
+        view.drag = { from = { x = 5, y = 5 }, type = "WALL", config = { look = "steel" }, x = 50, y = 50 }
         drawChecked(view)
     end)
 
     it("made of glass glow in the color of all the light hitting them, and join nothing", function()
-        local GLASS = { look = "glass" }
+        local GLASS = {}
         local view = board({ 5, 5, "WALL", GLASS }, { 6, 5 }, { 3, 5, "SOURCE", CONFIGS.SOURCE }, { 5, 3, "SOURCE", { color = "G", dir = "S" } })
         local shown = {}
         local real = Glass.drawBody
@@ -1582,7 +1582,7 @@ describe("Renderer.draw states", function()
 
     it("a piece on its way home goes over all the others, a steel block too", function()
         local view, real, order = newView(), Pieces.draw, nil
-        for x = 2, 9 do view.grid:place(x, 3, { type = "WALL", config = {} }) end
+        for x = 2, 9 do view.grid:place(x, 3, { type = "WALL", config = { look = "steel" } }) end
         view.grid:place(5, 6, { type = "ORB", config = CONFIGS.ORB })
         view.anims["5,3"] = { dx = 0.5, dy = 1, scale = 1, angle = 0 }
         Pieces.draw = function(_, _, x, y, _, o) order[#order + 1] = { x = x, y = y, part = o.part } end

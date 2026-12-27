@@ -160,7 +160,7 @@ local function material(kind, config)
     if kind == "SOURCE" then return "light"
     elseif kind == "MIRROR" then return "mirror"
     elseif kind == "BOOSTER" then return "steel"
-    elseif kind == "WALL" then return config and config.look == "glass" and "glass" or "steel" end
+    elseif kind == "WALL" then return config and config.look == "steel" and "steel" or "glass" end
     return "glass"
 end
 

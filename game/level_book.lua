@@ -2,8 +2,8 @@
 --
 --   .     nothing                          /  \  a mirror
 --   R>    a Light: its color, its way      @NE   an Orb, with its arrows
---   #     a steel block                    %W    a Prism, with the side light goes in by
---   o     a glass block                    +WN   a Boost: the side the beam goes in by, the side with the bolt
+--   #     a Block                          %W    a Prism, with the side light goes in by
+--                                          +WN   a Boost: the side the beam goes in by, the side with the bolt
 --   *Y>   a target ring: its color and the way light must travel into it. After it, ! is
 --         a ring that needs bright light (level.bright) and ~ one that must flash (level.flashes,
 --         and level.within for how many seconds that may take). Several colors, as in *RGR^,
@@ -40,7 +40,6 @@ local function readPiece(s)
     if s == "/" then return { type = "MIRROR", config = { orient = "NW" } }
     elseif s == "\\" then return { type = "MIRROR", config = { orient = "NE" } }
     elseif s == "#" then return { type = "WALL", config = {} }
-    elseif s == "o" then return { type = "WALL", config = { look = "glass" } }
     elseif kind == "@" then
         local outputs = {}
         for f in s:sub(2):gmatch(".") do outputs[#outputs + 1] = f end

@@ -48,8 +48,8 @@ describe("Haptics", function()
         Haptics.play("drop", "MIRROR"); clock = clock + 1
         Haptics.play("drop", "ORB"); clock = clock + 1
         Haptics.play("drop", "WALL"); clock = clock + 1
-        Haptics.play("drop", "WALL", { look = "glass" })
-        assert.same({ "rigid", "light", "medium", "light" }, felt)
+        Haptics.play("drop", "WALL", { look = "steel" })
+        assert.same({ "rigid", "light", "light", "medium" }, felt)
     end))
 
     it("buttons, and what the game doesn't know, are not felt", after(function()

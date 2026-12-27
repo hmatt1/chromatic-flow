@@ -23,6 +23,7 @@ understands why it works. (By Astra, the game's art director.)
   own color. They never overlap. The brighter one pushes the other back.
 - An effect takes its color from the light that caused it.
 - Light never just ends: where nothing takes it in, it spreads along the outside, on every piece and on a ring.
+- A Block is glass that keeps light: it glows in the color of all that lands on it. Steel is a secret of the sandbox.
 - Nothing on a board breathes. Only light moves.
 - Keep every color connected to its origin, including inside glass.
 - A beam already glows. An effect next to one has to be wider than that glow (about 1.1 cells)

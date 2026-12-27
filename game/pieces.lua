@@ -639,7 +639,7 @@ end
 
 -- ── Blocks ───────────────────────────────────────────────────────────────────
 
--- A steel plate. Plates side by side become one wall: the steel runs on, the groove
+-- What a tap makes of a block in the sandbox, and nowhere else: a steel plate. Plates side by side become one wall: the steel runs on, the groove
 -- follows the outside of the whole shape, and only its outer corners have rivets.
 --
 -- joins says which of the eight cells around hold another block: 1 N, 2 E, 4 S, 8 W,
@@ -767,8 +767,8 @@ local function strokes(list, c, a, width)
     for _, pts in ipairs(list) do love.graphics.line(pts) end
 end
 
--- A block of frosted glass: it stops light like a steel one, and glows in the colour of
--- all the light hitting it, brighter the more there is
+-- A block of frosted glass: it stops light, and glows in the colour of all the light hitting it,
+-- brighter the more there is
 -- scale: smaller than 1 while a finger is on it, and then its beams run on to the glass
 local pane
 local function drawPane(s, light, scale)
@@ -820,7 +820,7 @@ for i = 1, 6 do SPOTS[i], TINTS[i] = { 0, 0, 0 }, { 0, 0, 0 } end
 -- heat: where light lands on this block and the ones joined to it, { x, y, beam }
 function DRAW.WALL(config, s, o)
     local light = o.light
-    if config.look == "glass" then return drawPane(s, light, o.scale or 1) end
+    if config.look ~= "steel" then return drawPane(s, light, o.scale or 1) end
     local pl = plate(o.joins or 0)
     love.graphics.push()
     love.graphics.scale(s)
