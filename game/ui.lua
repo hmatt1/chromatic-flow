@@ -115,25 +115,29 @@ end
 -- ── The bar ──────────────────────────────────────────────────────────────────
 
 -- Only there while there is something for it to do
-local function bar(r, name, on)
+local function bar(r, on, draw, lit)
     if not on then return end
     local x, y = r.x + r.w / 2, r.y + r.h / 2
     W.touched(r.id, x, y, 20)
-    Style.color(Style.silver)
-    Style.icon(name, x, y, 24)
+    draw(x, y, Style.glyph, lit)
+end
+local function can(x, y, color)
+    Style.color(color)
+    Style.icon("delete", x, y, 24)
 end
 
--- The number of a level stands in a ring that waits for its light, and gets it when it is solved
+-- The number of a level stands in a ring that waits for its light, and gets it when it is solved. It is gray: white is
+-- what answers a tap. The bulb is lit as long as what it brought is there, and goes on with that
 local function drawHud(view)
     local L, l = view.layout, view.level
     local cx, y = L.sw / 2, Layout.HUD_H / 2
     W.touched("home", L.home.x + 24, y, 20)
     W.chevron(L.home.x + 24, y, -1, Style.glyph, 1.23)
-    bar(L.reset, l and "reset" or "delete", view.canReset)
+    bar(L.reset, view.canReset, l and W.reload or can)
     if not l then return end
-    bar(L.hint, "hint", view.canHint)
+    bar(L.hint, view.canHint, W.bulb, l.stage ~= nil)
     if view.won or view.solved[l.def.id] then W.ring(cx, y, 18, W.lightOf(l.def)) else W.gate(cx, y, 18, Style.silver) end
-    Style.color(Style.glyph)
+    Style.color(Style.silver)
     Style.textC(tostring(l.number), cx, y, 17)
 end
 
@@ -195,7 +199,7 @@ local function drawTray(view)
             for _, c in ipairs(W.corners(x, y, size / 2 + 5, 8)) do love.graphics.line(c) end
         end
         if l and left > 1 then                -- how many there are, if that can't be seen
-            Style.color(Style.glyph)
+            Style.color(Style.silver)
             Style.textC(tostring(left), x, y + 37, 14, "bold")
         end
     end

@@ -2053,7 +2053,7 @@ describe("Overlays", function()
     -- What scene.lua hands over on the levels screen
     local function dialOf(chapter, open, turned)
         local n = (chapter - 1) * Levels.PER_CHAPTER + 1
-        return { chapter = chapter, pick = n, open = open, turned = turned, mini = open and Mini.ofLevel(Levels.LIST[n]) or nil }
+        return { chapter = chapter, pick = n, at = 1, open = open, turned = turned, mini = open and Mini.ofLevel(Levels.LIST[n]) or nil }
     end
 
     it("the title, the levels, the settings and turn-your-phone draw cleanly, on the way there too", function()
@@ -2071,8 +2071,24 @@ describe("Overlays", function()
             return table.concat(out, " ")
         end
         view.screen, view.door, view.other = "title", Mini.ofLevel(Levels.LIST[26]), Mini.ofBoard(""); settle()
-        assert.equal("Chromatic Flow", words())
-        view.door, view.other = Mini.ofBoard("1;3,3,ORB,NE"), nil; settle(); assert.equal("Chromatic Flow", words()); assert(hasText("2"))
+        assert.equal("Chromatic Flow puzzle game", words())
+        -- The unveiling has one more, over any kind of board: light that leaves it, and none that does; and no garbage of it afterwards
+        view.level = { def = Levels.LIST[2], number = 2, fixed = {}, left = {}, asked = 0 }
+        for _, n in ipairs({ 13, 17, 26, 33 }) do
+            for _, board in ipairs({ "", "1;3,3,ORB,NE" }) do
+                view.door, view.other = Mini.ofLevel(Levels.LIST[n]), Mini.ofBoard(board)
+                view.unveil = { pieces = { "SOURCE", "MIRROR", "ORB", "WALL" }, whole = true, t = 0 }; view.pieces = view.unveil.pieces
+                for _ = 1, 110 do view.unveil.t = view.unveil.t + 1 / 60; drawChecked(view) end
+                assert.equal("Chromatic Flow puzzle game Sandbox", words())
+                view.unveil = { pieces = { "PRISM" }, whole = false, t = 0 }; view.pieces = { "SOURCE", "MIRROR", "ORB", "PRISM", "WALL" }
+                for _ = 1, 80 do view.unveil.t = view.unveil.t + 1 / 60; drawChecked(view) end; assert.equal("Chromatic Flow puzzle game", words())
+            end
+        end
+        view.unveil = nil
+        view.layout = Layout.compute(390, 766, 16, 20); Layout.doors(view.layout, false); view.other = nil
+        settle(); view.level = nil          -- before there is one
+        view.layout = Layout.compute(390, 766, 16, 20)
+        view.door, view.other = Mini.ofBoard("1;3,3,ORB,NE"), nil; settle(); assert.equal("Chromatic Flow puzzle game", words()); assert(hasText("2"))
         for _, id in ipairs({ "resume", "door", "levels", "other", "settings" }) do view.pressed = id; drawChecked(view) end; view.pressed = nil
         view.screen, view.dial = "levels", dialOf(1, true); settle()
         assert.equal("Bounce", words()); assert(hasText("1") and hasText("4") and not hasText("/"))
@@ -2258,6 +2274,37 @@ describe("Overlays", function()
         Renderer.enter(newView())
     end)
 
+    it("white is what a tap does something with, gray what only says something, in the bar and in every menu", function()
+        local W = require "game.widgets"
+        local real, now, seen = Style.color, nil, {}
+        local name = {}; for _, n in ipairs({ "glyph", "silver", "mute" }) do name[Style[n]] = n end
+        Style.color = function(c, a) now = name[c] or "?"; return real(c, a) end
+        local function look(view)
+            seen = {}; Renderer.update(view, 0.2); record()
+            local text, bulb, reload, icon = love.graphics.print, W.bulb, W.reload, Style.icon
+            love.graphics.print = function(s) seen[s] = now end
+            W.bulb = function(x, y, c, lit) seen.bulb, seen.lit = name[c], lit; return bulb(x, y, c, lit) end
+            W.reload = function(x, y, c) seen.reload = name[c]; return reload(x, y, c) end
+            Style.icon = function(n) seen[n] = now end
+            local ok, err = pcall(Renderer.draw, view)
+            love.graphics.print, W.bulb, W.reload, Style.icon = text, bulb, reload, icon; assert(ok, err)
+        end
+        local ok, err = pcall(function()
+            local view = newView(); view.prefs, view.solved, view.goals = { effects = 1 }, { first = true }, Goals.new({})
+            view.level, view.canHint, view.canReset = { def = Levels.LIST[2], number = 2, fixed = {}, left = { MIRROR = 3 }, asked = 0 }, true, true
+            view.layout = Layout.compute(390, 766, 7, 9, { "MIRROR" }); Renderer.enter(view); look(view)
+            assert.equal("silver", seen["2"]); assert.equal("silver", seen["3"]); assert.equal("glyph", seen.bulb); assert.equal("glyph", seen.reload); assert.is_false(seen.lit)
+            view.level.stage = "idea"; look(view); assert.is_true(seen.lit)
+            view.level, view.canHint, view.layout = nil, false, Layout.compute(390, 766, 7, 9); look(view); assert.equal("glyph", seen.delete)
+            view.screen, view.door = "title", Mini.ofBoard("1;3,3,ORB,NE"); look(view)
+            assert.equal("glyph", seen.settings); assert.equal("glyph", seen["2"]); assert.equal("silver", seen["puzzle game"])
+            view.screen, view.dial = "levels", dialOf(1, true); look(view)
+            assert.equal("silver", seen.Paths); assert.equal("mute", seen.lock); for n = 1, 4 do assert.equal("glyph", seen[tostring(n)]) end
+            view.dial = dialOf(2, false); look(view); assert.equal("mute", seen.lock)
+        end)
+        Style.color = real; Renderer.enter(newView()); assert(ok, err)
+    end)
+
     -- Everything drawn by fn: circles { mode, x, y, r } and arrows { tip x, tip y }
     local function shapes(fn)
         local g, circle, arrow = love.graphics, love.graphics.circle, Style.arrow
@@ -2282,7 +2329,7 @@ describe("Overlays", function()
         local function closed() return shapes(function() drawChecked(view) end) end
         for _, c in ipairs(closed().circles) do
             assert.equal("fill", c[1])
-            for _, r in ipairs(L.rings) do assert(math.abs(c[2] - r.x - r.w / 2) > 1 or math.abs(c[3] - r.y - r.h / 2) > 1, "a dot of a level nobody can get to") end
+            for i = 1, 10 do local x, y = Layout.ring(L, 1, i); assert(math.abs(c[2] - x) > 1 or math.abs(c[3] - y) > 1, "a dot of a level nobody can get to") end
         end
         -- The levels that are missing light up themselves, and no ring comes around them
         local before = closed(); view.lock = { t = 1 }; local after = closed()
@@ -2406,7 +2453,7 @@ describe("Overlays", function()
             for name in pairs(Snippets.LIST) do
                 local view = levelView("mix", calm)
                 view.level.snippet = Snippets.new(name)
-                for _ = 1, 45 do Renderer.update(view, 0.25); view.time = view.time + 0.25; drawChecked(view); assert.equal(2, #log.texts) end     -- the level's number and the bulb
+                for _ = 1, 45 do Renderer.update(view, 0.25); view.time = view.time + 0.25; drawChecked(view); assert.equal(1, #log.texts) end     -- the level's number
             end
             for _, id in ipairs({ "turns", "sieve", "recipe" }) do
                 local view = levelView(id, calm)
@@ -3030,10 +3077,13 @@ describe("Layout", function()
             local screen, groups = { x = 0, y = 0, w = w, h = h }, { L.tray, { L.home, L.reset } }
             groups[#groups + 1] = { L.resume, L.levels, L.other, L.gear, L.door }
             groups[#groups + 1] = { L.back, unpack(L.toggles) }
-            local dial = { L.back, L.middle, unpack(L.rings) }
+            local dial = { L.back, L.middle }
+            for i = 1, 10 do local x, y = Layout.ring(L, 1, i); dial[#dial + 1] = Layout.ringAt(L, 1, x, y); assert.equal("ring_" .. i, dial[#dial].id) end
+            local two = Layout.compute(w, h, 16, 20); Layout.doors(two, false); assert.is_nil(two.other)
+            groups[#groups + 1] = { two.resume, two.levels, two.gear, two.door }
             for _, r in ipairs(L.chapters) do dial[#dial + 1] = r end
             groups[#groups + 1] = dial
-            assert.equal(10, #L.rings); assert.equal(5, #L.chapters); assert.equal(3, #L.toggles)
+            assert.equal(5, #L.chapters); assert.equal(3, #L.toggles)
             -- Everything that asks is on its glass, and the glass on the screen
             assert(inside(L.ask.panel, screen)); groups[#groups + 1] = L.ask
             for _, r in ipairs(L.ask) do assert(inside(r, L.ask.panel), r.id) end

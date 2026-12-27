@@ -15,6 +15,15 @@ local Screen, Save, Scene = require "game.screen", require "game.save", require 
 local SCALE = tonumber(os.getenv("PLAY_SCALE") or 1)
 if SCALE ~= 1 then
     Screen.update = function() Screen.w, Screen.h, Screen.left, Screen.top = love.graphics.getWidth() / SCALE, love.graphics.getHeight() / SCALE, 0, 0 end
+    -- What a small board cuts off is measured in points there
+    local Mini, scissor = require "game.miniature", love.graphics.setScissor
+    require "game.renderer"
+    local paint = Mini.paint
+    Mini.paint = function(mini)
+        love.graphics.setScissor = function(x, y, w, h) if x then scissor(x, y, w * SCALE, h * SCALE) else scissor() end end
+        paint(mini)
+        love.graphics.setScissor = scissor
+    end
 end
 local Layout, Levels = require "game.layout", require "game.level_book"
 

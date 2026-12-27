@@ -11,6 +11,9 @@ local Layout   = require "game.layout"
 local Camera   = require "game.camera"
 local Gestures = require "game.gestures"
 local Mini     = require "game.miniature"
+local Dial     = require "game.dial"
+local Sandbox  = require "game.sandbox"
+local Unveil   = require "game.unveil"
 local Snippets = require "game.snippets"
 local Objects  = require "game.objects"
 local Sounds   = require "game.sounds"
@@ -76,6 +79,10 @@ local SWIPE_DIST       = 40     -- moves this far to the right goes back
 local SWIPE_STRAY      = 10
 local FLIP_START       = 16     -- on the levels, a finger that goes this far across isn't tapping any more,
 local FLIP_DIST        = 40     -- and this far takes it to the next chapter
+local SPIN_START       = 7      -- on the circle of the levels it turns that, from this far on
+local SPIN_MIDDLE      = 30     -- too near to its middle to tell which way a finger goes
+local TWICE            = 0.3    -- a second tap on the same place this soon plays the level that has just turned away from there
+local LOOKED           = 12     -- how many small boards of levels are kept to be looked at again
 
 local soundOn = true
 -- A tap that slipped has been heard and felt as a pick-up already. So it is nothing but that, unless it
@@ -112,6 +119,7 @@ local PREF_KEYS = { sound = "sound", shapes = "shapes", calm = "reduce_motion", 
 -- The player's own board; what is open: "level:" and an id, or "mine", which is that board;
 -- the levels that are solved; the controls used so far
 local BOARD_KEY, OPEN_KEY, DONE_KEY, KNOWN_KEY = "board", "open", "solved", "known"
+local UNVEILED_KEY = "unveiled"          -- the pieces of the sandbox that the title has shown
 
 -- Every level keeps the player's changes under its own name, so opening one never touches the
 -- player's own board
@@ -198,6 +206,8 @@ function CF:load(screen)
     self.goals          = self.level and Goals.new(self.grid.holes) or nil
     self.swipe          = nil    -- a finger that came in from the left edge
     self.flip           = nil    -- one that may be turning to another chapter: { id, x, y, on }
+    self.spin           = nil    -- one that may be turning the circle of the levels: { id, x, y, last, total, on, caught }
+    self.lastRing       = nil    -- the last tap on a level there: { t, x, y }
 
     self.view = {
         layout = layout, cam = self.cam, grid = self.grid,
@@ -215,6 +225,8 @@ function CF:load(screen)
         screen = screen,         -- "title" | "levels" | "settings", or nil while playing
         dial = self.view and self.view.dial,     -- the chapter on the levels screen, see CF:_dial
         door = nil, other = nil, -- the small boards on the title, see CF:_doors
+        pieces = Sandbox.pieces(self.solved),    -- those of the sandbox
+        unveil = nil,            -- what is new on the title, see sandbox.lua
         modal = nil,             -- the glass that asks, see modal.lua
         canReset = false,
         prefs = loadPrefs(),
@@ -245,7 +257,9 @@ function CF:_learn(what)
 end
 
 function CF:_layout(sw, sh)
-    return Layout.compute(sw, sh, self.grid.gridW, self.grid.gridH, self.types)
+    local L = Layout.compute(sw, sh, self.grid.gridW, self.grid.gridH, self.types, not self.types and Sandbox.pieces(self.solved) or nil)
+    Layout.doors(L, not self.level or Sandbox.isOpen(self.solved))
+    return L
 end
 
 -- Levels ------------------------------------------------------------------------
@@ -289,12 +303,25 @@ function CF:_ask(kind)
 end
 
 -- What the title shows: the board on the table, which goes on running there while the real one waits as
--- it was left; and from a level the player's own
+-- it was left; and from a level the player's own, once it is earned. What is new about that is unveiled now, and
+-- counts as shown from here on, whatever happens
 function CF:_doors()
     local view, text = self.view, Board.encode(self.grid)
+    local open = Sandbox.isOpen(self.solved)
+    view.layout.buttons = nil
+    Layout.doors(view.layout, not self.level or open)
+    view.pieces = Sandbox.pieces(self.solved)
+    local shown = loadSet(UNVEILED_KEY)
+    view.unveil = self.level and Sandbox.news(self.solved, shown) or nil
+    if view.unveil then
+        for _, kind in ipairs(view.unveil.pieces) do shown[kind] = true end
+        saveSet(UNVEILED_KEY, shown)
+        if view.unveil.whole then play("unlock") end
+        if view.prefs.calm then view.unveil.t = math.huge end          -- it is simply there
+    end
     view.door = self.level and Mini.ofLevel(self.level, text, self.goals) or Mini.ofBoard(text)
     view.door.time = view.time
-    view.other = self.level and Mini.ofBoard(Save.get(BOARD_KEY)) or nil
+    view.other = self.level and open and Mini.ofBoard(Save.get(BOARD_KEY)) or nil
 end
 
 function CF:_answer(id)
@@ -424,8 +451,11 @@ end
 
 -- Forgets whatever finger is on the screen
 function CF:_letGo()
-    self.swipe, self.flip = nil, nil
-    if self.view.dial then self.view.dial.drag = nil end
+    self.swipe, self.flip, self.spin = nil, nil, nil
+    if self.view.dial then
+        self.view.dial.drag = nil
+        Dial.release(self.view.dial, true)
+    end
     self.gestures:cancel()
 end
 
@@ -485,9 +515,10 @@ function CF:_goto(screen)
     if not view.screen then self:_flush() end
     if screen == "settings" then self.parent = view.screen end
     if screen == "levels" and view.screen ~= "settings" then
-        view.dial = self:_dial(Levels.chapterOf(Levels.number(self.level or Levels.current(self.solved))))
+        self.minis = {}
+        view.dial = self:_dial(Levels.chapterOf(Levels.number(self.level or Levels.current(self.solved))), nil, not view.prefs.calm)
     end
-    view.screen = screen
+    view.screen, view.unveil = screen, nil
     if screen == "title" then self:_doors() end
 end
 
@@ -502,11 +533,11 @@ function CF:_back()
     else self:_goto(not view.screen and self.level and "levels" or "title") end
 end
 
--- A chapter on the levels screen: { chapter, pick, open, mini, turned, drag }. pick: the level in the
--- middle, the one on the table if it is here, or else the next to solve. mini: its board as it was
--- left. turned: 1 if it came after an earlier chapter, -1 after a later one. drag: how far a finger is
--- pulling at it.
-function CF:_dial(chapter, turned)
+-- A chapter on the levels screen: { chapter, pick, open, mini, turned, drag }, and how its circle is turned, see
+-- dial.lua. pick: the level at the arrow, at first the one on the table if it is here, or else the next to
+-- solve. mini: its board as it was left, nil if it is closed. turned: 1 if it came after an earlier chapter, -1 after
+-- a later one. drag: how far a finger is pulling at it. swing: show that it turns.
+function CF:_dial(chapter, turned, swing)
     local first, here = (chapter - 1) * Levels.PER_CHAPTER + 1, self.level and Levels.number(self.level)
     local pick = here and Levels.chapterOf(here) == chapter and here or nil
     local dial = { chapter = chapter, open = pick ~= nil or Levels.chapterOpen(chapter, self.solved), turned = turned }
@@ -514,11 +545,74 @@ function CF:_dial(chapter, turned)
         if not self.solved[Levels.LIST[n].id] then pick = pick or n end
     end
     dial.pick = pick or first
-    if dial.pick == here then
-        dial.mini = Mini.ofLevel(self.level, Board.encode(self.grid), self.goals)
-        dial.mini.time = self.view.time
-    elseif dial.open then dial.mini = asLeft(Levels.LIST[dial.pick]) end
+    Dial.start(dial, dial.pick - first + 1, swing and dial.open)
+    dial.mini = dial.open and self:_look(dial.pick) or nil
     return dial
+end
+
+function CF:_isLevelOpen(n) return self.level == Levels.LIST[n] or Levels.isOpen(n, self.solved) end
+
+-- The small board of a level, or nil if it is closed. The last ones are kept, so that turning back and forth
+-- makes nothing new
+function CF:_look(n)
+    if not self:_isLevelOpen(n) then return nil end
+    self.minis = self.minis or {}
+    local kept, level = self.minis, Levels.LIST[n]
+    for i, one in ipairs(kept) do
+        if one.n == n then
+            table.remove(kept, i)
+            table.insert(kept, one)
+            return one.mini
+        end
+    end
+    local mini = level == self.level and Mini.ofLevel(level, Board.encode(self.grid), self.goals) or asLeft(level)
+    mini.time = self.view.time
+    kept[#kept + 1] = { n = n, mini = mini }
+    if #kept > LOOKED then table.remove(kept, 1) end
+    return mini
+end
+
+-- Another level is at the arrow, and its board in the middle, at once
+function CF:_pick(n)
+    local d, time = self.view.dial, self.view.dial.mini and self.view.dial.mini.time
+    d.pick, d.mini, self.view.lock = n, self:_look(n), nil
+    if d.mini then d.mini.time = time or d.mini.time end          -- light never starts over
+end
+
+local function firstOf(dial) return (dial.chapter - 1) * Levels.PER_CHAPTER end
+
+-- A tap on a ring turns it to the arrow, and counts at once: its board is there while it is still on its way. One on
+-- the ring at the arrow plays it
+function CF:_tapRing(i, x, y)
+    local d, last, now = self.view.dial, self.lastRing, self.gestures.clock
+    local twice = last and x and now - last.t <= TWICE and math.abs(x - last.x) <= PICK_RADIUS and math.abs(y - last.y) <= PICK_RADIUS
+    self.lastRing = x and { t = now, x = x, y = y } or nil
+    if twice or firstOf(d) + i == d.pick then return self:_level(d.pick) end
+    Dial.go(d, i)
+    d.aim = true
+    self:_pick(firstOf(d) + i)
+    if self:_isLevelOpen(d.pick) then play("ratchet")
+    else self:_level(d.pick) end                                  -- it says no, and shows why
+end
+
+-- Every notch can be heard and felt, and unless it is on its way to a ring that was tapped, the level at the
+-- arrow is the one in the middle
+function CF:_notches()
+    local d = self.view.dial
+    if Dial.notches(d) == 0 then return end
+    if not d.aim then self:_pick(firstOf(d) + Dial.wrap(d.notch)) end
+    if not d.aim or d.notch ~= d.to then play("ratchet") end      -- the last one was heard with the tap
+end
+
+function CF:_updateDial(dt)
+    local d = self.view.dial
+    if not d or not d.open then return end
+    local rests = Dial.update(d, dt, self.view.prefs.calm)
+    self:_notches()
+    if not rests then return end
+    local byHand = not d.aim and d.how ~= "open"
+    d.aim = nil
+    if byHand and not self:_isLevelOpen(d.pick) then self.view.lock = { t = LOCK_TIME } end
 end
 
 function CF:_turnTo(chapter)
@@ -568,10 +662,55 @@ function CF:_noSwipe()
     if s then self.gestures:down(s.id, s.x, s.y, false, s.t) end
 end
 
+-- On the levels screen a finger on the circle turns it. One that catches it on its way after a flick only stops it
+function CF:_spinDown(id, x, y)
+    local view, d = self.view, self.view.dial
+    if view.screen ~= "levels" or not d.open or self.spin or self.flip or view.layout.turned or not self.gestures:isIdle() then return false end
+    if not Layout.onDial(view.layout, x, y) then return false end
+    local c = view.layout.dial
+    self.spin = { id = id, x = x, y = y, last = math.atan2(y - c.y, x - c.x), total = 0, caught = Dial.coasts(d) }
+    if self.spin.caught then Dial.hold(d) end
+    return true
+end
+
+-- Is this finger doing that? Then it isn't tapping anything
+function CF:_spinMove(id, x, y)
+    local s = self.spin
+    if not s or s.id ~= id then return false end
+    local d, c = self.view.dial, self.view.layout.dial
+    if not s.on then
+        if (x - s.x) ^ 2 + (y - s.y) ^ 2 < SPIN_START ^ 2 then return false end
+        s.on, d.aim, self.lastRing = true, nil, nil
+        self.gestures:cancel()
+        if not s.caught then Dial.hold(d) end
+    end
+    if (x - c.x) ^ 2 + (y - c.y) ^ 2 < SPIN_MIDDLE ^ 2 then return true end
+    local a = math.atan2(y - c.y, x - c.x)
+    s.total, s.last = s.total + (a - s.last + math.pi) % (2 * math.pi) - math.pi, a
+    Dial.turn(d, s.total)
+    self:_notches()
+    return true
+end
+
+-- still: it was taken away, or nothing is to go on by itself
+function CF:_spinUp(id, still)
+    local s = self.spin
+    if not s or s.id ~= id then return false end
+    self.spin = nil
+    if not s.on and not s.caught then return false end
+    self.gestures:cancel()
+    Dial.release(self.view.dial, still or not s.on or self.view.prefs.calm)
+    self:_notches()
+    return true
+end
+
+-- Is a finger turning something? Then another one does nothing
+function CF:_isTurning() return self.spin and (self.spin.on or self.spin.caught) or self.flip and self.flip.on end
+
 -- On the levels screen a finger that goes across takes the chapter along, and lets the next one in
 function CF:_flipDown(id, x, y)
     local ready = self.view.screen == "levels" and not self.flip and self.gestures:isIdle()
-    if ready and not self.view.layout.turned then self.flip = { id = id, x = x, y = y } end
+    if ready and not self.spin and not self.view.layout.turned then self.flip = { id = id, x = x, y = y } end
 end
 
 -- Is this finger doing that? Then it isn't tapping anything
@@ -604,9 +743,13 @@ function CF:touchpressed(id, x, y)
     Haptics.prepare()
     self.view.tapped = true
     if self.swipe then self:_noSwipe() end
+    if self:_isTurning() then
+        if (self.spin or self.flip).id ~= id then return end
+        self:_letGo()                      -- the same one again: it had left without a word
+    end
     if self:_edgeSwipe(x, y) then self.swipe = { id = id, x = x, y = y, t = self.gestures.clock }
     else
-        self:_flipDown(id, x, y)
+        if not self:_spinDown(id, x, y) then self:_flipDown(id, x, y) end
         self.gestures:down(id, x, y, false)
     end
 end
@@ -623,11 +766,13 @@ function CF:touchmoved(id, x, y)
         if dx > dy * 2 then return end
         self:_noSwipe()
     end
-    if not self:_flipMove(id, x, y) then self.gestures:move(id, x, y) end
+    if not self:_spinMove(id, x, y) and not self:_flipMove(id, x, y) then self.gestures:move(id, x, y) end
 end
 
 function CF:touchreleased(id, x, y)
     if self.swipe and self.swipe.id == id then self:_noSwipe() end
+    self:_spinMove(id, x, y)
+    if self:_spinUp(id) then return end
     if self:_flipMove(id, x, y) and self:_flipUp(id) then return end
     if self.flip and self.flip.id == id then self.flip = nil end
     self.gestures:up(id, x, y)
@@ -640,24 +785,27 @@ function CF:touchcancelled(id)
         self.flip = nil
         if self.view.dial then self.view.dial.drag = nil end
     end
+    self:_spinUp(id, true)
     self.gestures:cancelled(id)
 end
 
 function CF:mousepressed(x, y, button, istouch)
     if istouch or button ~= 1 then return end
     self.view.tapped = true
-    self:_flipDown("mouse", x, y)
+    if not self:_spinDown("mouse", x, y) then self:_flipDown("mouse", x, y) end
     self.gestures:down("mouse", x, y, true)
 end
 
 function CF:mousemoved(x, y, _, _, istouch)
     if istouch then return end
     self.mouseX, self.mouseY = x, y
-    if not self:_flipMove("mouse", x, y) then self.gestures:move("mouse", x, y) end
+    if not self:_spinMove("mouse", x, y) and not self:_flipMove("mouse", x, y) then self.gestures:move("mouse", x, y) end
 end
 
 function CF:mousereleased(x, y, button, istouch)
     if istouch or button ~= 1 then return end
+    self:_spinMove("mouse", x, y)
+    if self:_spinUp("mouse") then return end
     if self:_flipMove("mouse", x, y) and self:_flipUp("mouse") then return end
     self.flip = nil
     self.gestures:up("mouse", x, y)
@@ -694,10 +842,10 @@ local function screenButtons(L, screen)
     L.buttons = L.buttons or {}
     local all = L.buttons[screen]
     if all then return all end
-    if screen == "title" then all = { L.resume, L.levels, L.other, L.gear, L.door }
+    if screen == "title" then all = { L.resume, L.levels, L.gear, L.door, L.other }           -- the last one isn't always there
     elseif screen == "settings" then all = { L.back, unpack(L.toggles) }
     else
-        all = { L.back, L.middle, unpack(L.rings) }
+        all = { L.back, L.middle }
         for _, r in ipairs(L.chapters) do all[#all + 1] = r end
     end
     L.buttons[screen] = all
@@ -760,7 +908,12 @@ function CF:hit(x, y)
         return nil
     elseif view.screen then
         local r = rectAt(screenButtons(L, view.screen), x, y)
-        if r and r.a and not view.dial.open then return nil end          -- the rings of a closed chapter aren't there
+        local d = view.screen == "levels" and view.dial
+        if d and d.open and Layout.onDial(L, x, y) then
+            -- Where it comes to rest, once it is nearly there: that is what a finger is aimed at. Or else where it is now
+            local nearly = not d.held and math.abs(d.to - d.at) < 0.6
+            r = nearly and Layout.ringAt(L, d.to, x, y) or Layout.ringAt(L, d.at, x, y) or r
+        end
         if r then return "button", r end
         return nil
     end
@@ -830,7 +983,7 @@ function CF:_isFixed(x, y) return self.level ~= nil and Levels.isFixed(self.leve
 function CF:_left(objType) return self.level and self.view.level.left[objType] or math.huge end
 
 function CF:canPinch(x, y)
-    return Layout.hit(self.view.layout.play, x, y)
+    return not self.view.screen and Layout.hit(self.view.layout.play, x, y)
 end
 
 function CF:inside(_, rect, x, y)
@@ -876,7 +1029,7 @@ function CF:tap(kind, data, x, y)
     elseif kind == "handle" then
         self:_handle(data.id)
     elseif kind == "button" then
-        self:_button(data.id)
+        self:_button(data.id, x, y)
     elseif kind == "tray" then
         self.view.selected = nil
         self.view.armed = self.view.armed ~= data.type and data.type or nil
@@ -1622,7 +1775,7 @@ end
 -- Opens a level, or shows what would: the rings that are still missing light up for a moment
 function CF:_level(n)
     local view, what = self.view, "level:" .. Levels.LIST[n].id
-    if self:_isOn(what) or Levels.isOpen(n, self.solved) then
+    if self:_isLevelOpen(n) then
         if self:_isOn(what) then self:_goto(nil) else self:_open(what) end
         return play("enter")
     end
@@ -1630,7 +1783,8 @@ function CF:_level(n)
     view.lock = { t = LOCK_TIME }
 end
 
-function CF:_button(id)
+-- x, y: where the finger was
+function CF:_button(id, x, y)
     local view = self.view
     local pref, ring, chapter = id:match("^toggle_(%a+)$"), id:match("^ring_(%d+)$"), id:match("^chapter_(%d+)$")
     if pref then
@@ -1646,7 +1800,7 @@ function CF:_button(id)
     elseif id == "other" then
         self:_open(self.level and "mine" or "level:" .. Levels.current(self.solved).id)
         play("enter")
-    elseif ring then self:_level((view.dial.chapter - 1) * Levels.PER_CHAPTER + tonumber(ring))
+    elseif ring then self:_tapRing(tonumber(ring), x, y)
     elseif id == "middle" then self:_level(view.dial.pick)
     elseif chapter then self:_turnTo(tonumber(chapter))
     elseif id == "next" then
@@ -1740,7 +1894,17 @@ function CF:update(dt)
     if view.screen == "title" and not view.layout.turned then
         Mini.run(view.door, step)
         if view.other then Mini.run(view.other, step) end
+        local u = view.unveil
+        if u then
+            u.t = u.t + step
+            local lands = Unveil.landing(u)
+            if not u.whole and not u.landed and lands and u.t >= lands then
+                u.landed = true
+                play("drop", u.pieces[#u.pieces], view.configs[u.pieces[#u.pieces]])
+            end
+        end
     end
+    if view.screen == "levels" and not view.layout.turned then self:_updateDial(step) end
     -- What draws these lets their light flow, see home.lua and modal.lua
     if not view.layout.turned then
         if view.screen == "levels" and view.dial and view.dial.mini then Mini.step(view.dial.mini, step) end

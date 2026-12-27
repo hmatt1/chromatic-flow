@@ -148,13 +148,11 @@ Style.R = { 1.00, 0.25, 0.28 }
 Style.G = { 0.20, 0.96, 0.38 }
 Style.B = { 0.24, 0.54, 1.00 }
 
--- The faces: "text" and "bold" for whatever has to be read at a glance, "book" and "italic" for names
--- and the way on. drop: how far down a face sits, as a share of its size, to look centred.
+-- The faces: "text" and "bold" for whatever has to be read at a glance, "book" for names. drop: how far down a face sits, as a share of its size, to look centred.
 local FACES = {
     text   = { file = "assets/SpaceGrotesk-Medium.ttf", drop = -0.035 },
     bold   = { file = "assets/SpaceGrotesk-Bold.ttf", drop = -0.035 },
     book   = { file = "assets/Newsreader-Regular.ttf", drop = 0.09 },
-    italic = { file = "assets/Newsreader-Italic.ttf", drop = 0.09 },
     icons  = { file = "assets/MaterialIcons-Regular.ttf", drop = 0 },
 }
 for _, face in pairs(FACES) do face.sizes = {} end
@@ -180,9 +178,7 @@ end
 
 Style.ICON = {
     delete  = "\xee\xa1\xb2",
-    reset   = "\xee\x81\x82",
     settings = "\xee\xa2\xb8",
-    hint    = "\xee\x83\xb0",
     lock    = "\xee\xa2\x97",
 }
 
