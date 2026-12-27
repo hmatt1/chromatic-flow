@@ -552,7 +552,7 @@ end
 function CF:_edgeSwipe(x, y)
     if x > SWIPE_EDGE or not self.gestures:isIdle() or self.view.layout.turned then return false end
     if self.view.modal then return true end
-    if self.view.screen then return self.view.screen ~= "title" end
+    if self.view.screen == "title" then return false end
     local kind = self:hit(x, y)
     return kind == nil or kind == "board"
 end
@@ -1701,10 +1701,10 @@ function CF:_simulate(dt)
     while self.owed >= GLASS_STEP - 1e-9 do
         self.machine:step(GLASS_STEP)
         self.owed = self.owed - GLASS_STEP
-        local busy = view.drag or view.turn or view.adjust
-        local won = self.level and self.goals:update(view.beams, GLASS_STEP, not busy, self.machine)
-        -- What comes of it is heard once the piece is let go of
-        if not busy and Sounds.observe(self.grid, self.goals, self.touched and not won and not view.won) then Haptics.play("ring") end
+        local setting = view.turn or view.adjust
+        local won = self.level and self.goals:update(view.beams, GLASS_STEP, not (view.drag or setting), self.machine)
+        -- What comes of turning a piece is heard once it is let go of. One that is only held changes nothing
+        if not setting and Sounds.observe(self.grid, self.goals, self.touched and not won and not view.won) then Haptics.play("ring") end
         if won then self:_win() end
     end
 end

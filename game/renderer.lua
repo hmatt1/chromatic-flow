@@ -24,6 +24,7 @@ local FACES         = { "N", "E", "S", "W" }
 
 local lastGrid = nil
 local litHoles = {}         -- which targets are lit
+local opened = true          -- a board has just come up: what is lit on it isn't news
 local litAt = setmetatable({}, { __mode = "k" })     -- when each target last sent out a halo
 local HALO_TIME = 0.25
 local celebrated = nil     -- the win that has had its sparks
@@ -422,13 +423,14 @@ function Renderer.drawHoles(view)
 
         if lit then
             Style.glowSpot(cx, cy, cs * 0.95, arrived, 0.25 + 0.14 * math.min(3, intensity(beam)))
-            local k = not calm and litAt[hole] and (time - litAt[hole]) / HALO_TIME or 1
-            if k >= 0 and k < 1 then
-                local out = 1 - (1 - k) ^ 2
-                Style.color(arrived, 0.9 * (1 - k) ^ 2)
-                love.graphics.setLineWidth(cs * 0.10 * (1 - 0.6 * k))
-                love.graphics.circle("line", cx, cy, rad * (1 + 0.8 * out), 40)
-            end
+        end
+        -- Its halo. When a machine is solved a ring can be dark at that moment, and is part of it all the same
+        local k = (lit or view.won) and not calm and litAt[hole] and (time - litAt[hole]) / HALO_TIME or 1
+        if k >= 0 and k < 1 then
+            local out = 1 - (1 - k) ^ 2
+            Style.color(arrived, 0.9 * (1 - k) ^ 2)
+            love.graphics.setLineWidth(cs * 0.10 * (1 - 0.6 * k))
+            love.graphics.circle("line", cx, cy, rad * (1 + 0.8 * out), 40)
         end
         -- Light that lands on it from any other side spreads along it, unless it gets the cross, see below
         for _, d in ipairs(FACES) do
@@ -543,7 +545,7 @@ function Renderer.drawHoles(view)
         -- Arrow on the side the light must come in from, pointing inwards. It goes as light
         -- starts to flow in, because then the light itself shows the way.
         local dx, dy = Style.dir(hole.entryDir)
-        local tip = rad - cs * 0.02 + math.max(0, math.sin(time * 3.2)) * cs * 0.05
+        local tip = rad - cs * 0.02
         local arrow = 1 - math.min(1, inside / Goals.FAINT)
         if state ~= "wrong_color" and arrow > 0 then
             Style.color(c, arrow)
@@ -598,15 +600,14 @@ function Renderer.drawHints(view)
     local p = l.goal
     if not p then return end
     local cs, cx, cy = view.cam.cs, center(view.cam, p.x, p.y)
-    local k = view.prefs and view.prefs.calm and 0.5 or 0.5 + 0.5 * math.sin((view.time or 0) * 3.5)
-    Style.color(Style.white, 0.05 + 0.05 * k)
+    Style.color(Style.white, 0.075)
     love.graphics.rectangle("fill", cx - cs / 2, cy - cs / 2, cs, cs, cs * 0.12, cs * 0.12)
-    Style.color(Style.white, 0.60 + 0.35 * k)
+    Style.color(Style.white, 0.78)
     dashes(cx, cy, cs * 0.5, math.max(1.5, cs * 0.04))
     local hand = view.hand
     local free = not view.grid:get(p.x, p.y) or hand and hand.lifted and hand.x == p.x and hand.y == p.y
     if free and not p.spot then
-        hintOpts.alpha = 0.40 + 0.25 * k
+        hintOpts.alpha = 0.52
         Pieces.draw(p.type, p.config, cx, cy, cs, hintOpts)
     end
 end
@@ -870,7 +871,8 @@ end
 function Renderer.update(view, dt)
     if view.grid ~= lastGrid then
         lastGrid = view.grid
-        litHoles = {}
+        litHoles, opened = {}, true
+        for hole in pairs(litAt) do litAt[hole] = nil end
         Particles.clear()
         UI.reset()
     end
@@ -882,11 +884,16 @@ function Renderer.update(view, dt)
     findCollisions(view)
     known = view
     local k = effects(view)
-    for _, hole in ipairs(view.grid:getHoles()) do
-        local lit = Goals.state(hole, view.beams) == "lit"
-        -- One answer each: what counts one by one fills a part of its ring, and that is enough
-        if lit and not litHoles[hole] and not hole.flashes and not hole.order then litAt[hole] = view.time end
-        litHoles[hole] = lit
+    -- While a piece is being turned or set, nothing is final: the halo comes with the note, once it is let go of
+    if not view.turn and not view.adjust then
+        for _, hole in ipairs(view.grid:getHoles()) do
+            local lit = Goals.state(hole, view.beams) == "lit"
+            -- One answer each: what counts one by one fills a part of its ring, and that is enough. What was
+            -- lit already when the board was opened isn't news
+            if lit and not litHoles[hole] and not opened and not hole.flashes and not hole.order then litAt[hole] = view.time end
+            litHoles[hole] = lit
+        end
+        opened = false
     end
     -- Where beams run into each other
     for i = 1, k > 0 and view.contacts and view.contacts.n or 0 do
@@ -895,11 +902,11 @@ function Renderer.update(view, dt)
         Particles.spray(e.x, e.y, -e.dx, -e.dy, e.two, SPRAY_RATE, dt, k * e.strongTwo)
     end
     -- Solved: every ring lights up once more, all together
-    if view.won and view.won ~= celebrated then
+    if view.won and view.won ~= celebrated and not view.won.quiet then
         for _, hole in ipairs(view.grid:getHoles()) do
             litAt[hole] = view.time
             local t = hole.target
-            if k > 0 and not view.won.quiet then
+            if k > 0 then
                 Particles.ring(hole.x - 0.5, hole.y - 0.5, Style.light(t.r, t.g, t.b), SOLVES, SOLVED, k)
             end
         end

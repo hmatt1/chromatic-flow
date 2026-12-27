@@ -39,7 +39,7 @@ local MENU_W = 460
 local function menus(L)
     local w, h, cx = math.min(L.sw, MENU_W), L.sh, L.sw / 2
     local left, right = cx - w / 2, cx + w / 2
-    L.back, L.gear = around(left + 32, 30, 48, 48, "back"), around(right - 32, 30, 48, 48, "settings")
+    L.back, L.gear = around(left + 32, 28, 48, 48, "back"), around(right - 32, 28, 48, 48, "settings")
 
     -- The title: the name, the board the player left, and under it the way back to it between two doors
     L.name = { x = cx, y = h * 0.145 }

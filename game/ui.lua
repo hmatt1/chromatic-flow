@@ -132,7 +132,7 @@ local function drawHud(view)
     bar(L.reset, l and "reset" or "delete", view.canReset)
     if not l then return end
     bar(L.hint, "hint", view.canHint)
-    if view.won then W.ring(cx, y, 18, W.lightOf(l.def)) else W.gate(cx, y, 18, Style.silver) end
+    if view.won or view.solved[l.def.id] then W.ring(cx, y, 18, W.lightOf(l.def)) else W.gate(cx, y, 18, Style.silver) end
     Style.color(Style.glyph)
     Style.textC(tostring(l.number), cx, y, 17)
 end

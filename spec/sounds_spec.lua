@@ -220,7 +220,7 @@ describe("Sounds", function()
     end)
 
     it("what lights up while a piece is turned or adjusted is heard once it is let go of, and once only", function()
-        for _, how in ipairs({ "drag", "turn", "adjust" }) do
+        for _, how in ipairs({ "turn", "adjust" }) do
             local s = scene("level:first"); run(s, 0.2)
             local busy = s._updateTurn; s._updateTurn, s._updateDrag = function() end, function() end
             s.view[how] = {}; local p = Levels.read(s.level).solution[1]

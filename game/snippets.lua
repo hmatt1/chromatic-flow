@@ -460,8 +460,8 @@ function Snippets.wayTo(level, grid, ring)
     return out
 end
 
--- The same dots a piece in hand has where it would send its light. They come in from the far end and go on
--- into the ring, as light would, and get larger on the way: so a picture that stands still says it as well.
+-- The same dots a piece in hand has where it would send its light. They come in from the far end and go
+-- up to the ring's arrow, as light would, and get larger on the way: so a picture that stands still says it as well.
 -- t: since when they are there. to: which way the light goes in at the end
 local EVERY, ALONG, IN = 0.5, 2.5, 0.40           -- cells from dot to dot, cells a second, and seconds until all are there
 local function drawDots(cam, way, to, color, t, calm, alpha)
@@ -480,7 +480,7 @@ local function drawDots(cam, way, to, color, t, calm, alpha)
             local k = 1 - s / long
             local x, y = cam.x + (c.x - 0.5 + dx * along) * cs, cam.y + (c.y - 0.5 + dy * along) * cs
             local r = math.max(1.5, cs * 0.045) + math.max(1, cs * 0.040) * k
-            local a = (alpha or 1) * math.min(1, (long - s) / 0.4) * (calm and 1 or math.min(1, (s + 0.15) / 0.3))
+            local a = (alpha or 1) * math.min(1, (long - s) / 0.4) * (calm and 1 or math.min(1, (s - 0.10) / 0.3))
             Style.color(Style.bg, 0.85 * a)
             love.graphics.circle("fill", x, y, r + 1.5, 16)
             Style.color(color, (0.60 + 0.40 * k) * a)

@@ -265,6 +265,13 @@ describe("Menus: levels", function()
         end
     end)
 
+    it("the arrow back answers at its left edge too, where a swipe back begins", function()
+        local s = start({ open = "level:first", solved = first(25) }); tap(s, s.view.layout.levels)
+        local r = s.view.layout.back
+        s:touchpressed(1, r.x + 2, r.y + r.h / 2); assert.equal("back", s.view.pressed); s:touchreleased(1, r.x + 2, r.y + r.h / 2); assert.equal("title", s.view.screen)
+        tap(s, s.view.layout.levels); drag(s, 4, 400, 90, 400); assert.equal("title", s.view.screen)          -- and below it is one
+    end)
+
     it("chapters turn by their rings and by a finger going across, and end at both ends", function()
         local s = start({ open = "level:first", solved = first(25) }); tap(s, s.view.layout.levels)
         local L = s.view.layout

@@ -46,7 +46,7 @@ local function turnDial(view, dt)
     local d = view.dial
     if d ~= dial then
         side = d and dial and d.turned or 0
-        dial, dialT = d, side == 0 and 1 or 0
+        dial, dialT, slide = d, side == 0 and 1 or 0, 0         -- it comes from its own side, not from where the finger was
     end
     if not d then return end
     dialT = math.min(1, dialT + dt / (W.calm(view) and Layout.fade(view) or TURN))
@@ -221,7 +221,7 @@ local function drawLevels(view)
 
     local previous = Style.fade(Layout.ease(dialT))
     love.graphics.push()
-    love.graphics.translate(W.calm(view) and 0 or slide + side * ASIDE * (1 - Layout.ease(dialT)), 0)
+    love.graphics.translate(slide + (W.calm(view) and 0 or side * ASIDE * (1 - Layout.ease(dialT))), 0)
     drawChapter(view, d)
     love.graphics.pop()
     Style.unfade(previous)

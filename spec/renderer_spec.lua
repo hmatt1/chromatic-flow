@@ -1520,8 +1520,13 @@ describe("Renderer.draw states", function()
         for _, calm in ipairs({ false, true }) do
             local view = newView()
             view.prefs = { calm = calm }
+            drawChecked(view)
             view.grid:place(7, 5, { type = "SOURCE", config = { color = "R", dir = "E" } })
             solve(view, 2)
+            -- While a piece is being turned or set it waits, as its note does
+            for _, how in ipairs({ "turn", "adjust" }) do
+                view[how] = { id = "out_N", dx = 0, dy = -1, at = 0, way = 1, angle = 0 }; record(); Renderer.update(view, 0.016); view.time = view.time + 0.01; assert.equal(0, halos(view)); view[how] = nil
+            end
             drawChecked(view)
             view.time = view.time + 0.1
             assert.equal(calm and 0 or 1, halos(view))
@@ -1529,14 +1534,18 @@ describe("Renderer.draw states", function()
             Renderer.update(view, 0.016)
             assert.equal(0, halos(view))
         end
-        -- One with parts only once everything is solved, and not again with each beat after that
+        -- What is lit when a board is opened is no news, and neither is that it is solved
+        local again = newView(); again.grid:place(7, 5, { type = "SOURCE", config = { color = "R", dir = "E" } }); solve(again, 2)
+        drawChecked(again); again.time = again.time + 0.05; assert.equal(0, halos(again))
+        again.won = { quiet = true }; drawChecked(again); again.time = again.time + 0.05; assert.equal(0, halos(again))
+        -- One with parts only once everything is solved, dark or not, and not again with each beat after that
         for _, more in ipairs({ { flashes = 3 }, { order = { { r = 1, g = 0, b = 0 }, { r = 0, g = 1, b = 0 } } } }) do
             local view = newView()
             for k, v in pairs(more) do view.grid.holes[1][k] = v end
             view.grid:place(7, 5, { type = "SOURCE", config = { color = "R", dir = "E" } }); solve(view, 2)
             local lit = view.beams
             drawChecked(view); view.time = view.time + 0.1; assert.equal(0, halos(view))
-            view.won = {}; drawChecked(view); view.time = view.time + 0.1; assert.equal(1, halos(view))
+            view.won = {}; drawChecked(view); view.time = view.time + 0.1; assert.equal(1, halos(view)); view.beams = {}; assert.equal(1, halos(view)); view.beams = lit
             view.time = view.time + 1; view.beams = {}; drawChecked(view); view.beams = lit; drawChecked(view); assert.equal(0, halos(view))
         end
     end)
@@ -1715,6 +1724,18 @@ describe("Feel: what is only there to feel good", function()
             table.sort(seen); return table.concat(seen, "\n")
         end
         local first = look(3); assert(#first > 500)
+        for i = 1, 9 do assert.equal(first, look(3 + i * 0.137)) end
+    end)
+
+    it("the arrow of a ring that waits and the square of a hint lie still", function()
+        local view = newView(); view.level = { goal = { x = 3, y = 3, type = "MIRROR", config = CONFIGS.MIRROR } }
+        local function look(time)
+            view.time = time; record(); local seen = {}
+            love.graphics.polygon = function(_, ...) seen[#seen + 1] = table.concat({ ... }, " ") end
+            love.graphics.setColor = function(r, g, b, a) seen[#seen + 1] = ("%s %s %s %s"):format(tostring(r), tostring(g), tostring(b), tostring(a)) end
+            Renderer.drawHoles(view); Renderer.drawHints(view); return table.concat(seen, "\n")
+        end
+        local first = look(3); assert(#first > 100)
         for i = 1, 9 do assert.equal(first, look(3 + i * 0.137)) end
     end)
 
@@ -2066,6 +2087,25 @@ describe("Overlays", function()
         Renderer.enter(newView())
     end)
 
+    it("a chapter comes in from its own side, however far the finger went, and with Reduce motion follows the finger too", function()
+        local Home = require "game.home"
+        for _, calm in ipairs({ false, true }) do
+            local view = newView(); view.prefs, view.solved, view.screen = { calm = calm }, {}, "levels"
+            local function dial(chapter, turned) return { chapter = chapter, pick = chapter * 10, open = false, turned = turned } end
+            view.dial = dial(3); Renderer.enter(view)
+            local function at()
+                Home.update(view, 1 / 60); record(); local x
+                love.graphics.translate = function(dx) x = x or dx end
+                Home.draw(view, 1); return x
+            end
+            view.dial.drag = -100; assert(at() < -10); local last = at()
+            view.dial = dial(4, 1); local x = at(); if calm then assert.equal(0, x) else assert(x > 5, "comes from " .. x) end
+            for _ = 1, 30 do local now = at(); assert(now <= x + 1e-9 and now >= -1e-9); x = now end
+            assert(last < 0 and x < 0.5)
+        end
+        Renderer.enter(newView())
+    end)
+
     it("a screen shows in its first frame, comes in 0.12 s and goes in 0.10 s, fastest at the start", function()
         local Home = require "game.home"
         for _, calm in ipairs({ false, true }) do
@@ -2100,6 +2140,20 @@ describe("Overlays", function()
         end
         Mini.paint = paint
         view.modal = nil; Renderer.enter(newView())
+    end)
+
+    it("the number of a level that was solved once stands in a closed ring, whatever is on its board now", function()
+        local W = require "game.widgets"
+        local ring, gate, seen = W.ring, W.gate, nil
+        W.ring, W.gate = function() seen = "closed" end, function() seen = "open" end
+        for _, done in ipairs({ false, true }) do
+            local view, level = newView(), Levels.LIST[3]
+            view.goals, view.solved, view.prefs = Goals.new(view.grid.holes), { [level.id] = done or nil }, { effects = 1 }
+            view.level = { def = level, number = 3, fixed = {}, left = { MIRROR = 1 }, shown = {}, asked = 0 }
+            view.layout = Layout.compute(320, 568, 7, 9, { "MIRROR" })
+            seen = nil; drawChecked(view); assert.equal(done and "closed" or "open", seen)
+        end
+        W.ring, W.gate = ring, gate
     end)
 
     it("a solved level shows the way on, beside a tray that stays", function()
