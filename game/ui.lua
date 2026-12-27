@@ -8,14 +8,13 @@
 local Style   = require "game.style"
 local Pieces  = require "game.pieces"
 local Layout  = require "game.layout"
-local Goals   = require "game.goals"
 local Coach   = require "game.coach"
 local Levels  = require "game.level_book"
 local W       = require "game.widgets"
 
 local UI = {}
 
-local NOTE_TIME, ABOUT_TIME, LOOK_TIME = 4, 7, 6      -- how long a note, one about an example, and a look at a ring stay
+local NOTE_TIME, ABOUT_TIME = 4, 7                    -- how long a note stays, and one about an example
 local POINT_DELAY, TALK_DELAY = 1.5, 4.5              -- how long a lesson waits before it points, and before it speaks
 local DEMO_START, DEMO_EVERY, DEMOS = 2, 4, 2         -- the piece that lifts out of the tray, before the words take over
 
@@ -33,8 +32,8 @@ function UI.reset()
     lesson, lessonT = nil, 0
 end
 
-local calm, button, plate, primary, twoLines, miniRing =
-    W.calm, W.button, W.plate, W.primary, W.twoLines, W.miniRing
+local calm, button, plate, primary, twoLines =
+    W.calm, W.button, W.plate, W.primary, W.twoLines
 
 local function wantedDock(view)
     if view.drag then return "drag" end
@@ -58,7 +57,6 @@ function UI.update(view, dt)
     overlayT = view.screen == "card" and math.min(1, overlayT + dt * 7) or 0
     if view.screen or view.layout.turned then return end
 
-    if view.look and (view.time or 0) - view.look.t >= LOOK_TIME then view.look = nil end
     demoT = demoMove(view) and not view.drag and not view.armed and demoT + dt or 0
 
     local now = Coach.next(view)
@@ -175,64 +173,6 @@ local function pill(view, w, h)
     return x, y
 end
 
--- What a mix is made of, as three bars: red, green and blue, each with its shape
-local PARTS = { { "r", "R" }, { "g", "G" }, { "b", "B" } }
-local function drawParts(x, y, c)
-    local top = math.max(c.r, c.g, c.b, 1e-6)
-    for i, p in ipairs(PARTS) do
-        local cy, part = y + (i - 2) * 12, c[p[1]] / top
-        Style.color(Style.silver, part > 0.04 and 1 or 0.35)
-        Style.symbol(p[2], x, cy, 3.6)
-        Style.color(Style.button_edge, 0.5)
-        love.graphics.rectangle("fill", x + 9, cy - 2, 36, 4, 2, 2)
-        if part > 0.04 then
-            Style.color(Style[p[2]])
-            love.graphics.rectangle("fill", x + 9, cy - 3, math.max(5, 36 * part), 6, 3, 3)
-        end
-    end
-    return 45
-end
-
--- A ring that was tapped: on the left what arrives, if anything, on the right what it wants.
--- Both have the same three bars, so the difference is there to be seen.
-local function drawLook(view)
-    local ring = view.look.ring
-    local want, beam, from = view.goals and view.goals:wants(ring) or ring.target, nil, nil
-    local state, way = Goals.state(ring, view.beams)
-    if state ~= "idle" and (state ~= "lit" or want ~= ring.target) then
-        beam, from = view.beams[ring.x .. "," .. ring.y .. "," .. way], way
-    end
-    local many = ring.within and ring.flashes .. " flashes"
-    local f = many and Style.font(13)
-    local extra = f and f:getWidth(many) + 12 or 0
-    local w = 110 + extra + (beam and 118 or 0)
-    local x, y = pill(view, w, 46)
-    local cy = y + 23
-    x = x + 14
-    if beam then
-        local I = beam.r + beam.g + beam.b
-        local c, dx, dy = Style.light(beam.r, beam.g, beam.b), Style.dir(from)
-        local width = math.max(2.5, math.min(12, 60 * (Style.beamWidth(I) - 0.05)))
-        Style.color(c)
-        love.graphics.setLineWidth(width)
-        love.graphics.line(x + 13 - dx * 14, cy - dy * 14, x + 13 + dx * 4, cy + dy * 4)
-        Style.arrow(x + 13 + dx * 14, cy + dy * 14, dx, dy, 11, math.max(6, width))
-        drawParts(x + 40, cy, beam)
-        Style.color(Style.silver)
-        love.graphics.setLineWidth(2)
-        love.graphics.line(x + 97, cy - 5, x + 102, cy, x + 97, cy + 5)
-        x = x + 118
-    end
-    miniRing(x + 13, cy, ring, Style.light(want.r, want.g, want.b), ring.min ~= nil,
-        state == "faint" and ring.min and (beam.r + beam.g + beam.b) / ring.min or nil)
-    drawParts(x + 40, cy, want)
-    if many then
-        Style.color(Style.silver)
-        Style.textL(many, x + 96, cy - 9, 13)
-        Style.textL("in " .. ring.within .. "s", x + 96, cy + 9, 13)
-    end
-end
-
 local function noteText(view)
     local n = view.note
     return n and (view.time or 0) - n.t < (n.long and ABOUT_TIME or NOTE_TIME) and n.text or nil
@@ -257,7 +197,6 @@ end
 local function drawLine(view)
     if view.screen or view.drag or view.won or view.confirm then return end
     local l, L = view.level, view.layout
-    if view.look then return drawLook(view) end
     if l and l.picture and not noteText(view) then                     -- a piece as it is, and as it should be
         local x, y = pill(view, 146, 50)
         local from, to = l.picture.from, l.picture.to

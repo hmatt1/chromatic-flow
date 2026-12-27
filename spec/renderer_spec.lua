@@ -775,6 +775,7 @@ local Layout    = require "game.layout"
 local Pieces    = require "game.pieces"
 local Glass     = require "game.glass"
 local Particles = require "game.particles"
+local Shaders   = require "game.shaders"
 
 -- Records what the visuals draw. Installed per test because other specs replace
 -- the love.graphics stubs with their own.
@@ -1787,20 +1788,6 @@ describe("Goals: why a target isn't lit", function()
         assert.equal("idle", (Goals.state(hole, nil)))
     end)
 
-    it("a ring that is looked at is compared with what arrives, bar by bar", function()
-        local view = newView()
-        view.grid.holes[1].target = { r = 1, g = 1, b = 0 }
-        view.grid:place(7, 5, { type = "SOURCE", config = { color = "G", dir = "E" } })
-        solve(view, 2)
-        local calls, real = 0, Style.symbol
-        Style.symbol = function(...) calls = calls + 1; return real(...) end
-        view.look = { ring = view.grid.holes[1], t = view.time }
-        drawChecked(view); assert.equal(6, calls)            -- three for each side
-        view.beams = {}; calls = 0; drawChecked(view); assert.equal(3, calls)
-        view.time = view.time + 60; calls = 0; drawChecked(view); assert.equal(0, calls)
-        Style.symbol = real
-    end)
-
 end)
 
 describe("Overlays", function()
@@ -1960,85 +1947,195 @@ describe("Beams", function()
             end
         end
     end)
-    -- What the beams of a board are drawn with: key -> how bright the other one is, how far
-    -- around it, how much further with every cell
-    local function strands(board, shapes, holes)
+    -- What is drawn of the beams of a board: key -> its stretches, each { t0, t1, stop }, and the view
+    local function stretches(board, shapes, holes)
         local view, found, real = newView(), {}, Style.beam
         view.grid.holes = holes or {}
         view.prefs = { shapes = shapes }
         Board.decode(board, view.grid)
         solve(view, Solver.LAMP)
-        Style.beam = function(cx, cy, dx, dy, _, _, cs, _, _, _, _, against, _, _, turn, rate)
+        Style.beam = function(cx, cy, dx, dy, t0, t1, cs, _, _, _, _, stop)
+            if t1 <= t0 then return end
             local x, y = math.floor((cx - view.cam.x) / cs) + 1, math.floor((cy - view.cam.y) / cs) + 1
-            local d = dx == 1 and "E" or dx == -1 and "W" or dy == 1 and "S" or "N"
-            found[x .. "," .. y .. "," .. d] = { against = against, turn = turn, rate = rate }
+            local key = x .. "," .. y .. "," .. (dx == 1 and "E" or dx == -1 and "W" or dy == 1 and "S" or "N")
+            found[key] = found[key] or {}
+            table.insert(found[key], { t0 = t0, t1 = t1, stop = stop })
         end
         record()
-        Renderer.drawBeams(view)
+        local ok, err = pcall(Renderer.drawBeams, view)
         Style.beam = real
-        return found
+        assert(ok, err)
+        return found, view
     end
-    local function whole(turn) return math.abs((turn + math.pi) % (2 * math.pi) - math.pi) < 1e-6 end
-
-    it("that meet twist without a break, and both agree where they are", function()
-        for x = 3, 16 do                -- the light on the right, 1 to 14 cells from the other
-            local s, n = strands("1;2,5,SOURCE,RE;" .. x .. ",5,SOURCE,GW"), x - 2
-            for i = 2, x - 1 do
-                local a, ahead = s[i .. ",5,E"], s[(i + 1) .. ",5,E"]
-                assert(a.rate == (n < 3 and 0 or a.rate) and a.rate >= 0)
-                if ahead and i + 1 < x then assert(whole(a.turn + a.rate / 2 - ahead.turn + ahead.rate / 2), n .. " cells: a break at " .. i) end
-                local b = s[i .. ",5,W"]
-                if b and i > 2 then assert(whole(a.turn + b.turn), n .. " cells: apart at " .. i) end
+    -- Where the one stretch is that ends in a collision, for beams going this way in row 5
+    local function stopIn(s, d)
+        local at
+        for key, list in pairs(s) do
+            local x, y, way = key:match("(%d+),(%d+),(%a)")
+            if way == d and y == "5" then
+                for _, p in ipairs(list) do
+                    if p.stop and approx(p.t1, p.stop) then
+                        assert(not at, "two collisions")
+                        assert(p.t1 <= p.stop + 1e-6, "goes on past where they meet")
+                        at = tonumber(x) + (d == "E" and 1 or -1) * p.stop
+                    end
+                end
             end
-            -- Side by side at both ends, each on its right
-            assert(whole(s["2,5,E"].turn + 0.5 * s["2,5,E"].rate), "start")
-            assert(whole(s[x .. ",5,W"].turn + 0.5 * s[x .. ",5,W"].rate), "end")
-            assert(n < 3 or math.abs(2 * math.pi / s["2,5,E"].rate - Renderer.TWIST) <= 1, n .. " cells: too tight or too long")
+        end
+        return at
+    end
+
+    it("that run into each other stop in the middle, without a gap and without overlapping", function()
+        for x = 3, 16 do                -- the light on the right, 0 to 13 cells between them
+            local s, view = stretches("1;2,5,SOURCE,RE;" .. x .. ",5,SOURCE,GW")
+            local red, green = stopIn(s, "E"), stopIn(s, "W")
+            assert(red and approx(red, (2 + x) / 2) and approx(green, red), x .. ": not in the middle")
+            local all = {}
+            for key, list in pairs(s) do
+                local cell, _, d = key:match("(%d+),(%d+),(%a)")
+                local way = d == "E" and 1 or -1
+                for _, p in ipairs(list) do
+                    local a, b = cell + way * p.t0, cell + way * p.t1
+                    all[#all + 1] = { math.min(a, b), math.max(a, b), d }
+                end
+            end
+            table.sort(all, function(a, b) return a[1] < b[1] end)
+            assert(approx(all[1][1], 2) and approx(all[#all][2], x), x .. ": doesn't reach from one to the other")
+            for i, p in ipairs(all) do
+                assert(i == 1 or approx(all[i - 1][2], p[1]), x .. ": a gap or an overlap at " .. p[1])
+                assert(p[3] == (p[1] < red - 1e-6 and "E" or "W"), x .. ": the wrong color at " .. p[1])
+            end
+            assert.equal(1, view.contacts.n)
+            assert(approx(view.contacts[1].x, red - 0.5) and approx(view.contacts[1].y, 4.5), x .. ": sparks somewhere else")
+            assert(view.contacts[1].one ~= view.contacts[1].two, "both sparks in one color")
         end
     end)
 
-    it("that meet at mirrors are side by side there, on every way in and out", function()
-        local s = strands("1;2,2,SOURCE,RE;7,2,MIRROR,NE;7,9,MIRROR,NW;3,9,SOURCE,BE")
-        assert(whole(s["6,2,E"].turn + s["6,2,E"].rate) and whole(s["7,2,S"].turn))
-        assert(whole(s["7,8,S"].turn + s["7,8,S"].rate) and whole(s["7,9,W"].turn))
-        assert(whole(s["7,2,W"].turn) and whole(s["7,3,N"].turn + s["7,3,N"].rate))
+    it("that run into each other reach there, however faint", function()
+        -- Three Orbs in a row leave so little that it is hardly there before they meet
+        local s, view = stretches("1;1,5,SOURCE,RE;2,5,ORB,NES;3,5,ORB,NES;4,5,ORB,NES;11,5,ORB,E;13,5,SOURCE,GW")
+        assert.equal(1, view.contacts.n)
+        local red, green = stopIn(s, "E"), stopIn(s, "W")
+        assert(red and approx(red, green), "one of them runs into nothing")
     end)
 
-    it("that meet stay as they are when something changes elsewhere", function()
-        local pair = "1;2,5,SOURCE,RE;9,5,SOURCE,GW"
-        local a, b = strands(pair), strands(pair .. ";5,9,SOURCE,BN;12,2,SOURCE,RS;1,5,WALL,steel")
-        for key, was in pairs(a) do assert.equal(was.turn, b[key].turn, key); assert.equal(was.rate, b[key].rate, key) end
+    it("that run into each other do so in the same place, whichever is looked at first", function()
+        local boards = { "1;2,2,SOURCE,RE;7,2,MIRROR,NE;7,7,SOURCE,BN", "1;2,5,SOURCE,GE;12,5,ORB,NSW;13,5,SOURCE,BW" }
+        for _, board in ipairs(boards) do
+            local _, view = stretches(board)
+            local c = view.contacts[1]
+            local was = { c.x, c.y, c.strongOne, c.strongTwo }
+            local all = {}
+            for key, b in pairs(view.beams) do all[#all + 1] = { key, b } end
+            for turn = 1, 6 do
+                table.sort(all, function(a, b) return (turn % 2 == 0) == (a[1]:reverse() < b[1]:reverse()) and a[1] ~= b[1] end)
+                view.beams = {}
+                for i = 1, #all do local e = all[(i * (2 * turn - 1)) % #all + 1]; view.beams[e[1]] = e[2] end
+                for _, e in ipairs(all) do view.beams[e[1]] = e[2] end
+                record(); Renderer.drawBeams(view)
+                assert.equal(1, view.contacts.n)
+                c = view.contacts[1]
+                for i, v in ipairs({ c.x, c.y, c.strongOne, c.strongTwo }) do assert(approx(was[i], v), board .. ": moved") end
+            end
+        end
     end)
 
-    it("don't make way for light that ends in a ring between them", function()
-        local s = strands("1;4,5,SOURCE,RE;6,5,SOURCE,GW", nil, { { x = 5, y = 5, entryDir = "E", target = { r = 1, g = 0, b = 0 } } })
-        for key, b in pairs(s) do assert.equal(0, b.against, key) end
+    it("that ran into each other leave no sparks where they no longer do", function()
+        local _, view = stretches("1;2,5,SOURCE,RE;6,5,SOURCE,GW")
+        local asked, real = 0, Particles.spray
+        Particles.spray = function() asked = asked + 1 end
+        Renderer.update(view, 0.016); local before = asked
+        view.prefs.calm = true; Renderer.update(view, 0.016); local calm = asked - before
+        view.prefs.calm = false
+        view.grid:remove(6, 5); solve(view, Solver.LAMP)
+        Renderer.update(view, 0.016)
+        Particles.spray = real
+        assert.equal(2, before); assert.equal(0, calm); assert.equal(2, asked)
     end)
 
-    it("don't twist alone, and not at all without Renderer.TWIST", function()
-        for _, s in pairs(strands("1;2,5,SOURCE,RE;9,9,SOURCE,GW")) do assert(s.against == 0 and not s.turn) end
-        local before = Renderer.TWIST
-        Renderer.TWIST = false
-        local s = strands("1;2,5,SOURCE,RE;9,5,SOURCE,GW")
-        Renderer.TWIST = before
-        assert(s["5,5,E"].against > 0 and not s["5,5,E"].turn)
+    it("that run into each other open out without the shader too", function()
+        local real, shapes = Shaders.get, 0
+        Shaders.get = function() return nil end
+        Style.beginFrame()
+        local polygon = love.graphics.polygon
+        love.graphics.polygon = function(...) shapes = shapes + 1; return polygon(...) end
+        local view = newView(); view.grid.holes = {}
+        Board.decode("1;2,5,SOURCE,RE;9,5,SOURCE,GW", view.grid); solve(view, Solver.LAMP)
+        local ok, err = pcall(Renderer.drawBeams, view)
+        love.graphics.polygon, Shaders.get = polygon, real
+        Style.beginFrame()
+        assert(ok, err); assert.equal(2, shapes)
     end)
 
-    it("keep to their sides when shapes are on: those are for telling colors apart", function()
-        local s = strands("1;2,5,SOURCE,RE;9,5,SOURCE,GW", true)
-        assert(s["5,5,E"].against > 0 and not s["5,5,E"].turn)
+    it("that run into each other: the brighter one pushes the other back", function()
+        local s = stretches("1;2,5,SOURCE,GE;12,5,ORB,NSW;13,5,SOURCE,BW")
+        local at = stopIn(s, "E")
+        assert(at > 8 and at < 11.5, "stops at " .. at)
+        assert(approx(stopIn(s, "W"), at))
     end)
 
-    it("that meet are as far apart in the shader as in the rest of the game", function()
-        local function read(name) local f = assert(io.open("game/" .. name)); local s = f:read("*a"); f:close(); return s end
-        local shader, style = read("shaders.lua"), read("style.lua")
-        local lane, gap = style:match("LANE, LANE_GAP = ([%d.]+), ([%d.]+)")
-        local twist = style:match("TWIST_GAP = ([%d.]+)")
-        local _, lanes = shader:gsub("mix%(1%.0, " .. lane:gsub("%.", "%%.") .. ", %a*[lL]ane%)", "")
-        local _, gaps = shader:gsub("%(" .. twist:gsub("%.", "%%.") .. " %+ ", "")
-        assert.equal(2, lanes); assert.equal(2, gaps)
-        assert(shader:find("lane * (" .. gap .. " + radius)", 1, true))
-        assert(shader:find("right *= 1.5 - 0.5 * right * right", 1, true))
+    it("that run into each other do so around mirrors too, and not on one", function()
+        -- 5 cells across, 7 down, 4 back: they meet 8 along, 3 cells below the first mirror
+        local s = stretches("1;2,2,SOURCE,RE;7,2,MIRROR,NE;7,9,MIRROR,NW;3,9,SOURCE,BE")
+        assert(s["6,2,E"] and s["7,2,S"] and approx(s["7,5,S"][#s["7,5,S"]].stop, 0))
+        assert(s["7,9,N"] and s["6,9,E"] and approx(s["7,5,N"][#s["7,5,N"]].stop, 0))
+        assert(not s["7,6,S"] and not s["7,9,W"] and not s["7,4,N"] and not s["7,2,W"], "goes on past the other one")
+        local view
+        s, view = stretches("1;2,2,SOURCE,RE;7,2,MIRROR,NE;7,7,SOURCE,BN")      -- halfway is the mirror
+        assert.equal(1, view.contacts.n)
+        local c = view.contacts[1]
+        assert(approx(math.abs(c.x - 6.5) + math.abs(c.y - 1.5), 0.35), "on the mirror, or too far from it")
+    end)
+
+    it("that run into each other: no piece takes light in where it sends light out", function()
+        -- The rules know nothing of collisions, so this has to stay true
+        for kind, config in pairs({ SOURCE = { color = "R", dir = "E" }, ORB = { outputs = { "E", "S" } },
+            PRISM = { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" }, BOOSTER = { passFace = "W", feedFace = "N", exitFace = "E" } }) do
+            local inputs = { W = { r = 1, g = 1, b = 1 }, N = { r = 0, g = 1, b = 0 } }
+            local before = Solver.through(kind, config, inputs, { r = 0.5, g = 0.5, b = 0.5 })
+            assert(before.E, kind)
+            inputs.E = { r = 0, g = 0, b = 5 }
+            local after = Solver.through(kind, config, inputs, { r = 0.5, g = 0.5, b = 0.5 })
+            for f, b in pairs(before) do assert(approx(b.r, after[f].r) and approx(b.g, after[f].g) and approx(b.b, after[f].b), kind .. " " .. f) end
+        end
+    end)
+
+    it("that end in a ring between them don't run into each other", function()
+        local s, view = stretches("1;4,5,SOURCE,RE;6,5,SOURCE,GW", nil, { { x = 5, y = 5, entryDir = "E", target = { r = 1, g = 0, b = 0 } } })
+        assert(not stopIn(s, "E") and not stopIn(s, "W")); assert.equal(0, view.contacts.n)
+    end)
+
+    it("alone, or crossing another one, just go on", function()
+        local s, view = stretches("1;2,5,SOURCE,RE;9,9,SOURCE,GN;12,2,SOURCE,BS")
+        assert(not stopIn(s, "E") and s["12,5,E"] and s["9,5,N"]); assert.equal(0, view.contacts.n)
+    end)
+
+    it("stop with shapes on as well, and so do the shapes", function()
+        local at, real = {}, Style.symbol
+        Style.symbol = function(ch, x, ...) at[#at + 1] = { ch, x }; return real(ch, x, ...) end
+        local ok, s, view = pcall(stretches, "1;2,5,SOURCE,RE;9,5,SOURCE,GW", true)
+        Style.symbol = real
+        assert(ok, s); assert(#at > 4)
+        for _, e in ipairs(at) do
+            local x = (e[2] - view.cam.x) / view.cam.cs + 0.5
+            assert(e[1] == "R" and x < 5.5 or e[1] == "G" and x > 5.5, e[1] .. " at " .. x)
+        end
+        assert(approx(stopIn(s, "E"), 5.5) and approx(stopIn(s, "W"), 5.5))
+    end)
+
+    it("are flat with reduced motion, on the board and inside pieces", function()
+        for _, calm in ipairs({ false, true }) do
+            local view, real, drawn, even = newView(), Style.beam, 0, 0
+            view.prefs = { calm = calm }
+            Board.decode("1;2,5,SOURCE,RE;7,5,MIRROR,NE;7,9,ORB,E", view.grid)
+            solve(view, Solver.LAMP)
+            Style.beam = function(_, _, _, _, _, _, _, _, _, flow) drawn = drawn + 1; if not flow then even = even + 1 end end
+            record()
+            local ok, err = pcall(function() Renderer.drawBeams(view); Renderer.drawPieces(view) end)
+            Style.beam = real
+            assert(ok, err)
+            assert(drawn > 8 and even == (calm and drawn or 0), even .. " of " .. drawn .. " are flat")
+        end
     end)
 
     it("beam colours stay distinguishable", function()

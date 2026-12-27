@@ -171,7 +171,7 @@ describe("Chromatic controls: tapping pieces", function()
         for _, cs in ipairs({ 36, 49, 60 }) do
             local x, y = at(s, 6, 5); s.cam:zoomAt(x, y, cs, 0.1); frames(s, 40); s:_select(6, 5); frames(s, 2)
             tapCell(s, 7, 5)
-            assert.same({ "E", "S" }, s.grid:get(6, 5).config.outputs); assert.equal(s.grid.holes[1], s.view.look and s.view.look.ring)
+            assert.same({ "E", "S" }, s.grid:get(6, 5).config.outputs); assert.is_nil(s.view.selected)
         end
     end)
 

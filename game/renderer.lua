@@ -6,6 +6,7 @@ local Style     = require "game.style"
 local Pieces    = require "game.pieces"
 local Particles = require "game.particles"
 local Goals     = require "game.goals"
+local Objects   = require "game.objects"
 local UI        = require "game.ui"
 local Home      = require "game.home"
 local Grip      = require "game.grip"
@@ -27,6 +28,7 @@ local celebrated = nil     -- the win that has had its sparks
 local ACCEPT = { from = 0.36, slow = 1.2, fast = 2.2, short = 0.28, long = 0.45, small = 0.035, big = 0.060, alpha = 0.85 }
 local SOLVED = { from = 0.38, slow = 2.0, fast = 2.4, short = 0.45, long = 0.55, small = 0.055, big = 0.055, alpha = 0.90, even = true }
 local ACCEPTS, SOLVES, AFTER_RATE, AFTER_TIME = 8, 12, 2, 0.8
+local SPRAY_RATE = 14                      -- sparks a second off each of two beams that run into each other
 
 -- ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -36,7 +38,7 @@ local function parseKey(key)
     if not p then
         local x, y, d = key:match("^(-?%d+),(-?%d+),?([NESW]?)$")
         if not x then return nil end
-        p = { x = tonumber(x), y = tonumber(y), d = d }
+        p = { x = tonumber(x), y = tonumber(y), d = d, key = key }
         if d ~= "" then
             local dx, dy = Style.dir(d)
             p.cell = p.x .. "," .. p.y
@@ -68,12 +70,16 @@ local function center(cam, gx, gy)
 end
 
 -- The beam arriving at a face of the piece in cell p. A target next door absorbs
--- its light, though the solver still lists that beam in the target's cell.
+-- its light, though the solver still lists that beam in the target's cell. Neither does light
+-- arrive that has run into another beam on its way.
+local boards = 0                          -- looked at so far, see findCollisions
 local function arriving(p, f, view)
     local beam = view.beams[p.from[f]]
     if intensity(beam) <= 0.012 then return nil end
     local dx, dy = Style.dir(f)
     if view.grid:getHole(p.x + dx, p.y + dy) then return nil end
+    local q = parseKey(p.from[f])
+    if q.met == boards and q.stop < 1 then return nil end
     return beam
 end
 
@@ -131,62 +137,121 @@ local function drawGlowsAround(view)
     end
 end
 
--- Beams that meet head-on twist around each other, so both stay in the middle and can be
--- followed from end to end. How bright the other one is in the middle of this cell, or 0.
-local ONE_CELL = math.exp(-0.15)          -- how much light is left after a cell
-local function against(p, view)
-    if view.grid:getHole(p.x, p.y) then return 0 end
+-- Beams that run into each other head-on stop there. That is only how it looks: no piece takes
+-- light in on a side where it sends light out, so what would go on past there never did anything.
+-- The rules don't know about it.
+
+-- Is there light coming the other way in this cell?
+local function facing(p, view)
+    if view.grid:getHole(p.x, p.y) then return false end
     -- Light leaving a piece meets what comes from the next cell, unless that ends in a ring there
     local leaving = view.grid.cells[p.cell]
     local ahead = leaving and parseKey(p.ahead)
-    if ahead and view.grid:getHole(ahead.x, ahead.y) then return 0 end
-    local I = intensity(view.beams[leaving and p.aheadAgainst or p.against])
-    if I <= 0.012 then return 0 end
-    return leaving and I * ONE_CELL or I
+    if ahead and view.grid:getHole(ahead.x, ahead.y) then return false end
+    return intensity(view.beams[leaving and p.aheadAgainst or p.against]) > 0.012
 end
 
--- Cells for one full turn of two beams around each other, about: from piece to piece there is
--- always a whole number of turns, so at both ends each beam is on its right, and at a mirror
--- the outer one stays the outer one. false: straight lanes, side by side.
-Renderer.TWIST = 3
-local boards = 0                          -- drawn so far
--- How far around the other one a beam is in the middle of this cell, and how much further with
--- every cell. It only depends on the two pieces the beams run between. Worked out once for
--- each stretch on a board, for all of its cells.
-local function twist(p, view)
-    if not Renderer.TWIST then return nil end
-    if p.drawn == boards then return p.turn, p.rate end
-    local cells, grid = view.grid.cells, view.grid
-    local first = p
-    while not cells[first.cell] and grid:isInBounds(first.x, first.y) do first = parseKey(first.previous) end
-    local last, n = parseKey(first.next), 1
-    while not cells[last.cell] and grid:isInBounds(last.x, last.y) do last, n = parseKey(last.next), n + 1 end
-    -- Light meets at a mirror's middle, but at the edge of any other piece
-    local a, b = cells[first.cell], cells[last.cell]
-    local from = a and a.type == "MIRROR" and 0 or 0.5
-    local length = n - from - (b and b.type == "MIRROR" and 0 or 0.5)
-    local turns = math.floor(length / Renderer.TWIST + 0.5)
-    local rate = turns > 0 and turns * 2 * math.pi / length or 0
-    local q = first
-    for i = 0, n - 1 do
-        q.drawn, q.turn, q.rate = boards, (i - from) * rate % (2 * math.pi), rate
-        q = parseKey(q.next)
+local FADING = 0.15                       -- the solver's, per cell
+local SPLASH = 1.2                        -- cells before that point where it shows, glow and all
+local ROOM = 0.35                         -- they keep this far from mirrors, if there is as much
+local way, bends = {}, {}                 -- used again and again, because this runs on every frame
+
+-- Notes for a beam where it stops, measured like t0 and t1. at: how far along the way its cell is;
+-- step: 1 along the way, -1 against it; straight: is there no mirror between here and there?
+local function note(p, at, step, stop, straight)
+    p.met, p.stop = boards, (stop - at) * step
+    p.splash = straight and p.stop - 0.5 < SPLASH and p.stop or nil
+end
+
+-- Finds the whole way of two beams that run into each other, from piece to piece and around
+-- mirrors, and notes where they do for every stretch of both. That is where they are equally
+-- bright: the stronger one pushes the other back. Worked out once for each pair.
+local function collide(p, view, again)
+    if p.met == boards then return end
+    local cells, beams = view.grid.cells, view.beams
+    local first = p                       -- back to where this beam comes from
+    for _ = 1, 999 do
+        local cell = cells[first.cell]
+        if cell and cell.type ~= "MIRROR" then break end
+        local before = cell and parseKey(first.cell).from[Objects.MIRROR_REDIRECT[cell.config.orient][first.d]] or first.previous
+        if not beams[before] then return end
+        first = parseKey(before)
     end
-    return p.turn, p.rate
+    local n, b, last = 1, 1, first        -- and on to where it goes. way[i] starts i - 1 cells along
+    way[1], bends[1] = first, 0.5
+    for _ = 1, 999 do
+        local cell, on = cells[last.ahead], last.next
+        if cell and cell.type ~= "MIRROR" then break end
+        if cell then on = parseKey(last.ahead).out[Objects.MIRROR_REDIRECT[cell.config.orient][Style.opposite(last.d)]] end
+        if not beams[on] then return end
+        n, last = n + 1, parseKey(on)
+        way[n] = last
+        if cell then b = b + 1; bends[b] = n - 1 end
+    end
+    local back = parseKey(last.aheadAgainst)       -- where the other one starts
+    local mine, other = intensity(beams[first.key]), intensity(beams[back.key])
+    if mine <= 0 or other <= 0 then return end
+    -- Always from the same end, whichever beam was looked at first
+    if not again and (back.y < first.y or back.y == first.y and (back.x < first.x or back.x == first.x and back.d < first.d)) then
+        return collide(back, view, true)
+    end
+    b = b + 1
+    bends[b] = math.max(0.5, n - 0.5)
+    local stop = n / 2 + math.log(mine / other) / (2 * FADING)
+    stop = math.max(0.5, math.min(bends[b], stop))
+    local i = 1
+    while i < b - 1 and bends[i + 1] < stop do i = i + 1 end
+    local from, to = bends[i], bends[i + 1]
+    local room = math.min(ROOM, (to - from) / 2)
+    stop = math.max(from + room, math.min(to - room, stop))
+    from, to = i == 1 and 0 or from, i == b - 1 and n or to
+    for k = 1, n do
+        local at = k - 1
+        note(way[k], at, 1, stop, at >= from)
+        if not cells[way[k].cell] then note(parseKey(way[k].against), at, -1, stop, at <= to)
+        elseif k > 1 then note(parseKey(way[k - 1].aheadAgainst), at, -1, stop, at <= to) end
+    end
+    note(back, n, -1, stop, n <= to)
+    -- For the sparks: where it is, which way the first one was going, and both lights
+    local at = way[n]
+    for k = 1, n do if way[k].stop <= (cells[way[k].ahead] and 1 or 0.5) then at = way[k]; break end end
+    local list, dx, dy = view.contacts, Style.dir(at.d)
+    list.n = list.n + 1
+    local e = list[list.n] or {}
+    list[list.n] = e
+    e.x, e.y, e.dx, e.dy = at.x - 0.5 + dx * at.stop, at.y - 0.5 + dy * at.stop, dx, dy
+    local one, two = beams[first.key], beams[back.key]          -- a mirror doesn't change a color
+    e.one, e.two = Style.light(one.r, one.g, one.b), Style.light(two.r, two.g, two.b)
+    e.strongOne = Style.beamAlpha(mine * math.exp(-FADING * stop))
+    e.strongTwo = Style.beamAlpha(other * math.exp(-FADING * (n - stop)))
+end
+
+-- For everything that asks where beams stop: once before a board is drawn, and once before
+-- its sparks are, since the light may have changed in between
+local function findCollisions(view)
+    boards = boards + 1
+    view.contacts = view.contacts or {}
+    view.contacts.n = 0
+    for key, beam in pairs(view.beams or {}) do
+        if intensity(beam) > 0.012 then
+            local p = parseKey(key)
+            if facing(p, view) then collide(p, view) end
+        end
+    end
 end
 
 function Renderer.drawBeams(view)
     local beams, grid, cam = view.beams, view.grid, view.cam
     if not beams then return end
     local cs = cam.cs
-    -- With reduced motion the pulses stand still
+    -- With reduced motion beams are flat: no pulses, not even ones that stand still
     local calm = view.prefs and view.prefs.calm
     local shapes = view.prefs and view.prefs.shapes
     local flow = calm and 0.5 or (view.time or 0) * FLOW_SPEED
     local phase = flow % 1
 
     local cells = grid.cells
-    boards = boards + 1
+    findCollisions(view)
     -- Glows, then beams, then any shapes: each pass keeps to one kind of drawing,
     -- which LÖVE can send to the GPU in a few batches.
     for pass = 1, shapes and 3 or 2 do
@@ -195,8 +260,9 @@ function Renderer.drawBeams(view)
         if pass == 2 then Style.beginBeams(flow, calm) end
         for key, beam in pairs(beams) do
             local I = intensity(beam)
-            local p = I > 0.012 and parseKey(key)
-            if p then
+            -- However faint: up to where it runs into another one it is there
+            local p = I > 0 and parseKey(key)
+            if p and (I > 0.012 or p.met == boards) then
                 local dx, dy = Style.dir(p.d)
                 -- The segment runs from t0 to t1 along the direction of travel,
                 -- with 0 at the cell centre.
@@ -208,23 +274,33 @@ function Renderer.drawBeams(view)
                     t1 = cells[p.ahead].type == "MIRROR" and 1 or 0.62
                 end
 
+                -- Up to where it runs into another one, and not on from there
+                local stop = p.met == boards and p.stop or nil
+                local goes = not stop or stop > t0
+                local ends = goes and stop and stop <= t1
+                if ends then t1 = stop end
+
                 local cx, cy = center(cam, p.x, p.y)
                 local c = Style.light(beam.r or 0, beam.g or 0, beam.b or 0)
                 -- Faint beams look faint, so fading over distance is visible
                 local a = Style.beamAlpha(I)
                 local s = math.min(I, 3)
 
-                if pass == 1 then
+                if not goes then              -- nothing of it gets here
+                elseif pass == 1 then
                     -- Next to a piece the glow fades towards its middle, where a round one
                     -- takes over
                     local gw, ga = cs * (0.75 + 0.35 * s), 0.30 * a
-                    local g0, g1 = t0, math.min(t1, 0.5)
+                    local g0, g1 = t0, ends and t1 or math.min(t1, 0.5)
                     if t0 == 0 then
-                        g0 = 0.5
-                        Style.glowLine(cx, cy, cx + dx * 0.5 * cs, cy + dy * 0.5 * cs, gw, c, ga, "in")
+                        g0 = math.min(0.5, t1)
+                        Style.glowLine(cx, cy, cx + dx * g0 * cs, cy + dy * g0 * cs, gw, c, ga, "in")
                         Style.glowDot(cx, cy, cs * (0.6 + 0.2 * s), c, 0.22 * a)
                     end
-                    if cells[p.ahead] and t1 > 0 then
+                    if ends then                -- it reaches a little further than the beam
+                        Style.glowLine(cx + dx * t1 * cs, cy + dy * t1 * cs, cx + dx * (t1 + 0.35) * cs, cy + dy * (t1 + 0.35) * cs, gw, c, ga, "out")
+                        Style.glowDot(cx + dx * (t1 - 0.12) * cs, cy + dy * (t1 - 0.12) * cs, cs * 0.8, c, 0.45 * a)
+                    elseif cells[p.ahead] and t1 > 0 then
                         Style.glowLine(cx + dx * 0.5 * cs, cy + dy * 0.5 * cs, cx + dx * cs, cy + dy * cs, gw, c, ga, "out")
                         Style.glowDot(cx + dx * cs, cy + dy * cs, cs * (0.6 + 0.2 * s), c, 0.22 * a)
                     end
@@ -232,17 +308,8 @@ function Renderer.drawBeams(view)
                 elseif pass == 2 then
                     -- Swells travelling along the beam show which way the light goes;
                     -- with shapes on, those do it instead
-                    -- Two beams part under the glass one comes from, and meet again at a mirror
-                    local from, to = nil, nil
-                    if t0 == 0 then from = cells[p.cell].type == "MIRROR" and 0 or 0.30 end
-                    if t1 == 1 then to = 1
-                    elseif t1 == 0.62 and intensity(beams[p.aheadAgainst]) > 0.012 then
-                        t1 = 0.80               -- the point light comes out of is narrow, so go in deeper
-                    end
-                    local other, turn, rate = against(p, view), nil, nil
-                    if other > 0 and not shapes then turn, rate = twist(p, view) end
-                    Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c,
-                        not shapes and Style.flowAt(flow, p.x, p.y) or nil, 0, other, from, to, turn, rate)
+                    local moved = not shapes and not calm and Style.flowAt(flow, p.x, p.y) or nil
+                    Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c, moved, 0, stop and p.splash)
                 else
                     -- One shape per cell, taking turns between the colours in the
                     -- beam. The count is carried along so a shape keeps its form
@@ -256,6 +323,7 @@ function Renderer.drawBeams(view)
                     elseif cells[p.cell] or grid:getHole(p.x, p.y) then room = 0 end
                     if cells[p.behind] then room = math.min(room, (u + 0.5 - clear) * 8) end
                     if u < 0.5 and (cells[p.ahead] or grid:getHole(p.x + dx, p.y + dy)) then room = math.min(room, (0.5 - clear - u) * 8) end
+                    if stop then room = math.min(room, (stop - 0.12 - clear - u) * 8) end
                     if room > 0 then
                         local r, g, b = beam.r or 0, beam.g or 0, beam.b or 0
                         local top = math.max(r, g, b) * 0.15
@@ -271,9 +339,7 @@ function Renderer.drawBeams(view)
                         local more = count == 2 and (a1 > 1.5 * a2 and s1 or a2 > 1.5 * a1 and s2) or nil
                         local turn = (p.x * dx + p.y * dy - math.floor(flow)) % (more and 3 or count)
                         local ch = turn == 0 and s1 or turn == 1 and s2 or more or s3
-                        -- With shapes beams keep to straight lanes: each color stays on its side
-                        local over = against(p, view) > 0 and Style.laneShift(I) or 0
-                        local x, y = cx + (dx * u - dy * over) * cs, cy + (dy * u + dx * over) * cs
+                        local x, y = cx + dx * u * cs, cy + dy * u * cs
                         Style.color(Style.bg, 0.85 * room)
                         Style.symbol(ch, x, y, size + 1.3, "fill", dx, dy)
                         Style.color(Style.white, math.max(0.7, a) * room)
@@ -401,12 +467,6 @@ function Renderer.drawHoles(view)
             Style.color(c, 0.9)
             arc(cx, cy, rad * 0.70, start, start + span * math.min(1, intensity(beam) / hole.min), math.max(1.5, cs * 0.045))
         end
-        if view.look and view.look.ring == hole then
-            Style.color(Style.white, 0.85)
-            love.graphics.setLineWidth(1.5)
-            love.graphics.circle("line", cx, cy, rad + full * 0.5 + 4, 40)
-        end
-
         if shapes then
             -- Recipe: one shape per colour of light this target needs
             local need = {}
@@ -532,11 +592,12 @@ local function lightIn(p, view)
     for _, f in ipairs(FACES) do
         local b = view.beams[p.out[f]]
         pieceLight.into[f] = arriving(p, f, view)
-        pieceLight.out[f] = intensity(b) > 0.012 and b or nil
+        local q = parseKey(p.out[f])
+        pieceLight.out[f] = intensity(b) > 0.012 and not (q.met == boards and q.stop <= 0) and b or nil
         pieceLight.hit[f] = hitAt[p.out[f]] and view.time - hitAt[p.out[f]]
     end
-    -- With shapes on, beams are even, inside pieces too
-    pieceLight.flow = not Pieces.shapes and Style.flowAt(pieceFlow, p.x, p.y) or nil
+    -- With shapes on or reduced motion, beams are even, inside pieces too
+    pieceLight.flow = not Pieces.shapes and not pieceLight.calm and Style.flowAt(pieceFlow, p.x, p.y) or nil
     return pieceLight
 end
 
@@ -774,6 +835,7 @@ function Renderer.update(view, dt)
     Home.update(view, dt)
     if view.screen or view.layout.turned then return end
     Particles.update(dt)
+    findCollisions(view)
     -- Still tracked with reduced motion, so turning it off doesn't replay everything
     local sparks, k = not (view.prefs and view.prefs.calm), effects(view)
 
@@ -792,6 +854,12 @@ function Renderer.update(view, dt)
             Particles.trickle(hole.x - 0.5, hole.y - 0.5, c, 5, dt)
         end
         litHoles[hole] = lit and (litHoles[hole] or view.time)
+    end
+    -- Where beams run into each other
+    for i = 1, k > 0 and view.contacts and view.contacts.n or 0 do
+        local e = view.contacts[i]
+        Particles.spray(e.x, e.y, e.dx, e.dy, e.one, SPRAY_RATE, dt, k * e.strongOne)
+        Particles.spray(e.x, e.y, -e.dx, -e.dy, e.two, SPRAY_RATE, dt, k * e.strongTwo)
     end
     -- Light that lands on the outside of a source
     for key in pairs(hitAt) do

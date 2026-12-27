@@ -19,6 +19,8 @@ understands why it works. (By Astra, the game's art director.)
 - Controls on the board are thin, flat, open lines in ivory with a dark edge. They never
   cover a piece, the opening of a ring, or the place where a beam goes in or out.
 - A beam is one solid color. No white streaks or white impact flashes.
+- Two beams that run into each other head-on stop there and spray out to the sides, each in its
+  own color. They never overlap. The brighter one pushes the other back.
 - An effect takes its color from the light that caused it.
 - Keep every color connected to its origin, including inside glass.
 - A beam already glows. An effect next to one has to be wider than that glow (about 1.1 cells)
@@ -36,7 +38,8 @@ understands why it works. (By Astra, the game's art director.)
 - Springs only for physical pieces.
 - Beam flow: 1.6 cells/s. Never restart it on an edit.
 - Motion explains direction, cause, material or progress. Otherwise stop.
-- Reduce motion removes embellishment, never information or the state of a machine.
+- Reduce motion removes embellishment, never information or the state of a machine. Beams are
+  flat then, without pulses.
 
 ## References: take the qualities, not the looks
 - LYNE: the board explains itself; almost nothing competes with the path.

@@ -201,7 +201,6 @@ function CF:load()
         goals = self.goals,      -- follows the rings of a level
         won = nil,               -- { quiet } once the level is solved, until the player goes on building
         note = nil,              -- a line about what just happened: { text, t, buttons, cells to point at }
-        look = nil,              -- a ring that was tapped, to compare: { ring, t }
         helpPage = "controls",   -- "controls" | "pieces"
         solved = self.solved,    -- ids of solved levels
         demo = nil,              -- the small board on the card about flashing rings
@@ -282,7 +281,6 @@ function CF:_win()
     end
     -- The last one of a chapter: its ten rings appear, that is all
     if before < Levels.PER_CHAPTER and Levels.solvedIn(chapter, self.solved) == Levels.PER_CHAPTER then view.won.chapter = chapter end
-    view.look = nil
     if not again then play(view.won.chapter and "chapter" or "solved") end
     self:_flush()
 end
@@ -291,7 +289,7 @@ end
 -- piece is one that a beam already reaches, so it makes sense from what is on the board now.
 function CF:_hint()
     local l, def, view = self.view.level, self.level, self.view
-    view.note, view.look = nil, nil
+    view.note = nil
     play("hint")
     -- The question goes when the player tries something. Asking again brings it back; only a tap
     -- while it is there asks for more
@@ -749,7 +747,7 @@ function CF:tap(kind, data, x, y)
     elseif kind == "button" then
         self:_button(data.id)
     elseif kind == "tray" then
-        self.view.look, self.view.selected = nil, nil
+        self.view.selected = nil
         self.view.armed = self.view.armed ~= data.type and data.type or nil
         play(self.view.armed and "tray" or "deselect", data.type, self.view.configs[data.type])
     elseif self.caughtGlide then
@@ -794,7 +792,7 @@ end
 function CF:_tapBoard(x, y)
     local view = self.view
     local gx, gy = self.cam:toCell(x, y)
-    view.note, view.look = nil, nil
+    view.note = nil
     if not view.armed then
         -- A near miss of a turning arrow doesn't take the arrows away, and trying again works
         local _, _, missed = self:_gripAt(x, y)
@@ -809,11 +807,7 @@ function CF:_tapBoard(x, y)
         end
         local ring = self.grid:getHole(gx, gy)
         local px, py = self:_pieceAt(x, y)
-        if ring then
-            view.selected, view.look = nil, { ring = ring, t = view.time }
-            self:_learn("ring")
-            play("select")
-        elseif px and self:_isFixed(px, py) then
+        if px and not ring and self:_isFixed(px, py) then
             view.selected, view.lockMark = nil, { x = px, y = py, t = view.time }
             self:_animate(px, py, { shake = 0.05 })
             play("deselect")
@@ -1049,7 +1043,6 @@ end
 function CF:dragStart(kind, data, x0, y0, x, y, isMouse)
     local view = self.view
     self.cam:hold()
-    view.look = nil
     if kind == "tray" and view.armed ~= data.type then view.armed = nil end
     local drag = { valid = false, overTrash = false }
     local cx, cy
@@ -1279,7 +1272,6 @@ function CF:_selectedPiece()
 end
 
 function CF:_select(x, y)
-    self.view.look = nil
     self.view.selected = { x = x, y = y }
     self.view.armed = nil
 end
@@ -1302,7 +1294,7 @@ function CF:_edited()
         local lost = false
         for _, ring in ipairs(self.grid.holes) do lost = lost or ring.flashes and self.goals:count(ring) > 0 and not view.won end
         self.goals:reset()
-        view.won, view.note, view.look = nil, nil, nil
+        view.won, view.note = nil, nil
         if lost and self:_learn("run") then self:_note("Changes restart the count.") end
         view.level.left = Levels.left(self.level, self.grid)
         if view.armed and self:_left(view.armed) == 0 then view.armed = nil end
@@ -1568,7 +1560,7 @@ function CF:_button(id)
         if not self:_canReset() then return play("reject") end
         play("button")
         self.guard = GUARD_TIME
-        view.confirm, view.armed, view.note, view.look = { t = CONFIRM_TIME }, nil, nil, nil
+        view.confirm, view.armed, view.note = { t = CONFIRM_TIME }, nil, nil
         return
     elseif id == "cancel" then
         play("deselect")

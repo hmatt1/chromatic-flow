@@ -53,6 +53,17 @@ function Particles.trickle(x, y, c, rate, dt, strength)
     end
 end
 
+-- Drops of light from where a beam, coming along (dx, dy), runs into another one: out to both sides
+-- and a little back to where it came from. rate as above
+function Particles.spray(x, y, dx, dy, c, rate, dt, strength)
+    if rnd(0, 1) < rate * dt then
+        local side, out, back = rnd(0, 1) < 0.5 and -1 or 1, rnd(0.9, 2.1), rnd(0.25, 0.9)
+        spawn(x - dx * 0.06 - dy * side * 0.16, y - dy * 0.06 + dx * side * 0.16,
+            -dx * back - dy * side * out, -dy * back + dx * side * out,
+            rnd(0.30, 0.60), rnd(0.035, 0.065), c, 0.9 * (strength or 1))
+    end
+end
+
 function Particles.update(dt)
     local drag = math.exp(-2.5 * dt)
     for i = 1, #pool do

@@ -8,7 +8,6 @@
 
 local Objects = require "game.objects"
 local Levels  = require "game.level_book"
-local Goals   = require "game.goals"
 
 local Coach = {}
 
@@ -136,14 +135,6 @@ function Coach.next(view)
         for key, cell in pairs(view.grid.cells) do
             if cell.type == "BOOSTER" and not l.fixed[key] and unfed(view, key, cell) then
                 return { key = "fill", text = "The bolt fills the glass.", cells = { [key] = true } }
-            end
-        end
-    end
-    if not known.ring then
-        for _, ring in ipairs(view.grid.holes) do
-            local state = Goals.state(ring, view.beams)
-            if state == "wrong_color" or state == "wrong_side" then
-                return { key = "ring", text = "Tap a ring to look closer.", cells = { [ring.x .. "," .. ring.y] = true } }
             end
         end
     end

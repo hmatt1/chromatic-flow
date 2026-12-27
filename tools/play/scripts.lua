@@ -95,11 +95,10 @@ local function own(chapter)
 end
 for chapter = 1, 5 do S["own" .. chapter] = own(chapter) end
 
--- Beams that meet head-on, twisting and in the straight lanes they had before
-function S.twist(P)
+-- Beams that run into each other head-on
+function S.collide(P)
     P.knowsAll()
-    local Renderer, Board = require "game.renderer", require "game.board"
-    local s, TWIST = P.scene(), Renderer.TWIST
+    local Board, s = require "game.board", P.scene()
     local function show(board, x, y, cs, shapes)
         P.open("mine")
         for key in pairs(s.grid.cells) do s.grid.cells[key] = nil end
@@ -109,8 +108,7 @@ function S.twist(P)
             local play = s.cam.play
             s.cam.cs, s.cam.x, s.cam.y = cs, play.x + play.w / 2 - (x - 0.5) * cs, play.y + play.h / 2 - (y - 0.5) * cs
         else s.cam:fit() end
-        Renderer.TWIST = false; P.shot(20)
-        Renderer.TWIST = TWIST; P.shot(20)
+        P.shot(40); P.shot(12)
     end
     -- Two strong; a weak one, from an Orb with three ways out; one with little left after
     -- another Orb; 1 and 2 cells; magenta against yellow, with a third beam across
