@@ -386,9 +386,8 @@ function S.flashes(P)
     strip("beat", "heartbeat", true, last, { 1, 3, 5, won }, 0, 0, 375, 667)
     strip("beat_short", "heartbeat", true, last, { 1, 2, 4, 5 }, 0, 0, 375, 667)
     -- As the level comes; and with its three Lights near
-    local ring = P.Levels.read(P.Levels.get("faster")).rings[1]
-    local function age() local t = s.goals.times[ring][s.goals:count(ring)]; return t and s.goals.clock - t or 0 end
-    local function first() return s.goals.times[ring][1] or 0 end
+    local function age() local ring = s.goals.rings[1]; local t = s.goals.times[ring][s.goals:count(ring)]; return t and s.goals.clock - t or 0 end
+    local function first() return s.goals.times[s.goals.rings[1]][1] or 0 end
     local one
     strip("slow", "faster", false, nil, { 1, function() return age() > 4 end, 2,
         function() one = first(); return s.goals.clock - one > 8.7 end, function() return first() ~= one end, 2 }, 60, 90, 260, 300)
