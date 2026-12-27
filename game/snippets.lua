@@ -130,7 +130,7 @@ bolt = { acts = { "flip 4,2 +EN" }, map = [[
     .    .    .    .    .    .    .   ]] },
 
 -- An Orb adds up what comes in. Put a Boost there instead, and the little on its bolt makes much more of the beam
-more = { bright = 2, acts = { "move 5,2 7,3", "move 2,3 5,2" }, hold = 1.6, map = [[
+more = { bright = 2, acts = { "move 5,2 7,3", "move 2,3 5,2" }, map = [[
     B>   .    .    .    \    .    .    .
     .    .    .    B>   @E   .    .    *B>!
     .    +WN  .    .    .    .    .    .   ]] },
