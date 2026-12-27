@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = ROOT / "tools" / "ios"
 BUNDLE_ID, TEAM, PROFILE = "com.hmatt1.chromaticflow", "FHMS65N3XS", "Chromatic Flow App Store"
 VERSION = "1.0"
+OLDEST_IOS = "15.0"          # the least that Xcode 27 can do, and that Apple takes from April 2027
 
 
 def zip_game(to):
@@ -34,7 +35,6 @@ def patch(text, build, sign):
         "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE_ID,
         "PRODUCT_NAME": "ChromaticFlow",
         "TARGETED_DEVICE_FAMILY": "1",
-        "IPHONEOS_DEPLOYMENT_TARGET": "15.0",          # the least Apple takes from April 2027
         "DEVELOPMENT_TEAM": TEAM if sign else '""',
     }
     if sign:
@@ -108,6 +108,13 @@ def main():
     build = re.search(r"build = (\d+)", (ROOT / "version.lua").read_text()).group(1)
     project = xcode / "love.xcodeproj" / "project.pbxproj"
     project.write_text(patch(project.read_text(encoding="utf-8"), build, os.environ.get("SIGN") == "1"), encoding="utf-8", newline="\n")
+    changed = 0
+    for project in xcode.glob("*.xcodeproj/project.pbxproj"):          # the app, and LÖVE as a library
+        text, n = re.subn(r"IPHONEOS_DEPLOYMENT_TARGET = [\d.]+;", f"IPHONEOS_DEPLOYMENT_TARGET = {OLDEST_IOS};",
+                          project.read_text(encoding="utf-8"))
+        project.write_text(text, encoding="utf-8", newline="\n")
+        changed += n > 0
+    assert changed == 2, "LÖVE's projects look different now"
     print(f"Chromatic Flow {VERSION} ({build}), {'signed' if os.environ.get('SIGN') == '1' else 'not signed'}")
 
 

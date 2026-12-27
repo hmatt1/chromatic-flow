@@ -40,8 +40,8 @@ jobs:
           python3 game/tools/ios/prepare.py love
           plutil -lint love/platform/xcode/love.xcodeproj/project.pbxproj love/platform/xcode/game/*.plist love/platform/xcode/game/*.xcprivacy
           unzip -l love/platform/xcode/game/game.love | tail -1
-          xcodebuild -version
-          xcodebuild -version | grep -qE "Xcode (2[7-9]|[3-9][0-9])" || { echo "::error::This Mac has an older Xcode than 27"; exit 1; }
+          XCODE=$(xcodebuild -version); echo "$XCODE"
+          grep -qE "Xcode (2[7-9]|[3-9][0-9])" <<< "$XCODE" || { echo "::error::This Mac has an older Xcode than 27"; exit 1; }
 
       - name: Start it in the simulator
         if: ${{ !inputs.upload }}
