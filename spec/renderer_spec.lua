@@ -150,7 +150,7 @@ describe("Orbs", function()
         local function solve(dir, x, y)
             local beams = Solver.solve({ cells = {
                 [x .. "," .. y] = { type = "SOURCE", config = { color = "R", dir = dir } },
-                ["5,5"] = { type = "ORB", config = { outputs = { "N", "E" } } } }, gridW = 16, gridH = 20, minX = 1, minY = 1 }, 2)
+                ["5,5"] = { type = "ORB", config = { outputs = { "N", "E" } } } }, gridW = 16, gridH = 20 }, 2)
             return Solver.intensity(beams["5,5,E"]) > 0
         end
         assert(solve("N", 5, 8) and solve("E", 3, 5), "both flat sides")
@@ -238,7 +238,7 @@ describe("Machines", function()
     local function src(color, dir) return { type = "SOURCE", config = { color = color, dir = dir } } end
     local function mirror(orient) return { type = "MIRROR", config = { orient = orient } } end
     local function boost(pass, feed, exit) return { type = "BOOSTER", config = { passFace = pass, feedFace = feed, exitFace = exit } } end
-    local function compile(cells) return Solver.compile({ cells = cells, gridW = 16, gridH = 20, minX = 1, minY = 1 }) end
+    local function compile(cells) return Solver.compile({ cells = cells, gridW = 16, gridH = 20 }) end
     local function run(m, seconds, step)
         step = step or 1 / 30
         for _ = 1, seconds / step do m:step(step) end
@@ -705,7 +705,7 @@ describe("Solver.solve basic layouts", function()
                     [(8 - dx) .. "," .. (10 - dy)] = { type = "SOURCE", config = { color = "R", dir = dir } },
                     [behind] = { type = "ORB", config = { outputs = { side } } },
                 },
-                holes = { hole }, gridW = 16, gridH = 20, minX = 1, minY = 1,
+                holes = { hole }, gridW = 16, gridH = 20,
             }, 2.0)
             assert(delivered[hole] and delivered[hole].r > 1, dir .. ": the target still gets its light")
             assert(Solver.intensity(beams[behind .. "," .. side]) == 0, dir .. ": light leaked through the target")
@@ -722,7 +722,7 @@ describe("Solver.solve basic layouts", function()
                 ["3,6"] = { type = "MIRROR", config = { orient = "NW" } },
                 ["2,6"] = { type = "MIRROR", config = { orient = "NE" } },
             },
-            holes = {}, gridW = 16, gridH = 20, minX = 1, minY = 1,
+            holes = {}, gridW = 16, gridH = 20,
         }
         for _, gamma in ipairs({ 0.5, 4, 40 }) do
             local beams, _, converged = Solver.solve(layout, gamma)
@@ -742,7 +742,7 @@ describe("Solver.solve basic layouts", function()
                 ["6,6"] = { type = "MIRROR", config = { orient = "NW" } },
                 ["3,6"] = { type = "MIRROR", config = { orient = "NE" } },
             },
-            holes = {}, gridW = 16, gridH = 20, minX = 1, minY = 1,
+            holes = {}, gridW = 16, gridH = 20,
         }
         for _, gamma in ipairs({ 0.5, 4, 40 }) do
             local beams, _, converged = Solver.solve(layout, gamma)
@@ -2633,20 +2633,31 @@ describe("Beams", function()
         assert.equal(15, view.beams["5,9,N"].along - view.beams["2,5,E"].along)
     end)
 
-    it("swells are all different, and nothing in them comes back within half a minute", function()
-        local N, v, mean = 16, {}, 0                           -- samples in a cell
-        for i = 0, PERIOD * N - 1 do v[i] = Style.swellAt((i + 0.5) / N); mean = mean + v[i] / (PERIOD * N) end
-        local function same(lag)
-            local sum, all = 0, 0
+    it("no wave keeps its shape on its way, and none looks like the one before", function()
+        local N = 16                                           -- samples in a cell
+        -- How alike the light on one side (3 or 4) is, along 48 cells, at two times, one moved against the other
+        local function likeness(flow, later, lag, side)
+            local a, b, ma, mb = {}, {}, 0, 0
             for i = 0, PERIOD * N - 1 do
-                sum, all = sum + (v[i] - mean) * (v[(i + lag) % (PERIOD * N)] - mean), all + (v[i] - mean) ^ 2
+                local x, y = select(side, Style.wavesAt((i + 0.5) / N, flow)), select(side, Style.wavesAt((i + 0.5 + lag) / N, later))
+                a[i], b[i], ma, mb = x, y, ma + x / (PERIOD * N), mb + y / (PERIOD * N)
             end
-            return sum / all
+            local ab, aa, bb = 0, 0, 0
+            for i = 0, PERIOD * N - 1 do
+                local x, y = a[i] - ma, b[i] - mb
+                ab, aa, bb = ab + x * y, aa + x * x, bb + y * y
+            end
+            return ab / math.sqrt(aa * bb)
         end
-        assert(approx(same(0), 1))
-        for lag = 1.6 * N, PERIOD * N - 1.6 * N, 4 do          -- from a second on
-            lag = math.floor(lag); assert(same(lag) < 0.5, ("%.1f s later it looks the same: %.2f"):format(lag / N / 1.6, same(lag)))
+        assert(approx(likeness(5, 5, 0, 3), 1))
+        local _, _, left, right = Style.wavesAt(7, 100)
+        local _, _, l2, r2 = Style.wavesAt(7 + PERIOD, 100 + 384)
+        assert(approx(left, l2, 1e-6) and approx(right, r2, 1e-6), "a jump where it starts again")
+        -- Two seconds later it has changed, however far it has come by then
+        for _, flow in ipairs({ 0, 50, 211 }) do
+            for lag = -N, 2 * N do assert(likeness(flow, flow + 3.2, lag, 3) < 0.85, "the same picture, only moved") end
         end
+        local function same(lag) return (likeness(0, 0, lag, 3) + likeness(0, 0, lag, 4)) / 2 end
         -- Nor do two Lights near each other look alike
         local function along(x, y)
             return Solver.solve(makeLayout({ [x .. "," .. y] = { type = "SOURCE", config = { color = "R", dir = "E" } } }))[x .. "," .. y .. ",E"].along
@@ -2655,44 +2666,77 @@ describe("Beams", function()
         for x = 0, 16 do
             for y = 1, 9 do
                 local lag = math.floor((along(x, y) - here) * N + 0.5) % (PERIOD * N)
-                assert(x == 8 and y == 1 or same(lag) < 0.5, ("in step with the Light at %d, %d: %.2f"):format(x - 8, y - 1, same(lag)))
+                assert(x == 8 and y == 1 or same(lag) < 0.7, ("in step with the Light at %d, %d: %.2f"):format(x - 8, y - 1, same(lag)))
             end
         end
-        local last = 0
-        for i = 0, 15 do
-            local top = 0
-            for s = 0, 2.99, 0.01 do top = math.max(top, Style.swellAt(i * 3 + s)) end
-            assert(top > 0.35 and top < 0.85, "too flat to show the way, or as thick as a stronger beam: " .. top)
-            assert(math.abs(top - last) > 0.02, "two alike in a row"); last = top
-            assert(Style.swellAt(i * 3) < 1e-9 and Style.swellAt(i * 3 - 1e-6) < 1e-9, "a jump before swell " .. i)
+    end)
+
+    it("waves leave a beam as wide as its light is strong: they never thin it out, nor make it look like a stronger one", function()
+        local sum, count, apart, steep, gentle = 0, 0, 0, 0, 0
+        for flow = 0, 383, 7.3 do
+            local was
+            for s = 0, 47.95, 0.05 do
+                local a, b, left, right = Style.wavesAt(s, flow)
+                for _, w in ipairs({ a, b }) do
+                    assert(w > -0.25 and w < 0.75, "too thin or too thick: " .. w)
+                    sum, count = sum + w, count + 1
+                end
+                assert(left >= 0 and right >= 0 and left < 1.45 and right < 1.45)
+                apart = apart + math.abs(left - right)
+                -- Falls off faster in front than it rises behind: that shows the way
+                if was then
+                    assert(math.abs(left - was) < 0.25, "a jump at " .. s)
+                    steep, gentle = math.max(steep, was - left), math.max(gentle, left - was)
+                end
+                was = left
+            end
+        end
+        assert(approx(sum / count, 0.082, 0.01), "wider than its light on average: " .. sum / count)
+        assert(apart / count > 0.12, "both sides in step")
+        assert(steep > 1.3 * gentle, "steep " .. steep .. ", gentle " .. gentle)
+    end)
+
+    it("waves are the same in the shader as without it", function()
+        local f = assert(io.open("game/shaders.lua")); local src = f:read("*a"); f:close()
+        -- As Lua: what is a vec2 there is worked out once for each side
+        local crest = assert(src:match("float crest%(float p, float front%)%s*{(.-)\n}"))
+        local waves = assert(src:match("vec4 waves%(float s, float clock%)%s*{(.-)\n}"))
+        local function lua(body) return (body:gsub("//[^\n]*", ""):gsub("float q = fract%(p%), up =", "local q = fract(p); local up ="):gsub("float ", "local "):gsub("vec2 ", "local ")) end
+        local function clamp(x, lo, hi) return math.max(lo, math.min(hi, x)) end
+        local pair = {}
+        local function vec(a, b) return setmetatable({ a, b or a }, pair) end
+        local function each(fn) return function(p, q)
+            if type(p) == "number" then p = vec(p) end
+            if type(q) == "number" then q = vec(q) end
+            return vec(fn(p[1], q[1]), fn(p[2], q[2]))
+        end end
+        pair.__add, pair.__mul = each(function(p, q) return p + q end), each(function(p, q) return p * q end)
+        local env = { sin = math.sin, min = math.min, vec2 = vec, vec4 = function(a, b) return { a[1], a[2], b[1], b[2] } end,
+            fract = function(x) return x % 1 end,
+            smoothstep = function(a, b, x) x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x) end }
+        env.crest = setfenv(assert(loadstring("return function(p, front) " .. lua(crest) .. " end")), env)()
+        local inShader = setfenv(assert(loadstring("return function(s, clock) " .. lua(waves) .. " end")), env)()
+        for _, flow in ipairs({ 0, 17.3, 200, 383 }) do
+            for s = 0, 2 * PERIOD, 0.07 do
+                local here = { Style.wavesAt(s, flow) }
+                for i, v in ipairs(inShader(s, flow)) do assert(approx(v, here[i], 1e-4), "different at " .. s) end
+            end
         end
     end)
 
-    it("swells are the same in the shader as without it", function()
-        local f = assert(io.open("game/shaders.lua")); local src = f:read("*a"); f:close()
-        local body = assert(src:match("vec2 swellAt%(float t%)%s*{(.-)\n}"))
-        body = body:gsub("//[^\n]*", ""):gsub("LOVE_HIGHP_OR_MEDIUMP ", ""):gsub("float ", "local ")        -- now it is Lua
-        local function clamp(x, lo, hi) return math.max(lo, math.min(hi, x)) end
-        local env = { path = { z = 0 }, floor = math.floor, sqrt = math.sqrt, max = math.max, clamp = clamp,
-            mod = function(a, b) return a % b end, fract = function(x) return x % 1 end, vec2 = function(x) return x end,
-            smoothstep = function(a, b, x) x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x) end }
-        local run = assert(loadstring("return function(t) " .. body .. " end"))
-        local inShader = setfenv(run, env)()
-        for s = 0, 2 * PERIOD, 0.07 do assert(approx(inShader(s), Style.swellAt(s)), "different at " .. s) end
-    end)
-
-    it("the glow of a swell ends softly where a beam ends, and runs on around a mirror", function()
+    it("the light around a beam ends softly where a piece, a mirror or a ring takes it in", function()
         local view, real, ends = longWay(), Style.beam, {}
-        Style.beam = function(cx, cy, _, _, _, _, cs, _, _, _, _, _, last)
+        Style.beam = function(cx, cy, _, _, _, _, cs, _, _, _, _, _, to)
             local x, y = math.floor((cx - view.cam.x) / cs) + 1, math.floor((cy - view.cam.y) / cs) + 1
-            if last then ends[#ends + 1] = x .. "," .. y end
+            if to < 9 then ends[#ends + 1] = x .. "," .. y .. " " .. to end
         end
         record()
         local ok, err = pcall(Renderer.drawBeams, view)
         Style.beam = real
         assert(ok, err)
         table.sort(ends)
-        assert.equal("10,5 14,3 4,2 8,4", table.concat(ends, " "))       -- the Prism, the ring, the booster, the Orb
+        -- The Prism, a mirror, the ring from the square before it on, the booster, another mirror, the Orb
+        assert.equal("10,5 0.62, 11,4 1, 13,3 0.64, 14,3 -0.36, 4,2 0.62, 7,2 1, 8,4 0.62", table.concat(ends, ", "))
     end)
 
     it("light in a ring is flat with reduced motion too", function()
@@ -2881,6 +2925,33 @@ describe("Beams", function()
             Renderer.drawBeams(a)
             assert.equal(first, draws[#draws].n)
         end)
+    end)
+
+    it("the front between two beams gives way to the waves that arrive, a little, and both stay together", function()
+        local _, view = stretches("1;2,5,SOURCE,RE;9,5,SOURCE,GW")
+        local least, most = 1, -1
+        for i = 0, 200 do
+            view.time = i * 0.13
+            record()
+            sent(function(draws)
+                Renderer.drawBeams(view)
+                local ends = {}
+                for _, d in ipairs(draws) do
+                    for k = 0, d.n - 1 do
+                        local at = function(n) return d[k * 20 + n] end
+                        local cs, way = view.cam.cs, at(3) > 0 and 1 or -1
+                        if at(6) == at(12) then ends[way] = (at(1) - view.cam.x) / cs + 0.5 + way * at(12) end
+                    end
+                end
+                assert(ends[1] and approx(ends[1], ends[-1], 1e-6), "not in the same place")
+                least, most = math.min(least, ends[1] - 5.5), math.max(most, ends[1] - 5.5)
+            end)
+            assert(approx(view.contacts[1].x, 5), "for the rest of the game it stays where it is")
+        end
+        assert(least < -0.03 and most > 0.03 and least > -0.13 and most < 0.13, least .. " to " .. most)
+        view.prefs.calm = true
+        record(); sent(function() Renderer.drawBeams(view) end)
+        assert.equal(0, view.contacts[1].push)
     end)
 
     it("more stretches than fit in one draw are all drawn, once each", function()

@@ -111,7 +111,7 @@ describe("Levels", function()
                     local t = play(level, g, 30, goals)
                     assert.equal(i == #l.solution, t ~= nil)
                 end
-                for y = 1, l.h do for x = 1, l.w do
+                for y = 1 - g.room, l.h + g.room do for x = 1 - g.room, l.w + g.room do          -- and none beyond the map
                     local first = l.solution[1]
                     if (x ~= first.x or y ~= first.y) and not g:get(x, y) and not g:getHole(x, y) then
                         local other = board(level)
@@ -846,6 +846,100 @@ describe("Answers for hints", function()
         Levels.closest(s.level, s.grid); assert.is_not_nil(package.loaded["game.answers_data"])
         local f = assert(io.open("game/answers_data.lua", "rb")); local size = #f:read("*a"); f:close()
         assert(size < 200 * 1024, size)
+    end)
+end)
+
+describe("Room around a puzzle", function()
+    local Mini, Board, Answers = require "game.miniature", require "game.board", require "game.answers"
+
+    it("is there in every level but one, and light runs on over it to the new edge", function()
+        local without = {}
+        for _, level in ipairs(Levels.LIST) do
+            local l, g = Levels.read(level), Grid.new(); Levels.lay(level, g)
+            assert.equal(l.w, g.gridW); assert.equal(l.h, g.gridH)
+            if g.room == 0 then without[#without + 1] = level.id else assert.equal(Levels.ROOM, g.room) end
+            assert.is_true(g:isInBounds(1 - g.room, l.h + g.room)); assert.is_false(g:isInBounds(-g.room, 1)); assert.is_false(g:isInBounds(1, l.h + g.room + 1))
+        end
+        assert.equal("crossing", table.concat(without, " "))
+        local g = board(Levels.get("turns"))
+        local beams = Solver.solve(g:toLayout())
+        for x = 1, 6 + g.room do assert.is_not_nil(beams[x .. ",2,E"], x) end
+        assert.is_nil(beams[7 + g.room .. ",2,E"])
+        assert.equal(0, Grid.new().room)                                        -- the sandbox is as large as it was
+    end)
+
+    it("a level opens on its map, as large as it fits. A push moves the board and it stays there, a pinch shows all of it", function()
+        for _, id in ipairs({ "first", "tangle", "faster", "evenmore" }) do
+            local s = new_scene("level:" .. id); local c, p, g = s.cam, s.view.layout.play, s.grid
+            assert.equal(s.view.layout.fitCell, c.cs)
+            local cx, cy = (c.x + g.gridW * c.cs / 2), (c.y + g.gridH * c.cs / 2)
+            assert(math.abs(cx - p.x - p.w / 2) < 0.01 and math.abs(cy - p.y - p.h / 2) < 0.01, "not in the middle")
+            local x = c.x
+            c:panStart(200, 300); for _ = 1, 10 do c:panMove(5, 0, 200, 300); c:update(1 / 60) end
+            frames(s, 0.3); c:panEnd(); frames(s, 1); assert(math.abs(c.x - x - 50) < 0.5, id .. " doesn't stay: " .. c.x - x)
+            c:panStart(200, 300); for _ = 1, 60 do c:panMove(20, 0, 200, 300) end; frames(s, 0.3); c:panEnd(); frames(s, 1.5)
+            assert(math.abs(c.x - g.room * c.cs) < 0.5, "springs back to the new edge")
+            c:pinchStart(100, 300, 300, 300); c:pinchMove(190, 300, 210, 300); c:release(); frames(s, 2)
+            assert(c.x - g.room * c.cs >= p.x - 0.01 and c.x + (g.gridW + g.room) * c.cs <= p.x + p.w + 0.01, "not all across")
+            assert(c.y - g.room * c.cs >= p.y - 0.01 and c.y + (g.gridH + g.room) * c.cs <= p.y + p.h + 0.01, "not all down")
+            s:doubleTap(p.x + p.w / 2, p.y + 3); frames(s, 0.5); assert.equal(x, c.x); assert.equal(c.homeCs, c.cs)
+        end
+    end)
+
+    it("aiming at the last square on the screen doesn't push the board away; going on to the very edge does", function()
+        local s = new_scene("level:turns"); local c = s.cam
+        local x, y = centre(s.view.layout.tray[1])
+        local home, tx, ty = c.x, c:cellCentre(6, 4)
+        s:touchpressed(1, x, y); s:touchmoved(1, x, y - 60)
+        for _ = 1, 60 do s:touchmoved(1, tx, ty + 44); s:update(1 / 60) end
+        assert.equal(home, c.x); assert.equal(6, s.view.drag.cell.x)
+        for _ = 1, 90 do s:touchmoved(1, Screen.w - 2, ty + 44); s:update(1 / 60) end
+        assert(c.x < home - c.cs, "stays"); assert.equal(8, s.view.drag.cell.x)
+        s:touchreleased(1, Screen.w - 2, ty + 44)
+        assert.equal("MIRROR", s.grid:get(8, 4).type)
+        frames(s, 1); s:_flush(); s = load()
+        assert.equal("MIRROR", s.grid:get(8, 4).type); assert.equal(1, s.view.level.left.MIRROR)
+    end)
+
+    it("a piece out there is kept, and is one too many for the hints: it never stands for a square of the map", function()
+        local level = Levels.get("turns"); local g = board(level)
+        local l = Levels.read(level)
+        for _, at in ipairs({ { 0, 3 }, { -1, 2 }, { l.w + 2, 1 }, { 4, 0 }, { 4, l.h + 2 } }) do
+            g = board(level); assert.is_true(g:place(at[1], at[2], { type = "MIRROR", config = { orient = "NE" } }))
+            local again = Grid.new(); Levels.lay(level, again); assert.is_true(Levels.fill(level, again, Board.encode(g)))
+            assert.equal("NE", again:get(at[1], at[2]).config.orient)
+            local near = Levels.closest(level, g)
+            assert.is_true(near.ours); assert.is_true(near.extra[at[1] .. "," .. at[2]]); assert.is_not_nil(near.next)
+            -- With the answer beside it, it is the only thing left to do
+            g:place(4, 2, { type = "MIRROR", config = { orient = "NE" } }); near = Levels.closest(level, g)
+            assert.is_nil(near.there); assert.equal(at[1], near.from.x); assert.equal(at[2], near.from.y)
+        end
+        -- An answer of the player's own that goes around out there wins like any other
+        level = Levels.get("wall"); g = board(level)
+        for _, p in ipairs(Levels.pieces("3,6 /  3,3 /  8,3 \\  8,7 /  6,7 /")) do
+            assert.is_nil(play(level, g, 2)); assert.is_true(g:place(p.x, p.y, { type = p.type, config = p.config }))
+        end
+        assert.is_not_nil(play(level, g, 2)); assert.equal(0, Levels.left(level, g).MIRROR)
+    end)
+
+    it("small boards show the map, and more only if something stands out there; their light is the same", function()
+        local level = Levels.get("order"); local l = Levels.read(level)
+        local mini = Mini.ofLevel(level)
+        assert.equal(l.w, mini.w); assert.equal(l.h, mini.h); assert.equal(l.fixed, mini.fixed); assert.equal(0, mini.grid.room)
+        for key in pairs(mini.beams) do local x, y = key:match("^(-?%d+),(-?%d+)"); assert(mini.grid:isInBounds(tonumber(x), tonumber(y)), "light at " .. key) end
+        local g = board(level); g:place(9, 6, { type = "MIRROR", config = { orient = "NW" } }); g:place(6, 6, { type = "MIRROR", config = { orient = "NW" } })
+        mini = Mini.ofLevel(level, Board.encode(g))
+        assert.equal(l.w + 2, mini.w); assert.equal(l.h + 2, mini.h); assert.equal("MIRROR", mini.grid:get(10, 7).type)
+        local n = 0
+        for key, p in pairs(mini.fixed) do n = n + 1; assert.equal(key, p.x .. "," .. p.y); assert.equal(l.fixed[p.x - 1 .. "," .. p.y - 1].type, mini.grid:get(p.x, p.y).type) end
+        for _ in pairs(l.fixed) do n = n - 1 end
+        assert.equal(0, n); assert.equal(l.rings[1].x + 1, mini.grid.holes[1].x); assert.equal(5, l.rings[1].x)
+        local real = Solver.solve(g:toLayout())
+        for key, b in pairs(mini.beams) do
+            local x, y, d = key:match("^(-?%d+),(-?%d+),(%a)$")
+            local r = real[x - 1 .. "," .. y - 1 .. "," .. d]
+            assert(math.abs(r.r - b.r) + math.abs(r.g - b.g) + math.abs(r.b - b.b) < 1e-9, key)
+        end
     end)
 end)
 

@@ -95,8 +95,10 @@ function Answers.closest(level, grid, last, goals)
     local l, at, mine, extra = Levels.read(level), {}, 0, {}
     for key, cell in pairs(grid.cells) do
         if not l.fixed[key] then
-            local x, y = key:match("^(%d+),(%d+)$")
-            at[(y - 1) * l.w + x] = numbers[word(cell)]
+            local x, y = key:match("^(-?%d+),(-?%d+)$")
+            x, y = tonumber(x), tonumber(y)
+            -- Beyond the map there is no part of any answer, see Levels.ROOM
+            if x >= 1 and y >= 1 and x <= l.w and y <= l.h then at[(y - 1) * l.w + x] = numbers[word(cell)] end
             mine, extra[key] = mine + 1, true
         end
     end
@@ -159,7 +161,7 @@ function Answers.spare(level, grid, near)
     if near.there and near.there.type == p.type or (Levels.left(level, grid)[p.type] or 0) > 0 then return nil end
     local best, least
     for key in pairs(near.extra) do
-        local cell, x, y = grid.cells[key], key:match("^(%d+),(%d+)$")
+        local cell, x, y = grid.cells[key], key:match("^(-?%d+),(-?%d+)$")
         if cell.type == p.type then
             x, y = tonumber(x), tonumber(y)
             local far = math.abs(x - p.x) + math.abs(y - p.y) + (Levels.same(p, cell) and 0 or 100) + (y * 100 + x) / 1e5

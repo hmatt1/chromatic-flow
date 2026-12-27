@@ -65,6 +65,27 @@ describe("Chromatic camera: framing", function()
     end)
 end)
 
+describe("Chromatic camera: with squares around the board", function()
+    local function wide() return Camera.new(L, 16, 20, 2) end
+
+    it("is at home as without them", function()
+        local cam, plain = wide(), new()
+        near(plain.x, cam.x); near(plain.y, cam.y); near(plain.cs, cam.cs); in_bounds(cam)
+        assert(cam.minCs < cam.homeCs); near(cam.homeCs, plain.minCs)
+    end)
+
+    it("goes back home from anywhere, and stays there when the screen changes", function()
+        local cam = wide(); local x, y = cam.x, cam.y
+        cam:zoomAt(50, 200, 48, 0.1); run(cam, 0.2); assert.is_true(cam:isZoomed())
+        cam:goHome(0.1); assert.is_false(cam:isZoomed()); run(cam, 0.2)
+        assert.equal(x, cam.x); assert.equal(y, cam.y); assert.equal(cam.homeCs, cam.cs)
+        cam:zoomAt(195, 388, 1, 0.1); run(cam, 0.2); near(cam.minCs, cam.cs); assert.is_true(cam:isZoomed()); in_bounds(cam)
+        cam:fit(); local l2 = Layout.compute(400, 900, 16, 20); cam:resize(l2)
+        near(l2.fitCell, cam.cs); near(l2.play.x + l2.play.w / 2, cam.x + 8 * cam.cs)
+        cam:nudge(-30, 0); x = cam.x; assert(x < l2.play.x); cam:resize(l2); near(x, cam.x)          -- pushed: it stays pushed
+    end)
+end)
+
 describe("Chromatic camera: panning", function()
     it("follows the finger one to one inside the bounds", function()
         local cam = zoomed()

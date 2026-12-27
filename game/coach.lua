@@ -84,7 +84,7 @@ local function intensity(b) return b and b.r + b.g + b.b or 0 end
 local function unfed(view, key, cell)
     local g = cell.glass
     if g and g.r + g.g + g.b > 0.1 then return false end
-    local x, y = key:match("^(%d+),(%d+)$")
+    local x, y = key:match("^(-?%d+),(-?%d+)$")
     local from = cell.config.passFace
     local dx, dy = Objects.Dir.toVector(from)
     return intensity(view.beams[(x + dx) .. "," .. (y + dy) .. "," .. Objects.Dir.opposite(from)]) > 0.05

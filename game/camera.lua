@@ -1,6 +1,7 @@
 -- Board camera for Chromatic Flow: pan, pinch, inertia and spring-back.
--- x, y is the screen position of the board's top-left corner and cs is points
--- per cell. Pure maths, no LÖVE calls. Motion uses closed-form solutions so it
+-- x, y is the screen position of the corner of square 1, 1 and cs is points
+-- per cell. A board starts at home: all of its own squares can be seen, as large as they fit. Those
+-- around them, see grid.lua, are a little push away, or one can pinch until they show. Pure maths, no LÖVE calls. Motion uses closed-form solutions so it
 -- looks the same at 60 and 120 Hz.
 
 local Layout = require "game.layout"
@@ -47,9 +48,9 @@ local function unband(v, lo, hi, dim)
     return v
 end
 
-function Camera.new(layout, gridW, gridH)
+function Camera.new(layout, gridW, gridH, room)
     local self = setmetatable({}, Camera)
-    self.gridW, self.gridH = gridW, gridH
+    self.gridW, self.gridH, self.room = gridW, gridH, room or 0
     self.x, self.y, self.cs = 0, 0, 1
     self.vx, self.vy = 0, 0
     self.panning, self.pinch, self.anim = false, nil, nil
@@ -62,44 +63,53 @@ function Camera.new(layout, gridW, gridH)
 end
 
 function Camera:setLayout(layout)
-    self.play  = layout.play
-    self.minCs = layout.fitCell
-    self.maxCs = max(Layout.CELL_MAX, layout.fitCell)
+    local p, more = layout.play, 2 * self.room
+    self.play   = p
+    self.homeCs = layout.fitCell
+    self.minCs  = min(self.homeCs, p.w / (self.gridW + more), p.h / (self.gridH + more))
+    self.maxCs  = max(Layout.CELL_MAX, self.homeCs)
+end
+
+-- Where square 1, 1 is when the board is at home
+function Camera:home()
+    local p, cs = self.play, self.homeCs
+    return p.x + (p.w - self.gridW * cs) / 2, p.y + (p.h - self.gridH * cs) / 2, cs
 end
 
 function Camera:fit()
     self:stop()
     self.anim, self.pinch, self.panning = nil, nil, false
-    self.cs = self.minCs
-    self.x = self:boundsX(self.cs)
-    self.y = self:boundsY(self.cs)
+    self.x, self.y, self.cs = self:home()
 end
 
-local function axisBounds(start, size, board)
-    if board <= size then
+-- board: how long its own squares are together, room: those before and after them
+local function axisBounds(start, size, board, room)
+    if board + 2 * room <= size then
         local c = start + (size - board) / 2
         return c, c
     end
-    return start + size - board, start
+    return start + size - board - room, start + room
 end
 
 function Camera:boundsX(cs)
-    return axisBounds(self.play.x, self.play.w, self.gridW * cs)
+    return axisBounds(self.play.x, self.play.w, self.gridW * cs, self.room * cs)
 end
 
 function Camera:boundsY(cs)
-    return axisBounds(self.play.y, self.play.h, self.gridH * cs)
+    return axisBounds(self.play.y, self.play.h, self.gridH * cs, self.room * cs)
 end
 
--- New screen size: keep a fitted board fitted, otherwise keep the same cell centred.
+-- New screen size: a board that is at home stays there, otherwise keep the same cell centred.
 function Camera:resize(layout)
-    local fitted = self.cs <= self.minCs * 1.02
+    local hx, hy = self:home()
+    local fitted = abs(self.cs / self.homeCs - 1) <= 0.02 and max(abs(self.x - hx), abs(self.y - hy)) < self.cs / 4
     local p = self.play
     local wx = (p.x + p.w / 2 - self.x) / self.cs
     local wy = (p.y + p.h / 2 - self.y) / self.cs
     self:setLayout(layout)
-    local cs = fitted and self.minCs or clamp(self.cs, self.minCs, self.maxCs)
+    local cs = clamp(self.cs, self.minCs, self.maxCs)
     self:fit()
+    if fitted then return end
     self.cs = cs
     p = self.play
     self.x = clamp(p.x + p.w / 2 - wx * cs, self:boundsX(cs))
@@ -257,6 +267,19 @@ function Camera:zoomAt(fx, fy, cs, duration)
     }
 end
 
+-- Back to where it started
+function Camera:goHome(duration)
+    self:stop()
+    local x, y, cs = self:home()
+    self.anim = { t = 0, dur = duration, x0 = self.x, y0 = self.y, cs0 = self.cs, x1 = x, y1 = y, cs1 = cs }
+end
+
+-- Is it clearly larger or smaller than at home, or on its way there?
+function Camera:isZoomed()
+    local k = self:targetCs() / self.homeCs
+    return k > 1.15 or k < 1 / 1.15
+end
+
 function Camera:targetCs()
     return self.anim and self.anim.cs1 or self.cs
 end
@@ -264,6 +287,13 @@ end
 local function nudgeAxis(pos, d, lo, hi)
     if d > 0 then return max(pos, min(pos + d, hi)) end
     return min(pos, max(pos + d, lo))
+end
+
+-- How near to the edge of the screen a piece in hand has to be to push the board along. Where the board is
+-- all there this is less than half a square, or it would move away while somebody aims at the last one
+function Camera:edgeZone(most)
+    if self.room == 0 or self.cs > self.homeCs * 1.02 then return most end
+    return min(most, self.cs * 0.30)
 end
 
 -- Auto-pan: moves within bounds only.

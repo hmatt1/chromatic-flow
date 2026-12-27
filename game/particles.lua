@@ -11,7 +11,8 @@ local function rnd(lo, hi)
     return lo + r * (hi - lo)
 end
 
-local function spawn(x, y, vx, vy, life, size, c, alpha)
+-- drag: how quickly it slows down
+local function spawn(x, y, vx, vy, life, size, c, alpha, drag)
     local p = table.remove(free)
     if not p then
         if #pool >= MAX then return end
@@ -20,7 +21,7 @@ local function spawn(x, y, vx, vy, life, size, c, alpha)
     end
     p.x, p.y, p.vx, p.vy = x, y, vx, vy
     p.life, p.t, p.size, p.c, p.a = life, 0, size, c, alpha or 1
-    p.alive = true
+    p.drag, p.alive = drag or 2.5, true
 end
 
 -- Sparks that leave a circle in every direction, one in each of n equal parts of it.
@@ -35,24 +36,26 @@ function Particles.ring(x, y, c, n, how, strength)
 end
 
 -- Drops of light from where a beam, coming along (dx, dy), runs into another one: out to both sides
--- and a little back to where it came from. rate: how many a second
-function Particles.spray(x, y, dx, dy, c, rate, dt, strength)
-    if rnd(0, 1) < rate * dt then
-        local side, out, back = rnd(0, 1) < 0.5 and -1 or 1, rnd(0.9, 2.1), rnd(0.25, 0.9)
-        spawn(x - dx * 0.06 - dy * side * 0.16, y - dy * 0.06 + dx * side * 0.16,
+-- and a little back to where it came from. They slow down soon, hang there and go out. chance: of one in
+-- this frame
+function Particles.spray(x, y, dx, dy, c, chance, strength)
+    if chance > 0 and rnd(0, 1) < chance then
+        local side, out = rnd(0, 1) < 0.5 and -1 or 1, rnd(1.2, 2.6)
+        local back, from = out * rnd(0.15, 0.55), rnd(0.14, 0.38)
+        spawn(x - dx * 0.06 - dy * side * from, y - dy * 0.06 + dx * side * from,
             -dx * back - dy * side * out, -dy * back + dx * side * out,
-            rnd(0.30, 0.60), rnd(0.035, 0.065), c, 0.9 * (strength or 1))
+            rnd(0.50, 0.95), rnd(0.020, 0.045), c, 0.9 * (strength or 1), 6)
     end
 end
 
 function Particles.update(dt)
-    local drag = math.exp(-2.5 * dt)
     for i = 1, #pool do
         local p = pool[i]
         if p.alive then
             p.t = p.t + dt
             p.x, p.y = p.x + p.vx * dt, p.y + p.vy * dt
-            p.vx, p.vy = p.vx * drag, p.vy * drag
+            local slower = math.exp(-p.drag * dt)
+            p.vx, p.vy = p.vx * slower, p.vy * slower
             if p.t >= p.life then
                 p.alive = false
                 free[#free + 1] = p

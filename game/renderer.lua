@@ -31,7 +31,7 @@ local celebrated = nil     -- the win that has had its sparks
 -- Sparks off every ring when the level is solved, and only then. They start outside of it
 local SOLVED = { from = 0.50, slow = 2.0, fast = 2.4, short = 0.45, long = 0.55, small = 0.055, big = 0.055, alpha = 0.90 }
 local SOLVES = 12
-local SPRAY_RATE = 14                      -- sparks a second off each of two beams that run into each other
+local DROPS = 10                           -- off each of two beams that run into each other, for a wave as high as they get
 
 -- ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -103,17 +103,19 @@ end
 
 function Renderer.drawBoard(view)
     local cam, cs = view.cam, view.cam.cs
-    local w, h = view.grid.gridW * cs, view.grid.gridH * cs
+    local room = view.grid.room
+    local x0, y0 = cam.x - room * cs, cam.y - room * cs
+    local w, h = (view.grid.gridW + 2 * room) * cs, (view.grid.gridH + 2 * room) * cs
     Style.color(Style.board)
-    love.graphics.rectangle("fill", cam.x, cam.y, w, h, cs * 0.25, cs * 0.25)
+    love.graphics.rectangle("fill", x0, y0, w, h, cs * 0.25, cs * 0.25)
 
     Style.color(Style.grid)
     love.graphics.setLineWidth(1)
-    for x = 1, view.grid.gridW - 1 do
-        love.graphics.line(cam.x + x * cs, cam.y, cam.x + x * cs, cam.y + h)
+    for x = 1, view.grid.gridW + 2 * room - 1 do
+        love.graphics.line(x0 + x * cs, y0, x0 + x * cs, y0 + h)
     end
-    for y = 1, view.grid.gridH - 1 do
-        love.graphics.line(cam.x, cam.y + y * cs, cam.x + w, cam.y + y * cs)
+    for y = 1, view.grid.gridH + 2 * room - 1 do
+        love.graphics.line(x0, y0 + y * cs, x0 + w, y0 + y * cs)
     end
 end
 
@@ -161,9 +163,18 @@ local way, bends = {}, {}                 -- used again and again, because this 
 
 -- Notes for a beam where it stops, measured like t0 and t1. at: how far along the way its cell is;
 -- step: 1 along the way, -1 against it; straight: is there no mirror between here and there?
-local function note(p, at, step, stop, straight)
-    p.met, p.stop = boards, (stop - at) * step
+local function note(p, at, step, stop, straight, contact)
+    p.met, p.stop, p.step, p.contact = boards, (stop - at) * step, step, contact
     p.splash = straight and p.stop - 0.5 < SPLASH and p.stop or nil
+end
+
+-- How far the waves that get there now push the front to and fro, in cells, the way the first one goes.
+-- Only drawn: for everything else they meet in the middle of that
+local PUSH = 0.13
+local function pushOf(e, flow)
+    local a, b = Style.wavesAt(e.oneAt - flow, flow)
+    local c, d = Style.wavesAt(e.twoAt - flow, flow)
+    return PUSH * (a + b - c - d) / 2
 end
 
 -- Finds the whole way of two beams that run into each other, from piece to piece and around
@@ -208,25 +219,36 @@ local function collide(p, view, again)
     local room = math.min(ROOM, (to - from) / 2)
     stop = math.max(from + room, math.min(to - room, stop))
     from, to = i == 1 and 0 or from, i == b - 1 and n or to
-    for k = 1, n do
-        local at = k - 1
-        note(way[k], at, 1, stop, at >= from)
-        if not cells[way[k].cell] then note(parseKey(way[k].against), at, -1, stop, at <= to)
-        elseif k > 1 then note(parseKey(way[k - 1].aheadAgainst), at, -1, stop, at <= to) end
-    end
-    note(back, n, -1, stop, n <= to)
-    -- For the sparks: where it is, which way the first one was going, and both lights
-    local at = way[n]
-    for k = 1, n do if way[k].stop <= (cells[way[k].ahead] and 1 or 0.5) then at = way[k]; break end end
-    local list, dx, dy = view.contacts, Style.dir(at.d)
+    local list = view.contacts
     list.n = list.n + 1
     local e = list[list.n] or {}
     list[list.n] = e
+    for k = 1, n do
+        local at = k - 1
+        note(way[k], at, 1, stop, at >= from, e)
+        if not cells[way[k].cell] then note(parseKey(way[k].against), at, -1, stop, at <= to, e)
+        elseif k > 1 then note(parseKey(way[k - 1].aheadAgainst), at, -1, stop, at <= to, e) end
+    end
+    note(back, n, -1, stop, n <= to, e)
+    -- For the drops: where it is, which way the first one was going, and both lights
+    local at = way[n]
+    for k = 1, n do if way[k].stop <= (cells[way[k].ahead] and 1 or 0.5) then at = way[k]; break end end
+    local dx, dy = Style.dir(at.d)
     e.x, e.y, e.dx, e.dy = at.x - 0.5 + dx * at.stop, at.y - 0.5 + dy * at.stop, dx, dy
     local one, two = beams[first.key], beams[back.key]          -- a mirror doesn't change a color
     e.one, e.two = Style.light(one.r, one.g, one.b), Style.light(two.r, two.g, two.b)
+    -- How far both lights have come by then, see Style.wavesAt
+    e.oneAt, e.twoAt = (one.along or 0) + stop, (two.along or 0) + n - stop
     e.strongOne = Style.beamAlpha(mine * math.exp(-FADING * stop))
     e.strongTwo = Style.beamAlpha(other * math.exp(-FADING * (n - stop)))
+end
+
+-- How much higher the waves stand there than dt ago
+local function rising(at, flow, dt)
+    local a, b = Style.wavesAt(at - flow, flow)
+    flow = flow - dt * FLOW_SPEED
+    local c, d = Style.wavesAt(at - flow, flow)
+    return math.max(0, a + b - c - d) / 2
 end
 
 -- For everything that asks where beams stop: before a board is drawn, and before its sparks are. The
@@ -257,6 +279,10 @@ function Renderer.drawBeams(view)
     local cells = grid.cells
     if known ~= view then findCollisions(view) end
     known = nil
+    for i = 1, view.contacts.n do
+        local e = view.contacts[i]
+        e.push = not calm and not shapes and Style.meetingMoves() and pushOf(e, flow) or 0
+    end
     -- Glows, then beams, then any shapes: each pass keeps to one kind of drawing,
     -- which LÖVE can send to the GPU in a few batches.
     for pass = 1, shapes and 3 or 2 do
@@ -280,7 +306,11 @@ function Renderer.drawBeams(view)
                 end
 
                 -- Up to where it runs into another one, and not on from there
-                local stop = p.met == boards and p.stop or nil
+                local stop, splash = p.met == boards and p.stop or nil, nil
+                if stop then
+                    local push = p.contact.push * p.step
+                    stop, splash = stop + push, p.splash and p.splash + push
+                end
                 local goes = not stop or stop > t0
                 local ends = goes and stop and stop <= t1
                 if ends then t1 = stop end
@@ -311,10 +341,10 @@ function Renderer.drawBeams(view)
                     end
                     if g1 > g0 then Style.glowLine(cx + dx * g0 * cs, cy + dy * g0 * cs, cx + dx * g1 * cs, cy + dy * g1 * cs, gw, c, ga, t1 == -0.36 and "out") end
                 elseif pass == 2 then
-                    -- Swells travelling along the beam show which way the light goes;
+                    -- Waves travelling along the beam show which way the light goes;
                     -- with shapes on, those do it instead
                     local moved = not shapes and not calm and Style.flowAt(flow, beam) or nil
-                    Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c, moved, 0, stop and p.splash, t1 == 0.62 or t1 == -0.36)
+                    Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c, moved, 0, splash, ends and 9 or t1 ~= 0.5 and t1 or grid:getHole(p.x + dx, p.y + dy) and 0.64 or 9)
                 else
                     -- One shape per cell, taking turns between the colours in the
                     -- beam. The count is carried along so a shape keeps its form
@@ -895,11 +925,13 @@ function Renderer.update(view, dt)
         end
         opened = false
     end
-    -- Where beams run into each other
-    for i = 1, k > 0 and view.contacts and view.contacts.n or 0 do
+    -- Where beams run into each other, a wave that arrives throws drops as it rises
+    local flow = (view.time or 0) * FLOW_SPEED
+    for i = 1, k > 0 and not (view.prefs and view.prefs.shapes) and view.contacts.n or 0 do
         local e = view.contacts[i]
-        Particles.spray(e.x, e.y, e.dx, e.dy, e.one, SPRAY_RATE, dt, k * e.strongOne)
-        Particles.spray(e.x, e.y, -e.dx, -e.dy, e.two, SPRAY_RATE, dt, k * e.strongTwo)
+        local x, y = e.x + e.dx * (e.push or 0), e.y + e.dy * (e.push or 0)
+        Particles.spray(x, y, e.dx, e.dy, e.one, DROPS * rising(e.oneAt, flow, dt), k * e.strongOne)
+        Particles.spray(x, y, -e.dx, -e.dy, e.two, DROPS * rising(e.twoAt, flow, dt), k * e.strongTwo)
     end
     -- Solved: every ring lights up once more, all together
     if view.won and view.won ~= celebrated and not view.won.quiet then

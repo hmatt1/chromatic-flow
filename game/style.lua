@@ -261,58 +261,67 @@ function Style.glowLine(x1, y1, x2, y2, width, c, a, fade)
         fade and len / FADE or len, width / 64, 0, 32)
 end
 
--- A beam is one solid colour, and pulses travel along it as a gentle swell in its
--- thickness. A swell rises slowly and drops off quickly in front, so its shape points
--- the way the light goes.
--- Thickness at the top of a swell, relative to the beam: for beams up to brightness 1, and
--- from about brightness 7. A wide beam needs less of a swell to show it.
-Style.SWELL, Style.SWELL_WIDE = 1.6, 1.15
+-- A beam is one solid colour, and light runs along it in waves: see the beam shader.
+-- How much of a wave there is to see in the thickness: all of it for beams up to brightness 1, and
+-- from about brightness 7 this much. A wide beam needs less of it.
+local LESS = 0.45
 
--- No two swells in a row are alike, but after this many cells they start again. The solver
--- counts how many cells the light in a beam has come (along), whichever way it turned, so they
--- run on evenly around corners and through pieces. flow is how far all swells have moved; the
--- result is that for the cell the beam is in. from: -1 in the cell after it, for light coming in
-local SPACING = 48
+-- The waves are the same again after this many cells. The solver counts how many cells the light in a
+-- beam has come (along), whichever way it turned, so they run on evenly around corners and through
+-- pieces. flow is how far everything has moved; the result is that for the cell the beam is in.
+-- from: -1 in the cell after it, for light coming in
+local SPACING, AGAIN = 48, 384        -- and all together, quick ones and slow ones, after this much flow
 local STEP = 20              -- longest stretch of beam drawn at one width, in points
-function Style.flowAt(flow, beam, from) return flow - (beam.along or 0) + (from or 0) end
-
--- How much a beam swells, 0 to 1, s cells into those 48. The same as swellAt in the beam shader.
-function Style.swellAt(s)
-    s = s % SPACING
-    local i = math.floor(s / 3)
-    local later, size = (2 * i * i + 7 * i) / 16 % 1, (2 * i * i + 9 * i + 8) / 16 % 1
-    local x = s - 3 * i - (1.29 + 1.33 * later)
-    local wake = math.max(0, math.min(1, 1 + x / (1.12 + 1.17 * later)))
-    local nose = math.max(0, math.min(1, x / (0.17 + 0.16 * size)))
-    return (0.37 + 0.48 * size) * wake * wake * (1 - nose * nose * (3 - 2 * nose))
+local clock = 0              -- the flow of what is being drawn, for the waves that are quicker or slower
+function Style.flowAt(flow, beam, from)
+    clock = flow
+    return flow - (beam.along or 0) + (from or 0)
 end
 
--- For the plain way to draw a beam: its outline is a repeating texture, and sliding that along
--- moves every swell with one draw per stretch of beam.
+-- One wave after the other, and what they make together: how much wider the beam is at its left and its
+-- right edge, 1 being twice as wide, and how high the light around it stands there. s: how far along its
+-- way, less the flow. The same as in the beam shader.
+local function crest(p, front)
+    local q = p % 1
+    local up, down = math.min(1, q / (1 - front)), math.max(0, (q - 1 + front) / front)
+    return up * up * (1 - down * down * (3 - 2 * down))
+end
+function Style.wavesAt(s, flow)
+    s, flow = s % SPACING, flow % AGAIN
+    local slow = math.sin(math.pi / 24 * (5 * s + 2.5 * flow))
+    local swell = crest(13 / 48 * s + 0.16 * slow, 0.24 + 0.10 * slow)
+    local p = 0.4375 * (s - 0.25 * flow) + 0.12 * slow
+    local left = (0.55 + 0.60 * swell) * crest(p, 0.30 - 0.10 * slow) + 0.22 * swell
+    local right = (0.55 + 0.60 * swell) * crest(p + 0.46 + 0.10 * slow, 0.30 + 0.10 * slow) + 0.22 * swell
+    return 0.52 * swell - 0.195 + 0.22 * left, 0.52 * swell - 0.195 + 0.22 * right, left, right
+end
+
+-- For the plain way to draw a beam: its outline is a repeating texture, and sliding that along moves
+-- every wave with one draw per stretch of beam. All of them at the same speed here
 local swell, swellQuad
 local SWELL_W, SWELL_H, SWELL_FILL = 1024, 64, 0.9
-local ROWS = 6                              -- sizes of swell, from full to slight, under each other
-local function rowSwell(row) return Style.SWELL + (Style.SWELL_WIDE - Style.SWELL) * row / (ROWS - 1) end
+local ROWS, HIGHEST = 6, 0.75               -- sizes of wave, from full to slight, under each other; and then none
+local function rowSwell(row) return row == ROWS and 0 or 1 + (LESS - 1) * row / (ROWS - 1) end
 local function buildSwell()
     if swell ~= nil then return end
     swell = false
     if not (love.image and love.image.newImageData and love.graphics.newImage and love.graphics.newQuad) then return end
-    local d, rise = love.image.newImageData(SWELL_W, SWELL_H * ROWS), {}
-    for x = 0, SWELL_W - 1 do rise[x] = Style.swellAt((x + 0.5) * SPACING / SWELL_W) end
+    local d, left, right = love.image.newImageData(SWELL_W, SWELL_H * (ROWS + 1)), {}, {}
+    for x = 0, SWELL_W - 1 do left[x], right[x] = Style.wavesAt((x + 0.5) * SPACING / SWELL_W, 0) end
     d:mapPixel(function(x, y)
         local size = rowSwell(math.floor(y / SWELL_H))
-        local half = SWELL_FILL * (1 + (size - 1) * rise[x]) / size
-        local v = math.abs((y % SWELL_H + 0.5) / SWELL_H * 2 - 1)
-        return 1, 1, 1, math.max(0, math.min(1, (half - v) * SWELL_H / 2 / 1.5 + 0.5))
+        local v = (y % SWELL_H + 0.5) / SWELL_H * 2 - 1
+        local half = SWELL_FILL * (1 + size * (v < 0 and left or right)[x]) / (1 + size * HIGHEST)
+        return 1, 1, 1, math.max(0, math.min(1, (half - math.abs(v)) * SWELL_H / 2 / 1.5 + 0.5))
     end)
     swell = love.graphics.newImage(d, { mipmaps = true })
     swell:setWrap("repeat", "clamp")
-    swellQuad = love.graphics.newQuad(0, 0, SWELL_W, SWELL_H, SWELL_W, SWELL_H * ROWS)
+    swellQuad = love.graphics.newQuad(0, 0, SWELL_W, SWELL_H, SWELL_W, SWELL_H * (ROWS + 1))
 end
 
 -- The plain way to draw a beam, for a phone that can't compile the shader.
 -- Draws it from t0 to t1 along (dx, dy), measured in cells from the cell centre
--- at (cx, cy). flow is how many cells the swells have moved, from Style.flowAt; nil
+-- at (cx, cy). flow is how many cells the waves have moved, from Style.flowAt; nil
 -- draws an even beam. width is how wide it is at `from`, 0 unless given: light fades as
 -- it travels, so the beam narrows, in steps too small to see.
 local FADING = 0.15                      -- the solver's, per cell
@@ -323,8 +332,8 @@ local function plainBeam(cx, cy, dx, dy, t0, t1, cs, width, c, a, flow, from)
     local perCell, angle = SWELL_W / SPACING, math.atan2(dy, dx)
     local bright = (math.max(0, width / cs - LEAST) / GROWTH) ^ (1 / POWER)      -- what beamWidth was given
     local row = math.max(0, math.min(1, (width / cs - 0.15) / 0.15))
-    row = math.floor(row * (ROWS - 1) + 0.5)
-    local size = rowSwell(row)
+    row = flow and math.floor(row * (ROWS - 1) + 0.5) or ROWS
+    local size = 1 + rowSwell(row) * HIGHEST
     local steps = math.max(1, math.ceil((t1 - t0) * cs / STEP))
     local len = (t1 - t0) / steps
     for i = 0, steps - 1 do
@@ -332,16 +341,9 @@ local function plainBeam(cx, cy, dx, dy, t0, t1, cs, width, c, a, flow, from)
         local w = cs * Style.beamWidth(bright * math.exp(-FADING * (t + len / 2 - (from or 0))))
         local x, y = cx + dx * t * cs, cy + dy * t * cs
         if swell then
-            local along = cs / perCell
-            if flow then
-                swellQuad:setViewport((t - flow % SPACING) * perCell, row * SWELL_H, len * perCell, SWELL_H)
-            else
-                -- One column from between the last swell and the first, stretched
-                swellQuad:setViewport(SWELL_W - 4, row * SWELL_H, 1, SWELL_H)
-                along = len * cs
-            end
+            swellQuad:setViewport((t - (flow or 0) % SPACING) * perCell, row * SWELL_H, len * perCell, SWELL_H)
             love.graphics.draw(swell, swellQuad, x, y, angle,
-                along, w * size / SWELL_FILL / SWELL_H, 0, SWELL_H / 2)
+                cs / perCell, w * size / SWELL_FILL / SWELL_H, 0, SWELL_H / 2)
         else
             love.graphics.setLineWidth(w)
             love.graphics.line(x, y, x + dx * len * cs, y + dy * len * cs)
@@ -357,7 +359,8 @@ end
 -- frame is being drawn: on an iPhone LÖVE has to end the render pass for that, and the GPU puts the
 -- whole screen into memory and fetches it again, every time.
 local MANY, NUMBERS = Shaders.MANY, 20   -- stretches drawn at a time; numbers for each, as the shader wants them
-local square, numbers                    -- the square, and room for the numbers of all of them
+local COLUMNS = 16                       -- how often the waves are worked out along each
+local square, numbers                    -- the strip they are all made of, and room for the numbers of all of them
 local shader, one, collecting, count = nil, nil, false, 0
 local pixels = 1                         -- per point
 
@@ -368,7 +371,9 @@ function Style.beginFrame()
     if not one then shader = nil end
     collecting, count = false, 0
     if shader and not square then
-        square = love.graphics.newMesh({ { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } }, "strip", "static")
+        local across = {}
+        for i = 0, COLUMNS do across[i * 2 + 1], across[i * 2 + 2] = { i / COLUMNS, 0 }, { i / COLUMNS, 1 } end
+        square = love.graphics.newMesh(across, "strip", "static")
         numbers = love.data.newByteData(MANY * NUMBERS * 4)
     end
 end
@@ -382,6 +387,9 @@ local function put(with, n)
     love.graphics.setShader(before)
 end
 
+-- Can it draw where two beams meet as it moves? Not in the plain way
+function Style.meetingMoves() return shader ~= nil end
+
 function Style.beginBeams() collecting, count = shader ~= nil, 0 end
 
 function Style.endBeams()
@@ -390,17 +398,16 @@ function Style.endBeams()
 end
 
 -- I0, c0: brightness and colour coming in; I1, c1: going out. Both as they would be at t = 0.
--- stop: where it runs into a beam coming the other way, if it does. from, to: where the glow of
--- the swells may start and end.
+-- stop: where it runs into a beam coming the other way, if it does. to: where the light around it ends.
 local NOWHERE = 1000
-local function stretch(cx, cy, dx, dy, t0, t1, cs, I0, c0, I1, c1, flow, stop, from, to)
+local function stretch(cx, cy, dx, dy, t0, t1, cs, I0, c0, I1, c1, flow, stop, to)
     local moved, soft = flow and flow % SPACING or -1, 0.7 / (cs * pixels)
-    -- Room for the beam at its widest, on top of a swell, and for what is pushed out to the sides
+    -- Room for the beam at its widest, on top of a wave, and for what is pushed out to the sides
     local widest = Style.beamWidth(math.max(I0, I1) * math.exp(-FADING * t0))
-    local half = (stop and math.max(0.85 * widest, math.min(0.56, 1.30 * (0.22 + 1.30 * widest))) or 0.85 * widest) + soft
-    if collecting and flow then half = half + 0.14 + 0.9 * widest end          -- and for the glow
+    local half = (stop and 0.9 * widest + 2.1 * (0.12 + 0.90 * widest) or 0.9 * widest) + soft
+    if collecting and flow then half = half + 0.14 + 1.31 * widest end          -- and for the glow
     numbers:setFloat(count * NUMBERS * 4, cx, cy, dx * cs, dy * cs, t0, t1, half, soft, I0, I1, moved, stop or NOWHERE,
-        c0[1], c0[2], c0[3], from, c1[1], c1[2], c1[3], to)
+        c0[1], c0[2], c0[3], clock % AGAIN, c1[1], c1[2], c1[3], to)
     if not collecting then return put(one, 1) end
     count = count + 1
     if count == MANY then
@@ -410,14 +417,14 @@ local function stretch(cx, cy, dx, dy, t0, t1, cs, I0, c0, I1, c1, flow, stop, f
 end
 
 -- Draws a beam of brightness I and colour c from t0 to t1 along (dx, dy), measured in cells
--- from (cx, cy). flow is from Style.flowAt; nil draws it without swells. I is its brightness
--- at at, 0 unless given. stop: see stretch. last: does the light end at t1? Then the glow does softly.
-function Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c, flow, at, stop, last)
+-- from (cx, cy). flow is from Style.flowAt; nil draws it without waves. I is its brightness
+-- at at, 0 unless given. stop: see stretch. to: where a piece or a ring takes the light in, if it does.
+function Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c, flow, at, stop, to)
     if t1 <= t0 then return end
     if shader then
         I = I * math.exp(FADING * (at or 0))
         -- No glow inside pieces: glass has its own
-        return stretch(cx, cy, dx, dy, t0, t1, cs, I, c, I, c, flow, stop, collecting and -9 or 8, last and t1 or 9)
+        return stretch(cx, cy, dx, dy, t0, t1, cs, I, c, I, c, flow, stop, to or 9)
     end
     local width, wide = cs * Style.beamWidth(I), stop and stop - t1 < 0.01 and math.min(0.22, t1 - t0)
     plainBeam(cx, cy, dx, dy, t0, wide and t1 - wide or t1, cs, width, c, Style.beamAlpha(I), flow, at)
@@ -434,7 +441,7 @@ end
 function Style.beamThrough(dx, dy, t0, t1, s, I0, c0, I1, c1, flow)
     c1 = I1 > 0 and c1 or c0
     if shader then
-        return stretch(0, 0, dx, dy, t0, t1, s, I0 * math.exp(-FADING), c0, I1, c1, flow, nil, 8, 9)
+        return stretch(0, 0, dx, dy, t0, t1, s, I0 * math.exp(-FADING), c0, I1, c1, flow, nil, 9)
     end
     plainBeam(0, 0, dx, dy, t0, math.min(0, t1), s, s * Style.beamWidth(I0), c0, Style.beamAlpha(I0), flow, -1)
     if I1 > 0 then plainBeam(0, 0, dx, dy, 0, t1, s, s * Style.beamWidth(I1), c1, Style.beamAlpha(I1), flow) end
