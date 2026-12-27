@@ -1132,11 +1132,13 @@ function CF:_tapPiece(x, y, side)
     elseif before then play("deselect") end
 end
 
--- A tap on the piece that is selected: a mirror flips, a block changes between glass and
--- steel, the others turn. An Orb has only sides
+-- A tap on the piece that is selected: a mirror flips, the bolt of a Boost goes across, a block changes
+-- between glass and steel, and a Light and a Prism turn. An Orb has only sides. A Boost turns by its arrows
+-- alone, or whoever just misses the bolt would turn it instead
 function CF:_change(x, y)
     local cell = self.grid:get(x, y)
-    if cell.type ~= "WALL" then
+    if cell.type == "BOOSTER" then self:_handle("bolt")
+    elseif cell.type ~= "WALL" then
         self:_rotate(x, y)
     else
         self:_configure(x, y, { look = cell.config.look ~= "steel" and "steel" or nil })

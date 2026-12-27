@@ -29,6 +29,11 @@ end
 -- The part under the finger: "turn_cw", "turn_ccw", or the id of a handle
 local function used(view)
     if view.turn then return view.turn.way > 0 and "turn_cw" or "turn_ccw" end
+    local s, p = view.selected, view.pressedCell            -- a tap on a Boost itself is one for its bolt
+    if s and (view.pressed == "copy" or view.pressed == "cell" and p and p.x == s.x and p.y == s.y) then
+        local cell = view.grid:get(s.x, s.y)
+        if cell and cell.type == "BOOSTER" then return "bolt" end
+    end
     return view.adjust and view.adjust.id or view.pressed or view.hand and view.hand.control or nil      -- or the hand that shows it
 end
 

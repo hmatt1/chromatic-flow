@@ -845,6 +845,25 @@ describe("Chromatic controls: handles", function()
         end
     end)
 
+    it("a tap anywhere on a Boost sends its bolt across and never turns it; only the arrows do", function()
+        for _, cs in ipairs({ 24, 48 }) do
+            local s = new_scene(); s.grid.holes = {}; put(s, 8, 9, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" }); s:_edited()
+            s.cam:fit(); s.cam:zoomAt(195, 380, cs, 0.01); frames(s, 5); s:_select(8, 9); frames(s, 1)
+            local g, cx, cy = Layout.gripOf(s.view), at(s, 8, 9); local n = 0
+            for _, on in ipairs(g.copy and { { cx, cy, cs }, { g.x, g.y, 48 } } or { { cx, cy, cs } }) do
+                for dx = -0.4, 0.41, 0.2 do for dy = -0.4, 0.41, 0.2 do
+                    local was = s.grid:get(8, 9).config.feedFace
+                    tap(s, on[1] + dx * on[3], on[2] + dy * on[3]); frames(s, 25)
+                    local c, now = s.grid:get(8, 9).config, Layout.gripOf(s.view)
+                    assert(now and now.x == g.x and now.y == g.y, ("%d: after %.1f %.1f of %d the copy went from %.0f %.0f to %s %s, selected %s"):format(cs, dx, dy, on[3], g.x, g.y, tostring(now and now.x), tostring(now and now.y), tostring(s.view.selected and s.view.selected.x)))
+                    assert.equal("W", c.passFace); assert.equal("E", c.exitFace); assert.equal(was == "N" and "S" or "N", c.feedFace); n = n + 1
+                    assert.equal(8, s.view.selected.x)
+                end end
+            end
+            assert(n >= 25); s:_rotate(8, 9, 1); assert.equal("N", s.grid:get(8, 9).config.passFace); clean(s)
+        end
+    end)
+
     it("the bolt can be dragged across", function()
         local s = new_scene(); s.grid.holes = {}; put(s, 8, 9, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" })
         tapCell(s, 8, 9)
@@ -869,7 +888,7 @@ describe("Chromatic controls: handles", function()
                 local key = c.passFace .. c.exitFace .. c.feedFace
                 if not seen[key] then seen[key], n = true, n + 1 end
             end
-            tapCell(s, 5, 5)
+            s:_rotate(5, 5, 1)
         end
         assert.equal(8, n)
         -- The next one placed starts out the same way round
