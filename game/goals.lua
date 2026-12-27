@@ -16,6 +16,7 @@ Goals.__index = Goals
 Goals.MATCH  = 0.96     -- how close the color must be, as the cosine between the two
 Goals.FAINT  = 0.10     -- light weaker than this doesn't light a ring
 Goals.HOLD   = 1.2      -- seconds every ring must stay satisfied together
+Goals.QUICK  = 0.35     -- the same where light can't change by itself: only as long as a ring takes to accept it
 Goals.BRIGHT = 1.5      -- a ring that needs this much needs more than one Light gives
 
 local VISIBLE = 0.05

@@ -12,7 +12,7 @@
 --
 -- The player gets exactly the pieces of the solution, unless level.give says otherwise.
 -- level.spare is what they get on top of that, as in { MIRROR = 2 }: room to build a way of their own.
--- level.hold: for how many seconds all rings have to stay lit, if not 1.2.
+-- level.hold: for how many seconds all rings have to stay lit, if not as Levels.hold says.
 -- level.start puts some of them on the board to begin with, written the way board.lua does.
 -- level.steps means that the pieces of the solution are put there one after the other, and each
 -- is taken off again. It lists the colors that this brings to the ring, or is empty if there is
@@ -267,6 +267,16 @@ function Levels.same(a, b)
     elseif a.type == "PRISM" then return p.inputFace == q.inputFace
     elseif a.type == "BOOSTER" then return p.passFace == q.passFace and p.feedFace == q.feedFace end
     return true
+end
+
+-- How long all rings of a level have to stay lit. Only a Boost changes light by itself, or keeps
+-- some that could light a ring in passing. Without one a board is right at once, or not at all,
+-- and nobody should have to wait to be told.
+function Levels.hold(level)
+    if level.hold then return level.hold end
+    local l = Levels.read(level)
+    for _, p in pairs(l.fixed) do if p.type == "BOOSTER" then return Goals.HOLD end end
+    return (l.give.BOOSTER or 0) > 0 and Goals.HOLD or Goals.QUICK
 end
 
 return Levels

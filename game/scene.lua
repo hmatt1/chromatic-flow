@@ -178,7 +178,7 @@ function CF:load()
     self.owed           = 0      -- time the glass hasn't caught up with yet
     self.lastSnapSound  = -1
     self.guard          = 0      -- time until buttons that have just appeared can be pressed
-    self.goals          = self.level and Goals.new(self.grid.holes, self.level.hold) or nil
+    self.goals          = self.level and Goals.new(self.grid.holes, Levels.hold(self.level)) or nil
     if Renderer.enter and not self.opening then Renderer.enter() end
     self.quiet          = self.opening and QUIET_TIME or 0       -- see CF:_goto
     self.swipe          = nil    -- a finger that came in from the left edge

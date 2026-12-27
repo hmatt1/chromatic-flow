@@ -265,7 +265,7 @@ describe("Playing levels", function()
         assert.equal(1, #s.view.layout.tray)
         place(s, "MIRROR", 4, 6)
         assert.equal(0, s.view.level.left.MIRROR); assert.is_nil(s.view.armed)
-        frames(s, 0.4); assert.is_nil(s.view.won)
+        assert.equal(Goals.QUICK, s.goals.hold)
         frames(s, 1); assert.is_not_nil(s.view.won); assert.equal("first", settings.solved)
         assert.equal("solved", sounds[#sounds])
         press(s, s.view.layout.won, "next")
@@ -296,6 +296,30 @@ describe("Playing levels", function()
         tap(s, x, y); assert.is_nil(s.view.armed); assert.equal(2, cells(s))
         s:_delete(2, 2)
         assert.equal(1, s.view.level.left.MIRROR)
+    end)
+
+    it("a level is solved at once where light can't change by itself, and says so in every such level", function()
+        local quick = 0
+        for i, level in ipairs(Levels.LIST) do
+            local l, boost = Levels.read(level), false
+            for _, p in pairs(l.fixed) do boost = boost or p.type == "BOOSTER" end
+            for _, p in ipairs(l.solution) do boost = boost or p.type == "BOOSTER" end
+            boost = boost or (l.give.BOOSTER or 0) > 0
+            if boost then assert(Levels.hold(level) >= Goals.HOLD, level.id .. ": a Boost could light a ring in passing")
+            elseif not level.hold then
+                quick = quick + 1
+                assert.equal(Goals.QUICK, Levels.hold(level))
+                local s = new_scene("level:" .. level.id); close(s)
+                if not l.rings[1].order then
+                    Levels.solve(level, s.grid); s:_edited(); s.touched = true
+                    local n = 0
+                    while not s.view.won and n < 120 do s:update(1 / 60); n = n + 1 end
+                    assert(s.view.won and n <= 26, level.id .. ": took " .. n .. " frames")
+                end
+            end
+            if i <= 30 then assert(not boost, level.id) end
+        end
+        assert(quick >= 30)
     end)
 
     it("a tap on a ring opens nothing, it only lets go of what is selected", function()
@@ -394,7 +418,7 @@ describe("Playing levels", function()
     end)
 
     it("winning with a finger on a button lets go of it", function()
-        local s = new_scene("level:first"); close(s)
+        local s = new_scene("level:first"); close(s); s.goals.hold = 1.2
         place(s, "MIRROR", 4, 6); s.view.selected = nil
         local x, y = centre(s.view.layout.hint)
         s:touchpressed(1, x, y); assert.equal("hint", s.view.pressed)
