@@ -10,9 +10,6 @@
 -- way of their own. The first level about something stays tight, and so does one where a Mirror
 -- would get around the idea; tools/lab/main.lua lesson tells.
 --
--- hold: a Boost that is moved or turned keeps the color in its glass, and that can light a ring for
--- a while. Where this could pass for an answer, the rings have to stay lit for longer than it lasts.
---
 -- Chapters are about ideas, not pieces:
 --   Paths      where can a beam go?
 --   Mixing     what can be shared and combined?
@@ -487,7 +484,7 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "twocolors", name = "Two from one", bright = 1, hold = 2, spare = { MIRROR = 2 },
+{ id = "twocolors", name = "Two from one", bright = 1, spare = { MIRROR = 2 },
   learn = "A Boost keeps its own color and weakens the others.",
   map = [[
     .    .    .    *R^! .    .    .
@@ -501,7 +498,7 @@ Levels.LEVELS = {
     .    .    .    *Gv! .    .    .
   ]] },
 
-{ id = "itself", name = "One little Light", bright = 0.75, hold = 4,
+{ id = "itself", name = "One little Light", bright = 0.75,
   learn = "A beam can feed the Boost it goes through.",
   map = [[
     .    .    .    .    .    .    .
@@ -513,7 +510,7 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "strongred", name = "Strong red", bright = 1.2, hold = 1.5, spare = { MIRROR = 2 },
+{ id = "strongred", name = "Strong red", bright = 1.2, spare = { MIRROR = 2 },
   learn = "Use what is already there to feed a Boost.",
   map = [[
     .    *G^  .    .    .    .    .    .
@@ -538,7 +535,7 @@ Levels.LEVELS = {
     .    B^   .    .    .    .    .    .
   ]] },
 
-{ id = "tight", name = "Too faint", bright = 0.3, hold = 3, spare = { MIRROR = 2 },
+{ id = "tight", name = "Too faint", bright = 0.3, spare = { MIRROR = 2 },
   learn = "Bring back a beam that got too weak on its way.",
   map = [[
     .    .    *B^! .    .    .    .    .
@@ -563,7 +560,7 @@ Levels.LEVELS = {
     B>   .    +WN  .    .    *B>  .
   ]] },
 
-{ id = "evenmore", name = "Brighter still", bright = 2.45, hold = 3, spare = { MIRROR = 1 },
+{ id = "evenmore", name = "Brighter still", bright = 2.45, spare = { MIRROR = 1 },
   learn = "Boosts in a row add up.",
   map = [[
     .    .    Rv   .    .    .    .    .

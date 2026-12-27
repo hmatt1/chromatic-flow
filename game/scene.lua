@@ -87,7 +87,7 @@ local QUIET = { tray = true, select = true, deselect = true }
 local function play(name, kind, config)
     if slipped and QUIET[name] then return end
     if soundOn then Sounds.play(name, kind, config) end
-    if not slipped then Haptics.play(name, kind) end
+    if not slipped then Haptics.play(name, kind, config) end
 end
 
 local function copyConfig(c)
@@ -195,7 +195,7 @@ function CF:load(screen)
     self.machine        = nil    -- the board as compiled by the solver
     self.owed           = 0      -- time the glass hasn't caught up with yet
     self.lastSnapSound  = -1
-    self.goals          = self.level and Goals.new(self.grid.holes, Levels.hold(self.level)) or nil
+    self.goals          = self.level and Goals.new(self.grid.holes) or nil
     self.swipe          = nil    -- a finger that came in from the left edge
     self.flip           = nil    -- one that may be turning to another chapter: { id, x, y, on }
 
@@ -287,7 +287,7 @@ end
 -- it was left; and from a level the player's own
 function CF:_doors()
     local view, text = self.view, Board.encode(self.grid)
-    view.door = self.level and Mini.ofLevel(self.level, text) or Mini.ofBoard(text)
+    view.door = self.level and Mini.ofLevel(self.level, text, self.goals) or Mini.ofBoard(text)
     view.door.time = view.time
     view.other = self.level and Mini.ofBoard(Save.get(BOARD_KEY)) or nil
 end
@@ -511,8 +511,7 @@ function CF:_dial(chapter, turned)
     end
     dial.pick = pick or first
     if dial.pick == here then
-        if self.solverDirty then self:_simulate(0) end
-        dial.mini = Mini.new(self.grid, self.view.beams, self.goals)
+        dial.mini = Mini.ofLevel(self.level, Board.encode(self.grid), self.goals)
         dial.mini.time = self.view.time
     elseif dial.open then dial.mini = asLeft(Levels.LIST[dial.pick]) end
     return dial
@@ -893,12 +892,13 @@ end
 
 function CF:_tapPiece(x, y)
     if not self.grid:get(x, y) then return end
-    if sameCell(self.view.selected, x, y) then self:_change(x, y)
-    else
-        self:_select(x, y)
+    local before = self.view.selected
+    if sameCell(before, x, y) then return self:_change(x, y) end
+    self:_select(x, y)
+    if self.view.selected then
         self:_learn("select")
         play("select")
-    end
+    elseif before then play("deselect") end
 end
 
 -- A tap on the piece that is selected: a mirror flips, a block changes between steel and
@@ -907,9 +907,6 @@ function CF:_change(x, y)
     local cell = self.grid:get(x, y)
     if cell.type ~= "WALL" then
         self:_rotate(x, y)
-    elseif self.level then              -- there is nothing to change about it
-        self:_animate(x, y, { scale = 0.92 })
-        play("select")
     else
         self:_configure(x, y, { look = cell.config.look ~= "glass" and "glass" or nil })
         self:_animate(x, y, { scale = 0.85 })
@@ -937,9 +934,10 @@ function CF:_tapBoard(x, y)
         local px, py = self:_pieceAt(x, y)
         if px and not ring and self:_isFixed(px, py) then
             view.selected, view.lockMark = nil, { x = px, y = py, t = view.time }
-            play("deselect")
-        else
+            play("reject")
+        elseif view.selected then
             view.selected = nil
+            play("deselect")
         end
         return
     end
@@ -1240,10 +1238,9 @@ function CF:_aimDrag(silent)
     local line = self:_dropLine()
     local overDock = drag.y >= line
     if not overDock then held.inDock = 0 end
-    drag.overTrash = drag.from ~= nil and overDock and not held.home
-        and (drag.y >= line + TRASH_DEPTH or held.inDock >= TRASH_TIME)
+    held.deep = overDock and (drag.y >= line + TRASH_DEPTH or held.inDock >= TRASH_TIME)
+    drag.overTrash = drag.from ~= nil and held.deep and not held.home
     if held.home then
-        if not (drag.valid and sameCell(before, drag.from.x, drag.from.y)) then drag.at = view.time end
         drag.cell, drag.valid = { x = drag.from.x, y = drag.from.y }, true
         return
     end
@@ -1278,10 +1275,11 @@ function CF:_aimDrag(silent)
     end
     if not bx then
         drag.cell, drag.valid = nil, false
+        -- The finger itself is in the tray, and there is no square it could mean. Near the edge of the
+        -- board there is one: the piece floats above the finger
+        drag.overTrash = drag.from ~= nil and (drag.overTrash or held.y >= L.dock.y)
         return
     end
-    -- When it came to this square: the corners close in on it then, see renderer.lua
-    if not over and (changed or not drag.valid) then drag.at = not silent and view.time or nil end
     drag.valid = not over
     if changed then
         drag.cell = { x = bx, y = by }
@@ -1348,7 +1346,7 @@ end
 function CF:_meantCell()
     local drag, held, cam = self.view.drag, self.held, self.cam
     local cell, sure = drag.cell, held.sure
-    if not sure or held.home or drag.y >= self:_dropLine() or held.age - sure.left > GRACE_TIME then return cell, drag.valid end
+    if not sure or held.home or held.deep or held.age - sure.left > GRACE_TIME then return cell, drag.valid end
     local u, v = (drag.x - cam.x) / cam.cs + 0.5, (drag.y - cam.y) / cam.cs + 0.5
     local function off(c) return math.sqrt((c.x - u) ^ 2 + (c.y - v) ^ 2) end
     local meant = drag.valid and cell and (held.age - held.since >= NEW_TIME or off(cell) <= NEW_DIST)
@@ -1378,8 +1376,12 @@ function CF:dragEnd()
             self:_select(cell.x, cell.y)
             self:_glideFrom(drag, cell.x, cell.y)
             play("drop", drag.type, drag.config)
+        else                                      -- back into the tray, where it came from
+            view.gone = { type = drag.type, config = drag.config, x = drag.x, y = drag.y, t = view.time, back = true }
+            local over = held.y >= view.layout.dock.y or drag.y >= self:_dropLine()
+            play(over and "drop" or "reject", drag.type, drag.config)
         end
-    elseif drag.overTrash then
+    elseif drag.overTrash and not drag.valid then
         self:_delete(from.x, from.y)
         view.gone = { type = drag.type, config = drag.config, glass = drag.glass, x = drag.x, y = drag.y, t = view.time }
     elseif not drag.valid or sameCell(from, cell.x, cell.y) then
@@ -1406,8 +1408,10 @@ function CF:_selectedPiece()
     return s and self.grid:get(s.x, s.y) or nil
 end
 
+-- A Block in a level is never selected: there is nothing to change about it
 function CF:_select(x, y)
-    self.view.selected = { x = x, y = y }
+    local cell = self.level and self.grid:get(x, y)
+    self.view.selected = not (cell and cell.type == "WALL") and { x = x, y = y } or nil
     self.view.armed = nil
 end
 
@@ -1455,11 +1459,13 @@ end
 
 function CF:_delete(x, y)
     if self.level and self.level.start then self:_learn("move_start") end
+    local cell = self.grid:get(x, y)
     self.grid:remove(x, y)
     self:_edited()
     self.view.anims[x .. "," .. y] = nil
     if sameCell(self.view.selected, x, y) then self.view.selected = nil end
-    play("delete")
+    -- In a level it isn't lost: it is put down in the tray
+    if self.level then play("drop", cell.type, cell.config) else play("delete") end
 end
 
 function CF:_configure(x, y, config)
@@ -1602,11 +1608,6 @@ function CF:_rotate(x, y, way)
     way = way or 1
     local cell = self.grid:get(x, y)
     if not cell then return end
-    if cell.type == "WALL" then
-        self:_animate(x, y, { shake = 0.12 })
-        play("reject")
-        return
-    end
     self:_turnConfig(x, y, way)
     local a = self.view.anims[x .. "," .. y]
     local angle = -way * math.pi / 2 + (a and a.angle or 0)
@@ -1668,7 +1669,6 @@ function CF:_animate(x, y, from)
     a.dx, a.dy = from.dx or a.dx, from.dy or a.dy
     a.scale, a.angle = from.scale or a.scale, from.angle or a.angle
     a.dx0, a.dy0, a.scale0, a.angle0, a.t = a.dx, a.dy, a.scale, a.angle, 0
-    a.shake = from.shake or 0
 end
 
 function CF:_updateAnims(dt)
@@ -1680,7 +1680,6 @@ function CF:_updateAnims(dt)
         else
             local settle = math.exp(-45 * a.t) * (1 + 45 * a.t)
             a.dx, a.dy, a.angle = a.dx0 * settle, a.dy0 * settle, a.angle0 * settle
-            a.dx = a.dx + a.shake * math.exp(-20 * a.t) * math.sin(60 * a.t)
             a.scale = 1 + (a.scale0 - 1) * math.exp(-26 * a.t) * math.cos(40 * a.t)
         end
     end
@@ -1703,7 +1702,7 @@ function CF:_simulate(dt)
         self.machine:step(GLASS_STEP)
         self.owed = self.owed - GLASS_STEP
         local busy = view.drag or view.turn or view.adjust
-        local won = self.level and self.goals:update(view.beams, GLASS_STEP, not busy)
+        local won = self.level and self.goals:update(view.beams, GLASS_STEP, not busy, self.machine)
         -- What comes of it is heard once the piece is let go of
         if not busy and Sounds.observe(self.grid, self.goals, self.touched and not won and not view.won) then Haptics.play("ring") end
         if won then self:_win() end
@@ -1736,7 +1735,15 @@ function CF:update(dt)
     if not frozen then self:_simulate(math.min(dt, MAX_SIM_STEP)) end
     if view.screen == "title" and not view.layout.turned then
         Mini.run(view.door, step)
-        if view.other then view.other.time = view.other.time + step end
+        if view.other then Mini.run(view.other, step) end
+    end
+    -- What draws these lets their light flow, see home.lua and modal.lua
+    if not view.layout.turned then
+        if view.screen == "levels" and view.dial and view.dial.mini then Mini.step(view.dial.mini, step) end
+        if view.modal and view.modal.now then
+            Mini.step(view.modal.now, step)
+            Mini.step(view.modal.after, step)
+        end
     end
     if view.lock then
         view.lock.t = view.lock.t - dt

@@ -32,10 +32,10 @@ local function wins(level, g, glass)
         changes = true
         if glass then c.glass = { r = glass.r or 0, g = glass.g or 0, b = glass.b or 0 } end
     end end
-    local machine, goals = Solver.compile(g:toLayout()), Goals.new(g.holes, Levels.hold(level))
+    local machine, goals = Solver.compile(g:toLayout()), Goals.new(g.holes)
     for _ = 1, (changes and LONGEST or 1) / STEP do
         machine:step(STEP)
-        if goals:update(machine.beams, STEP) then return true end
+        if goals:update(machine.beams, STEP, true, machine) then return true end
     end
     return false
 end

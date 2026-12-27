@@ -23,38 +23,19 @@ local function spawn(x, y, vx, vy, life, size, c, alpha)
     p.alive = true
 end
 
--- Sparks thrown out in every direction
-function Particles.burst(x, y, c, n, speed)
-    speed = speed or 2.2
-    for _ = 1, n or 10 do
-        local a, v = rnd(0, math.pi * 2), rnd(speed * 0.4, speed)
-        spawn(x, y, math.cos(a) * v, math.sin(a) * v, rnd(0.35, 0.7), rnd(0.04, 0.08), c)
-    end
-end
-
 -- Sparks that leave a circle in every direction, one in each of n equal parts of it.
--- how: { from, slow, fast, short, long, small, big, alpha, even }: the circle's radius in cells;
--- speed, life and size between these; even: exactly the same distance apart
+-- how: { from, slow, fast, short, long, small, big, alpha }: the circle's radius in cells;
+-- speed, life and size between these
 function Particles.ring(x, y, c, n, how, strength)
     for i = 1, n do
-        local a, v = (i - (how.even and 0.5 or rnd(0, 1))) / n * math.pi * 2, rnd(how.slow, how.fast)
+        local a, v = (i - 0.5) / n * math.pi * 2, rnd(how.slow, how.fast)
         spawn(x + math.cos(a) * how.from, y + math.sin(a) * how.from, math.cos(a) * v, math.sin(a) * v,
             rnd(how.short, how.long), rnd(how.small, how.big), c, how.alpha * strength)
     end
 end
 
--- A steady trickle; rate is sparks per second
-function Particles.trickle(x, y, c, rate, dt, strength)
-    if rnd(0, 1) < rate * dt then
-        local a = rnd(0, math.pi * 2)
-        local v = rnd(0.4, 1.0)
-        spawn(x + math.cos(a) * 0.36, y + math.sin(a) * 0.36,
-            math.cos(a) * v, math.sin(a) * v, rnd(0.4, 0.8), rnd(0.025, 0.05), c, 0.8 * (strength or 1))
-    end
-end
-
 -- Drops of light from where a beam, coming along (dx, dy), runs into another one: out to both sides
--- and a little back to where it came from. rate as above
+-- and a little back to where it came from. rate: how many a second
 function Particles.spray(x, y, dx, dy, c, rate, dt, strength)
     if rnd(0, 1) < rate * dt then
         local side, out, back = rnd(0, 1) < 0.5 and -1 or 1, rnd(0.9, 2.1), rnd(0.25, 0.9)

@@ -12,7 +12,6 @@
 --
 -- The player gets exactly the pieces of the solution, unless level.give says otherwise.
 -- level.spare is what they get on top of that, as in { MIRROR = 2 }: room to build a way of their own.
--- level.hold: for how many seconds all rings have to stay lit, if not as Levels.hold says.
 -- level.start puts some of them on the board to begin with, written the way board.lua does.
 -- level.steps means that the pieces of the solution are put there one after the other, and each
 -- is taken off again. It lists the colors that this brings to the ring, or is empty if there is
@@ -68,14 +67,6 @@ function Levels.pieces(text)
         out[#out + 1] = p
     end
     return out
-end
-
--- For the card about rings that flash: a source that goes on and off, and such a ring
--- in as many parts as in the first level that has one
-Levels.FLASHES = { id = "flashes", map = [[
-    R>   .    .    .    *R>~ ]] }
-for _, level in ipairs(Levels.LIST) do
-    if level.map:find("~", 1, true) then Levels.FLASHES.flashes = level.flashes; break end
 end
 
 local function parse(level)
@@ -302,18 +293,6 @@ end
 --   lift    only in a level with steps: the piece that is where it does its work, to be taken off again
 function Levels.closest(level, grid, last, goals)
     return require("game.answers").closest(level, grid, last, goals)
-end
-
--- How long all rings of a level have to stay lit. Only a Boost changes light by itself, or keeps
--- some that could light a ring in passing. Without one a board is right at once, or not at all,
--- and nobody should have to wait to be told.
-function Levels.hold(level)
-    if level.hold then return level.hold end
-    local l, counts = Levels.read(level), true
-    for _, r in ipairs(l.rings) do counts = counts and (r.flashes or r.order) ~= nil end
-    if counts then return Goals.QUICK end          -- what a ring has counted stays counted
-    for _, p in pairs(l.fixed) do if p.type == "BOOSTER" then return Goals.HOLD end end
-    return (l.give.BOOSTER or 0) > 0 and Goals.HOLD or Goals.QUICK
 end
 
 return Levels

@@ -8,8 +8,7 @@ local CODE = {}
 
 -- Light pouring into the glass of a booster from under its cap. Drawn on a glass mesh, in
 -- cells. up points to the bolt the light comes from; level is how full it is, 0 to 1. The
--- light spreads in a round front from under the bolt. shimmer is the size of the slight
--- waves running out to it, 0 for none.
+-- light spreads in a round front from under the bolt.
 CODE.fill = [[
 varying vec2 at;
 
@@ -24,8 +23,6 @@ vec4 position(mat4 transform_projection, vec4 vertex_position)
 #ifdef PIXEL
 uniform vec2 up;
 uniform float level;
-uniform float time;
-uniform float shimmer;
 
 vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
 {
@@ -38,8 +35,7 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
     // pow() of a negative number is undefined, and phones do take that literally.
     float z = (d - front + 0.03) / 0.04;
     float surface = exp(-z * z) * (1.0 - smoothstep(0.78, 1.0, level));
-    float wave = 1.0 + shimmer * sin(4.0 * time - 22.0 * d);
-    color.rgb *= 1.0 + 0.34 * surface + (wave - 1.0) * (1.0 - surface);
+    color.rgb *= 1.0 + 0.34 * surface;
     color.a *= fill;
     return color;
 }

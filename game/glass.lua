@@ -181,7 +181,7 @@ end
 
 -- Runs fn with the fill shader set for this much light in the glass, or without if there
 -- is no such shader, faded to match
-local function masked(full, up, time, fn, shape, s, tint)
+local function masked(full, up, fn, shape, s, tint)
     local shader = shape.body and Shaders.get("fill")
     if not shader then
         local previous = Style.fade(full)
@@ -193,8 +193,6 @@ local function masked(full, up, time, fn, shape, s, tint)
     love.graphics.setShader(shader)
     shader:send("up", up)
     shader:send("level", full)
-    shader:send("time", time and time % (2 * math.pi) or 0)
-    shader:send("shimmer", time and 0.07 or 0)
     fn(shape, s, tint, full)
     love.graphics.setShader(before)
 end
@@ -219,11 +217,11 @@ local function fillRim(shape, s, tint)
 end
 
 -- Colour held in the glass, spreading through it from the side `up` points to, a direction
--- as { x, y }. full: 0 to 1. time: for waves in light that is still coming in, or nil.
-function Glass.drawFill(shape, s, tint, full, up, time) masked(full, up, time, fillLayers, shape, s, tint) end
+-- as { x, y }. full: 0 to 1
+function Glass.drawFill(shape, s, tint, full, up) masked(full, up, fillLayers, shape, s, tint) end
 
 -- Its colour in the rim, only as far as it has spread; goes over what is inside
-function Glass.drawFillRim(shape, s, tint, full, up) masked(full, up, nil, fillRim, shape, s, tint) end
+function Glass.drawFillRim(shape, s, tint, full, up) masked(full, up, fillRim, shape, s, tint) end
 
 -- The reflections, drawn over whatever is inside the glass. tint: the light in it, and
 -- amount how much of its colour they take, 1 unless given

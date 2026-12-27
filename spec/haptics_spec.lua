@@ -47,12 +47,13 @@ describe("Haptics", function()
     it("each material feels different where that matters", after(function()
         Haptics.play("drop", "MIRROR"); clock = clock + 1
         Haptics.play("drop", "ORB"); clock = clock + 1
-        Haptics.play("drop", "WALL")
-        assert.same({ "rigid", "light", "medium" }, felt)
+        Haptics.play("drop", "WALL"); clock = clock + 1
+        Haptics.play("drop", "WALL", { look = "glass" })
+        assert.same({ "rigid", "light", "medium", "light" }, felt)
     end))
 
     it("buttons, and what the game doesn't know, are not felt", after(function()
-        for _, name in ipairs({ "button", "enter", "back", "hint", "count", "full", "nonsense" }) do assert(not Haptics.play(name)) end
+        for _, name in ipairs({ "button", "enter", "back", "hint", "full", "nonsense" }) do assert(not Haptics.play(name)) end
         assert.equal(0, #felt)
     end))
 

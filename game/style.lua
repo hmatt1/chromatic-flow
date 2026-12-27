@@ -148,9 +148,6 @@ Style.R = { 1.00, 0.25, 0.28 }
 Style.G = { 0.20, 0.96, 0.38 }
 Style.B = { 0.24, 0.54, 1.00 }
 
--- Follows the app's text-size setting, within what the fixed layout can hold
-Style.textScale = 1
-
 -- The faces: "text" and "bold" for whatever has to be read at a glance, "book" and "italic" for names
 -- and the way on. drop: how far down a face sits, as a share of its size, to look centred.
 local FACES = {
@@ -175,7 +172,7 @@ end
 
 function Style.font(size, name)
     local face = FACES[name or "text"]
-    size = math.floor(size * Style.textScale + 0.5)
+    size = math.floor(size + 0.5)
     if face.sizes[size] == nil then face.sizes[size] = load(face, size) end
     if face.sizes[size] then love.graphics.setFont(face.sizes[size]) end
     return face.sizes[size], size * face.drop
@@ -194,7 +191,7 @@ Style.ICON = {
 function Style.icon(name, cx, cy, size, base)
     local k = base and size / base or 1
     size = base or size
-    local icons = FACES.icons.sizes              -- not Style.font: icons don't follow the text size
+    local icons = FACES.icons.sizes
     if icons[size] == nil then icons[size] = load(FACES.icons, size) end
     local f = icons[size]
     if not f then return end
@@ -211,7 +208,6 @@ local function text(str, x, cy, size, face, at)
 end
 function Style.textC(str, cx, cy, size, face) text(str, cx, cy, size, face, 0.5) end
 function Style.textL(str, x, cy, size, face) text(str, x, cy, size, face, 0) end
-function Style.textR(str, x, cy, size, face) text(str, x, cy, size, face, 1) end
 
 -- Soft falloff textures. A stretched gradient is far cheaper than stacking
 -- translucent rectangles, and doesn't show bands.

@@ -71,14 +71,9 @@ Sounds.SPECS = {
     -- A screen comes and goes: a little air, and a fifth up or down
     enter  = { noise(750, 1.2, 28, 115, 0.075, 71, 0, { f2 = 2500, glide = 115 }), tone(F, 5, 88, 0.095), tone(C, 6, 135, 0.115, 50) },
     back   = { noise(2300, 1.2, 14, 120, 0.075, 73, 0, { f2 = 680, glide = 115 }), tone(C, 5, 80, 0.095), tone(F, 6, 135, 0.120, 50) },
-    -- A bead on a counting frame. It has no pitch, for it says how many and not which color
-    count  = { noise(3000, 6, 1, 20, 0.200, 79), noise(4300, 5, 0.8, 11, 0.110, 83), noise(2100, 5, 1, 13, 0.090, 89, 13) },
     -- Light reaching a ring: the glass speaks for a moment and leaves the pure note. No longer than
     -- it was, or the notes after it would find no room
     bloom  = music { tone(F, 8, 480, 0.160, 0, room(0.24, 480)), tone(2 * F, 6, 235, 0.044, 0, room(0.20, 380)), tone(F * 2.76, 2, 78, 0.022), tone(4 * F, 9, 160, 0.012, 14), grains({ 4 * F, 8 * F }, 4, 48, 95, 0.010, 7, 45) },
-    -- Glass is full: light rises to the brim. And it runs out
-    full   = music { tone(F, 13, 200, 0.122), tone(C, 18, 225, 0.095, 24), tone(2 * F, 12, 190, 0.068, 52), noise(520, 1.1, 60, 90, 0.045, 97, 0, { f2 = 1500, glide = 110 }) },
-    empty  = music { tone(2 * F, 14, 120, 0.066), tone(C, 16, 165, 0.092, 42), tone(F, 18, 235, 0.122, 92), noise(1600, 1.1, 30, 190, 0.060, 101, 0, { f2 = 460, glide = 190 }) },
     hint   = music { tone(A, 6, 205, 0.120, 0, room(0.22, 330)), tone(C, 7, 270, 0.130, 81, room(0.22, 330)), tone(2 * C, 4, 105, 0.028, 81), tone(C * 2.76, 2, 56, 0.012, 81) },
     -- The chord comes to rest on its root, and the octave opens above it
     solved = music { tone(C, 7, 306, 0.126, 0, room(0.26)), tone(A, 8, 401, 0.110, 76, room(0.26)), tone(F, 8, 700, 0.153, 156, room(0.30)), tone(2 * F, 11, 602, 0.083, 166, room(0.26)), tone(2 * C, 7, 332, 0.034, 194),
@@ -89,6 +84,23 @@ Sounds.SPECS = {
         tone(2 * F, 10, 760, 0.066, 700, room(0.30, 1200)), tone(2 * A, 10, 640, 0.048, 800), tone(2 * C, 10, 620, 0.042, 900), tone(4 * F, 10, 620, 0.032, 1000),
         grains({ 4 * F, 4 * A, 4 * C, 8 * F, 8 * A }, 11, 62, 170, 0.015, 3, 1010) },
 }
+
+-- The glass of a Boost is full: the color it holds rises to the brim, up to its octave. And it runs out, the
+-- same way down. A cue for every mix, full_R to full_RGB
+local HELD = { R = { F }, G = { A }, B = { C }, RG = { F, A }, RB = { F, C }, GB = { A, C }, RGB = { F, A, C } }
+for name, notes in pairs(HELD) do
+    local full, empty = {}, {}
+    local last, share = #notes, 1 / math.sqrt(#notes)
+    for i, f in ipairs(notes) do
+        full[i] = tone(f, 13, 212, 0.130 * share, (i - 1) * 14)
+        empty[i] = tone(f, 18, 235, 0.122 * share, 82 - (last - i) * 14)
+    end
+    full[last + 1] = tone(2 * notes[1], 12, 190, 0.080, 46)
+    full[last + 2] = noise(520, 1.1, 60, 90, 0.045, 97, 0, { f2 = 1500, glide = 110 })
+    empty[last + 1] = tone(2 * notes[1], 14, 130, 0.076)
+    empty[last + 2] = noise(1600, 1.1, 30, 190, 0.060, 101, 0, { f2 = 460, glide = 190 })
+    Sounds.SPECS["full_" .. name], Sounds.SPECS["empty_" .. name] = music(full), music(empty)
+end
 
 -- Lifted off the board: the seat lets go with a small breath, then the material, cut shorter by the fingers
 local MATERIALS = { "mirror", "glass", "steel", "light" }
@@ -132,7 +144,6 @@ local EVENTS = {
     on       = { "on",      1.00, 0.28, 0.065, 3, false },
     off      = { "off",     1.00, 0.36, 0.065, 3, false },
     hint     = { "hint",    1.00, 0.57, 0.400, 4, false },
-    count    = { "count",   1.00, 0.45, 0.200, 1, true },
     full     = { "full",    1.00, 0.46, 1.200, 1, false },
     empty    = { "empty",   1.00, 0.38, 4.000, 1, false },       -- of several, the first
     solved   = { "solved",  1.00, 0.96, 1.000, 5, false },
@@ -250,7 +261,8 @@ local function fire(group, key, cue, pitch, gain, gap, importance)
     return true
 end
 
--- event: see EVENTS. kind, config: the piece it is about; for "color", kind is the color.
+-- event: see EVENTS. kind, config: the piece it is about; for "color", kind is the color, and for "full" and
+-- "empty" the colors in the glass, as in "RB"
 function Sounds.play(event, kind, config)
     local e = EVENTS[event]
     if not e then return false end
@@ -258,6 +270,7 @@ function Sounds.play(event, kind, config)
     if event == "snap" and (clock - math.max(last.pickup or -100, last.lift or -100) < 0.10 or clock - (last.drop or -100) < 0.09) then return false end
     local cue, pitch, gain = e[1] or material(kind, config), e[2], e[3]
     if event == "color" then pitch = NOTE[kind]
+    elseif event == "full" or event == "empty" then cue = cue .. "_" .. (HELD[kind] and kind or "R")
     elseif cue == "light" then           -- a source in the hand sings its own color
         pitch, gain = (NOTE[config and config.color] or 1) * (event == "snap" and 2 or 1), gain * 0.85
     elseif e[6] then pitch = pitch * BEND[turn % #BEND + 1] end
@@ -276,8 +289,8 @@ local RATIO, CHANNELS = { 1, 1.25, 1.5 }, { "r", "g", "b" }
 local JOIN = 0.30                               -- how loud rings that are lit already join a new one
 local FLASH = 0.42                              -- how loud a flash is, compared to a ring lighting up
 
-local wasLit, flashes, counted = {}, {}, {}      -- wasLit: by which target, since a ring with an order has several
-local wasFull = setmetatable({}, { __mode = "k" })       -- by the glass of a booster, which moves with it
+local wasLit, flashes = {}, {}                  -- wasLit: by which target, since a ring with an order has several
+local wasFull = setmetatable({}, { __mode = "k" })       -- by the glass of a booster, which moves with it: of which colors, or false
 local toldFull, toldEmpty = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
 local first, edited = true, false
 local steady, brief = { 0, 0, 0 }, { 0, 0, 0 }
@@ -305,7 +318,7 @@ end
 -- Another board is open, or this one was reset: what is lit now is not news. What still sounds
 -- may ring out, like the chord of a level that was solved.
 function Sounds.board()
-    last, wasLit, flashes, counted = {}, {}, {}, {}
+    last, wasLit, flashes = {}, {}, {}
     wasFull = setmetatable({}, { __mode = "k" })
     toldFull, toldEmpty = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
     first, edited = true, false
@@ -315,6 +328,13 @@ end
 function Sounds.edited()
     flashes, edited = {}, true
     toldFull, toldEmpty = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
+end
+
+-- The colors that glass is full of, as in "RB". One there is little of doesn't count, as on the glass itself
+local BITS = { "R", "G", "RG", "B", "RB", "GB", "RGB" }
+local function held(g)
+    local top = math.max(g.r, g.g, g.b) * 0.3
+    return BITS[(g.r > top and 1 or 0) + (g.g > top and 2 or 0) + (g.b > top and 4 or 0)]
 end
 
 -- After every step of the machine. goals: of a level, or nil. hear: false to only keep up.
@@ -336,11 +356,6 @@ function Sounds.observe(grid, goals, hear)
                 end
             end
             wasLit[ring] = on and ring.target
-            if ring.flashes or ring.order then           -- one more that counts, as the ring shows
-                local n = goals:count(ring)
-                if hear and n > (counted[ring] or n) then Sounds.play("count") end
-                counted[ring] = n
-            end
         end
         if news then
             for _, ring in ipairs(goals.rings) do
@@ -354,14 +369,14 @@ function Sounds.observe(grid, goals, hear)
         local g = cell.type == "BOOSTER" and cell.glass
         if g then
             local was, much = wasFull[g], g.r + g.g + g.b
-            local full = much >= 0.98 or (was or false) and much >= 0.72
+            local full = (much >= 0.98 or (was or false) and much >= 0.72) and held(g)
             wasFull[g] = full
             if hear and full and was == false and not toldFull[g] then
                 toldFull[g] = true
-                if not sang then Sounds.play("full") end
+                if not sang then Sounds.play("full", full) end
             elseif hear and was and not full and not toldEmpty[g] then
                 toldEmpty[g] = true
-                if not sang then Sounds.play("empty") end
+                if not sang then Sounds.play("empty", was) end
             end
         end
     end

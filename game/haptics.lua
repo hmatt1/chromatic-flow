@@ -15,6 +15,10 @@ local MATERIAL = {
     WALL    = { "medium", 0.90 },
     SOURCE  = { "soft",   0.70 },
 }
+local function material(kind, config)
+    if kind == "WALL" and config and config.look == "glass" then kind = "ORB" end          -- glass like that one
+    return MATERIAL[kind] or MATERIAL.ORB
+end
 
 -- event = style (false: by material), strength (a factor with a material), seconds before it may come again
 local EVENTS = {
@@ -84,7 +88,7 @@ function Haptics.prepare()
 end
 
 -- As Sounds.play. Returns whether there was something to feel
-function Haptics.play(event, kind)
+function Haptics.play(event, kind, config)
     local e, s = EVENTS[event], system()
     if not on or not e or not s then return false end
     local now = love.timer.getTime()
@@ -102,7 +106,7 @@ function Haptics.play(event, kind)
     end
     local style, strength = e[1], e[2]
     if not style then
-        local m = MATERIAL[kind] or MATERIAL.ORB
+        local m = material(kind, config)
         style, strength = m[1], m[2] * strength
     end
     return (pcall(s.playHaptic, style, strength))

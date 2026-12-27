@@ -15,8 +15,8 @@ Goals.__index = Goals
 
 Goals.MATCH  = 0.96     -- how close the color must be, as the cosine between the two
 Goals.FAINT  = 0.10     -- light weaker than this doesn't light a ring
-Goals.HOLD   = 1.2      -- seconds every ring must stay satisfied together
-Goals.QUICK  = 0.35     -- the same where light can't change by itself: only as long as a ring takes to accept it
+Goals.HOLD   = 0.35     -- seconds every ring must stay satisfied together: as long as one takes to accept light
+Goals.AHEAD  = 10       -- and its light has to last for as long as this, see stays() below
 Goals.BRIGHT = 1.5      -- a ring that needs this much needs more than one Light gives
 
 local VISIBLE = 0.05
@@ -36,7 +36,7 @@ function Goals.need(ring) return ring.min or Goals.FAINT end
 
 -- Beam keys per ring, since this runs several times a frame
 local keys = setmetatable({}, { __mode = "k" })
-local function keysFor(ring)
+function Goals.keys(ring)
     local k = keys[ring]
     if not k or k.x ~= ring.x or k.y ~= ring.y then
         k = { x = ring.x, y = ring.y }
@@ -51,7 +51,7 @@ end
 --   "wrong_side" (light only comes from another side), "idle" (no light)
 function Goals.state(ring, beams)
     if not beams then return "idle" end
-    local k = keysFor(ring)
+    local k = Goals.keys(ring)
     local beam = beams[k[ring.entryDir]]
     local I = intensity(beam)
     if I > VISIBLE then
@@ -64,14 +64,13 @@ function Goals.state(ring, beams)
     return "idle"
 end
 
-function Goals.beamAt(ring, beams) return beams and beams[keysFor(ring)[ring.entryDir]] end
+function Goals.beamAt(ring, beams) return beams and beams[Goals.keys(ring)[ring.entryDir]] end
 
 -- ── Watching a level ─────────────────────────────────────────────────────────
 
--- Follows every ring of a level while its machine runs. hold: seconds they must stay
--- satisfied together, if not the usual.
-function Goals.new(rings, hold)
-    local self = setmetatable({ rings = rings, hold = hold or Goals.HOLD, times = {}, on = {} }, Goals)
+-- Follows every ring of a level while its machine runs
+function Goals.new(rings)
+    local self = setmetatable({ rings = rings, hold = Goals.HOLD, times = {}, on = {} }, Goals)
     self:reset(true)
     return self
 end
@@ -102,10 +101,35 @@ function Goals:satisfied(ring)
     return self.on[ring] == true
 end
 
+-- A Boost that is moved or turned keeps the color in its glass, and that can light a ring for some
+-- seconds without anything filling it any more. That is no answer, and nobody should have to wait until
+-- it has faded. So the machine runs ahead, a part of the way in every step until HOLD is over, and the
+-- rings have to be lit all along. In all the boards we tried, the light of an answer stays for good, and
+-- what is left in a glass is gone after 3.5 seconds at most. What a ring has counted stays counted.
+local function stays(self, machine, dt)
+    if self.held == 0 then
+        machine:remember()
+        self.seen, self.fades = 0, false
+    end
+    if self.fades or self.seen >= Goals.AHEAD then return not self.fades end
+    machine:swap()
+    for _ = 1, math.ceil(Goals.AHEAD / self.hold) do
+        machine:step(dt)
+        self.seen = self.seen + dt
+        for _, ring in ipairs(self.rings) do
+            if not ring.flashes and not ring.order and Goals.state(ring, machine.beams) ~= "lit" then self.fades = true end
+        end
+        if self.fades then break end
+    end
+    machine:swap()
+    return not self.fades and self.seen >= Goals.AHEAD
+end
+
 -- Runs once per step of the machine. ready: false while something besides the rings is
--- still to do. Returns true at the moment the level is solved.
-function Goals:update(beams, dt, ready)
-    local all = #self.rings > 0 and ready ~= false
+-- still to do. machine: the one these beams belong to. Without it, light counts that won't last.
+-- Returns true at the moment the level is solved.
+function Goals:update(beams, dt, ready, machine)
+    local all, steady = #self.rings > 0 and ready ~= false, false
     self.clock = self.clock + dt
     for _, ring in ipairs(self.rings) do
         local lit = Goals.state(ring, beams) == "lit"
@@ -128,9 +152,11 @@ function Goals:update(beams, dt, ready)
         end
         self.on[ring] = lit
         all = all and self:satisfied(ring)
+        steady = steady or not ring.flashes and not ring.order
     end
+    local sure = not (all and steady and machine and machine.changes) or self.solved or stays(self, machine, dt)
     self.held = all and self.held + dt or 0
-    local solved = self.held >= self.hold - 1e-9
+    local solved = sure and self.held >= self.hold - 1e-9
     local now = solved and not self.solved
     self.solved = self.solved or solved
     return now

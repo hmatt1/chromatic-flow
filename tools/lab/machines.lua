@@ -34,7 +34,7 @@ local FACE = { "N", "E", "S", "W" }
 
 -- Solved after how many seconds? nil if not. Gives up when the glass stands still, or when a
 -- ring that should flash hasn't after a while.
-function M.run(cells, l, hold, limit)
+function M.run(cells, l, limit)
     local machine = Solver.compile({ cells = cells, holes = l.rings, gridW = l.w, gridH = l.h })
     for _, r in ipairs(l.rings) do
         local b = Goals.beamAt(r, machine.beams)
@@ -42,10 +42,10 @@ function M.run(cells, l, hold, limit)
     end
     local glasses, was = {}, {}
     for _, n in ipairs(machine.nodes) do if n.type == "BOOSTER" then glasses[#glasses + 1] = n.cell.glass end end
-    local goals = Goals.new(l.rings, hold)
+    local goals = Goals.new(l.rings)
     for i = 1, (limit or LIMIT) / STEP do
         machine:step(STEP)
-        if goals:update(machine.beams, STEP) then return i * STEP, machine end
+        if goals:update(machine.beams, STEP, true, machine) then return i * STEP, machine end
         if i % 30 == 0 then
             local change = 0
             for k, g in ipairs(glasses) do
@@ -237,7 +237,7 @@ function M.search(level, bag, opt, found)
             list[i] = { x = (c - 1) % w + 1, y = math.floor((c - 1) / w) + 1, p = at[c] }
         end
         if opt.built then opt.built(list) end
-        local t = M.run(cells, l, Levels.hold(level))
+        local t = M.run(cells, l)
         if t then found(list, t) end
         for i = 1, #order do
             local c = order[i]
@@ -452,7 +452,7 @@ end
 function M.needed(level, list)
     local l = Levels.read(level)
     for i, q in ipairs(list) do
-        if q.p.t ~= "L" and M.run(toCells(level, list, i), l, Levels.hold(level)) then return false end
+        if q.p.t ~= "L" and M.run(toCells(level, list, i), l) then return false end
     end
     return true
 end
@@ -465,7 +465,7 @@ function M.weak(level, list)
             for k, v in pairs(q.p.config) do copy[k] = v end
             copy[side] = copy.inputFace
             cells[q.x .. "," .. q.y].config = copy
-            if not M.run(cells, l, Levels.hold(level)) then used = used + 1 end
+            if not M.run(cells, l) then used = used + 1 end
         end
         if used < 2 then return true end
     end end
@@ -497,7 +497,7 @@ return setmetatable(M, { __call = function(_, a)
     for s in (opt.from or ""):gmatch("[^;]+") do starts[#starts + 1] = read(s) end
     opt.from = {}
     for i, list in ipairs(starts) do
-        local t, why = M.run(toCells(level, list), Levels.read(level), Levels.hold(level))
+        local t, why = M.run(toCells(level, list), Levels.read(level))
         print(("%s %s  %s"):format(i == 1 and "ours: " or "yours:", t and ("%.1fs"):format(t) or "NOT SOLVED, " .. why, write(list)))
         if t then opt.from[#opt.from + 1] = list end
     end

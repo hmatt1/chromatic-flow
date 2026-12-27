@@ -152,6 +152,42 @@ describe("Menus: getting about", function()
         assert.not_equal(mini.grid.holes[1], Levels.read(level).rings[1])          -- counting on it leaves the level's own rings alone
     end)
 
+    it("every small board that can be seen runs, on a copy, and none that can't", function()
+        local Mini, Goals = require "game.miniature", require "game.goals"
+        local step, ran = Mini.step, {}
+        Mini.step = function(mini, dt) ran[mini] = true; return step(mini, dt) end
+        local function glass(grid) local sum = 0; for _, c in pairs(grid.cells) do if c.glass then sum = sum + c.glass.r * 3 + c.glass.g * 5 + c.glass.b * 7 end end return sum end
+        -- Runs a while: which boards moved, by the light in their glass
+        local function alive(s, ...)
+            local was, out = {}, {}
+            for i, mini in ipairs({ ... }) do was[i] = glass(mini.grid) end
+            ran = {}; frames(s, 40)
+            for i, mini in ipairs({ ... }) do out[i] = ran[mini] and glass(mini.grid) ~= was[i] or false end
+            return unpack(out)
+        end
+        local ok, err = pcall(function()
+            local free = "1;3,3,SOURCE,RE;6,3,BOOSTER,WEN;6,1,SOURCE,GS"
+            local s = start({ open = "level:heartbeat", solved = first(41), board = free })
+            Levels.solve(s.level, s.grid); s:_edited(); s:_goto(nil); frames(s, 30); s:_goto("title")
+            local before = glass(s.grid)
+            assert.same({ true, true }, { alive(s, s.view.door, s.view.other) })
+            tap(s, s.view.layout.levels); local mini = s.view.dial.mini
+            assert.equal(41, s.view.dial.pick); assert.is_true((alive(s, mini))); assert.is_nil(ran[s.view.door])
+            assert.equal(before, glass(s.grid))                                    -- the real one waits
+            assert.equal(Levels.read(s.level).fixed, mini.fixed)                   -- and its own pieces stand on their slabs
+            frames(s, 60 * 8); local n = 0; for _, ring in ipairs(mini.goals.rings) do n = n + mini.goals:count(ring) end; assert(n > 0, "its rings count")
+            s:_goto("settings"); ran = {}; frames(s, 5); assert.is_nil(next(ran))
+            -- Before a reset: in a level the one that is runs itself, behind the glass; in the sandbox both are copies
+            s:_goto(nil); s:_button("reset"); alive(s, s.view.modal.after); assert.is_true(ran[s.view.modal.after]); s:_answer("cancel")
+            s:_open("mine"); s:_button("reset"); assert.is_true((alive(s, s.view.modal.now)))
+        end)
+        Mini.step = step
+        assert(ok, err)
+        -- What the rings had counted is still counted in the small one
+        local s = start({ open = "level:heartbeat", solved = first(41) }); s:_goto(nil); solve(s); s:_goto("levels")
+        for i, ring in ipairs(s.view.dial.mini.goals.rings) do assert.equal(s.goals:count(s.goals.rings[i]), s.view.dial.mini.goals:count(ring)) end
+    end)
+
     it("a tap in the very first frame of a screen counts, wherever it came from", function()
         -- Not one update between what brings a screen up and the next tap, and with one
         for _, wait in ipairs({ 0, 1 }) do
@@ -246,8 +282,8 @@ describe("Menus: levels", function()
     it("the board in the middle is the one on the table, or the next to solve, as they were left", function()
         local s = start({ open = "level:sides", solved = first(12), board_level_sides = "", board_level_mix = "1;4,4,MIRROR,NW" })
         s:_goto(nil); s:_place(1, 1, "MIRROR", { orient = "NW" }); s:_goto("levels")
-        assert.equal(3, s.view.dial.pick); assert.equal(s.grid, s.view.dial.mini.grid); assert.equal(s.view.beams, s.view.dial.mini.beams)
-        s:_turnTo(2); assert.equal(13, s.view.dial.pick); assert.not_equal(s.grid, s.view.dial.mini.grid)
+        assert.equal(3, s.view.dial.pick); assert.equal("MIRROR", s.view.dial.mini.grid:get(1, 1).type)
+        s:_turnTo(2); assert.equal(13, s.view.dial.pick); assert.is_nil(s.view.dial.mini.grid:get(1, 1))
         local id = Levels.LIST[13].id
         s:_level(13); for i = 1, 9 do if s.grid:place(i, 1, { type = s.view.layout.tray[1].type, config = s.view.configs[s.view.layout.tray[1].type] }) then break end end
         s:_edited(); local n = pieces(s); s:_open("level:first"); s:_goto("levels"); s:_turnTo(2)

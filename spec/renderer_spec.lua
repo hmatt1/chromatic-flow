@@ -1373,7 +1373,7 @@ describe("Renderer.draw states", function()
         solve(view, 2)
         Particles.clear()
         drawChecked(view)
-        assert(Particles.count() > 0, "lighting a target throws sparks")
+        assert.equal(0, Particles.count())                   -- sparks mean solved
         drawChecked(view)
     end)
 
@@ -1401,6 +1401,22 @@ describe("Renderer.draw states", function()
         assert.same({ SOURCE = 3, MIRROR = -1, ORB = 4, PRISM = 0, BOOSTER = 1, WALL = -1 }, at)
     end)
 
+    it("the larger copy of a piece in a crowd has the same light in it as the piece", function()
+        local view = newView(); view.grid.holes = {}; view.cam.cs = 24              -- so small that every piece gets one
+        view.grid:place(5, 8, { type = "SOURCE", config = { color = "G", dir = "E" } }); view.grid:place(8, 8, { type = "ORB", config = { outputs = { "E" } } })
+        solve(view, 2); view.selected = { x = 8, y = 8 }
+        local real, seen = Pieces.draw, {}
+        Pieces.draw = function(kind, config, x, y, size, o)
+            if kind == "ORB" and o and o.light then seen[#seen + 1] = { size = size, into = o.light.into.W, out = o.light.out.E, flow = o.light.flow } end
+            return real(kind, config, x, y, size, o)
+        end
+        for _ = 1, 20 do seen = {}; drawChecked(view) end
+        Pieces.draw = real
+        assert.is_true(Layout.gripOf(view).copy); assert.equal(2, #seen); assert.equal(Layout.COPY, seen[2].size)
+        assert(seen[1].into and seen[1].out and seen[1].flow)
+        for _, what in ipairs({ "into", "out", "flow" }) do assert.equal(seen[1][what], seen[2][what]) end
+    end)
+
     it("a Boost has one mark at its bolt, and a seat on the other side only on the way there", function()
         for _, calm in ipairs({ false, true }) do
             local view = newView(); view.prefs = { calm = calm }
@@ -1416,7 +1432,6 @@ describe("Renderer.draw states", function()
                 local corners = 4 + (g.copy and 4 or 0)
                 assert.equal(corners + 1, rest[6]); assert.is_nil(rest[8])
                 view.pressed = "bolt"; assert.equal(corners + 1, count()[6]); assert.is_nil(marks[8]); view.pressed = nil
-                view.lesson = { buttons = { bolt = true } }; assert.equal(corners + 1, count()[6]); view.lesson = nil
                 view.adjust = { id = "bolt", dx = 0, dy = 0, grip = g, at = g.mark / 2 }; assert.equal(1, count()[8]); assert.equal(corners + 1, marks[6])
                 view.adjust.at = -g.mark; assert.is_nil(count()[8])
             end)
@@ -1457,7 +1472,12 @@ describe("Renderer.draw states", function()
         for x = 6, 16 do view.beams[x .. ",5,E"] = { r = 1, g = 0, b = 0 } end
         assert.equal(up, dots({ outputs = { "N", "E" } })); assert.equal(0, dots({ outputs = { "E" } }))
         for x = 6, 16 do view.beams[x .. ",5,E"] = nil; view.beams[x .. ",5,W"] = { r = 1, g = 0, b = 0 } end
-        assert.equal(both, dots({ outputs = { "N", "E" } }))                -- one that comes the other way says nothing about it
+        assert.equal(up, dots({ outputs = { "N", "E" } }))                  -- light can't go where one comes from
+        view.beams["6,5,W"], view.beams["7,5,W"] = nil, nil; assert.equal(4, dots({ outputs = { "E" } }))       -- but up to there
+        view.beams = { ["6,5,W"] = { r = 1, g = 0, b = 0 }, ["7,5,W"] = { r = 1, g = 0, b = 0 } }               -- from the piece itself, where it still is
+        view.drag = { from = { x = 8, y = 5 } }; assert(dots({ outputs = { "E" } }) > 4); view.drag = nil
+        view.beams = {}; for x = 6, 16 do view.beams[x .. ",5,N"] = { r = 1, g = 0, b = 0 } end
+        assert.equal(both, dots({ outputs = { "N", "E" } }))                -- one that only crosses says nothing about it
         -- Those of a Source have its color, but not over light, where it couldn't be seen
         local blue = { color = "B", dir = "E" }
         local function first() record(); Renderer.drawGuides(view, "SOURCE", blue, 5, 5); return log.colors[1] end
@@ -1551,17 +1571,6 @@ describe("Renderer.draw states", function()
         end
     end)
 
-    it("a selected piece that is pointed at has one frame, not two", function()
-        local W, view, n = require "game.widgets", newView(), 0
-        view.grid:place(3, 3, { type = "MIRROR", config = CONFIGS.MIRROR }); view.selected = { x = 3, y = 3 }
-        local real = W.marks; W.marks = function(...) n = n + 1; return real(...) end
-        record()
-        Renderer.drawPieces(view); assert.equal(1, n)
-        view.lesson = { cells = { ["3,3"] = true } }; Renderer.drawPieces(view); assert.equal(1, n)
-        view.lesson.cells = { ["4,4"] = true }; Renderer.drawPieces(view); assert.equal(2, n)
-        W.marks = real
-    end)
-
     it("a piece on its way home goes over all the others, a steel block too", function()
         local view, real, order = newView(), Pieces.draw, nil
         for x = 2, 9 do view.grid:place(x, 3, { type = "WALL", config = {} }) end
@@ -1602,20 +1611,22 @@ describe("Feel: what is only there to feel good", function()
         fn({ effects = 1 }, 1); fn({ effects = 0.55 }, 0.55); fn({ effects = 0 }, 0); fn({ effects = 1, calm = true }, 0)
     end
 
-    it("the corners of a square close in on the piece, never far off, and only if it is free", function()
-        for _, cs in ipairs({ 24, 60 }) do modes(function(prefs, k)
-            local view = newView(); view.prefs, view.cam.cs = prefs, cs
-            local function off(t, valid)
-                view.drag = { type = "MIRROR", config = CONFIGS.MIRROR, x = 0, y = 0, cell = { x = 4, y = 6 }, valid = valid ~= false, at = view.time - t }
-                record()
-                local left = math.huge
-                love.graphics.line = function(l) if type(l) == "table" then left = math.min(left, l[1]) end end
-                Renderer.drawDrag(view)
-                return view.cam.x + 3 * cs - left
+    it("a piece that found no square flies back into the tray, in the sandbox too", function()
+        modes(function(prefs, k)
+            local view, real, seen = newView(), Pieces.draw, nil
+            view.prefs, view.gone = prefs, { type = "MIRROR", config = CONFIGS.MIRROR, x = 90, y = 300, t = view.time, back = true }
+            Pieces.draw = function(_, _, x, y) seen = { x = x, y = y } end
+            local slot; for _, r in ipairs(view.layout.tray) do if r.type == "MIRROR" then slot = r end end
+            local last = 299
+            for i = 0, 7 do
+                seen = nil; Renderer.drawHeld(view)
+                if k == 0 or i == 7 then assert.is_nil(seen)
+                else assert(seen.y > last and seen.y <= slot.y + slot.h / 2); last = seen.y end
+                view.time = view.time + 0.0145
             end
-            assert(approx(off(0), math.min(3, 0.06 * cs) * k)); assert(off(0.04) <= off(0) and off(0.04) >= 0)
-            assert(approx(off(0.2), 0)); assert(approx(off(0, false), 0))
-        end) end
+            Pieces.draw = real
+            if k > 0 then assert(last > slot.y + slot.h / 2 - 12) end
+        end)
     end)
 
     it("a removed piece shrinks to nothing where it was let go", function()
@@ -1662,7 +1673,52 @@ describe("Feel: what is only there to feel good", function()
         end)
     end)
 
-    it("light on the outside of a source spreads along the glass, less after a moment, for as long as it lasts", function()
+    it("light never just ends: on every side of a piece it goes in or spreads along the glass", function()
+        local real, lost = Pieces.lose, nil
+        Pieces.lose = function(_, face, _, beam) lost[#lost + 1] = face .. (beam.b > 0 and "B" or "") end
+        local ok, err = pcall(function()
+            local AT = { N = { 5, 2, "S" }, E = { 8, 5, "W" }, S = { 5, 8, "N" }, W = { 2, 5, "E" } }
+            local OUT = { SOURCE = { E = "beam" }, ORB = { N = true, E = true }, PRISM = { N = true, E = true, S = true }, BOOSTER = { E = true, S = true }, MIRROR = {}, WALL = {} }
+            for kind, out in pairs(OUT) do for face, p in pairs(AT) do
+                local view = newView(); view.grid.holes = {}
+                view.grid:place(5, 5, { type = kind, config = CONFIGS[kind] })
+                view.grid:place(p[1], p[2], { type = "SOURCE", config = { color = "B", dir = p[3] } })
+                solve(view, 1.5); lost = {}; drawChecked(view)
+                local want = kind == "SOURCE" and face ~= "E" or kind ~= "SOURCE" and out[face]     -- against its own beam it sprays
+                assert.equal(want and face .. "B" or "", table.concat(lost), kind)
+            end end
+            -- A ring: its own light goes in, any other spreads along it. One that isn't lit has its cross for the first
+            for _, from in ipairs({ "N", "E", "S" }) do for _, own in ipairs({ true, false }) do
+                local view, p = newView(), ({ N = { 9, 2, "S" }, E = { 12, 5, "W" }, S = { 9, 8, "N" } })[from]
+                if own then view.grid:place(7, 5, { type = "SOURCE", config = CONFIGS.SOURCE }) end
+                view.grid:place(p[1], p[2], { type = "SOURCE", config = { color = "B", dir = p[3] } })
+                solve(view, 1.5); lost = {}; drawChecked(view); assert.equal(own and from .. "B" or "", table.concat(lost))
+            end end
+        end)
+        Pieces.lose = real
+        assert(ok, err)
+    end)
+
+    it("nothing on a board breathes: only beams move", function()
+        local view = newView()
+        for _, p in ipairs({ { 7, 5, "SOURCE" }, { 3, 9, "SOURCE" }, { 5, 9, "BOOSTER" }, { 5, 7, "SOURCE", { color = "G", dir = "S" } }, { 8, 9, "PRISM" },
+            { 11, 9, "WALL" }, { 8, 12, "ORB" }, { 5, 12, "SOURCE" } }) do view.grid:place(p[1], p[2], { type = p[3], config = p[4] or CONFIGS[p[3]] }) end
+        solve(view, 2)
+        for _, c in pairs(view.grid.cells) do if c.glass then c.glass.r = 0.9 end end
+        local names, real = { "glowSpot", "glowDot", "core", "pool" }, {}
+        for _, n in ipairs(names) do real[n] = Style[n] end
+        local function look(time)
+            local seen = {}
+            for _, n in ipairs(names) do Style[n] = function(x, y, r, _, a) seen[#seen + 1] = ("%s %.3f %.3f %.3f %.4f"):format(n, x, y, r, a) end end
+            view.time = time; record(); Renderer.drawHoles(view); Renderer.drawPieces(view)
+            for _, n in ipairs(names) do Style[n] = real[n] end
+            table.sort(seen); return table.concat(seen, "\n")
+        end
+        local first = look(3); assert(#first > 500)
+        for i = 1, 9 do assert.equal(first, look(3 + i * 0.137)) end
+    end)
+
+    it("light on the outside of a source stays the same for as long as it lasts", function()
         -- With meshes, which the crescent is made of, so with a fresh copy of the pieces
         local names, saved = { "pieces", "renderer" }, {}
         for _, n in ipairs(names) do saved[n] = package.loaded["game." .. n]; package.loaded["game." .. n] = nil end
@@ -1680,19 +1736,14 @@ describe("Feel: what is only there to feel good", function()
                     love.graphics.draw = function(mesh) if mesh.corners and color[1] == blue[1] and color[3] == blue[3] then out[#out + 1] = color[4] end end
                     Renderer.drawPieces(view); return out
                 end
-                local n = prefs.effects > 0 and 1 or 0
+                local n = 1
                 assert.equal(0, #alphas())
                 view.grid:place(5, 2, { type = "SOURCE", config = { color = "B", dir = "S" } }); solve(view, 1.5)
                 local first = alphas(); assert.equal(n, #first)
-                view.time = view.time + 1; local rest = alphas(); assert.equal(n, #rest)
-                if n > 0 then
-                    assert(rest[1] > 0.3 * prefs.effects and rest[1] <= first[1]); assert.equal(prefs.calm or false, approx(rest[1], first[1]))
-                    assert(first[1] <= prefs.effects)
-                end
+                view.time = view.time + 1; assert(first[1] > 0.3 and approx(alphas()[1], first[1]))
                 view.time = view.time + 9; assert.equal(n, #alphas())
                 view.grid:get(5, 5).config.dir = "N"; solve(view, 1.5); assert.equal(0, #alphas())     -- into its point: as ever
-                view.grid:get(5, 5).config.dir = "W"; solve(view, 1.5); local again = alphas(); assert.equal(n, #again)
-                if n > 0 then assert(approx(again[1], first[1], 1e-3), "a new hit") end
+                view.grid:get(5, 5).config.dir = "W"; solve(view, 1.5); assert.equal(n, #alphas())
                 view.beams = {}; assert.equal(0, #alphas())
             end)
         end)
@@ -1734,7 +1785,7 @@ describe("Feel: what is only there to feel good", function()
         for k, v in pairs(ring or {}) do view.grid.holes[1][k] = v end
         view.grid:place(7, 5, { type = "SOURCE", config = CONFIGS.SOURCE }); solve(view, 2)
         local real = {}
-        for _, name in ipairs({ "ring", "burst", "trickle" }) do
+        for _, name in ipairs({ "ring", "spray" }) do
             real[name] = Particles[name]
             Particles[name] = function(...) asked[#asked + 1] = { name, select(4, ...), view.time }; return real[name](...) end
         end
@@ -1744,32 +1795,22 @@ describe("Feel: what is only there to feel good", function()
         return asked, view
     end
 
-    it("a ring takes light with 8 sparks, once; without effects as before", function()
+    it("a ring throws no sparks until the level is solved, whatever it wants", function()
         modes(function(prefs, k)
-            local asked = sparks(prefs, nil, 2)
-            if prefs.calm then return assert.equal(0, #asked) end
-            assert.equal(k > 0 and "ring" or "burst", asked[1][1]); assert.equal(k > 0 and 8 or 14, asked[1][2])
-            if k > 0 then return assert.equal(1, #asked) end
-            assert.equal(5, asked[2][2]); assert(approx(asked[#asked][3], 3, 0.03), "until " .. asked[#asked][3])
-            for i = 2, #asked do assert.equal("trickle", asked[i][1]) end
-        end)
-    end)
-
-    it("a ring that counts flashes throws no sparks until the level is solved", function()
-        modes(function(prefs, k)
-            local asked = sparks(prefs, { flashes = 3 }, 1)
-            assert((#asked == 0) == (k > 0 or prefs.calm == true))
-            if k == 0 then return end
-            asked = sparks(prefs, { flashes = 3 }, 1, {})
-            assert.equal(1, #asked); assert.equal("ring", asked[1][1]); assert.equal(12, asked[1][2])
+            for _, ring in ipairs({ {}, { flashes = 3 } }) do
+                assert.equal(0, #sparks(prefs, ring, 2))
+                local asked = sparks(prefs, ring, 1, {})
+                assert.equal(k > 0 and 1 or 0, #asked)
+                if k > 0 then assert.equal("ring", asked[1][1]); assert.equal(12, asked[1][2]) end
+            end
         end)
     end)
 
     it("solved: every ring throws 12 at once, unless it was solved before", function()
         for _, quiet in ipairs({ false, true }) do modes(function(prefs, k)
             local n = 0
-            for _, a in ipairs(sparks(prefs, nil, 2, { quiet = quiet })) do if a[2] == (k > 0 and 12 or 26) then n = n + 1 end end
-            assert.equal((quiet or prefs.calm) and 0 or 1, n)
+            for _, a in ipairs(sparks(prefs, nil, 2, { quiet = quiet })) do if a[2] == 12 then n = n + 1 end end
+            assert.equal((quiet or k == 0) and 0 or 1, n)
         end) end
     end)
 
@@ -1777,7 +1818,7 @@ describe("Feel: what is only there to feel good", function()
         Particles.clear(); record()
         local at = {}
         love.graphics.circle = function(_, x, y) at[#at + 1] = { x, y } end
-        Particles.ring(5, 5, { 1, 0, 0 }, 12, { from = 0.38, slow = 1, fast = 1, short = 1, long = 1, small = 1, big = 1, alpha = 1, even = true }, 1)
+        Particles.ring(5, 5, { 1, 0, 0 }, 12, { from = 0.38, slow = 1, fast = 1, short = 1, long = 1, small = 1, big = 1, alpha = 1 }, 1)
         Particles.draw({ x = 0, y = 0, cs = 1 })
         assert.equal(12, #at)
         table.sort(at, function(a, b) return math.atan2(a[2] - 5, a[1] - 5) < math.atan2(b[2] - 5, b[1] - 5) end)
@@ -1996,7 +2037,7 @@ describe("Overlays", function()
 
     it("the title, the levels, the settings and turn-your-phone draw cleanly, on the way there too", function()
         local view = newView()
-        view.prefs = { sound = true, shapes = false, calm = false, textScale = 1, effects = 1 }
+        view.prefs = { sound = true, shapes = false, calm = false, effects = 1 }
         view.solved = { first = true }
         Renderer.enter(view); drawChecked(view)
         assert.equal(0, #log.texts)                              -- nothing to read around one's own board
@@ -2908,11 +2949,12 @@ describe("Particles", function()
 
     it("never exceed the pool and all expire", function()
         Particles.clear()
-        for _ = 1, 100 do Particles.burst(1, 1, { 1, 1, 1 }, 20) end
+        local how = { from = 0.5, slow = 1, fast = 2, short = 0.3, long = 0.6, small = 0.05, big = 0.05, alpha = 1 }
+        for _ = 1, 100 do Particles.ring(1, 1, { 1, 1, 1 }, 20, how, 1) end
         assert(Particles.count() <= 240)
         for _ = 1, 60 do Particles.update(0.05) end
         assert.equal(0, Particles.count())
-        Particles.burst(1, 1, { 1, 1, 1 }, 5)
+        Particles.ring(1, 1, { 1, 1, 1 }, 5, how, 1)
         assert.equal(5, Particles.count())
         Particles.clear()
     end)

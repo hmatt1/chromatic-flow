@@ -2,7 +2,8 @@
 -- on it leads to what it shows. The title has the board the player left, the levels the one that is
 -- next, the glass before a reset both boards to choose from.
 --
--- Its light flows, but its glass stands still, unless somebody calls Mini.run.
+-- One that can be seen is alive: its light flows, and its machine runs, on a copy of the board, so the
+-- real one waits as it was left.
 
 local Board  = require "game.board"
 local Goals  = require "game.goals"
@@ -28,8 +29,8 @@ local function running(grid)
     return mini
 end
 
--- A level as the player left it. saved: its board, if there is one
-function Mini.ofLevel(level, saved)
+-- A level as the player left it. saved: its board, if there is one. goals: what its rings have counted so far
+function Mini.ofLevel(level, saved, goals)
     local grid = Grid.new()
     Levels.lay(level, grid)
     Levels.fill(level, grid, saved)
@@ -40,7 +41,12 @@ function Mini.ofLevel(level, saved)
         for k, v in pairs(ring) do own[k] = v end
         grid.holes[i] = own
     end
-    return running(grid)
+    local mini = running(grid)
+    mini.fixed = Levels.read(level).fixed           -- these stand on a slab
+    for i, ring in ipairs(goals and goals.rings or {}) do
+        for n = 1, goals:count(ring) do mini.goals.times[grid.holes[i]][n] = -1 end       -- it isn't news
+    end
+    return mini
 end
 
 -- The player's own board: only the part of it that is in use, and a square around that. text: as it is
@@ -68,15 +74,20 @@ function Mini.ofBoard(text, bare)
     return mini
 end
 
--- Lets it run, in steps like the real one
+-- Lets its machine run, in steps like the real one, if it has one. Mini.run lets its light flow as well
 local STEP = 1 / 30
-function Mini.run(mini, dt)
-    mini.time, mini.owed = mini.time + dt, mini.owed + dt
+function Mini.step(mini, dt)
+    if not mini.machine or not mini.machine.changes then return end
+    mini.owed = mini.owed + dt
     while mini.owed >= STEP - 1e-9 do
         mini.machine:step(STEP)
         mini.goals:update(mini.beams, STEP)
         mini.owed = mini.owed - STEP
     end
+end
+function Mini.run(mini, dt)
+    mini.time = mini.time + dt
+    Mini.step(mini, dt)
 end
 
 -- In the middle of a rectangle, as large as fits

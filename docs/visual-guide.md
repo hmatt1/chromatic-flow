@@ -22,6 +22,8 @@ understands why it works. (By Astra, the game's art director.)
 - Two beams that run into each other head-on stop there and spray out to the sides, each in its
   own color. They never overlap. The brighter one pushes the other back.
 - An effect takes its color from the light that caused it.
+- Light never just ends: where nothing takes it in, it spreads along the outside, on every piece and on a ring.
+- Nothing on a board breathes. Only light moves.
 - Keep every color connected to its origin, including inside glass.
 - A beam already glows. An effect next to one has to be wider than that glow (about 1.1 cells)
   or nobody sees it: compare pictures with and without it.
@@ -34,9 +36,9 @@ understands why it works. (By Astra, the game's art director.)
 - Light changes immediately. The response to that change may linger.
 - The answer to a finger is there in the next frame. What happens often is done in 0.10 s, only
   rare rewards take longer, and nothing blocks the next touch.
-- 0.08 s: touch and snap, a square takes hold, controls appear, a piece in the trash shrinks away.
+- 0.08 s: touch and snap, controls appear, a piece in the trash shrinks away.
 - 0.10 s: settle and release. 0.12 s: a part of a ring fills. 0.14 s: a double tap zooms.
-- 0.16 s: light that has just changed. 0.25 s: a ring accepts light, a square refuses a piece.
+- 0.16 s: light that has just changed. 0.25 s: a ring accepts light (a halo; sparks mean solved), a square refuses a piece.
 - Ease out for contact: 1-(1-t)^3. Smoothstep for a soft change. Fade light with (1-t)^2.
 - Springs only for physical pieces. What belongs to the level stands still.
 - One answer to each event: a flash fills its part of a ring, and the whole ring stays quiet.

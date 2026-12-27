@@ -225,9 +225,13 @@ end
 -- Finds the light for the glass as it is now. Returns whether it settled.
 function Machine:light(sweeps)
     local nodes, eps = self.nodes, Solver.EPSILON
+    self.changes = false                 -- does it have glass, so that its light can change by itself?
     for n = 1, #nodes do
         local node = nodes[n]
-        if node.type == "BOOSTER" then node.r, node.g, node.b = Objects.boostGains(node.cell.glass) end
+        if node.type == "BOOSTER" then
+            self.changes = true
+            node.r, node.g, node.b = Objects.boostGains(node.cell.glass)
+        end
     end
     local settled = false
     for _ = 1, sweeps or FEW_SWEEP do
@@ -254,7 +258,14 @@ function Machine:light(sweeps)
             break
         end
     end
-    -- The beams as the rest of the game sees them, one per cell and direction
+    self:shine()
+    self.settled = settled
+    return settled
+end
+
+-- The beams as the rest of the game sees them, one per cell and direction
+function Machine:shine()
+    local eps = Solver.EPSILON
     for n = 1, #self.rays do
         local ray = self.rays[n]
         local o, at, beams, fade = ray.node.o, ray.at, ray.beams, ray.fade
@@ -265,8 +276,43 @@ function Machine:light(sweeps)
             beam.r, beam.g, beam.b = r * f, g * f, b * f
         end
     end
-    self.settled = settled
-    return settled
+end
+
+-- Looking ahead. Between two changes by the player a machine can only go one way, so it can find out what
+-- will come of a board: remember() keeps how it is now, and swap() trades that for how it is by then. In
+-- between, step() is time that only passes for the one that looks ahead. Everything is changed in
+-- place, so whoever swaps has to swap back before anybody else looks.
+function Machine:remember()
+    self.other = self.other or {}
+    local other, k = self.other, 0
+    for n = 1, #self.nodes do
+        local node = self.nodes[n]
+        for f = 1, 12 do other[k + f], other[k + 12 + f] = node.i[f], node.o[f] end
+        k = k + 24
+        local glass = node.type == "BOOSTER" and node.cell.glass
+        if glass then other[k + 1], other[k + 2], other[k + 3], k = glass.r, glass.g, glass.b, k + 3 end
+    end
+end
+
+function Machine:swap()
+    local other, k = self.other, 0
+    for n = 1, #self.nodes do
+        local node = self.nodes[n]
+        local i, o = node.i, node.o
+        for f = 1, 12 do
+            i[f], other[k + f] = other[k + f], i[f]
+            o[f], other[k + 12 + f] = other[k + 12 + f], o[f]
+        end
+        k = k + 24
+        local glass = node.type == "BOOSTER" and node.cell.glass
+        if glass then
+            glass.r, other[k + 1] = other[k + 1], glass.r
+            glass.g, other[k + 2] = other[k + 2], glass.g
+            glass.b, other[k + 3] = other[k + 3], glass.b
+            k = k + 3
+        end
+    end
+    self:shine()
 end
 
 -- Lets the glass change for dt seconds, then finds the light again

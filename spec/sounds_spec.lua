@@ -131,6 +131,7 @@ describe("Sounds", function()
             return from
         end
         for kind, cue in pairs({ MIRROR = "mirror", ORB = "glass", BOOSTER = "steel", SOURCE = "light" }) do
+            s.grid:clear(); s:_edited(); run(s, 0.2)
             local from = drag(kind)
             for i = from + 1, #heard do assert.equal(cue, heard[i].name) end
             assert(#heard - from >= 3 and #heard - from <= 7, kind .. " made " .. #heard - from .. " sounds")
@@ -153,7 +154,24 @@ describe("Sounds", function()
         local s = scene("mine")
         put(s, 5, 5, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" })
         put(s, 5, 3, "SOURCE", { color = "R", dir = "S" }); run(s, 10)
-        assert.equal(1, count("full"))
+        assert.equal(1, count("full_R"))
+    end)
+
+    it("and in the color it holds, as it does when that runs out", function()
+        for colors, name in pairs({ R = "R", G = "G", B = "B", RB = "RB", GB = "GB", RGB = "RGB" }) do
+            local s = scene("mine"); run(s, 0.2)
+            put(s, 5, 5, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" }); put(s, 5, 3, "ORB", { outputs = { "S" } })
+            for i = 1, #colors do put(s, ({ 4, 6, 5 })[i], ({ 3, 3, 2 })[i], "SOURCE", { color = colors:sub(i, i), dir = ({ "E", "W", "S" })[i] }) end
+            run(s, 5); assert.equal(1, count("full_" .. name), colors)
+            put(s, 2, 5, "SOURCE", { color = "G", dir = "E" }); put(s, 5, 4, "WALL", {}); run(s, 20); assert.equal(1, count("empty_" .. name), colors)
+        end
+        for name, spec in pairs(Sounds.SPECS) do                 -- nothing in it that isn't in the glass
+            local colors = name:match("^full_(%a+)$") or name:match("^empty_(%a+)$")
+            for _, l in ipairs(colors and spec or {}) do if l.kind == "tone" then
+                local r = l.f / Sounds.ROOT; while r >= 2 - 1e-9 do r = r / 2 end
+                assert(colors:find(({ [1] = "R", [1.25] = "G", [1.5] = "B" })[r]), name)
+            end end
+        end
     end)
 
     it("follows the switch", function()
@@ -284,7 +302,7 @@ describe("Sounds", function()
     end)
 
     it("what light plays is in tune", function()
-        for _, name in ipairs({ "light", "bloom", "full", "empty", "hint", "solved", "chapter" }) do
+        for _, name in ipairs({ "light", "bloom", "full_R", "full_RGB", "empty_G", "empty_RB", "hint", "solved", "chapter" }) do
             local loud = 0
             for _, l in ipairs(Sounds.SPECS[name]) do if l.kind == "tone" then loud = math.max(loud, l.peak) end end
             for _, l in ipairs(Sounds.SPECS[name]) do
@@ -357,23 +375,20 @@ describe("Sounds", function()
         assert.equal(1, count("chapter")); assert.equal(0, count("solved"))
     end)
 
-    it("counts the flashes a ring wants, once each, and no more", function()
-        local s = scene("level:heartbeat"); run(s, 0.2); solve(s)
+    it("a flash that counts is its note and nothing else", function()
+        local s = scene("level:heartbeat"); run(s, 0.2); solve(s); run(s, 0.5); heard = {}
         s._win = function() end                          -- nobody looks up, it just runs on
-        local most, wanted = 0, 0
-        for _, ring in ipairs(s.goals.rings) do wanted = wanted + ring.flashes end
-        run(s, 60); most = count("count")
-        assert(most >= 3 and most <= wanted, most .. " of " .. wanted)
-        run(s, 30); assert.equal(most, count("count"))
+        run(s, 20); assert(#notes() >= 6)
+        for _, h in ipairs(heard) do assert(h.name == "bloom" or h.name:match("^full_") or h.name:match("^empty_"), h.name) end
     end)
 
     it("glass that runs out says so once", function()
         local s = scene("mine")
         put(s, 5, 5, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" })
         put(s, 5, 3, "SOURCE", { color = "R", dir = "S" }); run(s, 10)
-        assert.equal(0, count("empty"))
+        assert.equal(0, count("empty_R"))
         put(s, 2, 5, "SOURCE", { color = "G", dir = "E" }); s:_delete(5, 3); run(s, 20)
-        assert.equal(1, count("empty"))
+        assert.equal(1, count("empty_R"))
     end)
 end)
 

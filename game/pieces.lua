@@ -68,9 +68,11 @@ local function run(dx, dy, t0, t1, s, beam, flow, from)
     release()
 end
 
--- Where the beam outside stops and the one inside a piece carries on, from the centre.
--- They must not overlap, or see-through beams show a band there.
-local MEET = 0.38
+-- Where the beam outside stops and the one inside a piece carries on, from the centre: coming in, and going
+-- out. They must not overlap, or see-through beams show a band there. A copy of a piece that has no board
+-- around it draws them further out itself, see opts.reach.
+local MEET, LEAVE = 0.38, 0.36
+local meet, leave = MEET, LEAVE
 
 -- How far the swells of a beam have moved in this piece. from: -1 for light coming in, which is
 -- counted from the cell before
@@ -81,7 +83,7 @@ local function beamIn(face, s, reach, light)
     local beam = light and light.into[face]
     if beam then
         local dx, dy = Style.dir(face)
-        run(-dx, -dy, -MEET / scaled, -reach, s, beam, moved(light, beam, -1), -1)
+        run(-dx, -dy, -meet / scaled, -reach, s, beam, moved(light, beam, -1), -1)
     end
     return beam
 end
@@ -90,7 +92,7 @@ local function beamOut(face, s, from, light)
     local beam = light and light.out[face]
     if beam then
         local dx, dy = Style.dir(face)
-        run(dx, dy, from, 0.36 / scaled, s, beam, moved(light, beam))
+        run(dx, dy, from, leave / scaled, s, beam, moved(light, beam))
     end
     return beam
 end
@@ -225,62 +227,20 @@ local function facet(face, s, at, half, light)
     if beam then Style.glowSpot(dx * (at - 0.05) * s, dy * (at - 0.05) * s, s * 0.15, hue(beam), 0.40 * Style.beamAlpha(intensity(beam))) end
 end
 
--- Light landing on something that doesn't let it through: the spot it hits glows
--- hottest, and sparks bounce off
-local function splash(face, s, beam, light)
+-- Light landing on steel, which doesn't let it through: the spot it hits glows hottest
+local function splash(face, s, beam)
     local dx, dy = Style.dir(face)
-    local px, py = -dy, dx
     local c, strength = hue(beam), 0.55 + 0.40 * math.min(1, intensity(beam))
     Style.glowSpot(dx * s * 0.31, dy * s * 0.31, s * 0.46, c, strength * 0.75)
-    Style.core(dx * s * 0.375, dy * s * 0.375, s * (0.24 + 0.02 * math.sin(light.time * 9)), c, strength)
-    if light.calm then return end
-    love.graphics.setBlendMode("add")
-    for i = 0, 5 do
-        local k = (light.time * 1.7 + i * 0.37) % 1
-        local u = 0.375 + 0.30 * k - 0.10 * k * k
-        local v = (i % 2 == 0 and 1 or -1) * (0.10 + 0.07 * (i % 3)) * 1.9 * k
-        Style.color(Style.hot(c), (1 - k) * strength)
-        love.graphics.circle("fill", (dx * u + px * v) * s, (dy * u + py * v) * s, s * 0.022 * (1 - 0.5 * k), 8)
-    end
-    love.graphics.setBlendMode("alpha")
+    Style.core(dx * s * 0.375, dy * s * 0.375, s * 0.24, c, strength)
 end
 
-local DRAW = {}
-
--- The outline around two circles on the line of travel: r1 at x1 behind, r2 at x2 ahead
-local function hull(face, x1, r1, x2, r2)
-    local dx, dy = Style.dir(face)
-    local pts = {}
-    local function add(x, y)
-        pts[#pts + 1] = dx * x - dy * y
-        pts[#pts + 1] = dy * x + dx * y
-    end
-    local turn = math.acos((r1 - r2) / (x2 - x1))       -- where the straight sides touch
-    for i = 0, 48 do
-        local a = turn + (2 * math.pi - 2 * turn) * i / 48
-        add(x1 + math.cos(a) * r1, math.sin(a) * r1)
-    end
-    local ax, ay, bx, by = x1 + math.cos(turn) * r1, -math.sin(turn) * r1, x2 + math.cos(turn) * r2, -math.sin(turn) * r2
-    for i = 1, 11 do add(ax + (bx - ax) * i / 12, ay + (by - ay) * i / 12) end
-    for i = 0, 16 do
-        local a = -turn + 2 * turn * i / 16
-        add(x2 + math.cos(a) * r2, math.sin(a) * r2)
-    end
-    for i = 11, 1, -1 do add(ax + (bx - ax) * i / 12, -ay - (by - ay) * i / 12) end
-    return Glass.new(pts, dx * x1, dy * x1)
-end
-
-local emitters = {}
-local BACK, BALL, NOSE_AT, NOSE = -0.13, 0.30, 0.44, 0.035       -- see hull
-
--- Light that lands on a source from outside can't get in: its color spreads along the glass
--- and is lost in the dark. A crescent on the outside of one that faces right, thickest
--- where the light lands, (x, y).
-local LOST_WIDE, LOST_LONG = 0.18, math.rad(165) * BALL
-local function crescent(x, y)
+-- Light that lands where glass takes none in, on a round side or on a point: its color spreads along
+-- the outside and is lost in the dark. It never just ends. A crescent along an outline, thickest
+-- where the light lands, coming from (dx, dy).
+local LOST_WIDE, LOST_LONG, LOST = 0.18, math.rad(165) * 0.30, 0.70
+local function crescent(pts, dx, dy)
     if not love.graphics.newMesh then return false end
-    emitters.E = emitters.E or hull("E", BACK, BALL, NOSE_AT, NOSE)
-    local pts = emitters.E.pts
     local n, nearest, best = #pts / 2, 1, math.huge
     local function at(i)
         i = (i - 1) % n * 2
@@ -288,8 +248,8 @@ local function crescent(x, y)
     end
     for i = 1, n do
         local px, py = at(i)
-        local d = (px - x) ^ 2 + (py - y) ^ 2
-        if d < best then nearest, best = i, d end
+        local off = math.abs(px * dy - py * dx)
+        if px * dx + py * dy > 0 and off < best then nearest, best = i, off end
     end
     local vertices, map = {}, {}
     local function add(i, u)
@@ -326,24 +286,50 @@ local function crescent(x, y)
     return mesh
 end
 
--- It is brightest as the light arrives, and stays, fainter, as long as that does
-local LOST_FIRST, LOST_REST, LOST_TIME = 1.00, 0.70, 0.16
-local lostBack, lostSide
-local function lost(face, s, light)
-    for _, f in ipairs(FACES) do
-        local beam = f ~= face and light.into[f]
-        if beam then
-            if lostBack == nil then lostBack, lostSide = crescent(BACK - BALL, 0), crescent(0, BALL) end
-            local mesh, age = f == Style.opposite(face) and lostBack or lostSide, not light.calm and light.hit[f] or LOST_TIME
-            local a = LOST_REST + (LOST_FIRST - LOST_REST) * (1 - math.max(0, math.min(1, age / LOST_TIME))) ^ 2
-            beamIn(f, s, 0.20, light)                   -- all the way to the glass, which is narrower at its sides
-            if mesh and light.effects > 0 then
-                Style.color(hue(beam), a * Style.beamAlpha(intensity(beam)) * light.effects)
-                love.graphics.draw(mesh, 0, 0, ANGLE[face], s, f == Style.left(face) and -s or s)
-            end
-        end
-    end
+-- On the outline of a shape, { pts }, around the origin. face: the side the light comes from.
+-- Goes under the shape
+function Pieces.lose(shape, face, s, beam)
+    shape.lost = shape.lost or {}
+    if shape.lost[face] == nil then shape.lost[face] = crescent(shape.pts, Style.dir(face)) end
+    if not shape.lost[face] then return end
+    Style.color(hue(beam), LOST * Style.beamAlpha(intensity(beam)))
+    love.graphics.draw(shape.lost[face], 0, 0, 0, s, s)
 end
+
+local function lost(shape, face, s, light)
+    local beam = light and light.into[face]
+    if not beam then return end
+    beamIn(face, s, 0.20, light)                    -- all the way to the glass, which is further in at a round side
+    Pieces.lose(shape, face, s, beam)
+end
+
+local DRAW = {}
+
+-- The outline around two circles on the line of travel: r1 at x1 behind, r2 at x2 ahead
+local function hull(face, x1, r1, x2, r2)
+    local dx, dy = Style.dir(face)
+    local pts = {}
+    local function add(x, y)
+        pts[#pts + 1] = dx * x - dy * y
+        pts[#pts + 1] = dy * x + dx * y
+    end
+    local turn = math.acos((r1 - r2) / (x2 - x1))       -- where the straight sides touch
+    for i = 0, 48 do
+        local a = turn + (2 * math.pi - 2 * turn) * i / 48
+        add(x1 + math.cos(a) * r1, math.sin(a) * r1)
+    end
+    local ax, ay, bx, by = x1 + math.cos(turn) * r1, -math.sin(turn) * r1, x2 + math.cos(turn) * r2, -math.sin(turn) * r2
+    for i = 1, 11 do add(ax + (bx - ax) * i / 12, ay + (by - ay) * i / 12) end
+    for i = 0, 16 do
+        local a = -turn + 2 * turn * i / 16
+        add(x2 + math.cos(a) * r2, math.sin(a) * r2)
+    end
+    for i = 11, 1, -1 do add(ax + (bx - ax) * i / 12, -ay - (by - ay) * i / 12) end
+    return Glass.new(pts, dx * x1, dy * x1)
+end
+
+local emitters = {}
+local BACK, BALL, NOSE_AT, NOSE = -0.13, 0.30, 0.44, 0.035       -- see hull
 
 -- A drop of coloured glass, glowing inside, that narrows to the one place its light
 -- leaves. With shapes on, a triangle faces the same way, so nothing on it points
@@ -353,7 +339,7 @@ function DRAW.SOURCE(config, s, o)
     local dx, dy = Style.dir(face)
     local c = Style[ch]
     emitters[face] = emitters[face] or hull(face, BACK, BALL, NOSE_AT, NOSE)
-    if o.light then lost(face, s, o.light) end
+    for _, f in ipairs(FACES) do if f ~= face then lost(emitters[face], f, s, o.light) end end
     beamOut(face, s, 0.20, o.light)
     Glass.drawBody(emitters[face], s, c, 0.75)
     Style.glowSpot(dx * s * 0.24, dy * s * 0.24, s * 0.26, c, 0.45)
@@ -417,7 +403,10 @@ end
 function DRAW.ORB(config, s, o)
     local outs, ins, light, lit = config.outputs or NONE, Objects.orbInputs(config), o.light, nil
     local shape = orb(config)
-    for _, f in ipairs(outs) do lit = lit or light and light.out[f] end
+    for _, f in ipairs(outs) do
+        lit = lit or light and light.out[f]
+        lost(shape, f, s, light)
+    end
     body(shape, s, light, lit)
     for _, f in ipairs(ins) do facet(f, s, CUT, CUT_HALF, light) end
     for _, f in ipairs(ins) do beamIn(f, s, 0, light) end
@@ -458,7 +447,10 @@ function DRAW.PRISM(config, s, o)
         shape = dome(face, exits)
     end
     local ix, iy = Style.dir(face)
-    for _, out in ipairs(PRISM_OUT) do beamOut(config[out[2]], s, 0.2, light) end
+    for _, out in ipairs(PRISM_OUT) do
+        lost(shape, config[out[2]], s, light)
+        beamOut(config[out[2]], s, 0.2, light)
+    end
     Glass.drawBody(shape, s, beam and Style.crystal_lit or light and Style.crystal_off or Style.crystal)
     facet(face, s, DOME_X, DOME_HALF, light)
     if beam then
@@ -468,12 +460,12 @@ function DRAW.PRISM(config, s, o)
                      Glass.fan(-DOME_X, across, SPREAD, lobe(0.56)) }
         end
         love.graphics.setBlendMode("add")
-        for i, out in ipairs(PRISM_OUT) do
+        for _, out in ipairs(PRISM_OUT) do
             local f = config[out[2]]
             local got = light.out[f]
             local fan = fans[f == ahead and 2 or f == Style.left(ahead) and 1 or 3]
             if got and fan then
-                Style.color(hue(got), (0.88 + 0.12 * math.sin(light.time * 2.6 - i * 2.1)) * math.min(1, 0.5 + intensity(got)))
+                Style.color(hue(got), 0.88 * math.min(1, 0.5 + intensity(got)))
                 love.graphics.draw(fan, 0, 0, ANGLE[ahead], s, s)
             end
         end
@@ -581,7 +573,7 @@ local function drawCap(face, exit, s, light)
     if beam then
         Style.color(Style.bg)
         Pieces.bolt(x, y, s * 1.42)
-        Style.glowSpot(x, y, s * (0.25 + 0.03 * math.sin(light.time * 6)), hue(beam), 0.25 + 0.40 * Style.beamAlpha(intensity(beam)))
+        Style.glowSpot(x, y, s * 0.25, hue(beam), 0.25 + 0.40 * Style.beamAlpha(intensity(beam)))
         Style.color(hue(beam))
         Pieces.bolt(x, y, s * 1.02)
         Style.color(Style.hot(hue(beam)))
@@ -624,15 +616,14 @@ function DRAW.BOOSTER(config, s, o)
     local out, arriving = light and light.out[exit], light and light.into[pass]
     local full = glass and math.min(1, intensity(glass)) or 0
     local shape = tube(pass, feedFace, exit)
+    lost(shape, exit, s, light)
+    lost(shape, Style.opposite(feedFace), s, light)
     Glass.drawBody(shape, s, light and Style.crystal_off or Style.crystal)
-    if full > 0.005 then
-        local fed = light and light.into[feedFace] and not light.calm
-        Glass.drawFill(shape, s, hue(glass), full, UP[feedFace], fed and light.time or nil)
-    end
+    if full > 0.005 then Glass.drawFill(shape, s, hue(glass), full, UP[feedFace]) end
     facet(pass, s, CUT, CUT_HALF, light)
     if arriving then
         hold()
-        Style.beamThrough(dx, dy, -MEET / scaled, 0.36 / scaled, s, intensity(arriving), hue(arriving), out and intensity(out) or 0, out and hue(out), moved(light, arriving, -1))
+        Style.beamThrough(dx, dy, -meet / scaled, leave / scaled, s, intensity(arriving), hue(arriving), out and intensity(out) or 0, out and hue(out), moved(light, arriving, -1))
         release()
     end
     if out then tip(exit, s, light) else tip(exit, s, light, light and Style.asleep or Style.glyph, 1 - 0.65 * full) end
@@ -882,22 +873,22 @@ function DRAW.WALL(config, s, o)
     love.graphics.pop()
     if o.part ~= "body" and light then
         for _, f in ipairs(FACES) do
-            if light.into[f] then splash(f, s, light.into[f], light) end
+            if light.into[f] then splash(f, s, light.into[f]) end
         end
     end
 end
 
 -- Expects alpha blending and smooth lines, which Renderer.draw sets once.
 -- opts: alpha, scale, angle, glass { r, g, b } (see DRAW.BOOSTER),
---       light { into = {face->beam}, out = {face->beam}, flow, time, calm, effects,
---               hit = {face->seconds since that beam came} },
---       joins, heat, part (see DRAW.WALL)
+--       light { into = {face->beam}, out = {face->beam}, flow = how far all swells have moved, or nil },
+--       reach: how far from the centre its beams go, if not as far as on the board; joins, heat, part (see DRAW.WALL)
 function Pieces.draw(objType, config, cx, cy, size, opts)
     opts = opts or NONE
     config = config or NONE
     love.graphics.push()
     love.graphics.translate(cx, cy)
     scaled, turned = opts.scale or 1, opts.angle or 0
+    meet, leave = opts.reach or MEET, opts.reach or LEAVE
     if scaled ~= 1 then love.graphics.scale(scaled) end
     local previous = Style.fade(opts.alpha or 1)
     if turned ~= 0 then love.graphics.rotate(turned) end

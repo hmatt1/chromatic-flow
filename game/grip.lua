@@ -2,8 +2,8 @@
 -- why, is in layout.lua; what they do is in the scene.
 --
 -- They lie over a running machine, which is the answer to whatever the player does with them.
--- So they are thin, never sit on another piece or a ring if it can be helped, and step back when
--- they are left alone. The machine itself is never dimmed.
+-- So they are thin, never sit on another piece or a ring if it can be helped, and while one of them
+-- is used the others step back. The machine itself is never dimmed.
 
 local Style     = require "game.style"
 local Pieces    = require "game.pieces"
@@ -16,13 +16,11 @@ local Grip = {}
 
 local PRESS_TIME, RELEASE_TIME, MISS_TIME = 0.065, 0.08, 0.20
 local COME, COME_CALM = 0.08, 0.05              -- how long it takes to appear
-local IDLE = 2.5                                -- left alone for this long, it steps back
-local RESTING, OTHERS = 0.68, 0.32              -- how much of it stays then, and of the rest while one part is used
-local AWAY, ASIDE, BACK = 0.10, 0.08, 0.10      -- seconds each of these takes
+local OTHERS, ASIDE, BACK = 0.32, 0.08, 0.10    -- how much of the rest stays while one part is used; seconds to there and back
 
 local push = { [1] = 0, [-1] = 0 }              -- how far each arrow is pressed, 0 to 1
-local shownKey, shownT, idle = nil, 0, 0        -- the piece it is around, for how long, untouched for how long
-local level, others = 1, 1                      -- how visible: the part being used or everything, and the rest
+local shownKey, shownT = nil, 0                 -- the piece it is around, and for how long
+local others = 1                                -- how visible everything is but the part being used
 
 local function toward(v, target, dt, time)
     if v < target then return math.min(target, v + dt / time) end
@@ -48,13 +46,8 @@ function Grip.update(view, dt)
     shownT = key ~= nil and not new and shownT + dt or 0
     shownKey = key
 
-    local pointing = view.lesson and view.lesson.buttons or view.note or view.hand
-    idle = (new or view.pressed or view.turn or view.adjust or pointing) and 0 or idle + dt
     local working = g ~= nil and (view.turn ~= nil or view.adjust ~= nil)
-    local alone = idle > IDLE and not calm          -- with reduced motion nothing changes by itself
-    level = toward(level, alone and RESTING or 1, dt * (1 - RESTING), alone and AWAY or BACK)
-    others = toward(others, working and OTHERS or level, dt * (1 - OTHERS), calm and 1e-3 or working and ASIDE or BACK)
-    if new then level, others = 1, 1 end
+    others = new and 1 or toward(others, working and OTHERS or 1, dt * (1 - OTHERS), calm and 1e-3 or working and ASIDE or BACK)
 end
 
 -- ── The arrows ───────────────────────────────────────────────────────────────
@@ -66,10 +59,8 @@ local function arrows(view, g, turned)
         love.graphics.setLineWidth(1.5)
         love.graphics.circle("line", g.x, g.y, g.r, 64)
     end
-    local lesson = view.lesson and view.lesson.buttons and view.lesson.buttons.turn and not view.turn
-    local pulse = lesson and (view.pulse or 1) or 0
     for way, a in pairs({ [1] = g.cw, [-1] = g.ccw }) do
-        local glow, weight = lesson and (calm and 0.18 or 0.20 * pulse) or 0, nil
+        local glow, weight = 0, nil
         -- Only just missed: it lights up once, to show where it is
         local since = view.nudge and view.nudge.way == way and (view.time or 0) - view.nudge.t or MISS_TIME
         if since < MISS_TIME then
@@ -77,7 +68,7 @@ local function arrows(view, g, turned)
             glow, weight = math.max(glow, 0.30 * k), 1 + 0.15 * k
         end
         -- It gives a little when pressed, but stays under the finger while it is dragged
-        local move = calm and 0 or 2 * pulse - (view.turn and 0 or 1.5 * push[way])
+        local move = (calm or view.turn) and 0 or -1.5 * push[way]
         local mine = used(view) == (way > 0 and "turn_cw" or "turn_ccw")
         Style.withAlpha(mine and 1 or others, function()
             TurnArrow.draw(g.x, g.y, g.r + move, g.r, a + turned, way, push[way], glow, weight)
@@ -152,8 +143,8 @@ local function drawHandles(view, g, cell, turned)
     if adjust and cell.type == "SOURCE" then mine = "color_" .. cell.config.color end
     for _, h in ipairs(g.handles) do
         local active = mine == h.id
-        if UI.pointed(view, h.id) then                  -- a lesson or a note is about it
-            Style.glowSpot(h.x, h.y, 26, Style.white, 0.15 + 0.35 * (view.pulse or 1))
+        if UI.pointed(view, h.id) then                  -- a note is about it
+            Style.glowSpot(h.x, h.y, 26, Style.white, 0.5)
             active = true
         end
         Style.withAlpha(mine == h.id and 1 or others, function()
@@ -171,8 +162,8 @@ local function drawHandles(view, g, cell, turned)
     end
 end
 
--- The piece itself stays marked; a line leads from it to a larger copy of it
-local function drawCopy(view, g, s, cell)
+-- The piece itself stays marked; a line leads from it to a larger copy of it, with the light that is in it
+local function drawCopy(view, g, s, cell, lightAt)
     local cs, rim = view.cam.cs, g.rim
     local px, py = view.cam.x + (s.x - 0.5) * cs, view.cam.y + (s.y - 0.5) * cs
     local dx, dy = g.x - px, g.y - py
@@ -187,11 +178,13 @@ local function drawCopy(view, g, s, cell)
     love.graphics.circle("line", g.x, g.y, rim, 72)
     local a = not W.calm(view) and view.anims and view.anims[s.x .. "," .. s.y]
     Pieces.draw(cell.type, cell.config, g.x, g.y, Layout.COPY,
-        { glass = cell.glass, angle = view.turn and view.turn.angle or a and a.angle or 0 })
+        { glass = cell.glass, angle = view.turn and view.turn.angle or a and a.angle or 0, light = lightAt(view, s.x, s.y),
+          reach = g.h / Layout.COPY })              -- up to its frame, as if that was a window
     W.marks(W.corners(g.x, g.y, g.h, g.cs * 0.15), W.strokeWidth(g.cs))
 end
 
-function Grip.draw(view)
+-- lightAt(view, x, y): the light in a piece as Pieces.draw wants it, see renderer.lua
+function Grip.draw(view, lightAt)
     local g, s = Layout.gripOf(view), view.selected
     local cell = g and s and view.grid:get(s.x, s.y)
     if not cell then return end
@@ -201,7 +194,7 @@ function Grip.draw(view)
     if k <= 0 then return end
     local turned = view.turn and view.turn.total or 0
     Style.withAlpha(k, function()
-        if g.copy then drawCopy(view, g, s, cell) end
+        if g.copy then drawCopy(view, g, s, cell, lightAt) end
         love.graphics.push()
         if not calm and k < 1 then
             local grow = 0.88 + 0.12 * k

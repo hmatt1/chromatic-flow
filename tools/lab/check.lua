@@ -5,8 +5,8 @@ local Goals, Grid, Solver = require "game.goals", require "game.grid", require "
 local DT = 1 / 30
 local function setup(level) local g = Grid.new(); Levels.lay(level, g); Levels.fill(level, g); return g end
 local function run(level, g, secs)
-  local goals = Goals.new(g.holes, Levels.hold(level)); local m = Solver.compile(g:toLayout())
-  for i = 1, secs * 30 do m:step(DT); if goals:update(m.beams, DT) then return i / 30, goals, m end end
+  local goals = Goals.new(g.holes); local m = Solver.compile(g:toLayout())
+  for i = 1, secs * 30 do m:step(DT); if goals:update(m.beams, DT, true, m) then return i / 30, goals, m end end
   return nil, goals, m
 end
 local function str(v) return ("%.2f %.2f %.2f"):format(v.r, v.g, v.b) end

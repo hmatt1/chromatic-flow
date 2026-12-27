@@ -151,7 +151,8 @@ describe("Chromatic controls: tapping pieces", function()
         assert.equal("W", side()); tapArrow(s, 1); assert.equal("N", side()); tapArrow(s, -1); tapArrow(s, -1); assert.equal("S", side())
         tapCell(s, 9, 9); assert.equal("W", side())
         tapCell(s, 3, 14)
-        assert.is_nil(s.view.selected); assert.equal(2, count(s))
+        assert.is_nil(s.view.selected); assert.equal(2, count(s)); assert.equal("deselect", sounds[#sounds])
+        local n = #sounds; frames(s, 40); tapCell(s, 3, 14); assert.equal(n, #sounds)           -- there was nothing to let go of
     end)
 
     it("a mirror catches the light when it is turned, on the new way only and for a moment", function()
@@ -473,23 +474,6 @@ describe("Chromatic controls: dragging pieces", function()
         assert.equal(10, s.view.drag.cell.x)
     end)
 
-    it("knows when it came to a free square, for the corners that close in on it", function()
-        local s = new_scene(); put(s, 5, 5); put(s, 2, 2)
-        for x = 8, 10 do for y = 8, 10 do put(s, x, y, "WALL", {}) end end
-        local x, y = at(s, 5, 5)
-        s:touchpressed(1, x, y); s:touchmoved(1, x, y - 12)
-        assert.is_true(s.view.drag.valid); assert.is_nil(s.view.drag.at)          -- it was there already
-        frames(s, 40)
-        local function over(gx, gy) local px, py = at(s, gx, gy); s:touchmoved(1, px, py + 44); return s.view.drag end
-        assert.equal(s.view.time, over(4, 12).at)
-        local first = s.view.time; frames(s, 3)
-        assert.equal(first, over(4, 12).at)                                       -- still the same square
-        assert.equal(s.view.time, over(5, 12).at); assert(s.view.time > first)    -- a new one starts at once
-        first = s.view.time; frames(s, 3)
-        assert.is_false(over(9, 9).valid); assert.equal(first, s.view.drag.at)     -- nothing for a taken one
-        s:touchreleased(1, x, y)
-    end)
-
     it("an occupied cell or target sends it to a free neighbour, harming nothing", function()
         local s = new_scene(); put(s, 5, 5); put(s, 9, 9, "WALL", {})
         dragTo(s, 5, 5, 9, 9)
@@ -633,6 +617,25 @@ describe("Chromatic controls: tray", function()
         s:touchmoved(1, x, 820); s:touchreleased(1, x, 820)
         assert.equal(0, count(s))
         clean(s)
+    end)
+
+    it("let go where it can't be, it goes back into the tray: refused by a taken square, put down over the tray", function()
+        local function letGo(gx, gy)
+            local s = new_scene(); s.grid.holes = {}
+            for x = 8, 10 do for y = 8, 10 do put(s, x, y, "WALL", {}) end end
+            local x, y = centre(slot(s, "ORB"))
+            local ex, ey = hold(s, x, y, gx or 9, gy or 9)
+            if not gx then ex, ey = x, s.view.layout.dock.y + 20; s:touchmoved(1, ex, ey); frames(s, 1) end
+            local was = { x = s.view.drag.x, y = s.view.drag.y }
+            s:touchreleased(1, ex, ey); assert.equal(9, count(s)); assert.is_nil(s.view.drag)
+            return s.view.gone, sounds[#sounds], was
+        end
+        local gone, sound, was = letGo(9, 9)
+        assert.is_true(gone.back); assert.equal("ORB", gone.type); assert.equal("reject", sound)
+        assert.equal(was.x, gone.x); assert.equal(was.y, gone.y)                  -- from where the hand held it
+        gone, sound = letGo(); assert.is_true(gone.back); assert.equal("drop", sound)
+        -- One that finds its square doesn't
+        local s = new_scene(); local x, y = centre(slot(s, "ORB")); s:touchreleased(1, hold(s, x, y, 6, 6)); assert.is_nil(s.view.gone)
     end)
 
     it("a tap on the tray and one on the board place a piece, which is selected then", function()
@@ -826,14 +829,37 @@ describe("Chromatic controls: forgiveness", function()
         assert.is_nil(s.view.selected)
     end)
 
-    it("deletes only well inside the dock, or after a moment there", function()
-        local s = new_scene(); local dock = s.view.layout.dock.y
-        for _, case in ipairs({ { 4, 3, 1 }, { 14, 1, 0 }, { 4, 14, 0 } }) do
-            s = pickUp()
-            local x = at(s, 5, 5)
-            s:touchmoved(1, x, dock + case[1] + 44); frames(s, case[2]); s:touchreleased(1, x, dock + case[1] + 44)
-            assert.equal(case[3], count(s))
-        end
+    it("a finger that lets go in the tray takes the piece off, however quickly", function()
+        for _, down in ipairs({ 25, 48, 58, 90 }) do for _, n in ipairs({ 0, 1, 3, 14 }) do
+            local s = pickUp(); local x, y = at(s, 5, 5), s.view.layout.dock.y + down
+            s:touchmoved(1, x, y); frames(s, n); s:touchreleased(1, x, y)
+            assert.equal(0, count(s), down .. " " .. n)
+        end end
+        -- Above the tray it is nothing yet
+        local s = pickUp(); local x, y = at(s, 5, 5), s.view.layout.dock.y - 4
+        s:touchmoved(1, x, y); frames(s, 1); s:touchreleased(1, x, y); assert.equal(1, count(s))
+    end)
+
+    it("the squares at the lower edge can be reached with the finger in the tray, and a slip there takes nothing off", function()
+        local slips, reached = 0, 0
+        for _, cs in ipairs({ 30, 40, 48, 60 }) do for _, n in ipairs({ 0, 2, 20 }) do
+            local function low()                                     -- zoomed in, and down to the last row
+                local s = new_scene(); s.grid.holes = {}
+                s.cam:zoomAt(195, 380, cs, 0.01); frames(s, 5); s.cam:nudge(0, -9999); frames(s, 30)
+                local gx, gy = s.cam:toCell(195, 380); put(s, gx, gy)
+                local x, y = at(s, gx, gy); s:touchpressed(1, x, y); s:touchmoved(1, x, y - 12); frames(s, 40)
+                x, y = at(s, gx, 20); y = y + 44; reached = reached + (y >= s.view.layout.dock.y and 1 or 0); return s, gx, x, y
+            end
+            local s, gx, x, y = low()
+            s:touchmoved(1, x, y); frames(s, n); assert.is_false(s.view.drag.overTrash); s:touchreleased(1, x, y); isAt(s, gx, 20, "MIRROR")
+            -- It was meant, and the finger rolls on a little as it lifts
+            s, gx, x, y = low()
+            local down = s.view.layout.dock.y + 44 + 6 - y; if down < 0.8 * cs then
+                s:touchmoved(1, x, y); frames(s, 12); s:touchmoved(1, x, y + down); frames(s, 1); s:touchreleased(1, x, y + down); isAt(s, gx, 20, "MIRROR")
+                slips = slips + 1
+            end
+        end end
+        assert(slips >= 6 and reached >= 12, slips .. " " .. reached)
     end)
 
     it("just missing a turning arrow keeps it there, and trying again turns the piece", function()
@@ -928,7 +954,6 @@ describe("Chromatic controls: guessing what was meant", function()
         local x, y = at(s, 5, 10)
         s:mousepressed(x, y, 1, false)
         s:mousemoved(x, y + 10, 0, 10, false)
-        assert.is_false(s.view.drag.overTrash)      -- barely in there is not yet deleting
         s:mousereleased(x, y + 10, 1, false)
         isAt(s, 5, 10, "MIRROR")
         assert.equal(5, s.view.selected.x)
