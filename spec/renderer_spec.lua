@@ -1565,6 +1565,47 @@ describe("Renderer.draw states", function()
         end
     end)
 
+    it("a mark that was used is a little nearer to its piece and settles in 0.08 s, the others stay, and none with reduced motion", function()
+        local W = require "game.widgets"; local was = W.marks
+        for _, case in ipairs({ { "ORB", "out_S", 0, -1 }, { "ORB", "out_W", 1, 0 }, { "BOOSTER", "bolt" }, { "SOURCE", "color_R" } }) do
+            local kind, id = case[1], case[2]
+            local view = newView(); view.prefs = {}; view.grid:place(8, 10, { type = kind, config = CONFIGS[kind] }); view.selected = { x = 8, y = 10 }
+            for _ = 1, 20 do drawChecked(view) end
+            local rects, rect = {}, love.graphics.rectangle
+            local function look()
+                local out = {}; rects = {}
+                W.marks = function(lines, ...) for _, l in ipairs(lines) do out[#out + 1] = { l[1], l[2] } end; return was(lines, ...) end
+                record(); love.graphics.rectangle = function(m, x, y, w, h) if m == "line" then rects[#rects + 1] = w end end
+                Grip.draw(view); W.marks, love.graphics.rectangle = was, rect
+                return out, rects[1]
+            end
+            local rest, frame = look()
+            local function off(t)
+                view.give = { x = 8, y = 10, id = id, t = view.time - t }
+                local now, size = look(); local moved, most = 0, 0
+                for i, m in ipairs(now) do local d = math.abs(m[1] - rest[i][1]) + math.abs(m[2] - rest[i][2]); if d > 1e-6 then moved, most = moved + 1, math.max(most, d) end end
+                if frame then return size < frame - 1e-6 and 1 or 0, (frame - size) / 2 end
+                return moved, most
+            end
+            local n, far = off(0); assert.equal(1, n); assert(far > 1 and far <= 3 + 1e-6, id .. " by " .. far)
+            local _, later = off(0.03); assert(later > 0 and later < far * 0.5); assert.equal(0, (off(0.081)))
+            view.give = { x = 7, y = 10, id = id, t = view.time }; local other = look(); if other[1] then assert(approx(other[1][2], rest[1][2])) end
+            view.prefs = { calm = true }; assert.equal(0, (off(0)))
+        end
+    end)
+
+    it("the square of a hint is brightest as it comes and settles in 0.10 s, and just stands there with reduced motion", function()
+        for _, calm in ipairs({ false, true }) do
+            local view = newView(); view.prefs = { calm = calm }
+            local function dashes(t)
+                view.level = { fixed = {}, goal = { x = 3, y = 3, type = "ORB", config = CONFIGS.ORB, spot = true, t = t and view.time - t } }
+                record(); Renderer.drawHints(view); return log.colors[#log.colors][4]
+            end
+            assert(approx(dashes(0), calm and 0.78 or 0.95, 1e-6)); assert(approx(dashes(0.1), 0.78, 1e-6)); assert(approx(dashes(nil), 0.78, 1e-6))
+            assert((dashes(0.03) > 0.79) == not calm)
+        end
+    end)
+
     it("while a color is dragged, the one under the finger is the bright one", function()
         for _, calm in ipairs({ false, true }) do
             local view = newView(); view.prefs = { calm = calm }

@@ -334,7 +334,7 @@ describe("Playing levels", function()
         local x, y = s.cam:cellCentre(2, 2); local down = s.view.layout.dock.y + 40
         s:touchpressed(1, x, y); s:touchmoved(1, x, y - 12); frames(s, 0.5); s:touchmoved(1, x, down); s:touchreleased(1, x, down)
         assert.equal(1, s.view.level.left.MIRROR); assert.equal("delete", sounds[#sounds])
-        place(s, "MIRROR", 2, 2); s:_reset(); assert.equal("delete", sounds[#sounds])
+        place(s, "MIRROR", 2, 2); s:_reset(); assert.equal("reset", sounds[#sounds])
         s:_open("mine"); s:_place(5, 5, "MIRROR", { orient = "NW" }); s:_delete(5, 5); assert.equal("delete", sounds[#sounds])
     end)
 

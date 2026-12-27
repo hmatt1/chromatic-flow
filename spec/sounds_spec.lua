@@ -294,6 +294,19 @@ describe("Sounds", function()
         end
     end)
 
+    it("a reset is lower than the bin and than a no, goes on for longer, and stops when the hand has it stop", function()
+        local function look(name)
+            local x, n, power, loud, at = samples(Sounds.SPECS[name], 1), 0, 0, 0, 0
+            for i = 2, x.n do n, power = n + (x[i] - x[i - 1]) ^ 2, power + x[i] ^ 2 end          -- how fast it moves for its size: how high it is
+            local w = math.floor(x.rate / 100)
+            for i = 1, x.n - w, w do local e = 0; for k = i, i + w do e = e + x[k] ^ 2 end; if e > loud then loud, at = e, i / x.rate end end
+            return math.sqrt(n / power) * x.rate / (2 * math.pi), x.n / x.rate, at
+        end
+        local low, long, at = look("reset")
+        for _, name in ipairs({ "gone", "felt" }) do local f, t = look(name); assert(low < 0.85 * f and long > 1.4 * t, name .. " " .. f .. " " .. low) end
+        assert(math.abs(at - 0.070) <= 0.011, "it stops at " .. at)
+    end)
+
     it("makes the same sound every time, and takes that differ", function()
         for name, takes in pairs(Sounds.TAKES) do
             local a, b, other = samples(Sounds.SPECS[name], 1), samples(Sounds.SPECS[name], 1), samples(Sounds.SPECS[name], takes)
@@ -389,7 +402,7 @@ describe("Sounds", function()
         local s = scene("mine"); put(s, 5, 5, "MIRROR", { orient = "NW" }); run(s, 0.5); heard = {}
         s:_button("reset"); run(s, 0.5); s:_button("cancel"); run(s, 0.5)
         assert.equal("touch", heard[1].name); assert.equal("back", heard[2].name); assert.equal(2, #heard)
-        s:_button("reset"); run(s, 0.5); s:_button("reset_yes"); assert.equal("gone", heard[4].name)
+        s:_button("reset"); run(s, 0.5); s:_button("reset_yes"); assert.equal("reset", heard[4].name)
         s = scene("level:first"); s:_goto("title"); run(s, 0.5); heard = {}; s:_button("resume"); assert.equal(1, #heard); assert.equal("enter", heard[1].name)
     end)
 

@@ -63,6 +63,8 @@ local FLICK_SPEED      = math.rad(240)   -- goes on to the next quarter
 local FLICK_TIME       = 0.07
 local MAX_SPIN         = math.rad(135)   -- quick taps don't wind a piece up further than this
 
+local SNAP_EVERY       = 0.095  -- squares passed under a piece, for the ear and the hand alike
+
 local ZOOM_IN_CS       = 48
 local ZOOM_TIME        = 0.14
 local CROWD_CS         = 34     -- below this size, a tap between two pieces zooms in instead of guessing
@@ -74,6 +76,7 @@ local EDGE_RAMP        = 0.15
 local CATCH_SPEED      = 60     -- touching a board gliding faster than this only stops it
 
 local ANIM_TIME        = 0.25
+local SETTLED          = 0.40   -- after so long the circle of the levels has come to rest, and something else may move
 local LOCK_TIME        = 1.2    -- how long the rings that are missing for a level stay bright
 local SWIPE_EDGE       = 16     -- a finger that lands this near to the left edge and
 local SWIPE_DIST       = 40     -- moves this far to the right goes back
@@ -90,12 +93,17 @@ local soundOn = true
 -- changes something: that is heard as well
 local slipped = false
 local QUIET = { tray = true, select = true, deselect = true }
+-- What the hand has another name for
+local FELT = { delete = "gone", ratchet = "notch" }
 
--- kind, config: the piece it is about, or the color for "color"
-local function play(name, kind, config)
+-- For the ear alone: what nobody's finger has done
+local function hear(name, kind, config) if soundOn then Sounds.play(name, kind, config) end end
+
+-- kind, config: the piece it is about, or the color for "color". felt: what it is for the hand, if not the same
+local function play(name, kind, config, felt)
     if slipped and QUIET[name] then return end
-    if soundOn then Sounds.play(name, kind, config) end
-    if not slipped then Haptics.play(name, kind, config) end
+    hear(name, kind, config)
+    if not slipped then Haptics.play(felt or FELT[name] or name, kind, config) end
 end
 
 local function copyConfig(c)
@@ -123,6 +131,7 @@ local BOARD_KEY, OPEN_KEY, DONE_KEY, KNOWN_KEY = "board", "open", "solved", "kno
 local PUZZLE_KEY = "puzzle"              -- the id of the level that was open last, also while the player's own board is
 local CAMERA_KEY = "camera"              -- where that board was seen from, see CF:_saveCamera
 local UNVEILED_KEY = "unveiled"          -- the pieces of the sandbox that the title has shown
+local OPENED_KEY = "opened"              -- the chapter that has just opened, until the levels have shown it
 
 -- Every level keeps the player's changes under its own name, so opening one never touches the
 -- player's own board
@@ -271,6 +280,8 @@ function CF:load(screen)
         puzzle = { def = self.puzzle, number = Levels.number(self.puzzle) },     -- the level that is open, or was last
         pieces = Sandbox.pieces(self.solved),    -- those of the sandbox
         unveil = nil,            -- what is new on the title, see sandbox.lua
+        opened = nil,            -- a chapter that has just opened, on the levels screen: { chapter, t }, see home.lua
+        give = nil,              -- the control that was just used gives: { x, y, id, t }, see grip.lua
         modal = nil,             -- the glass that asks, see modal.lua
         canReset = false,
         prefs = loadPrefs(),
@@ -412,6 +423,7 @@ function CF:_win()
     if view.pressed == "hint" then self:_letGo() end         -- what was under the finger is gone
     local chapter = Levels.chapterOf(Levels.number(self.level))
     local before = Levels.solvedIn(chapter, self.solved)
+    local closed = Levels.CHAPTERS[chapter + 1] and not Levels.chapterOpen(chapter + 1, self.solved)
     view.won = { quiet = again, t = view.time }
     view.selected, view.armed = nil, nil
     self:_endHints()
@@ -419,6 +431,7 @@ function CF:_win()
         self.solved[id] = true
         saveSet(DONE_KEY, self.solved)
     end
+    if closed and Levels.chapterOpen(chapter + 1, self.solved) then Save.set(OPENED_KEY, chapter + 1) end
     -- The last one that was missing in a chapter: its ten rings, see finale_view.lua
     if before < Levels.PER_CHAPTER and Levels.solvedIn(chapter, self.solved) == Levels.PER_CHAPTER then view.won.chapter = chapter end
     if not again then
@@ -456,13 +469,21 @@ local PATIENCE  = 16     -- a board that is right is solved by itself within 13 
 -- One step for every tap: the idea, as a small machine of its own or as the way light has to come to the rings;
 -- in Bounce that way in any case; then the square that matters next; then the piece, and so on piece by piece.
 -- A machine that was sent away comes back first.
+-- The bulb rings once, for the first of them. After that something new is only a touch, and nothing new is silent
 function CF:_hint()
-    local l, view = self.view.level, self.view
+    local l = self.view.level
     if not self:_canHint() then return end
-    local idea = Snippets.OF[self.level.id]
-    play("hint")
+    local stage, snippet, ways, goal, spot, show = l.stage, l.snippet, l.ways, l.goal, l.goal and l.goal.spot, l.show
     l.asked = l.asked + 1
-    if not l.stage or l.stage == "idea" and idea ~= "back" and not l.snippet then return self:_showIdea() end
+    self:_nextHint()
+    if not stage then play("hint")
+    elseif stage ~= l.stage or snippet ~= l.snippet or ways ~= l.ways or goal ~= l.goal or spot ~= (l.goal and l.goal.spot) or show ~= l.show then play("step") end
+end
+
+function CF:_nextHint()
+    local l, view = self.view.level, self.view
+    local idea, stage, snippet, ways = Snippets.OF[self.level.id], l.stage, l.snippet, l.ways
+    if not stage or stage == "idea" and idea ~= "back" and not snippet then return self:_showIdea() end
     l.snippet = nil
     if l.stage == "idea" and idea ~= "back" and Levels.chapterOf(l.number) == 1 then
         l.stage, l.ways = "ways", Snippets.ways(self.level, self.grid, view.time)
@@ -475,8 +496,12 @@ function CF:_hint()
     else
         l.near = self:_closest(l.near)
         local p = l.near.next
-        if p then l.goal = { x = p.x, y = p.y, type = p.type, config = p.config, spot = first or nil }
-        elseif not l.near.lift and not next(l.near.extra) then return self:_showIdea() end       -- all is right: begin again
+        if p then l.goal = { x = p.x, y = p.y, type = p.type, config = p.config, spot = first or nil, t = view.time }
+        elseif not l.near.lift and not next(l.near.extra) then                       -- all is right: begin again
+            if stage ~= "idea" then return self:_showIdea() end
+            l.stage, l.snippet, l.ways, l.near = stage, snippet, ways, nil           -- or go on, if that is where it is
+            return
+        end
     end
     self:_followHint()
 end
@@ -502,6 +527,12 @@ end
 --   aren't part of the answer. lift: in a level with steps, the piece that has to be taken off again
 function CF:_closest(last) return Levels.closest(self.level, self.grid, last, self.goals) end
 
+local function sameCells(a, b)
+    for key in pairs(a) do if not b[key] then return false end end
+    for key in pairs(b) do if not a[key] then return false end end
+    return true
+end
+
 -- What goes with a hint on the board as it is now: a picture, or a hand that takes a piece up. After every
 -- change, and after every tap on the bulb.
 function CF:_followHint()
@@ -520,8 +551,8 @@ function CF:_followHint()
     elseif not p and next(near.extra) then l.show = { key = "back", cells = near.extra, at = view.time } end
     -- The same as before goes on as it was
     local now = l.show
-    if was and now and was.key == now.key and next(was.cells) == next(now.cells) and not next(was.cells, next(was.cells))
-        and not next(now.cells, next(now.cells)) then l.show = was end
+    if was and now and was.key == now.key and sameCells(was.cells, now.cells)
+        and (not now.to or sameCell(was.to, now.to.x, now.to.y)) then l.show = was end
 end
 
 -- Where a board is right and only has to run there is nothing to hint at. That depends on the pieces alone, not on
@@ -616,9 +647,13 @@ function CF:_goto(screen)
     if view.won and view.won.score then view.won.score, view.won.quiet = nil, true end       -- it is over, and its light is home
     if not view.screen then self:_flush() end
     if screen == "settings" then self.parent = view.screen end
+    view.opened = nil
     if screen == "levels" and view.screen ~= "settings" then
         self.minis = {}
         view.dial = self:_dial(Levels.chapterOf(Levels.number(self.puzzle)), nil, not view.prefs.calm)
+        -- A chapter that has opened since the last time shows itself, once. It counts as shown when it does, not before
+        local new = Save.get(OPENED_KEY)
+        if Levels.CHAPTERS[new] and not Levels.allOpen then view.opened = { chapter = new, t = -SETTLED } end
     end
     view.screen, view.unveil = screen, nil
     if screen == "title" then self:_doors() end
@@ -693,22 +728,31 @@ function CF:_tapRing(i, x, y)
     Dial.go(d, i)
     d.aim = true
     self:_pick(firstOf(d) + i)
-    if self:_isLevelOpen(d.pick) then play("ratchet")
+    if self:_isLevelOpen(d.pick) then self:_tooth()
     else self:_level(d.pick) end                                  -- it says no, and shows why
 end
 
--- Every notch can be heard and felt, and unless it is on its way to a ring that was tapped, the level at the
--- arrow is the one in the middle
+-- One tooth, for the ear, the hand and the arrow, for every level that comes to the middle, and for nothing else
+function CF:_tooth()
+    play("ratchet", nil, nil, "pick")
+    self.view.dial.tooth = 0
+end
+
+-- The level at the arrow is the one in the middle, unless the circle is on its way to a ring that was tapped: that one
+-- is there already, and what goes by meanwhile is nothing
 function CF:_notches()
     local d = self.view.dial
-    if Dial.notches(d) == 0 then return end
-    if not d.aim then self:_pick(firstOf(d) + Dial.wrap(d.notch)) end
-    if not d.aim or d.notch ~= d.to then play("ratchet") end      -- the last one was heard with the tap
+    Dial.notches(d)
+    local n = firstOf(d) + Dial.wrap(d.notch)
+    if d.aim or n == d.pick then return end
+    self:_pick(n)
+    self:_tooth()
 end
 
 function CF:_updateDial(dt)
     local d = self.view.dial
     if not d or not d.open then return end
+    if d.tooth then d.tooth = d.tooth + dt end
     local rests = Dial.update(d, dt, self.view.prefs.calm)
     self:_notches()
     if not rests then return end
@@ -721,7 +765,8 @@ function CF:_turnTo(chapter)
     local view = self.view
     if not Levels.CHAPTERS[chapter] or chapter == view.dial.chapter then return end
     play("button")
-    view.lock, self.spin, self.flip = nil, nil, nil          -- a finger that rests on the circle turned the one before
+    if view.opened then Save.set(OPENED_KEY, nil) end        -- they are on their way already
+    view.lock, view.opened, self.spin, self.flip = nil, nil, nil, nil          -- a finger that rests on the circle turned the one before
     view.dial = self:_dial(chapter, chapter > view.dial.chapter and 1 or -1)
 end
 
@@ -1228,10 +1273,13 @@ function CF:_tapBoard(x, y)
         self:_select(gx, gy)
         self:_animate(gx, gy, { scale = 0.5 })
         play("drop", kind, view.configs[kind])
-    else
-        view.refused = { x = gx, y = gy, t = view.time }
-        play("reject")
-    end
+    else self:_refuse(gx, gy) end
+end
+
+-- A piece can't go here: amber corners say where, however it was tried
+function CF:_refuse(x, y)
+    self.view.refused = { x = x, y = y, t = self.view.time }
+    play("reject")
 end
 
 -- With reduced motion it is simply there
@@ -1292,11 +1340,12 @@ function CF:turnMove(x, y)
     t.angle = t.total - t.quarters * quarter
 end
 
-function CF:_quarter(way)
+-- free: the finger has let go, so it goes on by itself, as after a tap
+function CF:_quarter(way, free)
     local t = self.view.turn
     t.quarters = t.quarters + way
     self:_turnConfig(t.x, t.y, way)
-    play("ratchet")
+    play(free and "rotate" or "ratchet")
 end
 
 -- Remembers where the finger was over the last moments, to know a flick from a stop
@@ -1320,7 +1369,7 @@ function CF:turnEnd()
         local speed = (t.total - t.trail[1].total) / math.max(1 / 60, t.age - t.trail[1].age)
         local way = t.angle > 0 and 1 or -1
         if speed * way > FLICK_SPEED then
-            self:_quarter(way)
+            self:_quarter(way, true)
             t.angle = t.angle - way * math.pi / 2
         end
     end
@@ -1390,6 +1439,7 @@ function CF:_adjustMove(x, y)
     if not sameSetting(want, self.grid:get(a.x, a.y).config) then
         self:_configure(a.x, a.y, copyConfig(want))
         a.changed = true
+        self:_give(a.x, a.y, a.id == "bolt" and "bolt" or "color_" .. want.color)
         if a.id == "bolt" then play("flip") else play("color", want.color) end
     end
 end
@@ -1420,6 +1470,9 @@ function CF:_learnHandle(id, before)
     else self:_learn(id == "bolt" and "flip" or "color") end
 end
 
+-- The control that was used gives, and not the piece: the mark, or the frame around the color
+function CF:_give(x, y, id) self.view.give = { x = x, y = y, id = id, t = self.view.time } end
+
 -- A tap on a handle of the selected piece
 function CF:_handle(id)
     local cell, s = self:_selectedPiece(), self.view.selected
@@ -1432,7 +1485,7 @@ function CF:_handle(id)
     else now.color = color end
     self:_configure(s.x, s.y, now)
     self:_learnHandle(id, before)
-    self:_animate(s.x, s.y, { scale = 0.88 })
+    self:_give(s.x, s.y, id)
     if face then play(table.concat(before.outputs):find(face) and "close" or "open")
     elseif color then play("color", color)
     else play("flip") end
@@ -1467,6 +1520,7 @@ function CF:dragStart(kind, data, x0, y0, x, y, isMouse)
         far = math.sqrt((x - x0) ^ 2 + (y - y0) ^ 2),    -- the furthest the finger has been from where it went down
         nearHome = 0, home = false,      -- being brought back, and for how long
         inDock = 0,
+        cell = nil, valid = false,       -- the target. What counts, and shows, is in view.drag: see CF:_meantCell
         since = 0, sure = nil,   -- since when the target is what it is, and the one before if it was meant
     }
     self:_aimDrag(true)
@@ -1496,21 +1550,35 @@ function CF:_dropLine()
     return L.dock.y - (L.strip and 22 or 0)
 end
 
+-- Where the piece would go if it were let go of now: that is what shows, and what can be heard and felt
+function CF:_aimDrag(silent)
+    local view, held = self.view, self.held
+    local drag = view.drag
+    local before = drag.cell
+    self:_aim()
+    drag.cell, drag.valid = self:_meantCell()
+    if drag.valid then drag.overTrash = false end
+    if not drag.valid or silent or held.home or before and sameCell(before, drag.cell.x, drag.cell.y) then return end
+    if view.time - self.lastSnapSound < SNAP_EVERY then return end
+    self.lastSnapSound = view.time
+    play("snap", drag.type, drag.config)
+end
+
 -- Picks the free cell nearest to the drawn piece. The current one keeps a small
 -- advantage so the target doesn't flicker on a boundary.
-function CF:_aimDrag(silent)
+function CF:_aim()
     local view, held, cam = self.view, self.held, self.cam
     local drag, L = view.drag, view.layout
     drag.x, drag.y = held.x + held.ox, held.y + held.oy
 
-    local before = drag.cell
+    local before = held.cell
     local line = self:_dropLine()
     local overDock = drag.y >= line
     if not overDock then held.inDock = 0 end
     held.deep = overDock and (drag.y >= line + TRASH_DEPTH or held.inDock >= TRASH_TIME)
     drag.overTrash = drag.from ~= nil and held.deep and not held.home
     if held.home then
-        drag.cell, drag.valid = { x = drag.from.x, y = drag.from.y }, true
+        held.cell, held.valid = { x = drag.from.x, y = drag.from.y }, true
         return
     end
 
@@ -1524,7 +1592,7 @@ function CF:_aimDrag(silent)
                 if self:_isFree(cx, cy) and self:_inView(cx, cy) then
                     local d = math.sqrt((cx - u) ^ 2 + (cy - v) ^ 2)
                     if d <= DROP_REACH + 1e-6 then
-                        if drag.valid and sameCell(drag.cell, cx, cy) then d = d - SNAP_STICKINESS end
+                        if held.valid and sameCell(held.cell, cx, cy) then d = d - SNAP_STICKINESS end
                         -- Between equals, the one on the side the piece comes from
                         if drag.from then d = d + 0.0005 * math.sqrt((cx - drag.from.x) ^ 2 + (cy - drag.from.y) ^ 2) end
                         if d < best then best, bx, by = d, cx, cy end
@@ -1539,24 +1607,18 @@ function CF:_aimDrag(silent)
 
     local changed = not (bx and before and sameCell(before, bx, by))
     if changed then
-        if before and drag.valid and held.age - held.since >= SURE_TIME then held.sure = { cell = before, left = held.age } end
+        if before and held.valid and held.age - held.since >= SURE_TIME then held.sure = { cell = before, left = held.age } end
         held.since = held.age
     end
     if not bx then
-        drag.cell, drag.valid = nil, false
+        held.cell, held.valid = nil, false
         -- The finger itself is in the tray, and there is no square it could mean. Near the edge of the
         -- board there is one: the piece floats above the finger
         drag.overTrash = drag.from ~= nil and (drag.overTrash or held.y >= L.dock.y)
         return
     end
-    drag.valid = not over
-    if changed then
-        drag.cell = { x = bx, y = by }
-        if drag.valid and not silent and view.time - self.lastSnapSound > 0.04 then
-            self.lastSnapSound = view.time
-            play("snap", drag.type, drag.config)
-        end
-    end
+    held.valid = not over
+    if changed then held.cell = { x = bx, y = by } end
 end
 
 local function edgePush(pos, lo, hi, zone)
@@ -1615,12 +1677,12 @@ end
 -- was held for a while still counts for a moment after slipping off it.
 function CF:_meantCell()
     local drag, held, cam = self.view.drag, self.held, self.cam
-    local cell, sure = drag.cell, held.sure
-    if not sure or held.home or held.deep or held.age - sure.left > GRACE_TIME then return cell, drag.valid end
+    local cell, sure = held.cell, held.sure
+    if not sure or held.home or held.deep or held.age - sure.left > GRACE_TIME then return cell, held.valid end
     local u, v = (drag.x - cam.x) / cam.cs + 0.5, (drag.y - cam.y) / cam.cs + 0.5
     local function off(c) return math.sqrt((c.x - u) ^ 2 + (c.y - v) ^ 2) end
-    local meant = drag.valid and cell and (held.age - held.since >= NEW_TIME or off(cell) <= NEW_DIST)
-    if meant or off(sure.cell) > GRACE_DIST or not self:_isFree(sure.cell.x, sure.cell.y) then return cell, drag.valid end
+    local meant = held.valid and cell and (held.age - held.since >= NEW_TIME or off(cell) <= NEW_DIST)
+    if meant or off(sure.cell) > GRACE_DIST or not self:_isFree(sure.cell.x, sure.cell.y) then return cell, held.valid end
     return sure.cell, true
 end
 
@@ -1628,9 +1690,7 @@ function CF:dragEnd()
     self:_aimDrag(true)
     local view = self.view
     local drag, held = view.drag, self.held
-    local from = drag.from
-    local cell
-    cell, drag.valid = self:_meantCell()
+    local from, cell = drag.from, drag.cell
     local twitch = held.age < TWITCH_TIME and held.far < TWITCH_DIST
     self:_clearDrag()
 
@@ -1648,15 +1708,15 @@ function CF:dragEnd()
             play("drop", drag.type, drag.config)
         else                                      -- back into the tray, where it came from
             view.gone = { type = drag.type, config = drag.config, x = drag.x, y = drag.y, t = view.time, back = true }
-            local over = held.y >= view.layout.dock.y or drag.y >= self:_dropLine()
-            play(over and "drop" or "reject", drag.type, drag.config)
+            if cell then self:_refuse(cell.x, cell.y) else play("seat", drag.type, drag.config) end
         end
-    elseif drag.overTrash and not drag.valid then
+    elseif drag.overTrash then
         self:_delete(from.x, from.y)
         view.gone = { type = drag.type, config = drag.config, glass = drag.glass, x = drag.x, y = drag.y, t = view.time }
     elseif not drag.valid or sameCell(from, cell.x, cell.y) then
         self:_glideFrom(drag, from.x, from.y)
-        play(drag.valid and "drop" or "reject", drag.type, drag.config)
+        -- Only a square that is taken says no. Next to the board there is none, so it is just back
+        if cell and not drag.valid then self:_refuse(cell.x, cell.y) else play("drop", drag.type, drag.config) end
     else
         self:_move(from, cell)
         self:_select(cell.x, cell.y)
@@ -1687,7 +1747,7 @@ end
 
 -- What only lingers to feel good never outlives the next change, or the board
 function CF:_endEffects()
-    self.view.flick, self.view.gone, self.view.mixes = nil, nil, nil
+    self.view.flick, self.view.gone, self.view.mixes, self.view.refused, self.view.give = nil, nil, nil, nil, nil
     if Renderer.endEffects then Renderer.endEffects(self.view) end
 end
 
@@ -1747,7 +1807,7 @@ end
 function CF:_reset()
     local view = self.view
     self:_letGo()               -- of a piece another finger still holds, too
-    play("delete")
+    play("reset")
     self.grid:clear()
     view.selected, view.armed, view.anims = nil, nil, {}
     self:_edited()
@@ -2014,11 +2074,18 @@ function CF:update(dt)
             local lands = Unveil.landing(u)
             if not u.whole and not u.landed and lands and u.t >= lands then
                 u.landed = true
-                play("drop", u.pieces[#u.pieces], view.configs[u.pieces[#u.pieces]])
+                hear("drop", u.pieces[#u.pieces], view.configs[u.pieces[#u.pieces]])
             end
         end
     end
-    if view.screen == "levels" and not view.layout.turned then self:_updateDial(step) end
+    if view.screen == "levels" and not view.layout.turned then
+        self:_updateDial(step)
+        local new = view.opened
+        if new then
+            new.t = new.t + step
+            if new.t >= 0 then Save.set(OPENED_KEY, nil) end
+        end
+    end
     -- What draws these lets their light flow, see home.lua and modal.lua
     if not view.layout.turned then
         if view.screen == "levels" and view.dial and view.dial.mini then Mini.step(view.dial.mini, step) end

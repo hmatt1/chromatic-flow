@@ -66,6 +66,19 @@ function W.gate(x, y, r, color, side, missing)
     if missing and missing > 0 then W.arc(x, y, r, Style.white, r > 10 and 3 or 2.5, side + 0.47, side + 2 * math.pi - 0.47, missing) end
 end
 
+-- One that has just opened. It is all there from the first frame, and gray; a glint goes along it once and leaves it
+-- white. k: how far on that is, 0 to 1
+local GLINT = 0.9
+function W.opening(x, y, r, k)
+    local from, to = math.pi + 0.47, 3 * math.pi - 0.47
+    local at, left = from + (to - from) * (1 - (1 - k) ^ 3), (1 - k) ^ 2
+    W.arc(x, y, r, Style.mute, 2, from, to)
+    if k <= 0 then return end
+    W.arc(x, y, r, Style.glyph, 2, from, at)
+    Style.glowSpot(x + r * math.cos(at), y + r * math.sin(at), 9, Style.white, 0.8 * left)
+    W.arc(x, y, r, Style.white, 3, math.max(from, at - GLINT), at, left)
+end
+
 -- And one that nobody can get to yet: no ring, for a closed ring is solved
 function W.closed(x, y, r, color)
     Style.color(color or Style.mute)
