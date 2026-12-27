@@ -100,10 +100,13 @@ def main():
     icons = xcode / "Images.xcassets" / "iOS AppIcon.appiconset"
     for f in icons.iterdir():
         f.unlink()
-    shutil.copy(HERE / "icon.png", icons / "icon.png")
-    (icons / "Contents.json").write_text(json.dumps({
-        "images": [{"filename": "icon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"}],
-        "info": {"author": "xcode", "version": 1}}))
+    images = []
+    for look in (None, "dark", "tinted"):          # as it is, for a dark Home Screen, and in gray for one that is tinted
+        name = f"icon-{look}.png" if look else "icon.png"
+        shutil.copy(HERE / name, icons / name)
+        images.append({"filename": name, "idiom": "universal", "platform": "ios", "size": "1024x1024",
+                       **({"appearances": [{"appearance": "luminosity", "value": look}]} if look else {})})
+    (icons / "Contents.json").write_text(json.dumps({"images": images, "info": {"author": "xcode", "version": 1}}))
 
     build = re.search(r"build = (\d+)", (ROOT / "version.lua").read_text()).group(1)
     project = xcode / "love.xcodeproj" / "project.pbxproj"

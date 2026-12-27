@@ -809,26 +809,4 @@ for _, id in ipairs({ "takeout", "yours" }) do
     end }
 end
 
--- The icon of the app, drawn by the game itself: a Prism takes white apart. It is tools/ios/icon.png: PLAY_W and PLAY_H are 1024
-function S.icon(P)
-    local Renderer, Style, Board = require "game.renderer", require "game.style", require "game.board"
-    P.open("mine")
-    local s = P.scene()
-    Board.decode("1;2,6,SOURCE,RE;3,5,SOURCE,GS;3,7,SOURCE,BN;3,6,ORB,E;6,6,PRISM,WNES", s.grid)
-    s:_edited()
-    s.draw = function()
-        local g, view = love.graphics, s.view
-        local w, cam = g.getWidth(), view.cam
-        g.push("all"); g.origin(); g.setLineStyle("smooth")
-        Style.color(Style.bg); g.rectangle("fill", 0, 0, w, w)
-        view.cam = setmetatable({ cs = w * 0.62 }, { __index = cam })
-        view.cam.x, view.cam.y = w * 0.47 - 5.5 * view.cam.cs, w * 0.5 - 5.5 * view.cam.cs
-        Style.beginFrame()
-        Renderer.drawBeams(view); Renderer.drawPieces(view)
-        view.cam = cam
-        g.pop()
-    end
-    P.wait(60); P.shot(47)
-end
-
 return S
