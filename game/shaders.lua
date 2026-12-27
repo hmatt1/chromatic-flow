@@ -80,43 +80,71 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
 #endif
 ]]
 
--- A beam of light. Every stretch of beam is the same square, put in its place by the numbers that
+-- A beam of light. Every stretch of beam is the same strip, put in its place by the numbers that
 -- Style's stretch() sends for it, so a whole board of beams is drawn in one go. Distances are in
 -- cells, t along the beam and y across it, from the middle of the cell the stretch belongs to.
 --
--- Swells move along the beam the way the light goes, like breath. Each one has a long wake that
--- rises to the crest, and a short nose in front, so its shape shows the direction even in a still
--- picture. It carries a glow along, in the colour of the beam, that trails behind it like a
--- comet's. No two in a row are alike: each has its own height, length, and space in front of it,
--- in an order the eye can't follow. After 16 of them, 48 cells or half a minute, it starts again.
+-- Light comes in waves. The beam itself swells gently, the same on both sides. The light around it has
+-- waves of its own on each side, out of step, so it winds from one side to the other; they are quicker
+-- than the swells, run up on one, are highest on top of it, and leave it behind. So no wave keeps its
+-- shape on its way. All of them rise slowly and fall off steeply in front: that shows the direction
+-- even in a still picture. How steeply changes too, they lean and straighten up again.
 --
 -- They are counted along the way from the Light, which keeps them unbroken round corners and
--- through pieces: see Style.flowAt. Style.swellAt is the same for phones without this shader.
+-- through pieces: see Style.flowAt. Style.wavesAt is the same for whatever isn't drawn with this.
+-- They are worked out for the corners of the strip only, 16 times along a cell, and not for every pixel.
 --
--- Two beams that run into each other head-on stop there, a hair apart. Each is pushed out to the
--- sides and a little back, like water from two hoses, and more so whenever a swell arrives. Each
--- rectangle draws only its own light, so the colours never lie over each other.
+-- Two beams that run into each other head-on stop there, a hair apart, pressed flat against each other.
+-- Each opens like a trumpet, wider whenever a wave arrives. Each strip draws only its own light, so the
+-- colours never lie over each other.
 CODE.beam = [[
-varying LOVE_HIGHP_OR_MEDIUMP vec4 path;
+varying LOVE_HIGHP_OR_MEDIUMP vec3 path;
 varying LOVE_HIGHP_OR_MEDIUMP vec4 strength;
 varying LOVE_HIGHP_OR_MEDIUMP vec4 destination;
-varying LOVE_HIGHP_OR_MEDIUMP vec2 shine;
+varying LOVE_HIGHP_OR_MEDIUMP vec4 wave;
+varying LOVE_HIGHP_OR_MEDIUMP vec4 meeting;
 
 #ifdef VERTEX
 // Five for each stretch: the middle of its cell, and a cell's length the way it goes; t from and to, half
-// its height, softness of the edge; brightness coming in and going out, how far the swells have moved
-// (negative: none), where this beam runs into another one (1000: nowhere); colour coming in, where the
-// glow may start; colour going out, where the glow ends
+// its height, softness of the edge; brightness coming in and going out, how far the waves have moved
+// (negative: none), where this beam runs into another one (1000: nowhere); colour coming in, how far
+// everything has moved; colour going out, where the light around it ends
 uniform vec4 stretches[5 * MANY];
+
+//WAVES<
+// One wave after the other, each 1 long: it rises to its crest, and falls off in front, in this share of it
+float crest(float p, float front)
+{
+    float q = fract(p), up = min(1.0, q / (1.0 - front));
+    return up * up * (1.0 - smoothstep(1.0 - front, 1.0, q));
+}
+
+// How much wider the beam is at each edge, and how high the light around it stands there. s: where along
+// the way, counted with the flow; clock: how far that has come. After 48 cells the waves are the same, but
+// not at the same time
+vec4 waves(float s, float clock)
+{
+    float slow = sin(0.1308996939 * (5.0 * s + 2.5 * clock));
+    float swell = crest(0.2708333333 * s + 0.16 * slow, 0.24 + 0.10 * slow);
+    float p = 0.4375 * (s - 0.25 * clock) + 0.12 * slow;
+    vec2 side = vec2(crest(p, 0.30 - 0.10 * slow), crest(p + 0.46 + 0.10 * slow, 0.30 + 0.10 * slow));
+    vec2 light = (0.55 + 0.60 * swell) * side + 0.22 * swell;
+    return vec4(vec2(0.52 * swell - 0.195) + 0.22 * light, light);
+}
+//WAVES>
 
 vec4 position(mat4 transform_projection, vec4 vertex_position)
 {
     int i = 5 * love_InstanceID;
     vec4 place = stretches[i], size = stretches[i + 1], power = stretches[i + 2], from = stretches[i + 3], to = stretches[i + 4];
-    path = vec4(mix(size.x, size.y, vertex_position.x), mix(-size.z, size.z, vertex_position.y), power.z, size.w);
+    float moving = step(0.0, power.z);              // 0 for an even beam
+    path = vec3(mix(size.x, size.y, vertex_position.x), mix(-size.z, size.z, vertex_position.y), size.w);
     destination = vec4(to.rgb, power.w);
-    shine = vec2(from.w, to.w);
     VaryingColor.rgb *= from.rgb;
+    wave = moving * waves(path.x - power.z, from.w);
+    // At a piece the light around a beam comes up out of the glass, and goes down into it
+    wave.zw *= max(1.0 - step(0.0, size.x), smoothstep(0.0, 0.45, path.x)) * (1.0 - smoothstep(to.w - 0.40, to.w, path.x));
+    meeting = moving * waves(power.w - power.z, from.w);
     // As in Style.beamWidth and Style.beamAlpha. Powers are costly, so not for every pixel.
     vec2 I = max(power.xy, vec2(0.0));
     strength = vec4(0.07 * pow(I, vec2(0.60)), 1.12 * pow(I, vec2(0.55)));
@@ -126,21 +154,6 @@ vec4 position(mat4 transform_projection, vec4 vertex_position)
 #endif
 
 #ifdef PIXEL
-// How much wider the beam is at t, and how much glow there is. Every swell has three cells to
-// itself and is over before they end, so nothing jumps from one to the next.
-vec2 swellAt(float t)
-{
-    LOVE_HIGHP_OR_MEDIUMP float s = mod(t - path.z, 48.0);
-    float i = floor(s / 3.0);
-    float later = fract((2.0 * i * i + 7.0 * i) / 16.0);        // where in its cells the crest is
-    float size = fract((2.0 * i * i + 9.0 * i + 8.0) / 16.0);
-    float x = s - 3.0 * i - (1.29 + 1.33 * later);              // from the crest, negative behind it
-    float wake = clamp(1.0 + x / (1.12 + 1.17 * later), 0.0, 1.0);
-    // Never below zero, not even by rounding: sqrt() of that is undefined
-    float swell = max(0.0, wake * wake * (1.0 - smoothstep(0.0, 0.17 + 0.16 * size, x)));
-    return vec2((0.37 + 0.48 * size) * swell, (0.88 + 0.67 * size) * sqrt(swell));
-}
-
 vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
 {
     float t = path.x;
@@ -148,9 +161,9 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
     vec2 fade = exp(vec2(-0.0900, -0.0825) * t);    // light fades by exp(-0.15 t); 0.60 and 0.55 of that
     float width = 0.08 + mix(strength.x, strength.y, k) * fade.x;
     vec2 solid = min(vec2(1.0), strength.zw * fade.y);
-    float moving = step(0.0, path.z);               // 0 for an even beam
-    vec2 swell = moving * swellAt(t);
-    float radius = 0.5 * width * (1.0 + mix(0.60, 0.20, smoothstep(0.15, 0.30, width)) * swell.x);
+    float side = step(0.0, path.y);                 // each edge has waves of its own
+    vec2 swell = mix(wave.xz, wave.yw, side);
+    float radius = 0.5 * width * (1.0 + mix(1.0, 0.45, smoothstep(0.15, 0.32, width)) * swell.x);
 
     float y = abs(path.y);
     float edge = y - radius;
@@ -159,25 +172,21 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
     if (destination.w < 100.0)
     {
         float left = destination.w - t;                 // to where they meet
-        before = clamp(left / 0.12, 0.0, 1.0);
-        float push = 0.62 * moving * swellAt(destination.w).y;       // of the swell that gets there now
-        float reach = min(0.56, (0.22 + 1.30 * width) * (1.0 + 0.30 * push));
-        float face = 0.014 + 0.75 * y * y;              // bent back, away from the other one
-        float spray = (0.07 + 0.42 * width) * max(0.0, 1.0 - y / reach)
-                    * (1.0 + 0.25 * moving * sin(3.14159265 * (6.0 * y - 2.0 * path.z)));
-        float out_there = max(abs(left - face - 0.5 * spray) - 0.5 * spray, y - reach);
-        // One shape with the beam, without a corner between them
-        float h = clamp(0.5 + 0.5 * (out_there - edge) / 0.08, 0.0, 1.0);
-        edge = max(mix(out_there, edge, h) - 0.08 * h * (1.0 - h), face - left);
+        before = clamp(left / 0.10, 0.0, 1.0);
+        float push = mix(meeting.z, meeting.w, side);   // of the wave that gets there now
+        float open = (0.12 + 0.90 * width) * (0.60 + 1.10 * push);
+        float bell = open * exp(-max(left, 0.0) / 0.075);
+        float face = 0.012 + 1.6 * y * y * y;           // flat in the middle, and a little back further out
+        // As far from the edge as it looks, though the bell is so steep
+        edge = max((edge - bell) / sqrt(1.0 + 178.0 * bell * bell), face - left);
     }
 #endif
-    float inside = clamp(0.5 - edge / (2.0 * path.w), 0.0, 1.0) ;
+    float inside = clamp(0.5 - edge / (2.0 * path.z), 0.0, 1.0);
 
 #if MANY > 1
-    // The glow that travels with a crest
-    float closeness = clamp(1.0 - max(0.0, edge) / (0.14 + 0.9 * width), 0.0, 1.0);
-    float glow = 0.46 * swell.y * closeness * closeness * closeness
-               * smoothstep(shine.x, shine.x + 0.35, t) * (1.0 - smoothstep(shine.y - 0.14, shine.y, t)) * before;
+    // The light around it: a soft slope, as high as the wave there
+    float closeness = clamp(1.0 - max(0.0, edge) / (0.02 + (0.10 + 0.95 * width) * swell.y), 0.0, 1.0);
+    float glow = 0.74 * closeness * closeness * min(1.0, 2.0 * swell.y) * before;
     inside = max(inside, glow);
 #endif
     return vec4(mix(color.rgb, destination.rgb, k), color.a * mix(solid.x, solid.y, k) * inside);

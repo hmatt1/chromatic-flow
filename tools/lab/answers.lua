@@ -57,6 +57,7 @@ local function find(level)
     if level.start then
         local g, own = Grid.new(), {}
         Levels.lay(level, g); Levels.fill(level, g)
+        g.room = 0                                      -- answers keep to the map
         local fixed = Levels.read(level).fixed
         for key, c in pairs(g.cells) do
             if not fixed[key] then own[#own + 1] = { x = tonumber(key:match("^%d+")), y = tonumber(key:match("%d+$")), type = c.type, config = c.config } end

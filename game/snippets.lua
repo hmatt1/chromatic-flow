@@ -297,9 +297,7 @@ local Player = {}
 Player.__index = Player
 
 local function compile(self)
-    local layout = self.mini.grid:toLayout()
-    layout.gridW, layout.gridH = layout.gridW + AROUND, layout.gridH + AROUND        -- how many, not up to where
-    self.machine = Solver.compile(layout)
+    self.machine = Solver.compile(self.mini.grid:toLayout())
     self.mini.beams = self.machine.beams
 end
 
@@ -313,11 +311,9 @@ end
 function Player:rewind()
     local grid, old = Grid.new(), self.mini
     Levels.lay(self.def, grid)
-    local w, h = grid.gridW, grid.gridH
-    grid.minX, grid.minY, grid.gridW, grid.gridH = 1 - AROUND, 1 - AROUND, w + AROUND, h + AROUND
+    grid.room = AROUND
     self.goals = Goals.new(grid.holes)
     self.mini = Mini.new(grid, nil, self.goals)
-    self.mini.w, self.mini.h = w, h
     self.mini.time = old and old.time or 0          -- light never starts over
     self.t, self.owed, self.next = 0, 0, 1
     compile(self)
@@ -588,7 +584,7 @@ local function targets(view, name, what)
         end
     else
         for _, key in ipairs(sorted(what.cells)) do
-            local x, y = key:match("^(%d+),(%d+)$")
+            local x, y = key:match("^(-?%d+),(-?%d+)$")
             out[#out + 1] = { x = tonumber(x), y = tonumber(y) }
         end
     end

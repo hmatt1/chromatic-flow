@@ -80,12 +80,12 @@ local function goesOn(node, face, ray)
 end
 
 -- Gives every beam along: how many cells its light has come from its Light, around mirrors and
--- through pieces. Drawing needs it, to let the swells run on without a jump. Each Light starts
--- somewhere else, or all of them would swell in step: across and down so many cells later that no
+-- through pieces. Drawing needs it, to let the waves run on without a jump. Each Light starts
+-- somewhere else, or all of them would be in step: across and down so many cells later that no
 -- two within 8 cells look alike, and neighbors don't seem to follow each other. It depends only on
 -- where a Light stands, whatever is changed elsewhere. Where light from several comes together, the
--- shortest way counts. Dark beams have it too: a machine that blinks doesn't move the swells.
-local ACROSS_LATER, DOWN_LATER = 8.375, 22
+-- shortest way counts. Dark beams have it too: a machine that blinks doesn't move the waves.
+local ACROSS_LATER, DOWN_LATER = 3.375, 15.25
 local function measure(nodes)
     local starts, d, last = {}, 0, 0        -- by distance: a ray that starts there, how much later its Light is, the next ray, ...
     local function start(ray, distance, later)
@@ -112,12 +112,12 @@ local function measure(nodes)
     end
 end
 
--- layout: { cells, holes, gridW, gridH, minX, minY }. Cells hold { type, config, glass }.
+-- layout: { cells, holes, gridW, gridH, room }, as in grid.lua. Cells hold { type, config, glass }.
 -- lamp: brightness of its Lights
 function Solver.compile(layout, lamp)
     local self = setmetatable({ nodes = {}, rays = {}, beams = {}, lamp = lamp or Solver.LAMP }, Machine)
-    local minX, minY = layout.minX or 1, layout.minY or 1
-    local maxX, maxY = minX + layout.gridW - 1, minY + layout.gridH - 1
+    local room = layout.room or 0
+    local minX, minY, maxX, maxY = 1 - room, 1 - room, layout.gridW + room, layout.gridH + room
     local holes, byKey = {}, {}
     for _, h in ipairs(layout.holes or {}) do holes[h.x .. "," .. h.y] = h end
 

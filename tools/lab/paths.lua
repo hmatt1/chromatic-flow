@@ -143,6 +143,14 @@ function P.solve(level, most)
     return list, b
 end
 
+-- Do these mirrors do it with no corner shared and nothing crossed? pieces: as machines.lua has them
+function P.plain(level, pieces)
+    local b, mirrors = read(level), {}
+    for _, q in ipairs(pieces) do mirrors[(q.y - 1) * b.w + q.x] = q.p.s end
+    local s = follow(b, mirrors)
+    return s and not s.two and not s.meet or false
+end
+
 function P.report(level, most)
     local list = P.solve(level, most)
     local ideas, shapes, ni, ns, by, n = {}, {}, 0, 0, {}, { both = 0, two = 0, cross = 0, meet = 0, neither = 0 }

@@ -85,7 +85,7 @@ end
 function Board.decode(str, grid)
     if type(str) ~= "string" or str:match("^[^;]*") ~= VERSION then return end
     for entry in str:gmatch(";([^;]+)") do
-        local x, y, kind, settings, rest = entry:match("^(%d+),(%d+),(%u+),(%a+)(.*)$")
+        local x, y, kind, settings, rest = entry:match("^(-?%d+),(-?%d+),(%u+),(%a+)(.*)$")
         local config = kind and TYPES[kind] and TYPES[kind].read(settings)
         if config then
             local r, g, b = rest:match("^,([%d.]+),([%d.]+),([%d.]+)$")

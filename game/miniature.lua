@@ -29,13 +29,37 @@ local function running(grid)
     return mini
 end
 
+-- A level shows its map, and what is around that only if something stands there: then as many squares on every side.
+-- Whatever light goes further doesn't come back, so it can end there. Everything moves along, so that it is counted
+-- from 1 again. Returns the level's own pieces as well, where they are now
+local function around(grid, fixed)
+    local out = 0
+    for key in pairs(grid.cells) do
+        local x, y = key:match("^(-?%d+),(-?%d+)$")
+        x, y = tonumber(x), tonumber(y)
+        out = math.max(out, 1 - x, 1 - y, x - grid.gridW, y - grid.gridH)
+    end
+    grid.room = 0
+    if out == 0 then return fixed end
+    local cells, own = {}, {}
+    for key, cell in pairs(grid.cells) do
+        local x, y = key:match("^(-?%d+),(-?%d+)$")
+        cells[x + out .. "," .. y + out] = cell
+    end
+    for _, p in pairs(fixed) do own[p.x + out .. "," .. p.y + out] = { x = p.x + out, y = p.y + out } end
+    for _, ring in ipairs(grid.holes) do ring.x, ring.y = ring.x + out, ring.y + out end
+    grid.cells, grid.gridW, grid.gridH = cells, grid.gridW + 2 * out, grid.gridH + 2 * out
+    return own
+end
+
 -- A level as the player left it. saved: its board, if there is one. goals: what its rings have counted so far
 function Mini.ofLevel(level, saved, goals)
     local grid = Grid.new()
     Levels.lay(level, grid)
     Levels.fill(level, grid, saved)
+    local fixed = around(grid, Levels.read(level).fixed)
     local mini = running(grid)
-    mini.fixed = Levels.read(level).fixed           -- these stand on a slab
+    mini.fixed = fixed                               -- these stand on a slab
     for i, ring in ipairs(goals and goals.rings or {}) do
         for n = 1, goals:count(ring) do mini.goals.times[grid.holes[i]][n] = -1 end       -- it isn't news
         grid.holes[i].target = ring.target
@@ -50,7 +74,7 @@ function Mini.ofBoard(text, bare)
     local all, x0, y0, x1, y1 = Grid.new(), math.huge, math.huge, -math.huge, -math.huge
     Board.decode(text, all)
     for key in pairs(all.cells) do
-        local x, y = key:match("(%d+),(%d+)")
+        local x, y = key:match("(-?%d+),(-?%d+)")
         x, y = tonumber(x), tonumber(y)
         x0, y0, x1, y1 = math.min(x0, x), math.min(y0, y), math.max(x1, x), math.max(y1, y)
     end
@@ -60,7 +84,7 @@ function Mini.ofBoard(text, bare)
     local dx = math.floor((grid.gridW - (x1 - x0 + 1)) / 2) - x0 + 1
     local dy = math.floor((grid.gridH - (y1 - y0 + 1)) / 2) - y0 + 1
     for key, cell in pairs(bare and {} or all.cells) do
-        local x, y = key:match("(%d+),(%d+)")
+        local x, y = key:match("(-?%d+),(-?%d+)")
         grid:place(x + dx, y + dy, cell)
     end
     local mini = running(grid)

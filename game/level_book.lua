@@ -13,6 +13,8 @@
 -- The player gets exactly the pieces of the solution, unless level.give says otherwise.
 -- level.spare is what they get on top of that, as in { MIRROR = 2 }: room to build a way of their own.
 -- level.start puts some of them on the board to begin with, written the way board.lua does.
+-- Around the map there are squares as good as any other, Levels.ROOM of them on every side: to push the board
+-- about, and to build a little further out. A level opens on its map, so most of them are out of sight then.
 -- level.steps means that the pieces of the solution are put there one after the other, and each
 -- is taken off again. It lists the colors that this brings to the ring, or is empty if there is
 -- only one.
@@ -34,6 +36,11 @@ local COLORS = {
 
 -- A shade between two colors has to be closer, or its neighbors would pass for it
 local MATCH = { O = 0.99, V = 0.99 }
+
+-- With only one row more, blue can go around below the red ring in Crossing, so that one keeps to its map. All
+-- others stay what they are with this many: tools/lab/room.lua finds out, and has to run again after a map has changed
+Levels.ROOM = 2
+local TIGHT = { crossing = true }
 
 local function readPiece(s)
     local kind = s:sub(1, 1)
@@ -195,6 +202,7 @@ end
 function Levels.lay(level, grid)
     local l = Levels.read(level)
     grid.gridW, grid.gridH, grid.holes = l.w, l.h, {}
+    grid.room = TIGHT[level.id] and 0 or Levels.ROOM
     -- Rings in an order change their color as they count, so every board has its own
     for i, ring in ipairs(l.rings) do
         local own = {}
@@ -222,10 +230,10 @@ function Levels.fill(level, grid, saved)
     end
     local left = Levels.left(level, grid)
     local keys = {}                       -- in the same order every time, in case there are too many
-    for key in pairs(from.cells) do if key:find("^%d+,%d+$") then keys[#keys + 1] = key end end
+    for key in pairs(from.cells) do if key:find("^%-?%d+,%-?%d+$") then keys[#keys + 1] = key end end
     table.sort(keys)
     for _, key in ipairs(keys) do
-        local x, y = key:match("^(%d+),(%d+)$")
+        local x, y = key:match("^(-?%d+),(-?%d+)$")
         local own, cell = l.fixed[key], from.cells[key]
         if own then
             if own.type == cell.type then grid:get(tonumber(x), tonumber(y)).glass = cell.glass end

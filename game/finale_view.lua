@@ -439,7 +439,7 @@ local function drawRipple(view, x, y, radius, wide, strength, colors, sides)
     love.graphics.translate(cam.x - 0.5 * cs, cam.y - 0.5 * cs)
     love.graphics.scale(cs)
     local out = (grid.room or 0) + 0.5           -- some squares more on every side, if it has them
-    BOARD[1], BOARD[2], BOARD[3], BOARD[4] = (grid.minX or 1) - out, (grid.minY or 1) - out, grid.gridW + out, grid.gridH + out
+    BOARD[1], BOARD[2], BOARD[3], BOARD[4] = 1 - out, 1 - out, grid.gridW + out, grid.gridH + out
     ORIGIN[1], ORIGIN[2], ORIGIN[3], ORIGIN[4] = x, y, radius, wide
     POWER[1], POWER[2] = strength, 0.8 / (cs * pixels)
     shader:send("board", BOARD)

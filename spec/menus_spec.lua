@@ -245,6 +245,19 @@ describe("Menus: getting about", function()
         s = start(save); assert.equal("", settings.board_level_sides); assert.equal(first(4), settings.solved); assert.equal("1;3,3,ORB,NE", settings.board); assert.equal(3, Levels.number(s.level))
     end)
 
+    it("light and pieces on the squares around a puzzle bring nothing down, on any screen", function()
+        for _, level in ipairs(Levels.LIST) do
+            local s = start({ open = "level:" .. level.id, solved = first(12), sandbox = "" }); s:_goto(nil)
+            local room = s.grid.room or 0
+            for _, p in ipairs({ { 1 - room, 1, "SOURCE", { color = "R", dir = "S" } }, { s.grid.gridW + room, 2 - room, "ORB", { outputs = { "N", "E" } } }, { 2, s.grid.gridH + room, "MIRROR", { orient = "NW" } } }) do
+                if s.grid:isInBounds(p[1], p[2]) and not s.grid:get(p[1], p[2]) and not s.grid:getHole(p[1], p[2]) then s:_place(p[1], p[2], p[3], p[4]) end
+            end
+            frames(s, 3); s:_button("hint"); frames(s, 3)
+            for _, to in ipairs({ "title", "levels", "title" }) do s:_goto(to); frames(s, 30) end
+            s:_goto(nil); s:_button("reset"); frames(s, 3); s:_button("reset_yes"); frames(s, 3)
+        end
+    end)
+
     it("after a reset the rings that are counted are the ones on the board, in every level, and it can be drawn", function()
         for _, level in ipairs(Levels.LIST) do
             local s = start({ open = "level:" .. level.id }); s:_goto(nil); frames(s, 2)
@@ -524,7 +537,7 @@ describe("Menus: the sandbox", function()
         s.cam:zoomAt(100, 200, 60, 0.01); frames(s, 5); local x, y, cs = s.cam:view(); near(60, cs)
         s:focus(false); s = start(settings); s:_goto(nil); local x2, y2, cs2 = s.cam:view(); near(x, x2); near(y, y2); near(cs, cs2)
         -- Over the title and a level and back; what a level does with its camera is its own
-        s:_goto("title"); tap(s, s.view.layout.resume); assert.equal(s.cam.minCs, s.cam.cs); s.cam:zoomAt(200, 300, 70, 0.01); frames(s, 5)
+        s:_goto("title"); tap(s, s.view.layout.resume); assert.equal(s.cam.homeCs, s.cam.cs); s.cam:zoomAt(200, 300, 70, 0.01); frames(s, 5)
         s:_goto("title"); tap(s, s.view.layout.other); x2, y2, cs2 = s.cam:view(); near(x, x2); near(y, y2); near(cs, cs2)
         -- While it still zooms, it is where it goes
         s.cam:zoomAt(195, 300, 48, 0.2); s:focus(false); assert(settings.camera:find(",48.00$"), settings.camera)

@@ -129,7 +129,7 @@ describe("Finale: the score", function()
     end)
 
     it("squares can lie outside of where a level is", function()
-        local function row(from) local g = Grid.new(); g.minX, g.minY, g.gridW, g.gridH, g.room = from, from, 9, 9, 3
+        local function row(from) local g = Grid.new(); g.gridW, g.gridH, g.room = 9, 9, 3
             g.holes = { { x = from + 5, y = from, entryDir = "E", target = { r = 1, g = 0, b = 0 } } }
             assert(g:place(from, from, { type = "SOURCE", config = { color = "R", dir = "E" } })); return Finale.compose(g, nil, HOME) end
         local a, b = row(1), row(-2); assert.equal(#a.events, #b.events); assert.equal(a.length, b.length); assert.equal(-2, b.events[1].x)

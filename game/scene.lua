@@ -203,7 +203,7 @@ function CF:load(screen)
         Board.decode(saved, self.grid)
     end
     local layout = self:_layout(sw, sh)
-    self.cam      = Camera.new(layout, self.grid.gridW, self.grid.gridH)
+    self.cam      = Camera.new(layout, self.grid.gridW, self.grid.gridH, self.grid.room)
     if not self.level then self:_placeCamera() end
     self.gestures = Gestures.new(self)
 
@@ -288,7 +288,7 @@ function CF:_placeCamera()
     if x and y and cs then return cam:place(x, y, cs) end
     local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
     for key in pairs(self.grid.cells) do
-        local gx, gy = key:match("^(%d+),(%d+)$")
+        local gx, gy = key:match("^(-?%d+),(-?%d+)$")
         gx, gy = tonumber(gx), tonumber(gy)
         x0, y0, x1, y1 = math.min(x0, gx), math.min(y0, gy), math.max(x1, gx), math.max(y1, gy)
     end
@@ -326,12 +326,7 @@ function CF:_ask(kind)
     play("button")
     local modal, text = { kind = kind }, Board.encode(self.grid)
     if self.level then
-        -- As it is, live, but with pieces of its own: a reset empties the board while the glass still fades
-        local was = Grid.new()
-        was.gridW, was.gridH, was.holes = self.grid.gridW, self.grid.gridH, self.grid.holes
-        for key, cell in pairs(self.grid.cells) do was.cells[key] = cell end
-        modal.now, modal.after = Mini.new(was, self.view.beams, self.goals), Mini.ofLevel(self.level)
-        modal.now.fixed = Levels.read(self.level).fixed
+        modal.now, modal.after = Mini.ofLevel(self.level, text, self.goals), Mini.ofLevel(self.level)
         modal.now.clip, modal.after.clip = true, true
     else modal.now, modal.after = Mini.ofBoard(text), Mini.ofBoard(text, true) end
     self.view.modal = modal
@@ -1194,7 +1189,11 @@ function CF:_tapBoard(x, y)
 end
 
 -- With reduced motion it is simply there
-function CF:_zoom(x, y, cs) self.cam:zoomAt(x, y, cs, self.view.prefs.calm and 0.001 or ZOOM_TIME) end
+-- cs: nil for back to where the board started
+function CF:_zoom(x, y, cs)
+    local time = self.view.prefs.calm and 0.001 or ZOOM_TIME
+    if cs then self.cam:zoomAt(x, y, cs, time) else self.cam:goHome(time) end
+end
 
 function CF:doubleTap(x, y)
     if self.view.armed then return false end
@@ -1203,11 +1202,7 @@ function CF:doubleTap(x, y)
     local _, _, missed = self:_gripAt(x, y)
     if missed or self.caughtGlide or self.grid:getHole(self.cam:toCell(x, y)) then return false end
     local cam = self.cam
-    if cam:targetCs() > cam.minCs * 1.15 then
-        self:_zoom(x, y, cam.minCs)
-    else
-        self:_zoom(x, y, math.max(ZOOM_IN_CS, cam.minCs * 1.5))
-    end
+    self:_zoom(x, y, not cam:isZoomed() and math.max(ZOOM_IN_CS, cam.homeCs * 1.5) or nil)
     return true
 end
 
@@ -1520,9 +1515,9 @@ function CF:_aimDrag(silent)
     end
 end
 
-local function edgePush(pos, lo, hi)
-    if pos < lo + EDGE_ZONE then return math.min(1, (lo + EDGE_ZONE - pos) / EDGE_ZONE) end
-    if pos > hi - EDGE_ZONE then return -math.min(1, (pos - hi + EDGE_ZONE) / EDGE_ZONE) end
+local function edgePush(pos, lo, hi, zone)
+    if pos < lo + zone then return math.min(1, (lo + zone - pos) / zone) end
+    if pos > hi - zone then return -math.min(1, (pos - hi + zone) / zone) end
     return 0
 end
 
@@ -1543,8 +1538,9 @@ function CF:_updateDrag(dt)
     local p = self.view.layout.play
     local px, py = 0, 0
     if drag.y < p.y + p.h then
-        px = edgePush(drag.x, p.x, p.x + p.w)
-        py = edgePush(drag.y, p.y, p.y + p.h)
+        local zone = self.cam:edgeZone(EDGE_ZONE)
+        px = edgePush(drag.x, p.x, p.x + p.w, zone)
+        py = edgePush(drag.y, p.y, p.y + p.h, zone)
     end
     if px == 0 and py == 0 then
         held.edgeTime = 0

@@ -8,6 +8,7 @@
 --   lua tools/lab/main.lua machines <id> ...            the same search for boards that change over time; see machines.lua
 --   lua tools/lab/main.lua back <id> [nodes]            every answer of a level that stands still, from the rings backwards
 --   lua tools/lab/main.lua answers [most]               makes game/answers_data.lua, for the hints; see answers.lua
+--   lua tools/lab/main.lua room <id> <squares>          does it stay the same with more room around it? see room.lua
 --   lua tools/lab/main.lua audit                        is every Prism and Orb used for what it is for?
 --   lua tools/lab/main.lua series <id> <secs> <step>    the light at every ring over time
 --   lua tools/lab/main.lua gen ...                      random boards worth a look; see gen.lua

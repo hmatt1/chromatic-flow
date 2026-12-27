@@ -64,7 +64,7 @@ function Unveil.findWay(mini, r)
             return math.abs(px - x) > cs * 0.72 or py < from - cs * 0.5
         end
         for key in pairs(grid.cells) do
-            local gx, gy = key:match("^(%d+),(%d+)$")
+            local gx, gy = key:match("^(-?%d+),(-?%d+)$")
             if not off(tonumber(gx), tonumber(gy)) then return false end
         end
         for _, ring in ipairs(grid:getHoles()) do if not off(ring.x, ring.y) then return false end end
@@ -93,7 +93,7 @@ function Unveil.findWay(mini, r)
         if c < cost then best, cost = way, c end
     end
     for key, beam in pairs(mini.beams or {}) do
-        local x, y, dir = key:match("^(%d+),(%d+),(%u)$")
+        local x, y, dir = key:match("^(-?%d+),(-?%d+),(%u)$")
         x, y = tonumber(x), tonumber(y)
         local v = VEC[dir]
         if v and beam.r + beam.g + beam.b > 0.03 and x >= 1 and y >= 1 and x <= grid.gridW and y <= grid.gridH

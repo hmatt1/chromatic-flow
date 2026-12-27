@@ -5,15 +5,15 @@ function Grid.new()
     local self = setmetatable({}, Grid)
     self.cells  = {}     -- "x,y" -> { type, config, glass }
     self.holes  = {}     -- target rings, see goals.lua
-    self.gridW  = 16
+    self.gridW  = 16     -- how many squares it has, counted from 1
     self.gridH  = 20
-    self.minX   = 1
-    self.minY   = 1
+    self.room   = 0      -- and how many more there are beyond those on every side: 0, -1 and so on
     return self
 end
 
 function Grid:isInBounds(x, y)
-    return x >= self.minX and x <= self.gridW and y >= self.minY and y <= self.gridH
+    local room = self.room
+    return x > -room and x <= self.gridW + room and y > -room and y <= self.gridH + room
 end
 
 function Grid:getHole(x, y)
@@ -68,8 +68,7 @@ function Grid:toLayout()
         holes = self.holes,
         gridW = self.gridW,
         gridH = self.gridH,
-        minX  = self.minX,
-        minY  = self.minY,
+        room  = self.room,
     }
 end
 
