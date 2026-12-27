@@ -105,18 +105,16 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "detour", name = "Far from home", spare = { MIRROR = 2 },
-  learn = "Sharing a corner far from one of the rings.",
+{ id = "again", name = "The same Mirror again", spare = { MIRROR = 2 },
+  learn = "One beam can meet the same Mirror twice, once on each side.",
   map = [[
-    .    .    Rv   .    .    .    .
-    *G<  .    ?\   .    ?\   .    .
-    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    .    .    .    #    .    .    .
-    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    .    G>   ?/   .    *Rv  .    .
-    .    .    .    .    .    .    .
+    .    .    .    .    .    .
+    .    .    ?/   .    ?\   .
+    .    .    .    .    .    .
+    .    .    .    .    .    .
+    .    G>   /    .    ?/   .
+    .    .    *Gv  .    .    .
+    .    .    .    .    .    .
   ]] },
 
 { id = "corner", name = "Wrong-way blue", spare = { MIRROR = 2 },
@@ -473,6 +471,23 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
+-- Twice the same crossing, a strong beam and a faint one, both red. The one ring is on the way of the strong one, the other on
+-- the way of the faint one. An Orb adds the two up, a Boost makes the one that goes through it three times as strong: the wrong
+-- way round the rings are 70 and 61 % full, the right way 166 and 107. No spare pieces: there is one answer
+{ id = "sum", name = "Add or multiply", bright = 1.1,
+  learn = "An Orb adds light up. A Boost makes more of one beam, and a little on the bolt is enough.",
+  map = [[
+    .    *R^! .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    ?+SE .    @EW  .    ?@E  *R>!
+    .    .    .    .    .    .    .
+    .    .    .    .    .    R^   .
+    .    R^   .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    R^   .    .    .
+  ]] },
+
 { id = "wash", name = "Wash it out", spare = { MIRROR = 1 },
   learn = "Another color holds the beam back, and the beam washes the glass clear.",
   map = [[
@@ -483,6 +498,19 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
+  ]] },
+
+-- The ring is right behind the Boost, so that nothing gets there but through it
+{ id = "company", name = "Good company", spare = { MIRROR = 2 },
+  learn = "What can't be taken off the bolt can be mixed: a mix lets every color through that is in it.",
+  map = [[
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    G>   @S   .    .    ?\
+    R>   .    .    +WNG *R>  .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    B^   R^
   ]] },
 
 { id = "twocolors", name = "Two from one", bright = 1, spare = { MIRROR = 2 },
@@ -511,19 +539,6 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "strongred", name = "Strong red", bright = 1.2, spare = { MIRROR = 2 },
-  learn = "Use what is already there to feed a Boost.",
-  map = [[
-    .    *G^  .    .    .    .    .    .
-    .    .    .    .    *R^! .    Gv   .
-    .    ?\   .    .    .    .    ?/   .
-    .    .    .    .    ?+SE .    @NEW .
-    .    .    .    .    .    .    R^   .
-    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .
-    .    .    .    .    R^   .    .    .
-  ]] },
-
 { id = "cyan", name = "Cool colors", bright = 1.2, spare = { MIRROR = 2 },
   learn = "A mix on the bolt keeps every color that is in it.",
   map = [[
@@ -534,20 +549,6 @@ Levels.LEVELS = {
     .    Gv   .    .    .    .    .    .
     R>   @E   .    .    ?+WN .    .    *C>!
     .    B^   .    .    .    .    .    .
-  ]] },
-
-{ id = "tight", name = "Too faint", bright = 0.3, spare = { MIRROR = 2 },
-  learn = "Bring back a beam that got too weak on its way.",
-  map = [[
-    .    .    *B^! .    .    .    .    .
-    .    .    .    .    .    .    .    Gv
-    .    .    .    .    #    .    .    .
-    .    .    ?+SE .    .    .    .    ?\
-    .    R>   ?\   .    .    .    .    @NEW
-    .    .    .    .    .    .    .    B^
-    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .
-    .    .    *Rv  .    .    .    .    .
   ]] },
 
 { id = "letblue", name = "Let blue through", spare = { MIRROR = 2 },
@@ -589,6 +590,51 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .    .
   ]] },
 
+{ id = "faster", name = "Faster", flashes = 3, within = 3.6,
+  learn = "Stronger beams make a machine run faster.",
+  start = "1;1,4,SOURCE,RE;7,1,SOURCE,GS;10,8,SOURCE,BW",
+  map = [[
+    .    .    .    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .    .    .    .
+    .    .    .    .    *R^~ .    ?Gv  .    .    .
+    .    .    ?R>  +WS  @EN  .    +NW  .    .    .
+    .    .    .    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .    .    .    .
+    .    .    .    \    .    .    +EN  ?B<  .    .
+    .    .    .    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .    .    .    .
+  ]] },
+
+-- All four Boosts are the player's. Either of the two red ones can go; a complete search finds these two answers and no others
+{ id = "toomany", name = "One too many", spare = { BOOSTER = 1 }, flashes = 2,
+  learn = "Four that hold each other back come to rest. One less, and they beat.",
+  start = "1;3,3,BOOSTER,WES;5,3,BOOSTER,NSW;5,5,BOOSTER,EWN;3,5,BOOSTER,SNE",
+  map = [[
+    .    .    .    .    .    .    .
+    .    .    .    .    Gv   .    .
+    .    R>   ?+WS .    ?+NW .    .
+    .    .    .    *G<~ @SW  .    .
+    .    .    ?+SE .    ?/   R<   .
+    .    .    B^   .    .    .    .
+    .    .    .    .    .    .    .
+  ]] },
+
+{ id = "five", name = "Five in a circle", flashes = 2,
+  learn = "The circle works with five as well.",
+  map = [[
+    .    .    .    .    .    .    .
+    .    .    *R^~ Gv   .    .    .
+    R>   +WS  @EN  ?+NW .    .    .
+    .    .    *G<~ @SW  .    Rv   .
+    .    .    B>   ?+WN @ES  +NW  .
+    .    .    .    .    *Bv~ @SE  *R>~
+    .    \    .    .    @WS  +EN  G<
+    .    .    .    .    *Gv~ .    .
+    .    .    .    .    .    .    .
+  ]] },
+
 -- The circle isn't touched: it only keeps time for the beam on the right. Behind the second Boost that one is red for
 -- 0.96 s and blue for 0.96, over and over. The change takes 0.17 s, 0.1 of it look purple, and it never goes dark
 -- (tools/lab/main.lua blink blink). Three things do that. The beam is always both colors, so there is light at every moment.
@@ -625,53 +671,6 @@ Levels.LEVELS = {
     .    .    .    Bv   .    .    .    .
     .    .    .    +NE  .    +EN  .    G<
     .    .    R>   +WN  .    .    ?/   .
-    .    .    .    .    .    .    .    .
-  ]] },
-
-{ id = "faster", name = "Faster", flashes = 3, within = 3.6,
-  learn = "Stronger beams make a machine run faster.",
-  start = "1;1,4,SOURCE,RE;7,1,SOURCE,GS;10,8,SOURCE,BW",
-  map = [[
-    .    .    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .    .    .
-    .    .    .    .    *R^~ .    ?Gv  .    .    .
-    .    .    ?R>  +WS  @EN  .    +NW  .    .    .
-    .    .    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .    .    .
-    .    .    .    \    .    .    +EN  ?B<  .    .
-    .    .    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .    .    .
-  ]] },
-
-{ id = "five", name = "Five in a circle", flashes = 2,
-  learn = "The circle works with five as well.",
-  map = [[
-    .    .    .    .    .    .    .
-    .    .    *R^~ Gv   .    .    .
-    R>   +WS  @EN  ?+NW .    .    .
-    .    .    *G<~ @SW  .    Rv   .
-    .    .    B>   ?+WN @ES  +NW  .
-    .    .    .    .    *Bv~ @SE  *R>~
-    .    \    .    .    @WS  +EN  G<
-    .    .    .    .    *Gv~ .    .
-    .    .    .    .    .    .    .
-  ]] },
-
-{ id = "loud", name = "Loud and clear", bright = 0.6, spare = { MIRROR = 1, ORB = 1 },
-  learn = "A machine's output can be boosted.",
-  map = [[
-    .    .    .    .    .    .    .    .
-    .    .    .    *R^~! .   .    .    .
-    .    .    .    .    .    .    .    .
-    .    R>   .    ?+SW .    .    .    .
-    .    .    .    .    .    .    .    .
-    .    .    .    .    .    Gv   .    .
-    .    R>   +WS  @EN  .    ?+NW .    .
-    .    .    .    .    .    @S   .    .
-    .    .    .    .    .    .    .    .
-    .    .    ?\   .    .    +EN  B<   .
     .    .    .    .    .    .    .    .
   ]] },
 

@@ -60,7 +60,7 @@ describe("Small machines", function()
         bend = "idle>lit", cross = "idle lit>lit lit", round = "idle>lit", swap = "wrong_color wrong_color>lit lit",
         share = "idle lit idle>lit lit lit", mix = "wrong_color>lit", white = "wrong_color>lit", twice = "idle lit>lit lit",
         without = "wrong_color>lit", between = "idle lit>idle lit", pass = "idle lit>lit lit", split = "idle wrong_color idle>lit lit lit",
-        join = "lit idle>lit lit", trade = "idle wrong_color>lit lit", together = "wrong_color>lit", boost = "faint>lit", bolt = "faint>lit",
+        join = "lit idle>lit lit", trade = "idle wrong_color>lit lit", together = "wrong_color>lit", boost = "faint>lit", more = "faint>lit", bolt = "faint>lit",
         wash = "idle>lit", through = "wrong_color>lit", itself = "faint>lit", row = "faint>lit", chain = "idle>lit",
         opens = "idle>lit", memory = "idle lit>lit idle", nearer = "faint>lit", circle = ">",
     }
