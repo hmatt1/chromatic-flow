@@ -12,7 +12,8 @@
 --   move x,y x,y     from one square to another
 --   tap x,y F piece  touches the side F of a piece, which then is like this
 --   flip x,y piece   drags the bolt of a Boost across
--- warm: seconds the machine has run before it is shown. hold: seconds to look at it after an act.
+-- warm: seconds the machine has run before it is shown, if it isn't at rest from the start. hold: seconds to look at it
+-- after an act: until its light has come to rest, and a moment more.
 
 local Grid   = require "game.grid"
 local Levels = require "game.level_book"
@@ -117,60 +118,60 @@ together = { acts = { "put 4,3" }, map = [[
     .    B^   .    ?\   .    .    /    .    .   ]] },
 
 -- Light on the bolt fills the glass, and the beam through it gets stronger
-boost = { acts = { "put 4,3" }, hold = 2, map = [[
+boost = { acts = { "put 4,3" }, map = [[
     .    .    .    .    .    .    .
     *B<! .    .    +ES  .    .    B<
     .    .    .    ?B^  .    .    .   ]] },
 
 -- The bolt goes to where the light is
-bolt = { acts = { "flip 4,2 +EN" }, hold = 2, map = [[
+bolt = { acts = { "flip 4,2 +EN" }, map = [[
     .    .    .    Rv   .    .    .
     *R<! .    .    +ES  .    .    R<
     .    .    .    .    .    .    .   ]] },
 
 -- Another color in the glass holds the beam back. Without it, the beam washes it clear
-wash = { acts = { "take 4,1" }, warm = 4, hold = 2.4, map = [[
+wash = { acts = { "take 4,1" }, hold = 1.7, map = [[
     G>   .    .    \    .    .    .
     B>   .    .    +WNG .    .    *B>   ]] },
 
 -- What is on the bolt is what gets through
-through = { acts = { "put 6,1" }, warm = 4, hold = 2, map = [[
+through = { acts = { "put 6,1" }, map = [[
     .    Rv   .    R>   @S   ?G<  .    .
     G>   @E   .    .    +WNR .    .    *Y>
     .    B^   .    .    .    .    .    .   ]] },
 
 -- One color alone holds the beam back. Its own joins that one, and their mix lets it through
-opens = { acts = { "put 6,1" }, warm = 4, hold = 2.4, map = [[
+opens = { acts = { "put 6,1" }, hold = 1.3, map = [[
     .    R>   .    @S   .    ?B<  .    .
     B>   .    .    +WNR .    .    .    *B>   ]] },
 
 -- A part of the beam goes ahead and makes the rest stronger
-itself = { bright = 0.7, acts = { "put 3,3" }, hold = 2, map = [[
+itself = { bright = 0.7, acts = { "put 3,3" }, hold = 1.3, map = [[
     .    .    .    .    .    .    .    .
     *G<! .    +ES  .    .    @SW  .    G<
     .    .    ?\   .    .    /    .    .   ]] },
 
 -- Stronger, and stronger again
-row = { bright = 3, acts = { "put 5,2" }, warm = 4, hold = 2, map = [[
+row = { bright = 3, acts = { "put 5,2" }, warm = 0.5, map = [[
     .    .    .    .    .    .    .    .
     B>   .    +WS  .    ?+WS .    .    *B>!
     .    .    B^   .    B^   .    .    .   ]] },
 
 -- What holds the beam back is held back itself
-chain = { acts = { "put 3,2" }, warm = 4, hold = 3, map = [[
+chain = { acts = { "put 3,2" }, hold = 1.9, map = [[
     G>   .    +WS  .    \    .    .    .
     .    .    ?R^  .    .    .    .    .
     B>   .    .    .    +WNG .    .    *B>   ]] },
 
 -- It takes only a moment to turn it over, and it stays that way
-memory = { acts = { "put 6,2", "take 6,2" }, warm = 4, hold = 1.9, map = [[
+memory = { acts = { "put 6,2", "take 6,2" }, hold = 1.4, map = [[
     R>   .    +WSG .    @ES  .    *R>
     *G<  .    @NW  .    +EN  ?#   G<   ]] },
 
 -- Each one holds the next one back, all the way round: they take turns. Three glasses are the least that
 -- does: with two, whatever one does to the other comes back to it as the same push, and they settle.
--- There are no rings here, the beams themselves come and go
-circle = { acts = { "put 6,4" }, warm = 6, hold = 8, map = [[
+-- There are no rings here, the beams themselves come and go: one round takes 1.4 s, and there are more than two to see
+circle = { acts = { "put 6,4" }, warm = 2, hold = 3, map = [[
     .    .    Rv   .    .    .    .    .
     .    .    +NE  .    .    +ES  .    B<
     .    .    .    .    .    .    .    .

@@ -11,7 +11,8 @@
 -- boards one or two pieces short of an answer.
 local Levels, Goals, Grid, Solver = require "game.level_book", require "game.goals", require "game.grid", require "game.solver"
 local Answers = require "game.answers"
-local STEP, LONGEST = require("game.objects").Rules.STEP, 32
+local Rules = require("game.objects").Rules
+local STEP, LONGEST = Rules.STEP, 32 / Rules.SPEED
 local BOARDS = 400000000                     -- for one level, going back from the rings; 30 takes 300 million
 local BIG = { loud = 300, yours = 2000 }     -- machines nobody can search completely: how many tries
 

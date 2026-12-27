@@ -16,6 +16,8 @@ local Screen   = require "game.screen"
 local Snippets = require "game.snippets"
 local Sounds   = require "game.sounds"
 
+local SPEED = require("game.objects").Rules.SPEED          -- glass is this much faster than the times that are divided by it
+
 local real = { get = Save.get, set = Save.set, flush = Save.flush, play = Sounds.play }
 local settings, sounds
 
@@ -77,7 +79,7 @@ describe("Small machines", function()
             while p.t < p.acts[1].t - 0.02 do p:update(1 / 60); assert.equal(first, rings(p)) end       -- it stands until the hand comes
             while p.t < p.acts.length - 0.05 do p:update(1 / 60) end
             assert.equal(STATES[name], first .. ">" .. rings(p))
-            assert(p.acts.length <= 10.2, name .. " takes too long")
+            assert(p.acts.length <= 5.5, name .. " takes too long")
             for _ = 1, 6 do p:update(1 / 60) end
             assert(p.t < 0.2 and rings(p) == first, name .. " doesn't begin again")
         end
@@ -122,9 +124,9 @@ describe("Hints", function()
                 hint(s); assert.is_nil(l.goal.spot)
                 local p = l.goal
                 put(s, p); assert.is_nil(l.goal); assert.equal("back", l.show.key)
-                frames(s, 1); assert.is_nil(s.view.hand)              -- there is the machine to look at
-                frames(s, 8); assert.is_nil(s.view.won)
-                s:_delete(p.x, p.y); assert.is_nil(l.show); frames(s, 4)
+                frames(s, 1 / SPEED); assert.is_nil(s.view.hand)      -- there is the machine to look at
+                frames(s, 8 / SPEED); assert.is_nil(s.view.won); assert.is_not_nil(s.view.hand)
+                s:_delete(p.x, p.y); assert.is_nil(l.show); frames(s, 4 / SPEED)
             end
             for n = 1, level.steps and 0 or #solution(s) do
                 hint(s); assert.is_nil(l.goal.spot)
@@ -194,7 +196,7 @@ describe("Hints", function()
         s:_delete(solution(s)[1].x, solution(s)[1].y); frames(s, 0.1); assert.is_true(s.view.canHint)       -- something to hint at again
 
         s = open("heartbeat"); s.goals.update = function() return false end
-        all(); frames(s, 39); assert.is_false(s.view.canHint)
+        all(); frames(s, 40 / SPEED - 1); assert.is_false(s.view.canHint)
         tap(s, centre(s.view.layout.hint)); assert.equal(0, s.view.level.asked)                              -- what isn't there can't be touched
         frames(s, 2); assert.is_true(s.view.canHint)
         for _ = 1, 4 do hint(s); assert.is_not_nil(s.view.level.snippet) end                                  -- the idea is all there is to say
@@ -205,15 +207,15 @@ describe("Hints", function()
     end)
 
     it("in the levels where a Block is taken off again, only the last time counts", function()
-        local s = open("wake"); frames(s, 6)
+        local s = open("wake"); frames(s, 6 / SPEED)
         local p = solution(s)[1]
-        put(s, p); frames(s, 1); s:_delete(p.x, p.y); assert.is_true(s:_canHint())          -- too soon
+        put(s, p); frames(s, 1 / SPEED); s:_delete(p.x, p.y); assert.is_true(s:_canHint())          -- too soon
         -- Taken off its square, but put down on another one, so the board isn't right
-        put(s, p); frames(s, 3); s:_move({ x = p.x, y = p.y }, { x = 1, y = 1 }); assert.is_true(s:_canHint()); s:_delete(1, 1); s:_reset(); frames(s, 6)
-        put(s, p); frames(s, 3); assert.is_true(s:_canHint()); s:_delete(p.x, p.y)
+        put(s, p); frames(s, 3 / SPEED); s:_move({ x = p.x, y = p.y }, { x = 1, y = 1 }); assert.is_true(s:_canHint()); s:_delete(1, 1); s:_reset(); frames(s, 6 / SPEED)
+        put(s, p); frames(s, 3 / SPEED); assert.is_true(s:_canHint()); s:_delete(p.x, p.y)
         while not s.view.won do assert(not s:_canHint()); frames(s, 0.1) end
-        s = open("memory"); frames(s, 4); p = solution(s)[2]
-        put(s, p); frames(s, 3); s:_delete(p.x, p.y); assert.is_true(s:_canHint())          -- the first one comes first
+        s = open("memory"); frames(s, 4 / SPEED); p = solution(s)[2]
+        put(s, p); frames(s, 3 / SPEED); s:_delete(p.x, p.y); assert.is_true(s:_canHint())          -- the first one comes first
     end)
 end)
 

@@ -1182,12 +1182,12 @@ describe("Chromatic: pausing", function()
         return s
     end
 
-    -- How full the glass of a booster at 7,5 is, with red light on its side
+    -- How full the glass of a booster at 7,5 is, with red light on its side, from so far that this takes a while
     local function filling()
         local s = playing()
         s.grid:remove(5, 5)
-        put(s, 7, 5, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" })
-        put(s, 7, 2, "SOURCE", { color = "R", dir = "S" })
+        put(s, 7, 5, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "S" })
+        put(s, 7, 14, "SOURCE", { color = "R", dir = "N" })
         s.solverDirty = true
         return s, function() return s.grid:get(7, 5).glass.r end
     end

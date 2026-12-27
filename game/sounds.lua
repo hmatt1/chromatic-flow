@@ -3,6 +3,7 @@
 -- under it. Only light has a room. On a win the board plays the whole instrument.
 
 local Synth = require "game.synth"
+local SPEED = require("game.objects").Rules.SPEED
 local Sounds = {}
 
 Sounds.PEAK = 0.16
@@ -248,8 +249,8 @@ local EVENTS = {
     on       = { "on",        1.00, .43, .065, 3 },
     off      = { "off",       1.00, .46, .065, 3 },
     hint     = { "hint",      1.00, .59, .400, 4 },
-    full     = { "full",      1.00, .47, 1.20, 1 },
-    empty    = { "empty",     1.00, .42, 4.00, 1 },
+    full     = { "full",      1.00, .47, 1.20 / SPEED, 1 },
+    empty    = { "empty",     1.00, .42, 4.00 / SPEED, 1 },
     next_down = { "next_down", 1.00, .69, .065, 4 },
     next     = { "next",      1.00, .76, .065, 5 },
     unlock   = { "unlock",    1.00, .78, 1.50, 5 },
