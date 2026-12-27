@@ -1617,9 +1617,9 @@ describe("Renderer.draw states", function()
             local view = newView(); view.prefs = { calm = calm }
             local function dashes(t)
                 view.level = { fixed = {}, goal = { x = 3, y = 3, type = "ORB", config = CONFIGS.ORB, spot = true, t = t and view.time - t } }
-                local line, left = love.graphics.line, math.huge
+                record(); local line, left = love.graphics.line, math.huge
                 love.graphics.line = function(x, ...) if type(x) == "number" then left = math.min(left, x) end; return line(x, ...) end
-                record(); Renderer.drawHints(view); love.graphics.line = line
+                Renderer.drawHints(view); love.graphics.line = line
                 return log.colors[#log.colors][4], left
             end
             local _, first = dashes(0); local _, last = dashes(0.16)
