@@ -775,20 +775,6 @@ local function drawRefused(view)
     corners(cx, cy, cs * 0.5, cs * 0.19, math.max(1.5, cs * 0.05))
 end
 
--- Outlines around the pieces a lesson from coach.lua is about
-function Renderer.drawLesson(view)
-    if not view.lesson or not view.lesson.cells then return end
-    local k, cs = view.pulse or 1, view.cam.cs
-    local half = cs * (0.52 + 0.04 * k)
-    Style.color(Style.white, 0.20 + 0.80 * k)
-    love.graphics.setLineWidth(math.max(2, cs * 0.045))
-    for key in pairs(view.lesson.cells) do
-        local p = parseKey(key)
-        local cx, cy = center(view.cam, p.x, p.y)
-        love.graphics.rectangle("line", cx - half, cy - half, half * 2, half * 2, cs * 0.24, cs * 0.24)
-    end
-end
-
 -- A square takes hold of the piece that comes to it: its corners start a little too far out
 -- and close in. How far out they are now, in points
 local HOLD_TIME, HOLD_FROM, HOLD_MOST = 0.08, 0.06, 3
@@ -1018,7 +1004,6 @@ local function drawPlay(view)
     Renderer.drawPieces(view)
     if not (view.prefs and view.prefs.calm) then Particles.draw(view.cam) end
     Renderer.drawHints(view)
-    Renderer.drawLesson(view)
     Renderer.drawLock(view)
     drawRefused(view)
     Grip.draw(view)

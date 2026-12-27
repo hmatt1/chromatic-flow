@@ -61,7 +61,7 @@ local stop = Sounds.stop
 Sounds.stop = function() leaving = true; stop(); leaving = false end          -- only then may it click
 local function scene(open, more)
     now = now + 5                                    -- whatever was sounding has died away
-    settings = { open = open, seen = "MIRROR,ORB,WALL,PRISM,SOURCE,BOOSTER,FLASH" }
+    settings = { open = open }
     for k, v in pairs(more or {}) do settings[k] = v end
     Screen.w, Screen.h = 390, 766
     Save.get, Save.set, Save.flush = function(k) return settings[k] end, function(k, v) settings[k] = v end, function() end
@@ -114,10 +114,9 @@ describe("Sounds", function()
         for _, h in ipairs(heard) do if h.name == "bloom" then assert(h.volume <= 0.42, "too loud for a machine") end end
     end)
 
-    it("says nothing about a board that was already so when it was opened, or while the card runs", function()
+    it("says nothing about a board that was already so when it was opened", function()
         local s = scene("level:first"); solve(s); run(s, 2)
         s:_open("level:first"); heard = {}; run(s, 3); assert.equal(0, #heard)
-        s = scene("level:heartbeat", { seen = "" }); heard = {}; run(s, 10); assert.equal(0, #heard)
     end)
 
     it("materials sound different, and dragging across the board is not a racket", function()
@@ -348,18 +347,7 @@ describe("Sounds", function()
         s:_button("reset"); run(s, 0.5); s:_button("cancel"); run(s, 0.5)
         assert.equal("touch", heard[1].name); assert.equal("back", heard[2].name); assert.equal(2, #heard)
         s:_button("reset"); run(s, 0.5); s:_button("reset_yes"); assert.equal("gone", heard[4].name)
-        -- A level that asks something first: that, and not a second sound for having got there
-        for _, how in ipairs({ "resume", "next" }) do
-            local n; for i, l in ipairs(Levels.LIST) do if not n and Levels.flashes(l) then n = i end end
-            local done = {}; for i = 1, n - 1 do done[i] = Levels.LIST[i].id end
-            s = scene("level:" .. Levels.LIST[how == "next" and n - 1 or n].id, { seen = "", solved = table.concat(done, ",") }); s.view.modal = nil
-            if how == "resume" then s:_goto("title") end
-            run(s, 0.5); heard = {}; s:_button(how); assert.equal(Levels.LIST[n].id, s.level.id); assert.is_not_nil(s.view.modal)
-            assert.equal(1, #heard); assert.equal("touch", heard[1].name)
-        end
         s = scene("level:first"); s:_goto("title"); run(s, 0.5); heard = {}; s:_button("resume"); assert.equal(1, #heard); assert.equal("enter", heard[1].name)
-        s = scene("level:heartbeat", { seen = "" }); run(s, 0.5); heard = {}
-        s:_button("card_close"); assert.equal("enter", heard[1].name)
     end)
 
     it("a finished chapter is more than a solved level", function()

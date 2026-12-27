@@ -1701,28 +1701,30 @@ describe("Feel: what is only there to feel good", function()
         assert(ok, err)
     end)
 
-    it("the rings of a chapter glow a little more together, once, when all of them are lit", function()
-        local Levels = require "game.level_book"
-        modes(function(prefs, k)
-            local view, real = newView(), Style.glowSpot
-            view.prefs, view.solved, view.level = prefs, {}, { def = Levels.LIST[10], number = 10, fixed = {}, left = {}, asked = 0 }
-            for i = 1, 10 do view.solved[Levels.LIST[i].id] = true end
-            view.layout, view.won, view.goals = Layout.compute(390, 766, 7, 9, { "MIRROR" }), { chapter = 1 }, Goals.new({})
-            local most, last, before = 0, nil, 0
+    it("the ten rings of a chapter are lit together, in the moment of the chord and of the strong tap, and then stay as they are", function()
+        local Levels, Haptics, Sounds, UI = require "game.level_book", require "game.haptics", require "game.sounds", require "game.ui"
+        local strong; for _, e in ipairs(Haptics.PATTERNS.chapter) do if not strong or e.intensity > strong.intensity then strong = e end end
+        assert.equal(UI.CHORD, strong.time)
+        local chord = 0; for _, l in ipairs(Sounds.SPECS.chapter) do if l.at and math.abs(l.at - UI.CHORD) < 1e-9 then chord = chord + 1 end end
+        assert.equal(1, chord)
+        for _, last in ipairs({ { 10, 10 }, { 50, 50 }, { 13, 50 }, { 3, 20 } }) do modes(function(prefs)            -- the level, and how many are solved: with and without something next
+            local n, view, real = last[1], newView(), Style.glowSpot
+            view.prefs, view.solved, view.level = prefs, {}, { def = Levels.LIST[n], number = n, fixed = {}, left = {}, asked = 0 }
+            for i = 1, last[2] do view.solved[Levels.LIST[i].id] = true end
+            view.layout, view.goals = Layout.compute(390, 766, 7, 9, { "MIRROR" }), Goals.new({})
             local start = view.time
+            view.won = { chapter = Levels.chapterOf(n), t = start }
             for i = 0, 120 do
-                view.time = start + i / 120
+                view.time = start + i / 100
                 local all = {}
                 Style.glowSpot = function(_, y, r, _, a) if r == 11 and y > view.layout.strip.y then all[#all + 1] = a end end
-                drawChecked(view); assert.equal(10, #all)
-                if i / 120 < 0.25 then before = math.max(before, all[1])
-                else for n = 2, 10 do assert(i / 120 < 0.27 or approx(all[n], all[1])) end end
-                most, last = math.max(most, all[1]), all[1]
-                if i / 120 >= 0.401 then assert(approx(last, 0.38), "over in 0.4 s") end
+                drawChecked(view); assert.equal(10, #all); assert.is_not_nil(Layout.nextOf(view))
+                for k = 2, 10 do assert.equal(all[1], all[k]) end
+                if i < 56 then assert.equal(0, all[1]) elseif i > 64 or prefs.calm and i > 56 then assert(approx(all[1], 0.38)) end
+                if i == 58 then assert(all[1] > 0.2, "it should be there with the sound") end
             end
             Style.glowSpot = real
-            assert(approx(before, 0.38) and approx(last, 0.38)); assert(most <= 0.38 + 0.451 * k and most >= 0.38 + 0.4 * k, "up to " .. most)
-        end)
+        end) end
     end)
 
     -- A lit ring, and what Particles is asked for in some seconds: { which, how many } each time
@@ -2008,7 +2010,7 @@ describe("Overlays", function()
         end
         view.screen, view.door, view.other = "title", Mini.ofLevel(Levels.LIST[26]), Mini.ofBoard(""); settle()
         assert.equal("Chromatic Flow", words())
-        view.door, view.other = Mini.ofBoard("1;3,3,ORB,NE"), Mini.ofLevel(Levels.LIST[2]); settle(); assert.equal("Chromatic Flow", words())
+        view.door, view.other = Mini.ofBoard("1;3,3,ORB,NE"), nil; settle(); assert.equal("Chromatic Flow", words()); assert(hasText("2"))
         for _, id in ipairs({ "resume", "door", "levels", "other", "settings" }) do view.pressed = id; drawChecked(view) end; view.pressed = nil
         view.screen, view.dial = "levels", dialOf(1, true); settle()
         assert.equal("Paths", words()); assert(hasText("1") and hasText("4") and not hasText("/"))
@@ -2056,13 +2058,6 @@ describe("Overlays", function()
             painted = 0; drawChecked(view); assert.equal(0, painted)
         end
         Mini.paint = paint
-        local grid = Grid.new(); Levels.lay(Levels.FLASHES, grid)
-        local demo = Mini.new(grid, Solver.compile(grid:toLayout()).beams, Goals.new(grid.holes)); demo.clip = true
-        for _, calm in ipairs({ false, true }) do
-            view.prefs.calm, view.modal = calm, { kind = "flashes", demo = demo }
-            for _ = 1, 12 do drawChecked(view) end
-            assert(hasText("Play") and not hasText("."))
-        end
         view.modal = nil; Renderer.enter(newView())
     end)
 
@@ -2080,11 +2075,11 @@ describe("Overlays", function()
             drawChecked(view); return view
         end
         local view = won(26, 25); assert(hasText("27") and hasText("7") and not hasText("Next") and not hasText("/"))
-        won(10, 9, { chapter = 1 }); assert(hasText("11") and not hasText("/"))
-        -- Nothing next: the circle of the levels instead, ten rings, that light up if the chapter was just finished
+        won(10, 9, { chapter = 1, t = 0 }); assert(hasText("11") and not hasText("/"))
+        -- Nothing next: the circle of the levels instead
         local W, real, doors = require "game.widgets", nil, 0
         real = W.levels; W.levels = function(...) doors = doors + 1; return real(...) end
-        won(50, 49, { chapter = 5 }); assert.equal(1, doors); assert(not hasText("/") and not hasText("51"))
+        won(50, 49, { chapter = 5, t = 0 }); assert.equal(1, doors); assert(not hasText("/") and not hasText("51"))
         won(3, 0); assert.equal(1, doors); assert(hasText("4"))
         won(20, 12); assert.equal(2, doors)
         W.levels = real
@@ -2142,6 +2137,93 @@ describe("Overlays", function()
             view.prefs.shapes = true; assert.is_false(check(false, true, true, false)[2].moved)
         end)
         love.system = real; Renderer.enter(newView()); assert(ok, err)
+    end)
+
+    it("with shapes on the rings of the switches show them, and the shapes on the beams go on moving", function()
+        local view, real, realPaint = newView(), Style.symbol, Mini.paint; view.prefs, view.screen = { effects = 1, sound = true, shapes = true, calm = false }, "settings"
+        Renderer.enter(view)
+        local r = view.layout.toggles[1]
+        local x0, x1, y = r.x + r.w - 112, r.x + r.w - 36, r.y + r.h / 2
+        local function look()
+            local ring, beam, inside = {}, {}, false
+            Mini.paint = function(mini) inside = true; realPaint(mini); inside = false end
+            Style.symbol = function(ch, x, sy, size, mode, ...)
+                if math.abs(sy - y) < 1 then
+                    if inside then ring[#ring + 1] = ch .. mode elseif x > x0 and x < x1 then beam[#beam + 1] = x end
+                end
+                return real(ch, x, sy, size, mode, ...)
+            end
+            drawChecked(view); Style.symbol, Mini.paint = real, realPaint
+            return table.concat(ring, " "), beam
+        end
+        look(); local ring, one = look(); local _, two = look()
+        assert.equal("Rfill Gfill Bfill", ring); assert(#one > 2 and one[1] ~= two[1], "they stand still")
+        view.prefs.sound = false; for _ = 1, 10 do look() end; assert.equal("Rline Gline Bline", (look()))
+        view.prefs.sound, view.prefs.calm = true, true; look(); _, one = look(); _, two = look(); assert.equal(one[1], two[1])
+        Renderer.enter(newView())
+    end)
+
+    -- Everything drawn by fn: circles { mode, x, y, r } and arrows { tip x, tip y }
+    local function shapes(fn)
+        local g, circle, arrow = love.graphics, love.graphics.circle, Style.arrow
+        local out = { circles = {}, arrows = {}, spots = 0 }
+        local spot = Style.glowSpot
+        g.circle = function(mode, x, y, r, ...) out.circles[#out.circles + 1] = { mode, x, y, r }; return circle(mode, x, y, r, ...) end
+        Style.arrow = function(x, y, ...) out.arrows[#out.arrows + 1] = { x, y }; return arrow(x, y, ...) end
+        Style.glowSpot = function(...) out.spots = out.spots + 1; return spot(...) end
+        local ok, err = pcall(fn); g.circle, Style.arrow, Style.glowSpot = circle, arrow, spot; assert(ok, err)
+        return out
+    end
+
+    it("a closed ring only ever means solved: what is closed is a filled dot, and what is open is an open ring", function()
+        record()
+        local W, solved = require "game.widgets", { first = true }
+        local d = shapes(function() W.levels("levels", 100, 100, 27, 1, solved) end)
+        local rings, dots = 0, 0
+        for _, c in ipairs(d.circles) do if c[1] == "line" then rings = rings + 1 else dots = dots + 1 end end
+        assert.equal(1, rings); assert.equal(6, dots)                       -- one solved, three open, six closed
+        local view = newView(); view.prefs, view.solved, view.screen, view.dial = { effects = 1 }, solved, "levels", dialOf(2, false)
+        Renderer.enter(view); local L = view.layout
+        local function closed() return shapes(function() drawChecked(view) end) end
+        for _, c in ipairs(closed().circles) do
+            assert.equal("fill", c[1])
+            for _, r in ipairs(L.rings) do assert(math.abs(c[2] - r.x - r.w / 2) > 1 or math.abs(c[3] - r.y - r.h / 2) > 1, "a dot of a level nobody can get to") end
+        end
+        -- The levels that are missing light up themselves, and no ring comes around them
+        local before = closed(); view.lock = { t = 1 }; local after = closed()
+        assert.equal(#before.circles, #after.circles); assert.equal(before.spots + 7, after.spots); view.lock = nil
+        Renderer.enter(newView())
+    end)
+
+    it("the arrow goes into an open ring and stops outside a closed one, with and without a number", function()
+        record()
+        local W = require "game.widgets"
+        for _, number in ipairs({ 26, false }) do
+            local open = shapes(function() W.way("x", 100, 100, 27, number or nil) end).arrows
+            local done = shapes(function() W.way("x", 100, 100, 27, number or nil, Style.white) end).arrows
+            assert.equal(1, #open); assert.equal(1, #done)
+            assert(open[1][1] > 73 and open[1][1] < 100, "into the ring"); assert(done[1][1] < 73 - 2, "outside, clear of the rim")
+        end
+    end)
+
+    it("a solved level has the light of its first ring that wants a mix, or else of its first", function()
+        local W = require "game.widgets"
+        local function is(id, r, g, b) assert.equal(Style.light(r, g, b), W.lightOf(Levels.get(id))) end
+        is("first", 1, 0, 0); is("orange", 2, 1, 0); is("mix", 1, 1, 0); is("crossing", unpack((function() local t = Levels.read(Levels.get("crossing")).rings[1].target; return { t.r, t.g, t.b } end)()))
+    end)
+
+    it("the sign for motion is a beam with a swell that runs along it, and a flat one when it is off", function()
+        record()
+        local W, real = require "game.widgets", love.graphics.line
+        local function thick(on, time)                 -- its thickest place, and how thick it is there
+            local at, most = nil, 0
+            love.graphics.line = function(x, y0, x1, y1) if type(x) == "number" and x == x1 and y1 - y0 > most then at, most = x, y1 - y0 end end
+            W.SIGNS.calm(50, 50, on, time); love.graphics.line = real
+            return at, most
+        end
+        local x1, a = thick(true, 0.6); local x2, b = thick(true, 0.8)
+        assert(a > 6.5 and b > 6.5 and x2 > x1 + 3); assert(select(2, thick(false, 0.6)) < 3.1)
+        assert(select(2, thick(true, 0)) < 3.1, "it comes in from nothing")
     end)
 
     it("its ring goes over in 0.10 s, both ways, and not when the settings come up", function()
@@ -2857,11 +2939,8 @@ describe("Layout", function()
             groups[#groups + 1] = dial
             assert.equal(10, #L.rings); assert.equal(5, #L.chapters); assert.equal(3, #L.toggles)
             -- Everything that asks is on its glass, and the glass on the screen
-            for _, ask in ipairs({ L.ask, L.card }) do
-                assert(inside(ask.panel, screen)); groups[#groups + 1] = ask
-                for _, r in ipairs(ask) do assert(inside(r, ask.panel), r.id) end
-            end
-            assert(inside(L.cardBoard, L.card.panel) and L.cardBoard.y + L.cardBoard.h < L.card[1].y)
+            assert(inside(L.ask.panel, screen)); groups[#groups + 1] = L.ask
+            for _, r in ipairs(L.ask) do assert(inside(r, L.ask.panel), r.id) end
             for _, types in ipairs({ { "MIRROR" }, { "MIRROR", "ORB", "PRISM", "BOOSTER" }, Layout.TRAY_TYPES }) do
                 local level = Layout.compute(w, h, 7, 9, types)
                 assert.equal(#types, #level.tray)

@@ -23,7 +23,7 @@ local ALL = "place,select,mirror,turn,flip,fill,color,arrow_on,arrow_off,move_st
     .. "place_MIRROR,place_ORB,place_BOOSTER,place_PRISM,place_SOURCE,place_WALL"
 -- known: what the player has done before; everything unless told otherwise
 local function open(id, known, calm)
-    settings, sounds = { open = "level:" .. id, seen = "FLASH", known = known or ALL, reduce_motion = calm and 1 or 0 }, {}
+    settings, sounds = { open = "level:" .. id, known = known or ALL, reduce_motion = calm and 1 or 0 }, {}
     Screen.w, Screen.h = 390, 766
     Save.get, Save.set, Save.flush = function(k) return settings[k] end, function(k, v) settings[k] = v end, function() end
     Sounds.play = function(n) sounds[#sounds + 1] = n end
@@ -239,7 +239,7 @@ describe("The hand on the board", function()
             local s = open(id, known)
             s:_place(x, y, kind, config); s:_select(x, y)
             local before = text(s)
-            assert.is_nil(wait(s, 4, control and "control" or "x"), lesson .. ": the board points first, and players find out themselves")
+            assert.is_nil(wait(s, 4, control and "control" or "x"), lesson .. ": players find out themselves")
             local hand = wait(s, 3, control and "control" or "x")
             assert(hand, lesson .. " is never shown")
             if control then assert(hand.control:find(control), hand.control) else assert(hand.x == x and hand.y == y) end
@@ -249,20 +249,35 @@ describe("The hand on the board", function()
         end
     end)
 
-    it("the very first move comes soon, out of the tray; and a touch sends the hand away", function()
-        local s = open("turns", "nothing")
-        local hand = wait(s, 2.5, "lifted"); assert(hand and hand.out and hand.type == "MIRROR")
+    it("the very first move comes after 3 s without a touch, out of the tray; and a touch sends the hand away", function()
+        local s = open("first", "nothing")
         local x, y = s.cam:cellCentre(2, 4)
-        s:touchpressed(1, x, y); s:update(1 / 60); assert.is_nil(s.view.hand); s:touchreleased(1, x, y)
-        frames(s, 0.5); assert.is_nil(s.view.hand)
-        tap(s, centre(s.view.layout.tray[1])); assert(wait(s, 1, "control") == nil and s.view.armed)
+        local function touch() s:touchpressed(1, x, y); s:update(1 / 60); assert.is_nil(s.view.hand); s:touchreleased(1, x, y); s:update(1 / 60) end
+        for _ = 1, 3 do assert.is_nil(wait(s, 2.8, "type"), "too soon"); touch() end       -- every touch starts the time again
+        local hand = wait(s, 4, "lifted"); assert(hand and hand.out and hand.type == "MIRROR")
+        touch(); frames(s, 0.5); assert.is_nil(s.view.hand)
+    end)
+
+    it("with a piece of the tray picked it comes after 1.5 s", function()
+        local s, comes = open("turns", "nothing"), nil
+        local show = Snippets.show; Snippets.show = function(view, what) comes = what.key; return show(view, what) end
+        tap(s, centre(s.view.layout.tray[1])); frames(s, 1.4); assert.equal("MIRROR", s.view.armed); assert.is_nil(comes)
+        s:touchpressed(1, 200, 2); frames(s, 0.1); s:touchreleased(1, 200, 2); frames(s, 1.4); assert.is_nil(comes)
+        frames(s, 0.2); assert.equal("armed", comes); Snippets.show = show
         tap(s, s.cam:cellCentre(2, 4)); frames(s, 0.1); assert.is_true(s.known.place)
         s = open("turns", settings.known); assert.is_nil(wait(s, 8, "out"))
     end)
 
+    it("nothing on the board or in the tray is outlined for a lesson", function()
+        for _, id in ipairs({ "first", "share", "below" }) do
+            local s = open(id, "nothing")
+            for _ = 1, 60 * 6 do s:update(1 / 60); assert.is_nil(s.view.lesson); assert.is_nil(s.view.pulse) end
+        end
+    end)
+
     it("shows it three times and then leaves players alone for a while", function()
         local s, times, was = open("turns", "nothing"), 0, false
-        for _ = 1, 60 * 13 do
+        for _ = 1, 60 * 15 do
             s:update(1 / 60)
             local now = s.view.hand ~= nil and s.view.hand.lifted == true
             if now and not was then times = times + 1 end

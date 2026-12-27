@@ -70,17 +70,13 @@ local function menus(L)
     for i, id in ipairs(ids) do L.toggles[i] = around(cx, h * 0.54 + (i - (n + 1) / 2) * step, 264, step, id) end
 end
 
--- The glass that asks. Before a reset it holds two boards to choose from: as it is, and as it would be.
--- For rings that flash one that shows how, and a word to start
+-- The glass that asks before a reset. It holds two boards to choose from: as it is, and as it would be
 local function modals(L)
     local w, bottom, cx = math.min(350, L.sw - 40), math.floor(L.sh * 0.72 + 0.5), L.sw / 2
-    local function panel(h) return rect(cx - w / 2, bottom - h, w, h, "panel") end
     local half, tall = (w - 60) / 2, 164
-    L.ask = { panel = panel(tall + 48) }
+    L.ask = { panel = rect(cx - w / 2, bottom - tall - 48, w, tall + 48, "panel") }
     local y = L.ask.panel.y + 24 + tall / 2
     L.ask[1], L.ask[2] = around(cx - half / 2 - 7, y, half, tall, "cancel"), around(cx + half / 2 + 7, y, half, tall, "reset_yes")
-    L.card = { panel = panel(180), around(cx, bottom - 42, 132, 56, "card_close") }
-    L.cardBoard = rect(cx - w / 2 + 26, L.card.panel.y + 26, w - 52, 76, "cardBoard")
 end
 
 -- types: the pieces in the tray of a level, which also has hints; nil in the sandbox

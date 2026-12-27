@@ -1,7 +1,7 @@
 -- The one way the game asks something: a cut piece of glass over the board, which goes dark but
 -- runs on. It asks with small boards, not with a sentence. view.modal says what it is about:
 -- { kind = "reset" | "clear", now, after }, the board as it is and as it would be: a tap on one of them
--- takes it. Or { kind = "flashes", demo }, a board that shows how a ring counts flashes.
+-- takes it.
 -- layout.lua knows where the answers are, scene.lua what they do.
 
 local Glass  = require "game.glass"
@@ -63,34 +63,10 @@ local function drawAnswers(view, modal, L)
     Style.icon(ICON[modal.kind], yes.x + yes.w / 2, yes.y + yes.h - 12, 24)
 end
 
--- Rings in parts count flashes. With reduced motion, rings side by side show the same thing standing
--- still, one for every part.
-local function drawCard(view, demo, L, cx)
-    local b, play = L.cardBoard, L.card[1]
-    local y = play.y + play.h / 2
-    if W.calm(view) then
-        local ry = b.y + b.h / 2 - 2
-        local parts = demo.goals.rings[1].flashes
-        local each = (5.34 - 0.24 * (parts - 1)) / parts
-        for i = 1, parts do
-            local x = cx + (i - (parts + 1) / 2) * 80
-            for part = 0, parts - 1 do
-                local from = math.pi + 0.5 + part * (each + 0.24)
-                W.arc(x, ry, 20, part < i and Style.R or Style.mute, part < i and 6 or 2, from, from + each)
-            end
-            if i < parts then W.chevron(x + 40, ry, 1, Style.silver) end
-        end
-    else Mini.draw(demo, view.prefs, b) end
-    W.touched(play.id, cx, y, 40, 21)
-    Style.color(Style.glyph)
-    Style.textC("Play", cx, y, 25, "italic")
-end
-
 function Modal.draw(view)
     if not shown or amount <= 0 then return end
     local L = view.layout
-    local a, answers = amount, shown.kind == "flashes" and L.card or L.ask
-    local p, cx = answers.panel, L.sw / 2
+    local a, p = amount, L.ask.panel
     W.background(L, VEIL * a)
     Style.withAlpha(a, function()
         love.graphics.push()
@@ -98,7 +74,7 @@ function Modal.draw(view)
         Glass.drawBody(pane(p), UNIT, TINT)
         Glass.drawShine(pane(p), UNIT, nil, 0.34)
         love.graphics.pop()
-        if shown.kind == "flashes" then drawCard(view, shown.demo, L, cx) else drawAnswers(view, shown, L) end
+        drawAnswers(view, shown, L)
     end)
 end
 

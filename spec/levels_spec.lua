@@ -248,10 +248,6 @@ local function press(s, list, id)
     error("no button " .. id)
 end
 local function tapCell(s, x, y) tap(s, s.cam:cellCentre(x, y)); frames(s, 0.5) end
-local function close(s)
-    if s.view.modal then tap(s, centre(s.view.layout.card[1])) end
-    assert.is_nil(s.view.modal)
-end
 local function place(s, kind, x, y) press(s, s.view.layout.tray, "tray_" .. kind); tapCell(s, x, y) end
 local function cells(s) local n = 0; for _ in pairs(s.grid.cells) do n = n + 1 end; return n end
 -- "again": a tap on the selected piece. Or a handle around it
@@ -281,7 +277,7 @@ describe("Playing levels", function()
     end)
 
     it("a level's own pieces show a lock, and can't be moved, turned or deleted", function()
-        local s = new_scene("level:first"); close(s)
+        local s = new_scene("level:first")
         tapCell(s, 1, 6)
         assert.is_nil(s.view.selected); assert.equal(1, s.view.lockMark.x)
         tapCell(s, 1, 6); assert.equal("E", s.grid:get(1, 6).config.dir)
@@ -292,7 +288,7 @@ describe("Playing levels", function()
     end)
 
     it("the tray runs out, and gets a piece back when it is deleted", function()
-        local s = new_scene("level:first"); close(s)
+        local s = new_scene("level:first")
         place(s, "MIRROR", 2, 2)
         s.view.selected = nil
         local x, y = centre(s.view.layout.tray[1])
@@ -316,7 +312,7 @@ describe("Playing levels", function()
             elseif not level.hold then
                 quick = quick + 1
                 assert.equal(Goals.QUICK, Levels.hold(level))
-                local s = new_scene("level:" .. level.id); close(s)
+                local s = new_scene("level:" .. level.id)
                 if not l.rings[1].order then
                     Levels.solve(level, s.grid); s:_edited(); s.touched = true
                     local n = 0
@@ -348,22 +344,16 @@ describe("Playing levels", function()
         tapCell(s, 4, 2); assert.is_nil(s.view.selected); assert.is_nil(s.view.note); assert.is_nil(s.view.lockMark)
     end)
 
-    it("only rings that flash get a card, once it is closed never again, and it really flashes", function()
+    it("no level asks or explains anything before it can be played, whoever opens it", function()
         for _, level in ipairs(Levels.LIST) do
             local s = new_scene("level:" .. level.id)
-            assert.equal(Levels.flashes(level) and "flashes" or nil, s.view.modal and s.view.modal.kind); assert.is_nil(s.view.screen)
+            assert.is_nil(s.view.modal); assert.is_nil(s.view.screen)
+            s:touchpressed(1, centre(s.view.layout.hint)); assert.equal("hint", s.view.pressed)
         end
-        local s, most = new_scene("level:heartbeat"), 0
-        for _ = 1, 60 * 5 do s:update(1 / 60); most = math.max(most, s.view.modal.demo.goals:count(s.view.modal.demo.grid.holes[1])) end
-        assert.equal(s.level.flashes, most); assert(s.view.time > 4.9, "the level stood still")
-        s:back(); assert.is_nil(s.view.modal); assert.is_nil(s.view.screen); assert.is_nil(settings.seen)        -- put aside, not read
-        s:_open("level:heartbeat"); assert.equal("flashes", s.view.modal.kind); s:back()
-        s:_goto("title"); s:_goto(nil); assert.equal("flashes", s.view.modal.kind)
-        close(s); s:_open("level:round"); assert.is_nil(s.view.modal)
     end)
 
     it("holding a piece doesn't stop the clock, so a slow machine stays too slow", function()
-        local s = new_scene("level:faster"); close(s)
+        local s = new_scene("level:faster")
         local ring = s.grid.holes[1]
         local x, y = s.cam:cellCentre(1, 4)
         for _ = 1, 12 do
@@ -376,7 +366,7 @@ describe("Playing levels", function()
     end)
 
     it("winning with a finger on a button lets go of it", function()
-        local s = new_scene("level:first"); close(s); s.goals.hold = 1.2
+        local s = new_scene("level:first"); s.goals.hold = 1.2
         place(s, "MIRROR", 4, 6); s.view.selected = nil; s.view.level.right = false       -- as if it was an answer nobody knows
         local x, y = centre(s.view.layout.hint)
         s:touchpressed(1, x, y); assert.equal("hint", s.view.pressed)
@@ -386,7 +376,7 @@ describe("Playing levels", function()
     end)
 
     it("the edge of the hint button belongs to it, and tapping a fixed piece twice doesn't zoom", function()
-        local s = new_scene("level:first"); close(s)
+        local s = new_scene("level:first")
         local r = s.view.layout.hint
         tap(s, r.x + 3, r.y + 30); assert.equal(1, s.view.level.asked); assert.is_nil(s.view.armed)
         local cs = s.cam.cs
@@ -474,13 +464,13 @@ describe("Playing levels", function()
     end)
 
     it("after the last level the list opens; before that, the next unsolved one", function()
-        local s = new_scene("level:yours"); close(s)
+        local s = new_scene("level:yours")
         for _, level in ipairs(Levels.LIST) do s.solved[level.id] = true end
         s:_button("next"); assert.equal("levels", s.view.screen)
     end)
 
     it("placing quickly, tapping and dragging mixed, never uses more pieces than there are", function()
-        local s = new_scene("level:detour"); close(s)
+        local s = new_scene("level:detour")
         local x, y = centre(s.view.layout.tray[1])
         for _, cx in ipairs({ 2, 3, 5, 6, 7 }) do tap(s, x, y); tapCell(s, cx, 2) end
         tap(s, x, y); tapCell(s, 4, 2)
@@ -493,7 +483,7 @@ describe("Playing levels", function()
     end)
 
     it("the tray and the board stay after a win; a change takes the way on away until it is solved again", function()
-        local s = new_scene("level:first"); close(s)
+        local s = new_scene("level:first")
         place(s, "MIRROR", 4, 6); frames(s, 2); assert.is_not_nil(s.view.won)
         s:touchpressed(1, centre(s.view.layout.tray[1])); assert.is_nil(s.view.pressed); s:touchreleased(1, centre(s.view.layout.tray[1]))
         assert.is_nil(s.view.armed); assert.is_nil(s.view.note); assert.is_not_nil(Layout.nextOf(s.view))        -- there is nothing
@@ -511,19 +501,36 @@ describe("The coach", function()
         local s = new_scene("level:share"); frames(s, 0.1)
         assert.is_true(now(s).buttons.tray_ORB)
         place(s, "ORB", 4, 5)
-        assert.equal("arrow_off", now(s).key)                  -- it is selected already
+        assert.equal("arrow_on", now(s).key)                   -- it is selected already
         tapCell(s, 2, 2); assert.equal("select_ORB", now(s).key); assert.is_true(now(s).cells["4,5"])
-        tapCell(s, 4, 5); assert.equal("arrow_off", now(s).key)
-        local b = now(s).buttons; assert(b.out_N and b.out_E and not b.out_S and not b.out_W)
+        tapCell(s, 4, 5); assert.equal("arrow_on", now(s).key)
+        local b = now(s).buttons; assert(not b.out_N and not b.out_E and b.out_S and b.out_W)
         for _ = 1, 4 do change(s, "again") end
-        assert.equal("arrow_off", now(s).key)                  -- turning it isn't it
-        change(s, "out_E")
-        assert.equal("arrow_on", now(s).key)
-        b = now(s).buttons; assert(not b.out_N and b.out_E and b.out_S and b.out_W)
-        change(s, "out_S")
+        assert.equal("arrow_on", now(s).key)                   -- turning it isn't it
+        change(s, "out_W")
+        assert.equal("arrow_off", now(s).key)                  -- the light can't get in any more
+        b = now(s).buttons; assert(b.out_N and b.out_E and not b.out_S and b.out_W)
+        change(s, "out_W")
         assert.equal(NONE, now(s))
-        frames(s, 2); assert.is_not_nil(s.view.won)
+        change(s, "out_S"); frames(s, 2); assert.is_not_nil(s.view.won)
         s = load(); s:_reset(); assert.equal(NONE, now(s))  -- learned once is learned for good
+    end)
+
+    it("level 11 is solved by opening the side it shows, or by any other way there, and never gets stuck", function()
+        for _, order in ipairs({ { "out_S" }, { "out_W", "out_W", "out_S" }, { "out_E", "out_S" }, { "out_W", "out_E", "out_S", "out_W" }, { "out_N", "out_S", "out_N" } }) do
+            local s = new_scene("level:share"); place(s, "ORB", 4, 5)
+            for i, id in ipairs(order) do
+                assert.is_nil(s.view.won)
+                local l, n = now(s), 0
+                for _, on in pairs(l.buttons or {}) do n = n + (on and 1 or 0) end
+                assert(not l.buttons or n > 0, "nothing to tap"); if i == 1 then assert.equal("arrow_on", l.key) end
+                change(s, id)
+            end
+            frames(s, 2); assert(s.view.won, table.concat(order, " "))
+        end
+        -- Whoever never closed one there is shown it in the first level that needs it
+        local s = new_scene("level:share"); place(s, "ORB", 4, 5); change(s, "out_S"); frames(s, 1)
+        s:_open("level:mix"); s:_learn("place_MIRROR"); place(s, "ORB", 4, 5); assert.equal("arrow_off", now(s).key)
     end)
 
     it("only asks for what the level needs: three arrows need none removed", function()
@@ -558,7 +565,7 @@ describe("The coach", function()
     end)
 
     it("shows every source that can be moved", function()
-        local s = new_scene("level:faster"); close(s); frames(s, 0.1)
+        local s = new_scene("level:faster"); frames(s, 0.1)
         local n = 0; for key in pairs(now(s).cells) do n = n + 1; assert.equal("SOURCE", s.grid.cells[key].type) end
         assert.equal(3, n)
         s:_move({ x = 1, y = 4 }, { x = 3, y = 4 }); assert.equal(NONE, now(s))

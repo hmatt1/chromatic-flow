@@ -282,7 +282,7 @@ describe("Chromatic controls: tapping pieces", function()
     -- Every piece of every solution, with all the others there, on both phones
     local function openLevel(phone, level)
         local s = new_scene()
-        settings.open, settings.seen = "level:" .. level.id, "FLASH"
+        settings.open = "level:" .. level.id
         Screen.w, Screen.h = phone.w, phone.h
         s:load(); s.quiet, s.guard = 0, 0
         return s

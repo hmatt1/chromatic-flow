@@ -153,7 +153,7 @@ end
 
 -- Every screen, and all ways between them. The pictures are in the order of the art director's: title,
 -- levels halfway, settings, a level, reset, solved, chapter finished, levels for somebody new, first
--- Next, a crowded board, the last level, sandbox, clear, the card about flashing rings; and then a
+-- Next, a crowded board, the last level, sandbox, clear, the first level with rings that flash; and then a
 -- closed chapter, what opens a level, somebody turning to the next chapter, and the dark of every chapter
 function S.menus(P)
     local s = P.scene()
@@ -181,9 +181,7 @@ function S.menus(P)
     s:_edited(); P.shot(60); P.press("reset"); P.shot()
     P.press("ask", 1); P.press("home"); P.shot(); P.press("door"); P.check(not P.view().screen and next(s.grid.cells) ~= nil, "a tap on the small board")
     P.press("reset"); P.press("ask", 2); P.check(next(s.grid.cells) == nil, "Clear")
-    P.Save.set("seen", ""); P.open("level:" .. P.Levels.LIST[41].id); P.shot(98)
-    P.Save.set("reduce_motion", 1); P.open("level:" .. P.Levels.LIST[41].id); P.shot(98); P.Save.set("reduce_motion", 0)
-    P.press("card", 1); P.check(not P.view().modal, "Play")
+    P.open("level:" .. P.Levels.LIST[41].id); P.shot(60); P.check(not P.view().modal, "nothing before a level")
 
     -- Back at once: this level was left solved, and would count again
     P.knowsAll(); solved(P, 25); P.open("level:" .. P.Levels.LIST[26].id); P.press("home")
@@ -306,7 +304,7 @@ function S.lessons(P)
     local Snippets, s, only, calm = require "game.snippets", P.scene(), os.getenv("ONLY"), os.getenv("CALM")
     local ALL = "place_MIRROR,place_ORB,place_PRISM,place_SOURCE,place_BOOSTER,place_WALL,place"
     local function open(id, known)
-        P.Save.set("seen", "FLASH"); P.Save.set("known", known); P.Save.set("reduce_motion", calm and 1 or 0)
+        P.Save.set("known", known); P.Save.set("reduce_motion", calm and 1 or 0)
         for _, level in ipairs(P.Levels.LIST) do P.Save.set("board_level_" .. level.id, "") end
         P.open("level:" .. id)
     end
@@ -363,6 +361,60 @@ function S.lessons(P)
     if not only then                              -- right, and only has to run: no bulb
         P.knowsAll(); open("heartbeat", P.Save.get("known")); P.shot(30); s:_place(3, 3, "BOOSTER", P.Levels.read(s.level).solution[1].config); s.view.selected = nil; P.shot(60)
         P.check(not s.view.canHint, "no bulb while it runs")
+    end
+end
+
+-- Rings that count flashes, for strips: level 41 from the last piece until it is solved, and with one flash too few so
+-- far; level 44 with flashes that come too slowly, and in time
+function S.flashes(P)
+    P.knowsAll()
+    local s = P.scene()
+    local function count() local n = 0; for _, ring in ipairs(s.goals.rings) do n = n + s.goals:count(ring) end return n end
+    local function wait(what, ready) for _ = 1, 3600 do if ready() then return end P.wait() end P.check(false, what) end
+    -- laid: puts the pieces there. moments: after how many flashes, or a function that says when
+    local function strip(name, id, before, laid, moments, ...)
+        P.Save.set("board_level_" .. id, ""); P.open("level:" .. id)
+        local from, to = before and P.shot(200) or nil, nil
+        if laid then laid(); s.view.selected = nil; to = P.shot(20); from = from or to end
+        for i, m in ipairs(moments) do
+            wait(name .. " " .. i, type(m) == "function" and m or function() return count() >= m end); to = P.shot(type(m) == "function" and 1 or 14); from = from or to
+        end
+        print("strip", name, from, to, ...)
+    end
+    local function last() local p = P.Levels.read(s.level).solution[1]; s:_place(p.x, p.y, p.type, p.config) end
+    local function won() return s.view.won ~= nil and s.view.time - s.view.won.t > 0.3 end
+    strip("beat", "heartbeat", true, last, { 1, 3, 5, won }, 0, 0, 375, 667)
+    strip("beat_short", "heartbeat", true, last, { 1, 2, 4, 5 }, 0, 0, 375, 667)
+    -- As the level comes; and with its three Lights near
+    local ring = P.Levels.read(P.Levels.get("faster")).rings[1]
+    local function age() local t = s.goals.times[ring][s.goals:count(ring)]; return t and s.goals.clock - t or 0 end
+    local function first() return s.goals.times[ring][1] or 0 end
+    local one
+    strip("slow", "faster", false, nil, { 1, function() return age() > 4 end, 2,
+        function() one = first(); return s.goals.clock - one > 8.7 end, function() return first() ~= one end, 2 }, 60, 90, 260, 300)
+    strip("fast", "faster", false, function()
+        for _, p in ipairs({ { 1, 4 }, { 7, 1 }, { 10, 8 } }) do s.grid:remove(p[1], p[2]) end
+        P.Levels.solve(s.level, s.grid); s:_edited()
+    end, { 1, function() return age() > 1.8 end, 2, 3, won }, 60, 90, 260, 300)
+end
+
+-- The end of a chapter, moment by moment: with something next, with the last level of all, and with one that was left out
+function S.finish(P)
+    P.knowsAll()
+    local s = P.scene()
+    for _, n in ipairs({ 10, 50, 13 }) do
+        local ids, level = {}, P.Levels.LIST[n]
+        for i = 1, n == 10 and 10 or 50 do if i ~= n then ids[#ids + 1] = P.Levels.LIST[i].id end end
+        P.Save.set("solved", table.concat(ids, ",")); P.Save.set("board_level_" .. level.id, ""); P.open("level:" .. level.id)
+        P.Levels.solve(level, s.grid); s:_edited()
+        for _ = 1, 1800 do if s.view.won then break end P.wait() end
+        local at, from, to = s.view.time, nil, nil
+        for _, t in ipairs({ 0.05, 0.30, 0.50, 0.57, 0.62, 0.70 }) do
+            while s.view.time - at < t - 0.02 do P.wait() end
+            to = P.shot(0); from = from or to
+        end
+        P.check(s.view.won and s.view.won.chapter == P.Levels.chapterOf(n), "chapter of level " .. n .. " finished")
+        print("strip", "finish_" .. n, from, to, 0, 0, 375, 667)
     end
 end
 
@@ -520,7 +572,7 @@ feel[#feel + 1] = { "chapter", function(P)
     P.open("level:turns"); P.place("MIRROR", 4, 2); P.tap(P.cell(4, 2)); P.place("MIRROR", 4, 6)
     for _ = 1, 200 do if P.view().won then break end P.wait() end
     P.check(P.view().won and P.view().won.chapter == 1, "chapter finished")
-    P.wait(35); show(P, 26)
+    P.wait(30); show(P, 14)
 end }
 
 -- The same on crowded boards: the last piece of the solution goes in, comes out and goes back

@@ -1,8 +1,8 @@
 -- Helps players find the controls, in any level and any order. It shows how to do something,
 -- never what to do: which button there is, not which way to set it.
 --
--- It points first: ui.lua outlines the button or piece after a moment, and only if nothing happens does a
--- hand come and show it, see snippets.lua. A lesson is over for good once the player
+-- Players come first: only if they hesitate does a hand come and show it, see ui.lua and
+-- snippets.lua. A lesson is over for good once the player
 -- has done the thing. What they have done is in view.known, a set the scene saves. A lesson
 -- only comes up in a level whose solution needs that control.
 
@@ -30,8 +30,8 @@ local turning = { "turn", TURN }
 local CONTROLS = {
     MIRROR  = { { "mirror" } },
     ORB     = {
-        { "arrow_off", function(c) return sides(c, true) end },
         { "arrow_on", function(c) return sides(c, false) end },
+        { "arrow_off", function(c) return sides(c, true) end },
     },
     PRISM   = { turning },
     SOURCE  = { { "color", COLORS }, turning },
@@ -90,8 +90,8 @@ local function unfed(view, key, cell)
     return intensity(view.beams[(x + dx) .. "," .. (y + dy) .. "," .. Objects.Dir.opposite(from)]) > 0.05
 end
 
--- What to teach now, or nil: { key, buttons = set of ids, cells = set of "x,y", hand, first }. hand: may a hand show it, or is
--- it enough to point there? first: nothing was ever placed, so nobody has to wait for it
+-- What to teach now, or nil: { key, buttons = set of ids, cells = set of "x,y", hand, first }. hand: may a hand show it? If not,
+-- the player knows how, and what comes after it waits. first: nothing was ever placed, so the hand comes sooner
 function Coach.next(view)
     local l, known, goals = view.level, view.known, view.goals
     if not l or not known or not goals or view.won or view.drag or view.turn or view.adjust or view.screen or view.modal or view.armed then return nil end

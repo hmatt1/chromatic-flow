@@ -82,7 +82,6 @@ end
 function P.open(what) Save.set("open", what); scene:load(); P.wait(2) end
 -- As somebody who knows all the controls
 function P.knowsAll()
-    Save.set("seen", "FLASH")
     Save.set("known", "place,select,mirror,ring,turn,flip,fill,color,arrow_on,arrow_off,across,run,move_start,"
         .. "place_MIRROR,place_ORB,place_BOOSTER,place_PRISM,place_SOURCE,place_WALL")
 end

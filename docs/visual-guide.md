@@ -26,7 +26,8 @@ understands why it works. (By Astra, the game's art director.)
 - A beam already glows. An effect next to one has to be wider than that glow (about 1.1 cells)
   or nobody sees it: compare pictures with and without it.
 - Width means strength. Never fake strength to celebrate a move.
-- Amber warns, and says "not here"; pink-red removes.
+- Amber warns, and says "not here". Pink-red is only for what is lost for good, a reset or an empty board, not for
+  putting a piece back.
 - Red is a triangle, green a square, blue a circle, for whoever turns on Shapes.
 
 ## Motion
@@ -39,6 +40,8 @@ understands why it works. (By Astra, the game's art director.)
 - Ease out for contact: 1-(1-t)^3. Smoothstep for a soft change. Fade light with (1-t)^2.
 - Springs only for physical pieces. What belongs to the level stands still.
 - One answer to each event: a flash fills its part of a ring, and the whole ring stays quiet.
+- A finished chapter is one moment for eye, ear and hand: its ten rings are lit all at once, with the chord and the
+  strong tap that go with it, 0.56 s after the last ring. The way on is there from the start.
 - Beam flow: 1.6 cells/s. Never restart it on an edit.
 - No two swells of a beam in a row are alike, in height, length or the space between them, and no
   two Lights near each other swell in step. Never in groups: those look like flashes to count.
@@ -50,34 +53,37 @@ understands why it works. (By Astra, the game's art director.)
 - The interface is made of what is on the board: rings, corners, a mirror's slash, glass. No plates,
   no boxes, no lines around things. Nothing stands under the tray, the bar or a line of text.
 - Everything is one of four things, and looks and works the same wherever it is:
-  - **A ring.** Open on one side it waits: a level to solve, a chapter with something left in it. Closed,
-    in the light of its first target, a level is solved. A dot can't be reached yet.
+  - **A ring.** Open on one side it waits: a level to solve, a chapter with something left in it. Closed
+    always means solved, in the light of the first ring that wants a mix, or else of the first. What can't be
+    reached yet is a small filled dot, never a ring.
   - **The way on** is an arrow into a ring: back to the board, to the next level, to the one in a chapter
-    that is next. The number says which.
+    that is next. The number says which; without one it is the player's own board. A closed ring has no way in, so
+    there the arrow stops just outside.
   - **A door** is a small picture of the place it leads to: a board, or the circle of the levels. The title
-    has the board the player left, running. Before a reset there are two, the board as it is and as it
+    has the board the player left, running, and from a level the player's own. Before a reset there are two, the board as it is and as it
     would be: a tap takes one of them.
   - **A switch** is a small way of light. Off, its ring waits at the lamp and dots show where it can go. On,
     it is on the other side and light runs into it. All beams on that screen do what the switches say:
-    without motion they lie still, with shapes on they carry them.
+    without motion they lie still, with shapes on they carry them, still moving, and the rings show them too. The
+    lamp is a soft light, not a thing. The sign for motion is a short beam: a swell runs along it, or it is flat.
 - Color in the menus is only ever light from a board: the ring of a solved level, a board behind a door. The
   light of a switch, and of a chapter that is all solved, is white: it belongs to no one level. The only
   others are the three shapes, in the colors they stand for, and pink-red for what removes.
 - What can be seen isn't said as well: no heading over a screen, no count beside rings, no number under a
   single piece. What has nothing to do right now isn't there.
-- What is closed shows what is missing for it: those rings light up. A closed chapter has as many rings
-  around its lock as it takes to open it.
+- What is closed shows what is missing for it: those rings light up themselves, and stay open. A second ring
+  around one only ever means that it is touched. A closed chapter has as many rings around its lock as it takes to
+  open it, and nothing else.
 - Familiar signs stay where a new one would only slow people down: back, the gear, the bulb, the round
   arrow, the can, the lock, the loudspeaker.
 - The tray never goes away. The place of a piece in the hand has corners: let go there, it is off the board.
 - Four corners: this is what your finger is on, or what the next tap is about. Something round gets
   a ring instead. They are there in the frame of the touch.
-- Glass asks. It is the only thing that covers the board, which goes dark and runs on. No is on the
+- Glass asks, and only before something is lost for good. Nothing explains a level before it is played. It is the only thing that covers the board, which goes dark and runs on. No is on the
   left. Next to the glass is no, and so is back.
 - Lines are 2 points, thin ones 1, rings in their light 3. Ivory-white is for what counts now, silver for
   what is there, mute for what is closed or used up, the darkest for what does nothing right now.
-- Newsreader for the names of the game and its chapters (55 to 68, 40), italic for a word that starts
-  something (25). Space Grotesk for what is read at a glance: numbers 14 to 23. Nothing under 11.
+- Newsreader for the names of the game and its chapters (55 to 68, 40). Space Grotesk for what is read at a glance: numbers 14 to 23. Nothing under 11.
 - Touch targets are at least 44 points and never overlap. Icons are 24.
 - Every chapter has its own dark, in its levels only (Style.setChapter). It is never lighter than the
   usual one. Menus and the sandbox have the usual one.
@@ -89,12 +95,13 @@ understands why it works. (By Astra, the game's art director.)
 
 ## Words
 - Show it first. A word is for what no picture can say, and there is none on or around the board.
-- One is usually enough, an everyday one: Play, not Start level. It sounds like a friend who sits next
-  to you, never like a manual. No questions, no warnings, no praise.
+- The only ones left are the names of the game and its chapters. One that has to come sounds like a friend who
+  sits next to you, never like a manual. No questions, no warnings, no praise.
 - An idea is shown by a small real machine in the place of the tray (game/snippets.lua): how it is, one
   thing a hand does, what the light makes of it. Real rules, other colors than the level, not its answer.
 - A hand on the board shows only what to do, never what comes of it. It looks like a real one at work,
-  comes when somebody hesitates, and is gone with a touch.
+  comes when somebody hesitates, and is gone with a touch: 3 s without one for the very first move, 1.5 s with a
+  piece of the tray picked, 4.5 s for everything else. Until then nothing points: corners only mark what is selected.
 - Dots run where light is wanted, into a ring or a bolt, always the way light would go.
 - What the board shows already, or what needs nothing from the player, isn't shown again.
 - Try every new picture on somebody who doesn't know the game. If they need a word, change the picture.

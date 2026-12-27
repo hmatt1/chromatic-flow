@@ -18,7 +18,6 @@ local settings, sounds
 -- The game as it starts with this save
 local function start(save)
     settings, sounds = save or {}, {}
-    settings.seen = settings.seen or "FLASH"
     Screen.w, Screen.h = 390, 766
     Save.get, Save.flush = function(k) return settings[k] end, function() end
     Save.set = function(k, v) settings[k] = v end
@@ -65,10 +64,10 @@ describe("Menus: starting", function()
         s = start({ known = "place" }); assert.equal("title", s.view.screen)
     end)
 
-    it("the title waits: no card and no sound over it, they come with the board", function()
-        local s = start({ open = "level:heartbeat", solved = first(41), seen = "" })
-        assert.is_nil(s.view.modal); assert.equal(0, #sounds)
-        tap(s, s.view.layout.resume); assert.equal("flashes", s.view.modal.kind)
+    it("the title waits: no sound over it, and nothing between it and the board", function()
+        local s = start({ open = "level:heartbeat", solved = first(41) })
+        assert.equal(0, #sounds)
+        tap(s, s.view.layout.resume); assert.is_nil(s.view.modal); assert.is_nil(s.view.screen); assert.same({ "enter" }, sounds)
     end)
 
     it("a save with something open that isn't there lands on the player's level, and loses nothing", function()
@@ -140,7 +139,8 @@ describe("Menus: getting about", function()
     it("beside it is the other board: one's own from a level, and the level that is next from there", function()
         local s = start({ open = "level:sides", solved = first(4), board = "1;3,3,ORB,NE" })
         assert.is_not_nil(next(s.view.other.grid.cells)); tap(s, s.view.layout.other); assert.is_nil(s.level); assert.equal(1, pieces(s))
-        s:_goto("title"); tap(s, s.view.layout.other); assert.equal(5, Levels.number(s.level)); assert.is_nil(s.view.screen)
+        s:_goto("title"); assert.is_nil(s.view.other); frames(s, 2)                   -- the way on, with its number
+        tap(s, s.view.layout.other); assert.equal(5, Levels.number(s.level)); assert.is_nil(s.view.screen)
     end)
 
     it("what a machine does on the title, the one it was copied from doesn't", function()
@@ -167,8 +167,6 @@ describe("Menus: getting about", function()
             solve(s); tap(s, s.view.layout.next); assert.equal("sides", s.level.id)     -- Next in the frame it is solved
             on("tray", 1); assert.equal("MIRROR", s.view.armed)
         end
-        local s = start({ open = "level:heartbeat", solved = first(41), seen = "" })
-        tap(s, s.view.layout.resume); tap(s, s.view.layout.card[1]); assert.is_nil(s.view.modal); assert.equal("FLASH", settings.seen)
     end)
 
     it("a finger that brought a screen up does nothing on it until it has lifted", function()
@@ -192,9 +190,9 @@ describe("Menus: levels", function()
         tap(s, L.rings[5]); assert.equal("levels", s.view.screen); assert.equal("reject", sounds[#sounds])
         assert.is_not_nil(s.view.lock); frames(s, 60 * 2); assert.is_nil(s.view.lock)
         tap(s, L.chapters[2]); assert.is_false(s.view.dial.open); assert.is_nil(s.view.dial.mini)
-        for _, r in ipairs({ L.rings[4], L.middle }) do
-            s.view.lock = nil; tap(s, r); assert.is_not_nil(s.view.lock); assert.equal("levels", s.view.screen)
-        end
+        tap(s, L.middle); assert.is_not_nil(s.view.lock); assert.equal("levels", s.view.screen)
+        s.view.lock, sounds = nil, {}
+        for i, r in ipairs(L.rings) do tap(s, r); assert(not s.view.lock and #sounds == 0, "there is no ring " .. i) end
         tap(s, L.chapters[1]); assert.is_nil(s.view.lock)
         tap(s, L.rings[4]); assert.is_nil(s.view.screen); assert.equal(4, Levels.number(s.level))
     end)

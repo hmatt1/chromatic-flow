@@ -58,9 +58,18 @@ function W.arc(x, y, r, color, width, from, to, alpha)
 end
 
 -- A ring that waits for its light: open on one side, the left one unless told otherwise
-function W.gate(x, y, r, color, side)
+-- missing: 0 to 1, how much it says that it is what somebody has to solve first. It lights up, and stays open
+function W.gate(x, y, r, color, side, missing)
     side = side or math.pi
+    if missing and missing > 0 then Style.glowSpot(x, y, r * 1.95, Style.white, 0.60 * missing) end
     W.arc(x, y, r, color, 2, side + 0.47, side + 2 * math.pi - 0.47)
+    if missing and missing > 0 then W.arc(x, y, r, Style.white, r > 10 and 3 or 2.5, side + 0.47, side + 2 * math.pi - 0.47, missing) end
+end
+
+-- And one that nobody can get to yet: no ring, for a closed ring is solved
+function W.closed(x, y, r, color)
+    Style.color(color or Style.mute)
+    love.graphics.circle("fill", x, y, r, 24)
 end
 
 -- And one that has it. color: the light
@@ -69,29 +78,33 @@ function W.ring(x, y, r, color)
     W.arc(x, y, r, color, r > 10 and 3 or 2.5)
 end
 
--- A solved level is a ring in the light of its first one
+-- A solved level is a ring in the light of its first one that wants a mix, or else of its first
+local function mixed(t) return (t.r > 0 and 1 or 0) + (t.g > 0 and 1 or 0) + (t.b > 0 and 1 or 0) > 1 end
 function W.lightOf(level)
-    local t = Levels.read(level).rings[1].target
+    local rings = Levels.read(level).rings
+    local t = rings[1].target
+    for _, ring in ipairs(rings) do if mixed(ring.target) then t = ring.target; break end end
     return Style.light(t.r, t.g, t.b)
 end
 
 -- ── Ways ─────────────────────────────────────────────────────────────────────
 
--- The way on: an arrow into the ring of a level. light: of one that is solved. k: how far the arrow has
--- come, 0 to 1. Without a number it leads to the player's own board
+-- The way on: an arrow into the ring of a level. light: of one that is solved, which is closed, so the arrow
+-- is outside. k: how far it has come, 0 to 1. Without a number it leads to the player's own board
+local ASIDE = 4.5                    -- from a closed ring to the tip of the arrow
+W.ASIDE = ASIDE
 function W.way(id, x, y, r, number, light, k)
     k = k or 1
     if light then W.ring(x, y, r, light) else W.gate(x, y, r, Style.glyph) end
     W.touched(id, x, y, r + 7)
     Style.color(Style.glyph)
-    if not number then return Style.arrow(x + r * 0.42, y, 1, 0, r * 0.66, r * 0.40) end
-    local tip = x - r * 0.66 - r * 0.6 * (1 - k)
+    local tip = x - (light and r + ASIDE or r * 0.66) - r * 0.6 * (1 - k)
     Style.arrow(tip, y, 1, 0, r * 0.56 * k, r * 0.30 * k)
-    Style.textC(tostring(number), x + r * 0.08, y, math.floor(r * 0.86 + 0.5), "bold")
+    if number then Style.textC(tostring(number), x + (light and 0 or r * 0.08), y, math.floor(r * 0.86 + 0.5), "bold") end
 end
 
--- The door to the levels: the circle they are in, as it looks there. lit: how much of its light the i-th
--- of a chapter that was just finished has by now, 0 to 1
+-- The door to the levels: the circle they are in, as it looks there. lit: how much of their light
+-- the rings of a chapter that was just finished have by now, 0 to 1
 function W.levels(id, x, y, r, chapter, solved, lit)
     W.touched(id, x, y, r + 11)
     local size = r * 0.185
@@ -100,13 +113,13 @@ function W.levels(id, x, y, r, chapter, solved, lit)
         local level, a = Levels.LIST[n], -math.pi / 2 + 2 * math.pi * (i - 1) / Levels.PER_CHAPTER
         local rx, ry = x + r * math.cos(a), y + r * math.sin(a)
         if solved[level.id] then
-            local k = lit and lit(i) or 1
+            local k = lit or 1
             if k < 1 then W.arc(rx, ry, size, Style.silver, 1.8) end
             local previous = Style.fade(k)
             W.ring(rx, ry, size, W.lightOf(level))
             Style.unfade(previous)
-        elseif Levels.isOpen(n, solved) then W.arc(rx, ry, size, Style.silver, 1.8)
-        else W.arc(rx, ry, 1.6, Style.mute, 1.6) end
+        elseif Levels.isOpen(n, solved) then W.gate(rx, ry, size, Style.silver, a + math.pi)
+        else W.closed(rx, ry, 1.8) end
     end
 end
 
@@ -143,18 +156,30 @@ function W.SIGNS.shapes(x, y)
         Style.symbol(ch, x + (i - 2) * 17, y, 5.5, "fill")
     end
 end
--- This one does what it says: a ball that flies, and the air behind it streams, or stands still
-local AIR = { 0.10, 0.42, 0.22 }
+-- This one does what it says: a short beam, and a swell runs along it, or it is flat. As on the board a swell
+-- rises slowly and drops off quickly in front
+local LONG, THIN, THICK, EVERY = 15, 1.5, 3.7, 1.5      -- half its length, half its width, that on a swell, seconds from one to the next
+local WAKE, NOSE, COLUMN = 22, 4, 1
+local upper, lower = {}, {}
 function W.SIGNS.calm(x, y, on, time)
+    love.graphics.setBlendMode("add")
+    for side = -1, 1, 2 do Style.glowLine(x, y, x + side * (LONG + 12), y, 24, Style.glyph, 0.45, "out") end
+    love.graphics.setBlendMode("alpha")
     Style.color(Style.glyph)
-    love.graphics.circle("fill", x + 9, y, 6, 40)
-    love.graphics.setLineWidth(2)
-    for i, at in ipairs(AIR) do
-        if on then at = (at + i / 3 + time * 1.3) % 1 end
-        local from = x - 1 - 10 * at
-        Style.color(Style.glyph, math.min(1, at * 8, (1 - at) * 1.6))
-        love.graphics.line(from - 7, y + (i - 2) * 5, from, y + (i - 2) * 5)
+    local top = -LONG - NOSE + (time / EVERY % 1) * (2 * LONG + WAKE + NOSE)
+    love.graphics.setLineWidth(COLUMN + 0.5)
+    local n = 0
+    for at = -LONG, LONG, COLUMN do
+        local s = at - top
+        local k = not on and 0 or s < 0 and math.max(0, 1 + s / WAKE) or math.max(0, 1 - s / NOSE)
+        local half = THIN + (THICK - THIN) * k * k * (3 - 2 * k)
+        love.graphics.line(x + at, y - half, x + at, y + half)
+        upper[n + 1], upper[n + 2], lower[n + 1], lower[n + 2] = x + at, y - half, x + at, y + half
+        n = n + 2
     end
+    love.graphics.setLineWidth(1)                -- so that its edges are smooth
+    love.graphics.line(upper)
+    love.graphics.line(lower)
 end
 
 -- A small way of light. Off, a ring sits over the lamp and waits; dots show where it can go. On, it has
@@ -212,11 +237,10 @@ function W.switch(x0, x1, y, on, k, prefs, time)
         Style.beam(x, y, 1, 0, (x0 - x) / LANE, -0.36, LANE, GLOW * 3, light, not (still or prefs.shapes) and Style.flowAt(flow, LIT["1,1,E"]) or nil, 0)
         Style.endBeams()
         if prefs.shapes then carryShapes(x0, x - LANE * 0.36, y, flow) end
-        Style.color(light)                        -- where it comes from
-        love.graphics.circle("fill", x0, y, 5, 40)
+        Style.pool(x0, y, 10, light, 1)           -- where it comes from: light, not a thing
     end
     gate.cam.x, gate.cam.y, gate.beams = x - LANE / 2, y - LANE / 2, on and LIT or DARK
-    gate.time, gate.prefs.calm = time, still or prefs.shapes
+    gate.time, gate.prefs.calm, gate.prefs.shapes = time, still, prefs.shapes
     if not on then gate.time = 0 end
     if Mini.paint then Mini.paint(gate) end
 end
