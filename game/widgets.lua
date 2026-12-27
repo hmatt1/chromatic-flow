@@ -210,6 +210,8 @@ function W.switch(x0, x1, y, on, k, prefs, time)
         local dot = x0 + (x1 - x0) * (i + 0.35) / 3.35
         if dot > x + LANE * 0.5 then love.graphics.circle("fill", dot, y, 1.6, 12) end
     end
+    -- How far the light has come when it is in the ring. Every switch is somewhere else in the pattern
+    LIT["1,1,E"].along = (x - x0) / LANE + y / LANE
     if k > 0.02 then
         local flow = still and 0.5 or time * FLOW
         love.graphics.setBlendMode("add")
@@ -218,7 +220,7 @@ function W.switch(x0, x1, y, on, k, prefs, time)
         Style.glowDot(x0, y, LANE * 0.5, light, 0.45)
         love.graphics.setBlendMode("alpha")
         Style.beginBeams(flow, still)
-        Style.beam(x, y, 1, 0, (x0 - x) / LANE, -0.36, LANE, GLOW * 3, light, not (still or prefs.shapes) and Style.flowAt(flow, 1, 1) or nil, 0)
+        Style.beam(x, y, 1, 0, (x0 - x) / LANE, -0.36, LANE, GLOW * 3, light, not (still or prefs.shapes) and Style.flowAt(flow, LIT["1,1,E"]) or nil, 0)
         Style.endBeams()
         if prefs.shapes then carryShapes(x0, x - LANE * 0.36, y, flow) end
         Style.color(light)                        -- where it comes from

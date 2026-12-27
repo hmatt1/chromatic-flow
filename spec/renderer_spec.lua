@@ -1985,10 +1985,10 @@ describe("Overlays", function()
         local real, seen = Pieces.draw, nil
         Pieces.draw = function(kind) seen[#seen + 1] = kind end
         local function look() seen = {}; drawChecked(view); return table.concat(seen, " ") end
-        assert(look():find("MIRROR ORB PRISM")); assert(hasText("3"))
+        local pieces = look(); assert(pieces:find("MIRROR ORB") and not pieces:find("PRISM"), "used up, so it isn't there"); assert(hasText("3"))
         for _, s in ipairs(log.texts) do assert(s ~= "1" and s ~= "0", "a number that says what can be seen") end
         view.drag = { type = "PRISM", config = CONFIGS.PRISM, from = { x = 1, y = 1 }, x = 200, y = 700, overTrash = true }
-        assert(look():find("MIRROR ORB PRISM"))
+        assert(look():find("MIRROR ORB"))
         Pieces.draw = real
     end)
 
@@ -2045,19 +2045,20 @@ describe("Overlays", function()
         Renderer.enter(newView())
     end)
 
-    it("a piece let go over the tray of a level goes back to its slot, which waits for it", function()
+    it("a piece let go over the tray of a level goes back to its slot, which is empty until then", function()
         local view = newView(); view.prefs, view.solved, view.goals = { effects = 1 }, {}, Goals.new({})
         view.level = { def = Levels.LIST[2], number = 2, fixed = {}, left = { MIRROR = 1, ORB = 1 }, shown = {}, asked = 0 }
         view.layout = Layout.compute(390, 766, 7, 9, { "MIRROR", "ORB" })
         local slot, seen = view.layout.tray[1], nil
         local real = Pieces.draw
-        Pieces.draw = function(kind, _, x, _, _, opts) if kind == "MIRROR" then seen[#seen + 1] = { x = x, alpha = opts.alpha or 1 } end end
+        Pieces.draw = function(kind, _, x, _, _, opts) if kind == "MIRROR" then seen[#seen + 1] = { x = x, alpha = opts and opts.alpha or 1 } end end
         local function look() seen = {}; drawChecked(view); return seen end
         view.time, view.gone = 2, { type = "MIRROR", config = CONFIGS.MIRROR, x = 40, y = 720, t = 2 }
-        assert.equal(2, #look()); assert.equal(0.25, seen[1].alpha); assert.equal(40, seen[2].x)
-        view.time = 2.05; look(); assert(seen[2].x > 120 and seen[2].x < slot.x + slot.w / 2)
+        assert.equal(1, #look()); assert.equal(40, seen[1].x)
+        view.time = 2.05; look(); assert(#seen == 1 and seen[1].x > 120 and seen[1].x < slot.x + slot.w / 2)
         view.time = 2.11; look(); assert.equal(1, #seen); assert.equal(1, seen[1].alpha)
         view.time, view.prefs.calm = 2, true; look(); assert.equal(1, #seen); assert.equal(1, seen[1].alpha)
+        view.time, view.level.left.MIRROR = 3, 0; assert.equal(0, #look())          -- all of them are on the board
         Pieces.draw = real
     end)
 

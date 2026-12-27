@@ -250,16 +250,20 @@ function UI.drawReturn(view, size)
     end
 end
 
+-- What is used up is on the board, so it isn't here. Its place stays free, or the others would
+-- move under the finger.
 local function drawTray(view)
     local l, back = view.level, returning(view)
     for _, r in ipairs(view.layout.tray) do
         local left = l and (l.left[r.type] or 0)
         local empty = left == 0 or left == 1 and back and view.gone.type == r.type       -- or it isn't there yet
         local x, y, size = r.x + r.w / 2, r.y + r.h / 2, math.min(l and PIECE or FREE_PIECE, r.w * 0.9)
-        button(r, function()
-            pointAt(view, r.id, 60, 60, 14)
-            Pieces.draw(r.type, view.configs[r.type], 0, 0, size, { alpha = empty and 0.25 or 1 })
-        end)
+        if not empty then
+            button(r, function()
+                pointAt(view, r.id, 60, 60, 14)
+                Pieces.draw(r.type, view.configs[r.type], 0, 0, size)
+            end)
+        end
         -- As on the board: this is what the next tap is about. And the piece in hand belongs here: let go
         -- over the tray, it is off the board
         local home = view.drag and view.drag.type == r.type

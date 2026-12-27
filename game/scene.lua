@@ -778,8 +778,7 @@ function CF:hit(x, y)
         local on = Layout.nextOf(view)
         if on and Layout.hit(on, x, y) then return "button", on end
         local r = rectAt(L.tray, x, y)
-        if r and self:_left(r.type) == 0 then return "button", { x = r.x, y = r.y, w = r.w, h = r.h, id = "none_" .. r.type } end
-        if r then return "tray", r end
+        if r and self:_left(r.type) > 0 then return "tray", r end
     end
     return nil
 end
@@ -1646,14 +1645,6 @@ function CF:_button(id)
         local level = Levels.after(Levels.number(self.level), self.solved)
         if level then self:_open("level:" .. level.id) else self:_goto("levels") end
     elseif id == "hint" then self:_hint()
-    elseif id:find("^none_") then
-        play("reject")
-        local cells, kind = {}, id:match("^none_(.+)$")
-        for key, cell in pairs(self.grid.cells) do
-            if cell.type == kind and not view.level.fixed[key] then cells[key] = true end
-        end
-        -- Once the level is solved the way on is where the words would be
-        self:_note(not view.won and "Move one already on the board." or nil, nil, cells)
     elseif id == "reset" then
         self:_ask(self.level and "reset" or "clear")
     elseif id == "cancel" or id == "reset_yes" or id == "card_close" then self:_answer(id)

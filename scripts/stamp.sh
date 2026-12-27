@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Writes the number and date of the next build to version.lua, which the settings show. Run it
+# Writes the number and date of the next build to version.lua, for the iPhone app. Run it
 # right before a commit and add version.lua to that commit: the number is then how many commits
 # there are up to it, so `git rev-list --count <commit>` finds it again.
 set -euo pipefail

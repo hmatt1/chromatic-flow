@@ -549,8 +549,8 @@ describe("Playing levels", function()
     it("the tray and the board stay after a win; a change takes the way on away until it is solved again", function()
         local s = new_scene("level:first"); close(s)
         place(s, "MIRROR", 4, 6); frames(s, 2); assert.is_not_nil(s.view.won)
-        s:touchpressed(1, centre(s.view.layout.tray[1])); assert.equal("none_MIRROR", s.view.pressed); s:touchreleased(1, centre(s.view.layout.tray[1]))
-        assert.is_not_nil(Layout.nextOf(s.view)); assert.is_true(s.view.note.cells["4,6"])        -- and it isn't in the way of Next
+        s:touchpressed(1, centre(s.view.layout.tray[1])); assert.is_nil(s.view.pressed); s:touchreleased(1, centre(s.view.layout.tray[1]))
+        assert.is_nil(s.view.armed); assert.is_nil(s.view.note); assert.is_not_nil(Layout.nextOf(s.view))        -- there is nothing
         tapCell(s, 4, 6); assert.is_not_nil(s.view.won); change(s, "again"); frames(s, 2)
         assert.is_nil(s.view.won); assert.is_nil(Layout.nextOf(s.view)); assert.is_true(s.solved.first)
         change(s, "again"); frames(s, 2); assert.is_not_nil(s.view.won)
