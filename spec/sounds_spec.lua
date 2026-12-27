@@ -16,10 +16,11 @@ local Screen = require "game.screen"
 
 -- Sources that only take notes
 local heard, sounding, settings, copies = {}, 0, {}, 0          -- copies: of sources, not released yet
-local LENGTH = { bloom = 0.5, solved = 0.85 }
+local LENGTH = { bloom = 0.6, rim = 0.36, home = 1.41, homeBass = 1.41, hall = 2.2, hallBass = 2.2, unlock = 1.77 }
 local now, names = 0, {}
 local leaving = false
-local MOST = Sounds.MAX_AT_ONCE.hand + Sounds.MAX_AT_ONCE.note + Sounds.MAX_AT_ONCE.reward
+local MOST = 0
+for _, n in pairs(Sounds.MAX_AT_ONCE) do MOST = MOST + n end
 local function newSource(name, take, copy)
     local s = { name = name, take = take, till = 0, pitch = 1, volume = 1 }
     function s:isPlaying() assert(not self.gone, "used after its release"); return self.till > now end
@@ -34,12 +35,16 @@ local function newSource(name, take, copy)
     function s:play()
         self.till = now + (LENGTH[self.name] or 0.12)
         heard[#heard + 1] = { name = self.name, take = take, pitch = self.pitch, volume = self.volume, source = self, t = now }
-        local seen = {}
+        local seen, sum = {}, 0
         sounding = 0
         for _, h in ipairs(heard) do
-            if not h.source.gone and h.source:isPlaying() and h.source.volume > 0 and not seen[h.source] then seen[h.source], sounding = true, sounding + 1 end
+            if not h.source.gone and h.source:isPlaying() and h.source.volume > 0 and not seen[h.source] then
+                seen[h.source], sounding = true, sounding + 1
+                sum = sum + h.source.volume
+            end
         end
         assert(sounding <= MOST, "too much at once")
+        assert(sum * Sounds.PEAK <= .9, "not enough headroom: " .. sum)
     end
     return s
 end
@@ -78,12 +83,12 @@ local function solve(s) for _, p in ipairs(Levels.read(s.level).solution) do s:_
 
 describe("Sounds", function()
 
-    it("a ring sings the note of its color, and solving comes after", function()
+    it("a ring sings the note of its color only once, even when it wins the level", function()
         local s = scene("level:first"); run(s, 0.2)
         assert.equal(0, #heard)
         solve(s); run(s, 0.3)
-        assert.same({ 1 }, notes()); assert.equal(0, count("solved"))
-        run(s, 1.5); assert.equal(1, count("solved")); assert.same({ 1 }, notes())
+        assert.same({ 1 }, notes()); assert.is_nil(s.view.won)
+        run(s, 1.5); assert(s.view.won); assert.same({ 1 }, notes())
     end)
 
     it("mixes are chords, white is all three notes, and one color twice is one note", function()
@@ -138,6 +143,13 @@ describe("Sounds", function()
         end
     end)
 
+    it("a Block is glass, unless the player has found steel", function()
+        local s = scene("mine")
+        Sounds.play("drop", "WALL", {}); run(s, .2)
+        Sounds.play("drop", "WALL", { look = "steel" })
+        assert.equal("glass", heard[1].name); assert.equal("steel", heard[2].name)
+    end)
+
     it("turning clicks once per quarter, opening and closing an Orb differ, and colors have their note", function()
         local s = scene("mine")
         put(s, 5, 5, "ORB", { outputs = { "N", "E" } }); s:_select(5, 5); run(s, 0.2); heard = {}
@@ -168,8 +180,11 @@ describe("Sounds", function()
         for name, spec in pairs(Sounds.SPECS) do                 -- nothing in it that isn't in the glass
             local colors = name:match("^full_(%a+)$") or name:match("^empty_(%a+)$")
             for _, l in ipairs(colors and spec or {}) do if l.kind == "tone" then
-                local r = l.f / Sounds.ROOT; while r >= 2 - 1e-9 do r = r / 2 end
-                assert(colors:find(({ [1] = "R", [1.25] = "G", [1.5] = "B" })[r]), name)
+                local r = l.f / Sounds.ROOT
+                while r >= 2 - 1e-9 do r = r / 2 end
+                if r < 1 then r = r * 2 end
+                local primary = math.abs(r - 1) < 1e-9 and "R" or math.abs(r - 1.25) < 1e-9 and "G" or math.abs(r - 1.5) < 1e-9 and "B"
+                assert(primary and colors:find(primary), name)
             end end
         end
     end)
@@ -209,12 +224,12 @@ describe("Sounds", function()
         assert.equal(3, #heard)
     end)
 
-    it("a hint takes no hand's place, and gives way to the level being solved", function()
+    it("a hint takes no hand's place, and gives way to the sandbox opening", function()
         local s = scene("mine"); run(s, 0.2)
         LENGTH.hint = 0.5
         for _, e in ipairs({ "drop", "delete", "rotate" }) do Sounds.play(e, "ORB") end
         assert.is_true(Sounds.play("hint")); for i = 1, 3 do assert(heard[i].source.volume > 0) end
-        assert.is_true(Sounds.play("solved")); assert.equal(0, heard[4].source.volume)
+        assert.is_true(Sounds.play("unlock")); assert.equal(0, heard[4].source.volume)
         now = now + 0.5; Sounds.update(0.5); assert.is_false(Sounds.play("hint"))
         LENGTH.hint = nil
     end)
@@ -266,7 +281,7 @@ describe("Sounds", function()
 
     it("every take of every cue begins and ends in silence, is as loud as it should be, and hand cues are short", function()
         for name, spec in pairs(Sounds.SPECS) do
-            local long = name == "solved" or name == "chapter"
+            local long = name == "unlock" or name:match("^home") or name:match("^hall")
             for take = 1, Sounds.TAKES[name] or 1 do
                 local x, top = samples(spec, take), 0
                 for i = 1, x.n do top = math.max(top, math.abs(x[i])) end       -- not a number would fail, too
@@ -290,27 +305,37 @@ describe("Sounds", function()
         end
     end)
 
-    it("doesn't clip when as much sounds at once as may", function()
-        local hand, reward = 0, 0
-        for name, e in pairs(Sounds.EVENTS) do
-            assert(e[3] <= 1, name)
-            if name == "solved" or name == "chapter" then reward = math.max(reward, e[3]) else hand = math.max(hand, e[3]) end
+    it("plays even 24 white events in 1.3 seconds, with room for hands and the next level", function()
+        local s = scene("mine")
+        local kinds = { "mirror", "orb", "prism", "mix", "ring", "boost", "cross", "block" }
+        local ring = { target = { r = 1, g = 1, b = 1 } }
+        local goals = { rings = { ring }, on = {} }
+        Sounds.observe(s.grid, goals, false)
+        for i = 1, 24 do
+            run(s, 3/60)
+            goals.on[ring] = i == 18 or i == 24
+            Sounds.observe(s.grid, goals, true)
+            local kind = i == 24 and "home" or kinds[(i-1) % #kinds + 1]
+            local n = #heard
+            assert(Sounds.perform({ kind = kind, color = {1,1,1}, strength = 1, ways = 2, index = i, chapter = true }))
+            assert.equal(n + 3, #heard)
         end
-        assert.equal(5, Sounds.MAX_AT_ONCE.note)
-        local notes = 0.9 * (math.sqrt(3) + math.sqrt(2))         -- a chord, and two notes of the one before; see sing
-        assert(Sounds.PEAK * (hand * Sounds.MAX_AT_ONCE.hand + reward * Sounds.MAX_AT_ONCE.reward + notes) < 1, "clips")
+        for _, e in ipairs({ "drop", "next_down", "next", "unlock" }) do assert(Sounds.play(e)) end
+        assert.equal(1, count("hallBass")); assert.equal(2, count("hall"))
+        assert.equal(MOST, sounding)
+        run(s, 3); assert.equal(0, copies)
     end)
 
     it("what light plays is in tune", function()
-        for _, name in ipairs({ "light", "bloom", "full_R", "full_RGB", "empty_G", "empty_RB", "hint", "solved", "chapter" }) do
-            local loud = 0
-            for _, l in ipairs(Sounds.SPECS[name]) do if l.kind == "tone" then loud = math.max(loud, l.peak) end end
+        for _, name in ipairs({ "light", "light_up", "bloom", "full_R", "full_RGB", "empty_G", "empty_RB", "hint", "unlock",
+                "spark", "edge", "returnEdge", "bowl", "braid", "comb", "coil", "stop", "pass", "rim", "home", "homeBass", "hall", "hallBass" }) do
             for _, l in ipairs(Sounds.SPECS[name]) do
                 for _, f in ipairs(l.kind == "tone" and { l.f } or l.notes or {}) do
                     local r = f / Sounds.ROOT
                     while r >= 2 - 1e-9 do r = r / 2 end
+                    if r < 1 then r = r * 2 end
                     local inChord = math.abs(r - 1) < 1e-9 or math.abs(r - 1.25) < 1e-9 or math.abs(r - 1.5) < 1e-9
-                    assert(inChord or l.peak < loud * 0.15, name .. " has " .. f)    -- glass may only shimmer
+                    assert(inChord, name .. " has " .. f)
                 end
             end
         end
@@ -368,11 +393,32 @@ describe("Sounds", function()
         s = scene("level:first"); s:_goto("title"); run(s, 0.5); heard = {}; s:_button("resume"); assert.equal(1, #heard); assert.equal("enter", heard[1].name)
     end)
 
-    it("a finished chapter is more than a solved level", function()
-        local done = {}
-        for i = 2, Levels.PER_CHAPTER do done[#done + 1] = Levels.LIST[i].id end
-        local s = scene("level:first", { solved = table.concat(done, ",") }); run(s, 0.2); solve(s); run(s, 2)
-        assert.equal(1, count("chapter")); assert.equal(0, count("solved"))
+    it("plays a board's voices on the given frame, at its pitches and strengths", function()
+        local s = scene("mine")
+        local red = { 1, 0, 0 }
+        local voices = { light = "spark", mirror = "edge", orb = "bowl", mix = "braid", prism = "comb",
+                         boost = "coil", block = "stop", cross = "pass", ring = "rim", home = "homeBass" }
+        for kind, cue in pairs(voices) do
+            local e = { kind = kind, color = red, index = 1, strength = 1, ways = 1 }
+            assert(Sounds.perform(e)); assert.equal(cue, heard[#heard].name)
+            assert.equal(now, heard[#heard].t); assert.equal(1, heard[#heard].pitch)
+            assert.is_false(Sounds.perform(e))       -- one unison
+            local loud = heard[#heard].volume
+            run(s, .1); e.strength = .1
+            assert(Sounds.perform(e)); assert(heard[#heard].volume < loud)
+        end
+        run(s, 2)
+        assert(Sounds.perform({ kind = "mirror", index = 2, color = { 0, 1, 0 }, strength = 1 }))
+        assert.equal("returnEdge", heard[#heard].name); assert.equal(1.25, heard[#heard].pitch)
+        assert(Sounds.perform({ kind = "orb", ways = 2, color = { 0, 0, 1 }, strength = 1 }))
+        assert.equal(3, heard[#heard].pitch)
+        assert(Sounds.perform({ kind = "home", color = { 0, .5, 1 }, strength = 1 }))
+        local a, b = heard[#heard-1], heard[#heard]
+        assert.equal("homeBass", a.name); assert.equal("home", b.name)
+        assert.equal(1.25, a.pitch); assert.equal(1.5, b.pitch); assert.equal(2*a.volume, b.volume)
+        Sounds.setVolume(0)
+        assert.is_false(Sounds.perform({ kind = "home", color = red, strength = 1, chapter = true }))
+        Sounds.setVolume(1)
     end)
 
     it("a flash that counts is its note and nothing else", function()

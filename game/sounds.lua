@@ -1,160 +1,264 @@
--- The sounds of Chromatic Flow: "glass and current". Hands make percussion, light makes music.
---
--- Handling pieces gives short, dry sounds, each material its own: glass, mirror, steel. Light
--- arriving gives notes, and every color has one. Red, green and blue are the root, third and
--- fifth of one major chord, so mixes are intervals, white is the whole chord, and whatever a
--- player builds is in tune. A machine that flashes plays its rhythm for a while and then goes
--- quiet: nothing ever hums on just because it is there.
---
--- Rendered once by synth.lua, played here with limits on how many sound
--- at once, so dragging a piece about never becomes a racket.
+-- A thread under the glass. A hand sounds the edge of a piece, then its weight.
+-- Light plucks the thread; as the edge dies away, the body of the note swells up
+-- under it. Only light has a room. On a win the board plays the whole instrument.
 
 local Synth = require "game.synth"
-
 local Sounds = {}
 
-Sounds.PEAK = 0.16                              -- loudest sample of every cue
-local MAX_AT_ONCE = { hand = 3, note = 5, reward = 1 }      -- quick taps; a chord, and most of the one before
+Sounds.PEAK = 0.16
+local MAX_AT_ONCE = { hand = 3, note = 5, run = 9, home = 3, reward = 1 }
 Sounds.MAX_AT_ONCE = MAX_AT_ONCE
 
--- ── What they are made of ────────────────────────────────────────────────────
+-- A flat, C, E flat. Pure 4:5:6, with the octave below kept for the box itself.
+local R = 415.305
+local G, B = R * 1.25, R * 1.5
+Sounds.ROOT = R
+local RATIO, CHANNELS = { 1, 1.25, 1.5 }, { "r", "g", "b" }
+local NOTE = { R = 1, G = 1.25, B = 1.5 }
 
-local F = 349.228                               -- red. High enough for a phone's speaker
-local A, C = F * 1.25, F * 1.5                  -- green and blue, tuned pure
-Sounds.ROOT = F
+-- Milliseconds. The levels are relative inside one sound; each is then set to PEAK.
+local function tone(f, a, d, peak, at, bow)
+    return { kind = "tone", f = f, a = a / 1000, d = d / 1000, peak = peak,
+             at = (at or 0) / 1000, bow = bow and bow / 1000 }
+end
+local function room(l, send, ms)
+    l.send, l.room = send, ms / 1000
+    return l
+end
+local function bend(f, to, ms, a, d, peak, at)
+    local l = tone(f, a, d, peak, at)
+    l.f2, l.glide = to, ms / 1000
+    return l
+end
+local function rub(f, q, a, d, peak, seed, at, to, ms)
+    local l = tone(f, a, d, peak, at)
+    l.kind, l.q, l.seed, l.f2, l.glide = "noise", q, seed, to, ms and ms / 1000
+    return l
+end
+local function flecks(notes, n, step, d, peak, seed, at)
+    return { kind = "cluster", notes = notes, n = n, step = step / 1000, a = 0.004,
+             d = d / 1000, peak = peak, seed = seed, at = at / 1000 }
+end
+local function silk(layers) layers.rate = 16000; return layers end
 
--- Times in milliseconds. more: f2 and glide, or send and room, see synth.lua
-local function with(layer, more)
-    for k, v in pairs(more or {}) do layer[k] = (k == "glide" or k == "room") and v / 1000 or v end
-    return layer
-end
-local function tone(f, attack, decay, peak, at, more)
-    return with({ kind = "tone", f = f, a = attack / 1000, d = decay / 1000, peak = peak, at = (at or 0) / 1000 }, more)
-end
-local function noise(f, q, attack, decay, peak, seed, at, more)
-    return with({ kind = "noise", f = f, q = q, a = attack / 1000, d = decay / 1000, peak = peak, seed = seed, at = (at or 0) / 1000 }, more)
-end
-local function grains(notes, n, step, decay, peak, seed, at)
-    return { kind = "cluster", notes = notes, n = n, step = step / 1000, a = 0.003, d = decay / 1000, peak = peak, seed = seed, at = at / 1000 }
-end
--- What light plays needs no more than this, and is made in half the time. In a room: only light
--- has one, hands are close and dry. A long one only where nothing has to follow soon
-local function music(layers) layers.rate = 22050; return layers end
-local function room(send, long) return { send = send, room = long } end
+-- ── What the board plays ────────────────────────────────────────────────────
 
-Sounds.SPECS = {
-    -- Materials. The partials that aren't whole multiples are what makes them objects, not notes:
-    -- 2.76, 5.40 and 8.93 are a bar's. The strike is over at once, and a little of it rings on.
-    -- Mirror: a thin plate, and its edge finding the frame
-    mirror = { tone(2 * F, 1, 80, 0.130), tone(2 * F * 1.004, 2, 190, 0.026), tone(F * 5.52, 0.7, 58, 0.056), tone(F * 10.8, 0.5, 26, 0.024), noise(3100, 2.2, 1, 13, 0.080, 17), noise(2300, 2.5, 1, 12, 0.060, 18, 17) },
-    -- Thick and round
-    glass  = { tone(F, 1.5, 118, 0.150), tone(F * 1.005, 3, 250, 0.034), tone(F * 2.76, 1, 88, 0.062), tone(F * 5.40, 0.7, 46, 0.026), tone(F * 8.93, 0.5, 20, 0.010), noise(1800, 1.6, 1, 14, 0.056, 13) },
-    -- Heavy: it gives a little as it lands
-    steel  = { tone(F * 1.14, 1, 82, 0.125, 0, { f2 = F, glide = 18 }), tone(F * 1.87, 1, 52, 0.066), tone(F * 3.41, 0.6, 28, 0.036), tone(F * 4.72, 0.5, 17, 0.018), noise(1150, 1.0, 1, 28, 0.150, 23), noise(620, 1.2, 1.5, 40, 0.110, 24) },
-    -- No contact at all, only a note
-    light  = { tone(2 * F, 5, 130, 0.140), tone(4 * F, 4, 60, 0.024, 3), tone(F * 5.98, 3, 46, 0.010) },
-    -- A fingertip on glass
-    touch  = { tone(2 * F, 1, 40, 0.115), tone(F * 5.52, 0.6, 18, 0.032), noise(2500, 1.6, 1, 11, 0.085, 19) },
-    -- A tooth of a ratchet, and its small second contact
-    pawl   = { tone(2 * F, 1, 42, 0.140), noise(1480, 1.7, 0.8, 19, 0.150, 31), noise(2350, 2.2, 0.8, 13, 0.115, 37, 9.5), tone(F * 3.74, 0.6, 22, 0.030, 9.5) },
-    -- A steel cap coming off and seating on the other side
-    flip   = { tone(C, 1, 52, 0.105), noise(1300, 1.3, 1, 22, 0.150, 41), tone(F * 1.10, 1, 92, 0.155, 33, { f2 = F, glide = 16 }), tone(F * 1.87, 1, 40, 0.048, 33), noise(1720, 1.7, 1, 17, 0.150, 43, 33) },
-    open   = { noise(2100, 2, 1, 9, 0.060, 45), tone(C, 2, 62, 0.115), tone(2 * F, 3, 108, 0.130, 29), tone(F * 5.52, 1, 34, 0.012, 29) },
-    close  = { tone(2 * F, 2, 58, 0.110), tone(C, 2, 84, 0.130, 29), noise(1500, 1.8, 1, 13, 0.085, 47, 29) },
-    -- Something meeting a cushion: no, but kindly
-    felt   = { tone(C, 3, 71, 0.090), tone(F, 4, 118, 0.140, 26), tone(2 * F, 3, 48, 0.026, 26), noise(880, 0.9, 2, 42, 0.095, 53, 0, { f2 = 520, glide = 40 }) },
-    -- Falling away from the board into the dark
-    gone   = { tone(2 * F, 2, 58, 0.090), tone(C, 3, 72, 0.090, 34), tone(F, 4, 125, 0.110, 70), noise(2600, 1.2, 8, 125, 0.110, 59, 0, { f2 = 700, glide = 110 }) },
-    -- A switch snaps, up to the octave or down to the root
-    on     = { noise(2650, 2.6, 0.8, 11, 0.160, 61), tone(2 * F, 2, 88, 0.130, 11), tone(4 * F, 2, 36, 0.020, 11) },
-    off    = { noise(1750, 2.2, 0.8, 12, 0.150, 67), tone(F, 2, 84, 0.140, 11), tone(2 * F, 2, 34, 0.026, 11) },
-    -- A screen comes and goes: a little air, and a fifth up or down
-    enter  = { noise(750, 1.2, 28, 115, 0.075, 71, 0, { f2 = 2500, glide = 115 }), tone(F, 5, 88, 0.095), tone(C, 6, 135, 0.115, 50) },
-    back   = { noise(2300, 1.2, 14, 120, 0.075, 73, 0, { f2 = 680, glide = 115 }), tone(C, 5, 80, 0.095), tone(F, 6, 135, 0.120, 50) },
-    -- Light reaching a ring: the glass speaks for a moment and leaves the pure note. No longer than
-    -- it was, or the notes after it would find no room
-    bloom  = music { tone(F, 8, 480, 0.160, 0, room(0.24, 480)), tone(2 * F, 6, 235, 0.044, 0, room(0.20, 380)), tone(F * 2.76, 2, 78, 0.022), tone(4 * F, 9, 160, 0.012, 14), grains({ 4 * F, 8 * F }, 4, 48, 95, 0.010, 7, 45) },
-    hint   = music { tone(A, 6, 205, 0.120, 0, room(0.22, 330)), tone(C, 7, 270, 0.130, 81, room(0.22, 330)), tone(2 * C, 4, 105, 0.028, 81), tone(C * 2.76, 2, 56, 0.012, 81) },
-    -- The chord comes to rest on its root, and the octave opens above it
-    solved = music { tone(C, 7, 306, 0.126, 0, room(0.26)), tone(A, 8, 401, 0.110, 76, room(0.26)), tone(F, 8, 700, 0.153, 156, room(0.30)), tone(2 * F, 11, 602, 0.083, 166, room(0.26)), tone(2 * C, 7, 332, 0.034, 194),
-        tone(F * 2.76, 2, 110, 0.020, 156), grains({ 4 * F, 4 * A, 4 * C, 8 * F }, 7, 58, 150, 0.016, 11, 270) },
-    -- The same, and then the whole chord once more, opening upwards: ten rings
-    chapter = music { tone(C, 7, 300, 0.112), tone(A, 8, 360, 0.100, 76), tone(F, 8, 620, 0.132, 156, room(0.28)), tone(2 * F, 11, 420, 0.060, 166),
-        tone(F, 14, 1150, 0.112, 560, room(0.30, 1300)), tone(A, 14, 1050, 0.074, 584, room(0.26, 1300)), tone(C, 14, 1000, 0.074, 608, room(0.26, 1300)),
-        tone(2 * F, 10, 760, 0.066, 700, room(0.30, 1200)), tone(2 * A, 10, 640, 0.048, 800), tone(2 * C, 10, 620, 0.042, 900), tone(4 * F, 10, 620, 0.032, 1000),
-        grains({ 4 * F, 4 * A, 4 * C, 8 * F, 8 * A }, 11, 62, 170, 0.015, 3, 1010) },
+-- One string per primary. Changing its speed also shortens it: when the Prism
+-- combs a chord apart its blue tip comes through first and red trails behind.
+local AGAIN = 170 * 1000 / R     -- the second bow comes in exactly in phase, about 410 ms later
+local cues = {
+    spark = silk {
+        tone(R, 3, 170, .16), tone(2*R, 2, 96, .058), rub(690, 2, 8, 83, .15, 21),
+        tone(R/2, 22, 305, .052, 0, 92), tone(R, 56, 310, .083, 0, 67),
+    },
+    edge = silk {
+        tone(2*R, 1, 150, .115), tone(4*R, 1, 63, .049), rub(1730, 4, 1, 30, .13, 8),
+        tone(R, 3, 310, .15, 12, 64), tone(2*R, 15, 190, .065, 26),
+    },
+    returnEdge = silk {
+        tone(4*R, 1, 103, .085), rub(1530, 4, 1, 24, .103, 8),
+        tone(2*R, 3, 224, .143, 9, 38), tone(4*R, 11, 130, .032, 19),
+    },
+    bowl = silk {
+        tone(R, 3, 168, .145), rub(1050, 3, 3, 95, .17, 39, 0, 510, 35),
+        tone(2*R, 37, 245, .08, 0, 54), tone(R, 68, 310, .14, 0, 85),
+    },
+    braid = silk {
+        tone(2*R, 5, 220, .079), tone(R, 4, 156, .14),
+        room(tone(R, 93, 335, .135, 0, 115), .22, 360),
+        tone(2*R, 23, 245, .082, 82), rub(1250, 5, 52, 115, .09, 90),
+    },
+    comb = silk {
+        tone(R, 2, 260, .14), tone(2*R, 2, 145, .11, 38),
+        tone(4*R, 3, 140, .064, 92), tone(2*R, 14, 250, .093, 137, 62),
+        flecks({ 2*R, 4*R }, 4, 35, 92, .035, 7, 119),
+    },
+    coil = silk {
+        rub(1370, 2, 1, 23, .24, 60), tone(R, 2, 115, .11),
+        tone(R/2, 6, 202, .115, 21), tone(R, 13, 335, .16, 21, 80),
+        tone(2*R, 4, 141, .081, 47),
+    },
+    stop = silk { tone(R, 3, 133, .17), tone(2*R, 2, 47, .067), rub(780, 2, 12, 66, .19, 96) },
+    pass = silk { tone(2*R, 5, 141, .14), tone(4*R, 3, 95, .058, 24), tone(R, 15, 176, .078, 30) },
+    rim = silk {
+        tone(4*R, 3, 129, .055), tone(2*R, 2, 195, .155),
+        room(tone(2*R, 62, 282, .115, 0, 70), .30, 245),
+        tone(R, 24, 218, .079), flecks({ 2*R, 4*R }, 3, 35, 71, .032, 33, 52),
+    },
+    -- Home: open downwards first. Let the same note hang above the soundboard
+    -- after the bass has gone. On the last level of a chapter, a second bow.
+    home = silk {
+        tone(R, 4, 265, .16), tone(2*R, 3, 212, .074), rub(710, 3, 21, 135, .12, 88),
+        room(tone(R, 95, 1120, .139, 0, 210), .32, 1290),
+        tone(2*R, 73, 735, .07, 76, 180),
+        flecks({ 2*R, 4*R }, 5, 66, 185, .043, 11, 171),
+    },
+    hall = silk {
+        tone(R, 4, 360, .17), tone(2*R, 2, 205, .068), rub(590, 3, 23, 211, .18, 87),
+        room(tone(R, 112, 1380, .15, 0, 430), .38, 2080),
+        tone(2*R, 73, 880, .075, 76, 260),
+        room(tone(2*R, 180, 1170, .081, AGAIN, 220), .50, 1480),
+        tone(R, 230, 1490, .104, AGAIN, 315),
+        flecks({ 2*R, 4*R }, 10, 93, 275, .056, 93, 280),
+    },
+}
+-- Let only the bottom voice carry the box. Otherwise a white chord packs
+-- three strong notes just 52 Hz apart into the lowest octave.
+local function withBass(voices, bass)
+    local layers = silk { bass }
+    for _, layer in ipairs(voices) do layers[#layers + 1] = layer end
+    return layers
+end
+cues.homeBass = withBass(cues.home, tone(R/2, 13, 890, .146, 0, 195))
+cues.hallBass = withBass(cues.hall, tone(R/2, 15, 1560, .155, 0, 310))
+Sounds.SPECS = cues
+
+-- Cue, weight. The ring caps the run in the upper octave; the first mirror
+-- answers in the middle register, the next up an octave, and so on.
+local VOICE = {
+    light = { "spark", .48 }, mirror = { "edge", .73 }, orb = { "bowl", .63 },
+    mix = { "braid", .71 }, prism = { "comb", .72 }, boost = { "coil", .74 },
+    block = { "stop", .46 }, cross = { "pass", .43 }, ring = { "rim", .78 },
+    home = { "home", .96 },
 }
 
--- The glass of a Boost is full: the color it holds rises to the brim, up to its octave. And it runs out, the
--- same way down. A cue for every mix, full_R to full_RGB
-local HELD = { R = { F }, G = { A }, B = { C }, RG = { F, A }, RB = { F, C }, GB = { A, C }, RGB = { F, A, C } }
+-- ── The hand ────────────────────────────────────────────────────────────────
+
+-- The strike and the seat have separate clocks. Short, inharmonic modes say
+-- what the object is; the same lined bed under all of them.
+local function seat(at, weight) return bend(447, 296, 11, 1.3, 74, weight, at) end
+cues.mirror = {
+    rub(1860, 2.9, .7, 21, .24, 15), tone(1221, .8, 78, .104), tone(2160, .9, 40, .035),
+    tone(782, 1, 93, .12, 10), rub(1140, 2, 1, 18, .16, 16, 10), seat(11, .104),
+}
+cues.glass = {
+    tone(1034, 1.1, 71, .114), tone(1736, 1, 34, .047), rub(815, 2, 1, 40, .145, 25),
+    tone(482, 1.8, 145, .155, 5), seat(9, .092), tone(1034, 1, 41, .041, 18),
+}
+cues.steel = {
+    rub(920, 1, .8, 28, .28, 65), tone(1544, .7, 63, .07), tone(927, 1, 88, .092),
+    rub(1630, 2, 1, 23, .23, 66, 13), tone(538, 1, 108, .113, 13), seat(14, .16),
+    tone(1176, 1, 38, .048, 24),
+}
+cues.light = { tone(2*R, 2, 76, .101), tone(R, 12, 165, .14, 0, 40), rub(1190, 4, 11, 60, .09, 72) }
+
+-- Lifting: velvet first, a little pull, the lip released into a finger.
+for name, f in pairs({ mirror = 1221, glass = 1034, steel = 927 }) do
+    cues[name .. "_up"] = {
+        rub(430, 1.7, 5, 70, .26, 36, 0, 1370, 27), bend(341, 493, 21, 2, 82, .112),
+        tone(f, 1, 57, .096, 22), rub(f*1.4, 2.4, 1, 23, .155, 47, 21),
+    }
+end
+cues.light_up = { tone(R, 4, 121, .11), tone(2*R, 17, 95, .132, 13), flecks({ 2*R, 4*R }, 2, 15, 64, .042, 8, 29) }
+cues.touch = { rub(1060, 1.6, .8, 27, .2, 23), tone(917, 1, 38, .075), seat(3, .14) }
+cues.pawl = {
+    tone(1390, .6, 27, .078), rub(1120, 2, .7, 27, .21, 75),
+    rub(1860, 3, .7, 17, .136, 76, 7), tone(554, .9, 65, .14, 12), tone(944, .7, 39, .058, 12),
+}
+cues.flip = {
+    rub(950, 1, 1, 27, .26, 92), tone(884, 1, 53, .09),
+    rub(1580, 3, 15, 37, .19, 91, 4, 680, 24), seat(31, .152),
+    tone(927, 1, 89, .099, 32), tone(1544, .7, 29, .066, 37),
+}
+cues.open = {
+    tone(482, 1.5, 65, .133), rub(520, 2.3, 10, 48, .21, 52, 0, 1420, 28),
+    tone(1034, 2, 99, .115, 21), tone(1736, 1, 55, .036, 22),
+}
+cues.close = { tone(1034, 1, 55, .089), rub(1350, 2, 2, 28, .175, 48), seat(13, .11), tone(482, 1, 86, .13, 13) }
+cues.felt = {
+    rub(520, 1.1, 4, 81, .32, 4), bend(518, 321, 25, 2, 111, .148),
+    rub(419, 2, 2, 54, .22, 5, 52), seat(54, .076),
+}
+cues.gone = {
+    tone(1034, 2, 76, .095), rub(1570, 2, 24, 90, .206, 32, 0, 500, 71),
+    bend(725, 274, 54, 5, 132, .114, 19), seat(88, .09), rub(447, 1, 4, 68, .148, 87, 87),
+}
+cues.on = { seat(0, .09), rub(1540, 2, 1, 25, .189, 3, 12), tone(B, 2, 86, .131, 15), tone(2*B, 2, 61, .052, 15) }
+cues.off = { tone(B, 2, 72, .108), rub(1120, 2, 1, 28, .205, 5, 14), seat(15, .135) }
+cues.enter = { tone(R, 5, 132, .123), rub(770, 3, 39, 86, .18, 62), tone(2*R, 31, 165, .087, 15), flecks({ 2*R, 2*B }, 3, 19, 83, .038, 9, 39) }
+cues.back = { tone(2*R, 4, 116, .086), rub(760, 2, 12, 95, .16, 63), tone(R, 26, 174, .122, 9), seat(52, .052) }
+cues.next_down = { tone(2*R, 1, 87, .092), tone(R, 21, 142, .126), rub(1150, 3, 19, 73, .18, 18, 0, 480, 42), seat(37, .097) }
+cues.next = silk {
+    tone(R, 3, 133, .15), tone(2*R, 4, 140, .09, 29), tone(2*B, 5, 109, .045, 51),
+    room(tone(B, 54, 207, .107, 19, 42), .22, 265), rub(640, 2, 28, 120, .16, 54, 0, 1850, 91),
+}
+
+-- ── Discovery ───────────────────────────────────────────────────────────────
+
+cues.bloom = silk {
+    tone(2*R, 3, 149, .098), tone(4*R, 2, 81, .042), rub(1150, 4, 5, 69, .096, 80),
+    room(tone(R, 16, 457, .16, 0, 125), .27, 473), tone(2*R, 31, 189, .055, 60),
+}
+cues.hint = silk {
+    rub(1320, 2.5, 1, 21, .175, 17), tone(B, 3, 225, .132),
+    tone(2*B, 2, 146, .056, 39), room(tone(2*G, 32, 310, .115, 107, 82), .28, 326),
+    tone(G, 46, 330, .085, 107),
+}
+-- A way opens at .40; after its ride the first piece lands at .74, the
+-- others .15 apart. The mirror lets go last (unveil.lua).
+cues.unlock = silk {
+    tone(2*R, 5, 395, .12), tone(R, 44, 520, .135, 0, 105),
+    tone(2*B, 3, 260, .067, 120), tone(B, 23, 526, .118, 120, 141),
+    tone(G, 3, 450, .113, 400), tone(2*G, 33, 522, .076, 400, 72),
+    room(tone(2*R, 6, 780, .114, 740, 147), .39, 905),
+    tone(R, 102, 835, .125, 740, 213), tone(2*B, 4, 329, .073, 890),
+    tone(2*G, 4, 362, .081, 1040), tone(4*R, 4, 270, .045, 1260),
+    flecks({ 2*G, 2*B, 4*R }, 5, 78, 156, .027, 59, 990),
+}
+
+local HELD = { R = { R }, G = { G }, B = { B }, RG = { R, G }, RB = { R, B }, GB = { G, B }, RGB = { R, G, B } }
 for name, notes in pairs(HELD) do
-    local full, empty = {}, {}
-    local last, share = #notes, 1 / math.sqrt(#notes)
+    local full = silk { rub(810, 3, 54, 85, .139, 12) }
+    local empty = silk { rub(660, 1.7, 22, 110, .18, 79) }
+    local k = 1 / math.sqrt(#notes)
     for i, f in ipairs(notes) do
-        full[i] = tone(f, 13, 212, 0.130 * share, (i - 1) * 14)
-        empty[i] = tone(f, 18, 235, 0.122 * share, 82 - (last - i) * 14)
+        local at = (i - 1) * 12
+        full[#full + 1] = tone(f, 48, 184, .14*k, at, 41)
+        full[#full + 1] = tone(2*f, 3, 132, .086*k, 62 + at)
+        empty[#empty + 1] = tone(f, 4, 117, .13*k, at)
+        empty[#empty + 1] = tone(f/2, 23, 185, .107*k, 20 + at)
     end
-    full[last + 1] = tone(2 * notes[1], 12, 190, 0.080, 46)
-    full[last + 2] = noise(520, 1.1, 60, 90, 0.045, 97, 0, { f2 = 1500, glide = 110 })
-    empty[last + 1] = tone(2 * notes[1], 14, 130, 0.076)
-    empty[last + 2] = noise(1600, 1.1, 30, 190, 0.060, 101, 0, { f2 = 460, glide = 190 })
-    Sounds.SPECS["full_" .. name], Sounds.SPECS["empty_" .. name] = music(full), music(empty)
+    cues["full_" .. name], cues["empty_" .. name] = full, empty
 end
 
--- Lifted off the board: the seat lets go with a small breath, then the material, cut shorter by the fingers
-local MATERIALS = { "mirror", "glass", "steel", "light" }
-for _, name in ipairs(MATERIALS) do
-    local up = {}
-    local breath = name ~= "light"
-    for i, l in ipairs(Sounds.SPECS[name]) do
-        if l.kind == "tone" then
-            up[#up + 1] = with({ kind = "tone", f = l.f, f2 = l.f2, glide = l.glide, a = l.a + 0.004, d = l.d * 0.72, at = l.at + (breath and 0.018 or 0) }, { peak = l.peak * (i == 1 and 1 or 0.6) })
-        end
-    end
-    if breath then up[#up + 1] = noise(900, 1.4, 13, 16, 0.110, 103, 0, { f2 = 2600, glide = 26 }) end
-    Sounds.SPECS[name .. "_up"] = up
-end
-
--- What hands do often is struck in several ways, so that it sounds played and not stamped
 Sounds.TAKES = { mirror = 3, glass = 3, steel = 3, touch = 3, pawl = 4, mirror_up = 2, glass_up = 2, steel_up = 2 }
 
 -- event = cue (false: by material), pitch, volume, seconds before it may sound again,
 -- importance (a sound takes the place of a lesser one, or of the oldest like it), whether it varies a little
 local EVENTS = {
-    pickup   = { false,     1.50, 0.46, 0.065, 2, true },       -- out of the tray
-    lift     = { false,     1.25, 0.46, 0.065, 2, true },       -- off the board
-    snap     = { false,     2.00, 0.15, 0.095, 1, true },
-    drop     = { false,     1.00, 0.77, 0.038, 4, true },
-    tray     = { false,     1.50, 0.34, 0.060, 2, true },
-    select   = { "touch",   1.00, 0.42, 0.060, 2, true },
-    deselect = { "touch",   0.80, 0.27, 0.060, 2, true },
-    rotate   = { "pawl",    1.00, 0.77, 0.035, 3, true },
-    ratchet  = { "pawl",    1.25, 0.52, 0.055, 2, true },
-    flip     = { "flip",    1.00, 0.74, 0.065, 3, true },
-    open     = { "open",    1.00, 0.60, 0.055, 3, true },
-    close    = { "close",   1.00, 0.60, 0.055, 3, true },
-    color    = { "light",   1.00, 0.55, 0.055, 3, false },
-    look     = { false,     1.00, 0.63, 0.080, 3, true },
-    reject   = { "felt",    1.00, 0.53, 0.250, 3, false },
-    delete   = { "gone",    1.00, 0.63, 0.100, 4, false },
-    button   = { "touch",   1.25, 0.36, 0.065, 2, true },
-    enter    = { "enter",   1.00, 0.24, 0.065, 3, false },
-    back     = { "back",    1.00, 0.28, 0.065, 3, false },
-    on       = { "on",      1.00, 0.28, 0.065, 3, false },
-    off      = { "off",     1.00, 0.36, 0.065, 3, false },
-    hint     = { "hint",    1.00, 0.57, 0.400, 4, false },
-    full     = { "full",    1.00, 0.46, 1.200, 1, false },
-    empty    = { "empty",   1.00, 0.38, 4.000, 1, false },       -- of several, the first
-    solved   = { "solved",  1.00, 0.96, 1.000, 5, false },
-    chapter  = { "chapter", 1.00, 0.96, 1.000, 5, false },
+    pickup   = { false,       1.20, .52, .065, 2, true },
+    lift     = { false,       1.00, .52, .065, 2, true },
+    snap     = { false,       1.32, .15, .095, 1, true },
+    drop     = { false,       1.00, .79, .038, 4, true },
+    tray     = { false,       1.14, .38, .060, 2, true },
+    select   = { "touch",     1.00, .45, .060, 2, true },
+    deselect = { "touch",      .78, .31, .060, 2, true },
+    rotate   = { "pawl",      1.00, .75, .035, 3, true },
+    ratchet  = { "pawl",      1.17, .48, .055, 2, true },
+    flip     = { "flip",      1.00, .72, .065, 3, true },
+    open     = { "open",      1.00, .61, .055, 3, true },
+    close    = { "close",     1.00, .63, .055, 3, true },
+    color    = { "light",     1.00, .64, .055, 3 },
+    look     = { false,       1.00, .62, .080, 3, true },
+    reject   = { "felt",      1.00, .56, .250, 3 },
+    delete   = { "gone",      1.00, .59, .100, 4 },
+    button   = { "touch",     1.19, .42, .065, 2, true },
+    enter    = { "enter",     1.00, .36, .065, 3 },
+    back     = { "back",      1.00, .38, .065, 3 },
+    on       = { "on",        1.00, .43, .065, 3 },
+    off      = { "off",       1.00, .46, .065, 3 },
+    hint     = { "hint",      1.00, .59, .400, 4 },
+    full     = { "full",      1.00, .47, 1.20, 1 },
+    empty    = { "empty",     1.00, .42, 4.00, 1 },
+    next_down = { "next_down", 1.00, .69, .065, 4 },
+    next     = { "next",      1.00, .76, .065, 5 },
+    unlock   = { "unlock",    1.00, .78, 1.50, 5 },
 }
 Sounds.EVENTS = EVENTS
 
-local REWARD = { solved = true, chapter = true, hint = true }      -- light plays these, not the hands
-local NOTE = { R = 1, G = 1.25, B = 1.5 }       -- a color's pitch
-local VARY = { 1.00, 0.962, 0.986, 0.946, 0.994, 0.971, 0.953 }    -- how loud
-local BEND = { 1.000, 1.006, 0.995, 1.003, 0.992 }                 -- and how high, but never a note: there pitch means color
+local REWARD = { unlock = true, hint = true }
+local VARY = { 1.00, 0.962, 0.986, 0.946, 0.994, 0.971, 0.953 }
+local BEND = { 1.000, 1.006, 0.995, 1.003, 0.992 }
 
 local function material(kind, config)
     if kind == "SOURCE" then return "light"
@@ -166,17 +270,16 @@ end
 
 -- ── Playing ──────────────────────────────────────────────────────────────────
 
-local bank, ready = {}, false                   -- cue = its takes, and .turn: the one that was heard last
-local playing, last = {}, {}                    -- what sounds now; when each event last did
-local ending = {}                               -- what another sound has taken the place of: silent, and stopped soon
+local bank, ready = {}, false
+local playing, last = {}, {}
+local ending = {}                               -- replaced: silent now, stopped next frame
 local volume, clock, turn = 1, 0, 0
 
--- Renders everything, once. Without sound on this device the game just stays quiet.
 function Sounds.init()
     if ready then return true end
     if not (love.audio and love.audio.newSource and love.sound) then return false end
     local made = {}
-    for name, spec in pairs(Sounds.SPECS) do
+    for name, spec in pairs(cues) do
         made[name] = { turn = 0 }
         for take = 1, Sounds.TAKES[name] or 1 do
             local ok, source = pcall(function() return love.audio.newSource(Synth.render(spec, Sounds.PEAK, take)) end)
@@ -191,7 +294,6 @@ function Sounds.init()
     return true
 end
 
--- A copy is only good for one time
 local function over(p) if p.copy then p.source:release() end end
 local function tidy(list)
     for i = #list, 1, -1 do
@@ -209,7 +311,6 @@ function Sounds.stop()
     end
 end
 
--- 0 to 1; 0 is off
 function Sounds.setVolume(v)
     volume = math.max(0, math.min(1, v))
     if volume == 0 then return Sounds.stop() end
@@ -231,48 +332,57 @@ end
 
 local function fire(group, key, cue, pitch, gain, gap, importance)
     if not ready or volume == 0 or gain <= 0 or clock - (last[key] or -100) < gap then return false end
-    local count, least = 0, nil
+    local count, least, sum = 0, nil, 0
     tidy(playing)
-    tidy(ending)                                                   -- or a source that is used again would be stopped
-    for i, p in ipairs(playing) do                                 -- the oldest first
+    tidy(ending)
+    for i, p in ipairs(playing) do
+        sum = sum + p.gain
         if p.group == group then
             count = count + 1
             if p.importance <= importance and (not least or p.importance < playing[least].importance) then least = i end
         end
     end
     if count >= MAX_AT_ONCE[group] then
-        if group == "note" or not least then return false end      -- a ringing note is never cut off
-        -- Stopped at once it would click. Without a volume it dies away within some milliseconds, and the
-        -- next frame stops it
+        if group == "note" or not least then return false end
         local old = table.remove(playing, least)
         old.source:setVolume(0)
         ending[#ending + 1] = old
+        sum = sum - old.gain
+    end
+    -- Budget for the impossible case where every peak lines up. Give the new
+    -- attack its weight; the tails give way, never swelling back up afterwards.
+    gain = math.min(1, gain)
+    if sum + gain > 5.5 then
+        local k = (5.5 - gain) / sum
+        for _, p in ipairs(playing) do
+            p.gain = p.gain * k
+            p.source:setVolume(p.gain * volume)
+        end
     end
     local takes = bank[cue]
     takes.turn = takes.turn % #takes + 1
     local source = takes[takes.turn]
     local copy = source:isPlaying()
     if copy then source = source:clone() end
-    for i = #ending, 1, -1 do if ending[i].source == source then table.remove(ending, i) end end         -- it begins again
+    for i = #ending, 1, -1 do if ending[i].source == source then table.remove(ending, i) end end
     source:setPitch(pitch)
-    source:setVolume(math.min(1, gain) * volume)
+    source:setVolume(gain * volume)
     source:play()
     last[key] = clock
-    playing[#playing + 1] = { source = source, group = group, gain = math.min(1, gain), importance = importance, copy = copy }
+    playing[#playing + 1] = { source = source, group = group, gain = gain, importance = importance, copy = copy }
     return true
 end
 
--- event: see EVENTS. kind, config: the piece it is about; for "color", kind is the color, and for "full" and
--- "empty" the colors in the glass, as in "RB"
+-- kind and config: the piece; for "color", kind is the color, and for "full" and
+-- "empty" the colors in the glass, as in "RB".
 function Sounds.play(event, kind, config)
     local e = EVENTS[event]
     if not e then return false end
-    -- The ticks of squares passed under a piece mustn't blur into picking it up or putting it down
     if event == "snap" and (clock - math.max(last.pickup or -100, last.lift or -100) < 0.10 or clock - (last.drop or -100) < 0.09) then return false end
     local cue, pitch, gain = e[1] or material(kind, config), e[2], e[3]
-    if event == "color" then pitch = NOTE[kind]
+    if event == "color" then pitch = NOTE[kind] or 1
     elseif event == "full" or event == "empty" then cue = cue .. "_" .. (HELD[kind] and kind or "R")
-    elseif cue == "light" then           -- a source in the hand sings its own color
+    elseif cue == "light" then
         pitch, gain = (NOTE[config and config.color] or 1) * (event == "snap" and 2 or 1), gain * 0.85
     elseif e[6] then pitch = pitch * BEND[turn % #BEND + 1] end
     if event == "lift" then cue = cue .. "_up" end
@@ -284,9 +394,33 @@ function Sounds.play(event, kind, config)
     return fire(REWARD[event] and "reward" or "hand", key, cue, pitch, gain, e[4], e[5])
 end
 
+-- One event of the board's score, on the frame the light gets there. A chord
+-- has the energy of a single note. Sound exact unisons just once per frame.
+function Sounds.perform(e)
+    local v, c = VOICE[e.kind], e.color
+    if not v or not c then return false end
+    local norm = math.sqrt(c[1]^2 + c[2]^2 + c[3]^2)
+    if norm == 0 then return false end
+    local home = e.kind == "home"
+    local cue = home and e.chapter and "hall" or v[1]
+    if e.kind == "mirror" and e.index % 2 == 0 then cue = "returnEdge" end
+    local high = e.kind == "orb" and e.ways > 1
+    local gain = (home and e.chapter and 1 or v[2]) * (.65 + .35 * e.strength) / norm
+    local heard, bass = false, home
+    for i = 1, 3 do
+        local value = c[i]
+        if value > 0 then
+            local pitch = RATIO[i] * (high and 2 or 1)
+            local voice = bass and cue .. "Bass" or cue
+            heard = fire(home and "home" or "run", voice .. pitch, voice, pitch, gain * value, .001, 5) or heard
+            bass = false
+        end
+    end
+    return heard
+end
+
 -- ── Listening to the machine ─────────────────────────────────────────────────
 
-local RATIO, CHANNELS = { 1, 1.25, 1.5 }, { "r", "g", "b" }
 local JOIN = 0.30                               -- how loud rings that are lit already join a new one
 local FLASH = 0.42                              -- how loud a flash is, compared to a ring lighting up
 
