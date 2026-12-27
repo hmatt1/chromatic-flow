@@ -322,6 +322,19 @@ describe("Playing levels", function()
         assert(quick >= 30)
     end)
 
+    it("a board from an older map of a level isn't used, and strange ones do no harm", function()
+        local level = Levels.get("wall")
+        local function fill(text) local g = Grid.new(); Levels.lay(level, g); return Levels.fill(level, g, text), g end
+        local g = Grid.new(); Levels.lay(level, g); Levels.solve(level, g)
+        local Board = require "game.board"
+        local text = Board.encode(g)
+        assert.is_true((fill(text)))
+        local turned = text:gsub("SOURCE,G(%a)", function(d) return "SOURCE,G" .. (d == "N" and "S" or "N") end)
+        assert(turned ~= text); assert.is_false((fill(turned)))
+        assert.is_false((fill(text:gsub(";[^;]*WALL[^;]*", "", 1))))
+        local ok, err = pcall(fill, text .. ";999999999999999999999999,1,MIRROR,NW;0,0,MIRROR,NW"); assert(ok, err)
+    end)
+
     it("a tap on a ring opens nothing, it only lets go of what is selected", function()
         local s = new_scene("level:first")
         place(s, "MIRROR", 2, 2); s:_select(2, 2)
@@ -453,7 +466,7 @@ describe("Playing levels", function()
     it("a saved board can't bring pieces a level doesn't give", function()
         settings = nil
         local s = new_scene("level:first")
-        settings.board_level_first = "1;1,6,SOURCE,BN;2,2,PRISM,WNES;3,3,MIRROR,NW;4,4,MIRROR,NW;9,9,MIRROR,NW;4,2,MIRROR,NW"
+        settings.board_level_first = "1;1,6,SOURCE,RE;5,5,SOURCE,BN;2,2,PRISM,WNES;3,3,MIRROR,NW;4,4,MIRROR,NW;9,9,MIRROR,NW;4,2,MIRROR,NW"
         s = load()
         assert.equal(2, cells(s)); assert.equal(0, s.view.level.left.MIRROR)
         assert.same({ color = "R", dir = "E" }, s.grid:get(1, 6).config)

@@ -200,7 +200,7 @@ function Levels.fill(level, grid, saved)
     if saved then
         Board.decode(saved, from)
         for key, own in pairs(l.fixed) do
-            if not from.cells[key] or from.cells[key].type ~= own.type then saved = nil end
+            if not Levels.same(own, from.cells[key]) then saved = nil end
         end
     end
     if not saved then
@@ -208,9 +208,12 @@ function Levels.fill(level, grid, saved)
         Board.decode(level.start, from)
     end
     local left = Levels.left(level, grid)
-    for key, cell in pairs(from.cells) do
+    local keys = {}                       -- in the same order every time, in case there are too many
+    for key in pairs(from.cells) do if key:find("^%d+,%d+$") then keys[#keys + 1] = key end end
+    table.sort(keys)
+    for _, key in ipairs(keys) do
         local x, y = key:match("^(%d+),(%d+)$")
-        local own = l.fixed[key]
+        local own, cell = l.fixed[key], from.cells[key]
         if own then
             if own.type == cell.type then grid:get(tonumber(x), tonumber(y)).glass = cell.glass end
         elseif (left[cell.type] or 0) > 0 and grid:place(tonumber(x), tonumber(y), cell) then

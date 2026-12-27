@@ -126,7 +126,7 @@ local function loadPrefs()
         shapes = Save.get(PREF_KEYS.shapes) == 1,
         calm   = Save.get(PREF_KEYS.calm) == 1,
         haptics = Save.get(PREF_KEYS.haptics) ~= 0,
-        effects = Save.get("effects") or 1,          -- strength of what is only there to feel good
+        effects = tonumber(Save.get("effects")) or 1,          -- strength of what is only there to feel good
     }
     soundOn = prefs.sound
     Haptics.setOn(prefs.haptics)
