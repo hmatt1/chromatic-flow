@@ -114,7 +114,7 @@ understands why it works. (By Astra, the game's art director.)
   left. Next to the glass is no, and so is back.
 - Lines are 2 points, thin ones 1, rings in their light 3. Ivory-white is for what counts now, silver for
   what only says something, mute for what is closed or used up, the darkest for what does nothing right now.
-- Newsreader for the names of the game (48, and 23 for the line under it) and its chapters (40), never italic. Space Grotesk for what is read at a glance: numbers 14 to 23. Nothing under 11.
+- Newsreader for the names of the game (48, and 23 for the line under it), its chapters (40) and the sandbox (20), never italic. Space Grotesk for what is read at a glance: numbers 14 to 23. Nothing under 11.
 - Touch targets are at least 44 points and never overlap. Icons are 24.
 - Around the puzzle of a level are two more squares on every side, for a way of one's own; only level 4 has none, where that
   would lead around its idea. They are board like the rest.

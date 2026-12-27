@@ -368,7 +368,7 @@ end
 function FinaleView.update(view, dt)
     prepare()
     follow(view)
-    clock = clock + dt
+    if not calm(view) then clock = clock + dt end
     local to = Layout.nextOf(view) and 1 or 0
     shown = (calm(view) or not won) and to or shown < to and math.min(1, shown + dt / HIDE) or math.max(to, shown - dt / HIDE)
     if view.pressed == "next" then
@@ -637,14 +637,17 @@ local function drawCrown(view, x, y, chapter, alpha)
     end
 end
 
--- After the very last level: the rings of all five chapters rise around the way on, circle after circle, each ring in the
+-- After the very last level: the rings of the other four chapters rise over the way on, arch after arch, each ring in the
 -- light the player has brought to it, like a window of glass. It stands for a moment, and then the board is there again
 local ALL_AT, ALL_STAYS, ALL_GOES, ALL_APART = 0.40, 1.35, 0.70, 0.12
-local CIRCLES = { 230, 172, 126, 91 }      -- the first chapter is outermost; the last one is there already, see drawCrown
+local ARCHES, NEAREST, FURTHEST, SPAN = 4, 91, 200, 0.44 * math.pi      -- the first is outermost, and as wide as the screen. The chapter just solved is there, see drawCrown
 local function drawAll(view, x, y)
     if not won.last or not runs(view) then return end
-    for chapter, radius in ipairs(CIRCLES) do
-        local age = since(view) - score.length - ALL_AT - (#CIRCLES - chapter) * ALL_APART
+    local wide, arch = math.min(FURTHEST, (math.min(x, view.layout.sw - x) - 6) / 1.10), 0
+    for chapter = 1, #Levels.LIST / Levels.PER_CHAPTER do
+        arch = arch + (chapter ~= won.chapter and 1 or 0)
+        local radius = NEAREST * (wide / NEAREST) ^ ((ARCHES - arch) / (ARCHES - 1))
+        local age = chapter == won.chapter and 0 or since(view) - score.length - ALL_AT - (ARCHES - arch) * ALL_APART
         local goes = math.max(0, age - ALL_STAYS) / ALL_GOES
         if age > 0 and goes < 1 then
             local come = 1 - math.exp(-9 * age)
@@ -653,8 +656,8 @@ local function drawAll(view, x, y)
             for i = 1, Levels.PER_CHAPTER do
                 local level = Levels.LIST[(chapter - 1) * Levels.PER_CHAPTER + i]
                 if view.solved[level.id] then
-                    local a = -math.pi / 2 + 2 * math.pi * (i - 1 + (chapter % 2 == 0 and 0.5 or 0)) / Levels.PER_CHAPTER
-                    local rx, ry, size, c = x + r * math.cos(a), y + r * math.sin(a), 0.125 * radius, W.lightOf(level)
+                    local a = -math.pi / 2 + SPAN * (2 * (i - 1) / (Levels.PER_CHAPTER - 1) - 1)
+                    local rx, ry, size, c = x + r * math.cos(a), y + r * math.sin(a), 0.088 * radius, W.lightOf(level)
                     Style.color(Style.bg, 0.55)
                     love.graphics.circle("fill", rx, ry, size, 40)
                     Style.glowSpot(rx, ry, size * (2.2 + flash), c, 0.60 + 0.40 * flash)

@@ -87,7 +87,12 @@ function love.errorhandler(message)
         if love.graphics.isActive() then
             love.graphics.reset()
             love.graphics.clear(0.08, 0.02, 0.03)
-            love.graphics.printf(text, 24, 80, love.graphics.getWidth() - 48)
+            local x = love.graphics.getWidth() / 2          -- the way on, as everywhere: a tap goes on
+            love.graphics.setLineWidth(2)
+            love.graphics.arc("line", "open", x, 130, 42, -math.pi * 0.86, math.pi * 0.86, 64)
+            love.graphics.polygon("fill", x - 48, 119, x - 48, 141, x - 26, 130)
+            love.graphics.setColor(1, 1, 1, 0.5)
+            love.graphics.printf(text, 24, 210, love.graphics.getWidth() - 48)
             love.graphics.present()
         end
         love.timer.sleep(0.05)

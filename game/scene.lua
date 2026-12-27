@@ -171,6 +171,11 @@ function CF:start()
         Save.set(open == "mine" and BOARD_KEY or "board_" .. tostring(open):gsub(":", "_"), "")
         Save.set("crashed", 0)
     end
+    -- Someone left their own board open before it had to be earned: it waits for them, and they go on with the puzzles
+    if open == "mine" and not Sandbox.isOpen(loadSet(DONE_KEY)) then
+        open = "level:" .. (Levels.get(Save.get(PUZZLE_KEY)) or Levels.current(loadSet(DONE_KEY))).id
+        Save.set(OPEN_KEY, open)
+    end
     local back = type(open) == "string" and open ~= "" or next(loadSet(DONE_KEY)) or next(loadSet(KNOWN_KEY))
     self:load(back and "title" or nil)
 end
@@ -205,7 +210,7 @@ function CF:load(screen)
     end
     local layout = self:_layout(sw, sh)
     self.cam      = Camera.new(layout, self.grid.gridW, self.grid.gridH, self.grid.room)
-    if not self.level then self:_placeCamera() end
+    if not self.level then self:_placeCamera() else self:_showAround() end
     self.gestures = Gestures.new(self)
 
     self.held           = nil    -- finger and lift state behind view.drag
@@ -299,6 +304,17 @@ function CF:_placeCamera()
     cam:place((x0 + x1 - 1) / 2, (y0 + y1 - 1) / 2, math.max(cs, cam.minCs))
 end
 
+-- A level begins with its map. If the player left a piece on the squares around that, it is seen from as far away as that takes
+function CF:_showAround()
+    local grid, cam, out = self.grid, self.cam, 0
+    for key in pairs(grid.cells) do
+        local x, y = key:match("^(-?%d+),(-?%d+)$")
+        x, y = tonumber(x), tonumber(y)
+        out = math.max(out, 1 - x, 1 - y, x - grid.gridW, y - grid.gridH)
+    end
+    if out > 0 then cam:place(grid.gridW / 2, grid.gridH / 2, math.min(cam.homeCs, cam.play.w / (grid.gridW + 2 * out), cam.play.h / (grid.gridH + 2 * out))) end
+end
+
 -- Levels ------------------------------------------------------------------------
 
 function CF:_beginLevel()
@@ -380,7 +396,9 @@ function CF:_win()
         local r = view.layout.next
         view.won.score = Finale.compose(self.grid, self.goals, { x = r.x + r.w / 2, y = r.y + r.h / 2 }, self.machine)
         view.won.score.events[#view.won.score.events].chapter = view.won.chapter and true or nil
-        view.won.last = view.won.chapter and self.level == Levels.LIST[#Levels.LIST]
+        -- And the last one of all, whichever that is
+        view.won.last = view.won.chapter and true or nil
+        for _, level in ipairs(Levels.LIST) do if not self.solved[level.id] then view.won.last = nil end end
         view.won.played = 0
     end
     self:_flush()
@@ -680,6 +698,7 @@ end
 -- Is there anything to undo by resetting?
 function CF:_canReset()
     if self.level then return self.changed end
+    if self.view.drag and self.view.drag.from then return false end          -- the tray is a bin now, and one is enough
     return next(self.grid.cells) ~= nil
 end
 

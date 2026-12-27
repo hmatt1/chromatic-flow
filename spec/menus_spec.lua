@@ -245,6 +245,24 @@ describe("Menus: getting about", function()
         s = start(save); assert.equal("", settings.board_level_sides); assert.equal(first(4), settings.solved); assert.equal("1;3,3,ORB,NE", settings.board); assert.equal(3, Levels.number(s.level))
     end)
 
+    it("a board of one's own that isn't earned yet waits: the game goes on with the puzzle, and has it again later", function()
+        local save = { open = "mine", puzzle = "sides", solved = first(3), board = "1;3,3,ORB,NE" }
+        local s = start(save); assert.equal("sides", s.level.id); assert.equal("title", s.view.screen); assert.is_nil(s.view.other); assert.equal("1;3,3,ORB,NE", settings.board)
+        s = start({ open = "mine", board = "1;3,3,ORB,NE" }); assert.equal(1, Levels.number(s.level)); assert.equal("1;3,3,ORB,NE", settings.board)
+        save.solved, save.open = first(12), "mine"; s = start(save); assert.is_nil(s.level); assert.is_not_nil(s.grid:get(3, 3))
+    end)
+
+    it("a piece that was left on the squares around a puzzle can be seen when it is opened again", function()
+        for _, at in ipairs({ { -1, 3 }, { 0, 0 }, { 8, 9 }, { 3, 8 } }) do
+            local s = start({ open = "level:first" }); s:_goto(nil); local home = s.cam.cs
+            assert(s.grid:isInBounds(at[1], at[2])); s:_place(at[1], at[2], "MIRROR", { orient = "NW" }); frames(s, 2); s = start(settings); s:_goto(nil); frames(s, 2)
+            assert.is_not_nil(s.grid:get(at[1], at[2])); assert(s.cam.cs < home)
+            local x, y = s.cam:cellCentre(at[1], at[2]); local p, half = s.view.layout.play, s.cam.cs / 2 - 0.01
+            assert(x - half >= p.x and x + half <= p.x + p.w and y - half >= p.y and y + half <= p.y + p.h, at[1] .. "," .. at[2])
+            s:_delete(at[1], at[2]); s = start(settings); s:_goto(nil); assert.equal(home, s.cam.cs)
+        end
+    end)
+
     it("a reset while another finger holds or turns a piece lets go of it", function()
         local s = start({ open = "level:turns" }); s:_goto(nil); s:_place(4, 4, "MIRROR", { orient = "NW" }); s.view.selected = nil; frames(s, 2)
         local x, y = s.cam:cellCentre(4, 4)
@@ -351,7 +369,7 @@ describe("Menus: levels", function()
         assert.equal(own + 1, n(s.view.modal.now)); assert.equal(own, n(s.view.modal.after))
         tap(s, s.view.layout.ask[1]); assert.equal(own + 1, pieces(s))
         tap(s, s.view.layout.reset); tap(s, s.view.layout.ask[2]); assert.equal(own, pieces(s))
-        s = start({ open = "mine", board = "1;3,3,ORB,NE;12,5,MIRROR,NW" }); s:_goto(nil); tap(s, s.view.layout.reset)
+        s = start({ open = "mine", solved = first(12), board = "1;3,3,ORB,NE;12,5,MIRROR,NW" }); s:_goto(nil); tap(s, s.view.layout.reset)
         assert.equal(2, n(s.view.modal.now)); assert.equal(0, n(s.view.modal.after)); assert.equal(s.view.modal.now.w, s.view.modal.after.w)
         tap(s, s.view.layout.ask[1]); assert.equal(2, pieces(s)); tap(s, s.view.layout.reset); tap(s, s.view.layout.ask[2]); assert.equal(0, pieces(s))
     end)

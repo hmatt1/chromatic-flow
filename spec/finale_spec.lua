@@ -197,6 +197,13 @@ local function playOn(s) frames(s, 60 * 3) end
 
 describe("Finale: playing it", function()
 
+    it("where colors take turns, the beam into the ring is the one it was solved with, never their mix", function()
+        local s = start("blink", ""); win(s); local score, ring = s.view.won.score, s.grid:getHoles()[1]
+        local to = 0
+        for _, r in ipairs(score.rays) do if r.hole == ring then to = to + 1; assert.equal("0 0 1", table.concat(r.color, " ")) end end
+        assert.equal(1, to); assert.equal("0 0 1", table.concat(score.rings[1].color, " "))
+    end)
+
     it("every event is heard and felt once, in the frame its time comes", function()
         for _, id in ipairs({ "first", "rainbow", "five" }) do
             local s = start(id); local won = win(s); local n = #won.score.events
@@ -213,7 +220,15 @@ describe("Finale: playing it", function()
         local s = start("first", ""); win(s); local e = s.view.won.score.events[#s.view.won.score.events]
         local x, y = middle(s.view.layout.next); assert.equal(x, e.x); assert.equal(y, e.y); assert.is_nil(e.chapter)
         s = start("tangle", names(1, 9)); win(s); e = s.view.won.score.events[#s.view.won.score.events]; assert.is_true(e.chapter); assert(not s.view.won.last)
-        s = start("yours", names(1, 49)); win(s); assert.is_true(s.view.won.last)
+        -- The end of the game comes with whichever level is the last one that was missing, and only then
+        for _, n in ipairs({ 50, 48, 13, 1 }) do
+            local before = {}
+            for i, level in ipairs(Levels.LIST) do if i ~= n then before[#before + 1] = level.id end end
+            s = start(Levels.LIST[n].id, table.concat(before, ",")); if s.level.steps then s:_win() else win(s) end; assert.is_true(s.view.won.last); assert.equal(Levels.chapterOf(n), s.view.won.chapter)
+        end
+        local before = {}
+        for i = 1, 49 do if i ~= 13 then before[#before + 1] = Levels.LIST[i].id end end
+        s = start("yours", table.concat(before, ",")); win(s); assert.is_nil(s.view.won.last); assert.equal(5, s.view.won.chapter)
     end)
 
     it("one that was solved before only shows the way on; solved again after a change it plays, another answer another tune", function()

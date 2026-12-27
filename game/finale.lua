@@ -62,6 +62,10 @@ local function raysOf(machine, holes)
                 -- To the middle of the piece or the ring it ends in, or to the edge of the board
                 r.hole = not ray.target and holes[(node.x + r.dx * (n - 1)) .. "," .. (node.y + r.dy * (n - 1))] or nil
                 r.length = ray.target and n or r.hole and n - 1 or n - 0.5
+                -- Where colors take turns, clear glass has all of them at once, and that is a mix the ring never gets: it
+                -- has the one it was solved with
+                local h = r.hole
+                if h and h.order and h.flashes and h.entryDir == r.d then local t = h.order[#h.order]; r.color = hue(t.r, t.g, t.b) end
                 rays[#rays + 1] = r
             end
         end
