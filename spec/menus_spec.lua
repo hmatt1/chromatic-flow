@@ -204,6 +204,22 @@ describe("Menus: getting about", function()
         s:_button("reset_yes"); assert.is_nil(s.grid:get(4, 6)); assert.is_not_nil(now.grid:get(4, 6))
     end)
 
+    it("a board that brings the game down twice in a row is put back, and nothing else is lost", function()
+        local save = { open = "level:sides", solved = first(4), board = "1;3,3,ORB,NE", board_level_sides = "1;4,4,MIRROR,NW", crashed = 1 }
+        local s = start(save); assert.equal("1;4,4,MIRROR,NW", settings.board_level_sides); frames(s, 60 * 11); assert.equal(0, settings.crashed)
+        save.crashed, save.board_level_sides = 2, "1;4,4,MIRROR,NW"
+        s = start(save); assert.equal("", settings.board_level_sides); assert.equal(first(4), settings.solved); assert.equal("1;3,3,ORB,NE", settings.board); assert.equal(3, Levels.number(s.level))
+    end)
+
+    it("after a reset the rings that are counted are the ones on the board, in every level, and it can be drawn", function()
+        for _, level in ipairs(Levels.LIST) do
+            local s = start({ open = "level:" .. level.id }); s:_goto(nil); frames(s, 2)
+            s:_place(1, 1, "MIRROR", { orient = "NW" }); s:_button("reset"); s:_button("reset_yes"); frames(s, 2)
+            assert.equal(#s.grid.holes, #s.goals.rings); assert.equal(s.goals, s.view.goals)
+            for i, ring in ipairs(s.grid:getHoles()) do assert.equal(ring, s.goals.rings[i]); assert(s.view.goals:count(ring) <= 1) end
+        end
+    end)
+
     it("a button that isn't there isn't in the way of the one beside it", function()
         local s = start({ open = "level:first" }); s:_goto(nil); frames(s, 2); local L = s.view.layout
         assert.is_false(s:_canReset()); assert.is_true(s:_canHint())

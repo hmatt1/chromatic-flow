@@ -67,14 +67,19 @@ function love.keypressed(key)
     elseif key == "delete" or key == "backspace" then scene:deleteSelected() end
 end
 
--- There is no console on a phone, so a mistake shows on the screen
+-- There is no console on a phone, so a mistake shows on the screen. Everything is saved, and a tap starts the game
+-- again. What has gone wrong is counted, so that a board that does it every time can be put back, see CF:start
 function love.errorhandler(message)
     local text = tostring(message) .. "\n\n" .. debug.traceback("", 2)
     print(text)
+    pcall(function() Save.set("crashed", (Save.get("crashed") or 0) + 1) end)
     pcall(Save.flush)
     return function()
         love.event.pump()
-        for name in love.event.poll() do if name == "quit" then return 1 end end
+        for name in love.event.poll() do
+            if name == "quit" then return 1 end
+            if name == "touchreleased" or name == "mousereleased" or name == "keyreleased" then return "restart" end
+        end
         if love.graphics.isActive() then
             love.graphics.reset()
             love.graphics.clear(0.08, 0.02, 0.03)
