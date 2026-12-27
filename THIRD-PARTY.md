@@ -15,6 +15,15 @@ numbers and signs, and Newsreader to one weight and size of its variable font.
 - [Space Grotesk](https://github.com/floriankarsten/space-grotesk), by the Space Grotesk Project Authors:
   `assets/SpaceGrotesk-Medium.ttf` and `SpaceGrotesk-Bold.ttf`, license in `assets/SpaceGrotesk-OFL.txt`.
 
+## In the web page
+
+`tools/web/build.py` builds [LÖVE](https://github.com/love2d/love) 12 (zlib license) for browsers, changed by
+`tools/web/love.patch`. In it are, among others, [SDL](https://libsdl.org) and [zlib](https://zlib.net) (zlib license),
+[Lua](https://lua.org) and [HarfBuzz](https://harfbuzz.github.io) (MIT), [FreeType](https://freetype.org) (FreeType
+License), libogg, libvorbis and glslang (BSD), and parts of [Emscripten](https://emscripten.org) (MIT). Nothing of it is in this
+repository. All of their licenses are on the page itself, in `LICENSES.txt`. What had to change in LÖVE was
+found out with the help of [rozenmad's port](https://github.com/rozenmad/love-web).
+
 ## foley.js
 
 The game's sounds are its own, but how they are made comes from

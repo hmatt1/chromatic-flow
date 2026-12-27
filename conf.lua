@@ -8,5 +8,5 @@ function love.conf(t)
     t.highdpi = true
     -- Nothing here needs these. A stencil is as large as the screen, and starting without modules is quicker
     t.window.stencil = false
-    t.modules.physics, t.modules.video, t.modules.joystick = false, false, false
+    t.modules.physics, t.modules.video, t.modules.joystick, t.modules.sensor = false, false, false, false
 end

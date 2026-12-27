@@ -177,8 +177,8 @@ function Style.font(size, name)
 end
 
 Style.ICON = {
-    settings = "\xee\xa2\xb8",
-    lock    = "\xee\xa2\x97",
+    settings = "\238\162\184",
+    lock    = "\238\162\151",
 }
 
 -- base: font size to draw from, scaled to size. Pass it for icons whose size

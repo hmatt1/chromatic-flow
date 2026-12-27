@@ -1,0 +1,102 @@
+# Chromatic Flow for Linux: one file that runs everywhere, an AppImage with our LÖVE 12 and the game inside.
+# Only runs when started by hand.
+#   gh workflow run linux.yml                     builds it, plays the first level on a screen that isn't there, takes pictures
+#   gh workflow run linux.yml -f release=true     and puts it on GitHub as a release
+name: Linux
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Make a release of it
+        type: boolean
+        default: false
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04          # the older the system it is built on, the more it runs on
+    timeout-minutes: 90
+    permissions:
+      contents: write              # for the release
+    env:
+      LOVE: 2d69e3ad3f56ab8626dd7afe76b1555929d63a7a          # as in ios.yml
+      SOURCE: 801b4c0f736b1605d6e46ac82b42827a1b35bc18        # LÖVE's own recipe for an AppImage
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: game }
+      - name: What building and trying it needs
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq build-essential git make cmake autoconf automake libtool pkg-config patchelf \
+            libasound2-dev libpulse-dev libaudio-dev libjack-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
+            libxfixes-dev libxi-dev libxinerama-dev libxxf86vm-dev libxss-dev libxtst-dev libgl1-mesa-dev libdbus-1-dev \
+            libudev-dev libgles2-mesa-dev libegl1-mesa-dev libibus-1.0-dev fcitx-libs-dev libsamplerate0-dev libsndio-dev \
+            libwayland-dev libxkbcommon-dev libdrm-dev libgbm-dev libcurl4-openssl-dev libfuse2 libpipewire-0.3-dev \
+            libdecor-0-dev liburing-dev libvulkan-dev mesa-vulkan-drivers xvfb openbox xdotool imagemagick > /dev/null
+      - id: love
+        uses: actions/cache@v4
+        with:
+          path: |
+            source/installdir2
+            source/appimagetool
+          key: love-linux-${{ env.LOVE }}-${{ env.SOURCE }}
+      - uses: actions/checkout@v4
+        if: steps.love.outputs.cache-hit != 'true'
+        with: { repository: love2d/love-appimage-source, ref: "${{ env.SOURCE }}", path: source }
+      - uses: actions/checkout@v4
+        if: steps.love.outputs.cache-hit != 'true'
+        with: { repository: hmatt1/love, ref: "${{ env.LOVE }}", path: source/love2d-ours }
+      - name: Build LÖVE
+        if: steps.love.outputs.cache-hit != 'true'
+        working-directory: source
+        run: |
+          for i in 1 2 3 4 5; do make getdeps LOVE_BRANCH=ours > deps.log 2>&1 && break; sleep 20; done
+          make AppImage LOVE_BRANCH=ours > build.log 2>&1 || { grep -nE "error|Error" build.log | head -40; tail -60 build.log; exit 1; }
+
+      - name: Put the game into it
+        run: |
+          BUILD=$(sed -nE 's/.*build = ([0-9]+).*/\1/p' game/version.lua); echo "BUILD=$BUILD" >> "$GITHUB_ENV"
+          python3 - <<'END'
+          import importlib.util
+          spec = importlib.util.spec_from_file_location("prepare", "game/tools/ios/prepare.py")
+          prepare = importlib.util.module_from_spec(spec); spec.loader.exec_module(prepare)
+          prepare.zip_game("game.love")
+          END
+          rm -rf app; cp -a source/installdir2 app
+          cat source/installdir2/bin/love game.love > app/bin/love; chmod +x app/bin/love
+          rm -f app/love.desktop app/love.svg app/love.png; rm -rf app/share/applications app/share/icons app/share/mime app/share/pixmaps
+          convert game/tools/ios/icon.png -resize 256x256 app/chromatic-flow.png
+          cp game/THIRD-PARTY.md app/THIRD-PARTY.md; cp game/LICENSE app/LICENSE-game.txt
+          printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Chromatic Flow' 'Comment=A puzzle game about light' 'Exec=love' \
+            'Icon=chromatic-flow' 'Categories=Game;LogicGame;' 'Terminal=false' > app/chromatic-flow.desktop
+          chmod +x source/appimagetool
+          ARCH=x86_64 source/appimagetool app Chromatic_Flow-x86_64.AppImage
+          ls -lh Chromatic_Flow-x86_64.AppImage
+
+      - name: Play the first level
+        run: |
+          export DISPLAY=:99 SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null
+          Xvfb :99 -screen 0 1280x1024x24 > /dev/null 2>&1 & sleep 3; openbox > /dev/null 2>&1 & sleep 1
+          mkdir pictures; ./Chromatic_Flow-x86_64.AppImage > run.log 2>&1 & APP=$!
+          for i in $(seq 40); do WINDOW=$(xdotool search --name "Chromatic Flow" | tail -1 || true); [ -n "$WINDOW" ] && break; sleep 1; done
+          [ -n "$WINDOW" ] || { cat run.log; echo "::error::No window"; exit 1; }
+          sleep 4; import -window root pictures/1-start.png
+          eval "$(xdotool getwindowgeometry --shell "$WINDOW")"; echo "window $WIDTH x $HEIGHT at $X $Y"
+          tap() { xdotool mousemove $((X + $1)) $((Y + $2)); sleep 0.3; xdotool mousedown 1; sleep 0.15; xdotool mouseup 1; sleep 0.7; }
+          python3 game/tools/linux/taps.py "$WIDTH" "$HEIGHT" > taps.txt; cat taps.txt
+          while read -r x y; do tap "$x" "$y"; done < taps.txt
+          sleep 3; import -window root pictures/2-solved.png
+          kill -0 $APP || { cat run.log; echo "::error::It isn't running any more"; exit 1; }
+          cat run.log; SAVE=$(find ~/.local/share -name save.txt | head -1); cat "$SAVE" || true
+          kill $APP; sleep 1
+          grep -q "solved = first" "$SAVE" || { echo "::error::Level 1 wasn't solved"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: linux, path: "pictures\nrun.log\nChromatic_Flow-x86_64.AppImage", if-no-files-found: ignore, retention-days: 7 }
+
+      - name: Make the release
+        if: inputs.release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release create "build-$BUILD" Chromatic_Flow-x86_64.AppImage --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Chromatic Flow, build $BUILD" --prerelease --notes-file game/tools/linux/release.md

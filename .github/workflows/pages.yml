@@ -1,0 +1,41 @@
+# The game as a web page, https://hmatt1.github.io/chromatic-flow/. Only runs when started by hand:
+#   gh workflow run pages.yml
+# LÖVE is built from source the first time and kept; after that it only packs the game. Needs once, in the
+# settings of the repository: Pages, Source, GitHub Actions.
+name: Web page
+
+on: workflow_dispatch
+
+concurrency: pages
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      LOVE_WEB: ${{ github.workspace }}/love-web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: love-web/engine
+          key: engine-${{ hashFiles('tools/web/build.py', 'tools/web/CMakeLists.txt', 'tools/web/love.patch') }}
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build python3-pil
+      - run: /usr/bin/python3 tools/web/build.py page
+      - uses: actions/upload-pages-artifact@v5
+        with: { path: page }
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.page.outputs.page_url }}
+    steps:
+      - id: page
+        uses: actions/deploy-pages@v5

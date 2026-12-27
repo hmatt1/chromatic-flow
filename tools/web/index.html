@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Chromatic Flow</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#06070d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-64.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+	html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #06070d }
+	#stage {
+		position: fixed; inset: 0; overflow: hidden; touch-action: none;
+		-webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+	}
+	canvas { position: absolute; display: block; outline: none; opacity: 0; transition: opacity .3s }
+	/* What isn't under a notch, for LÖVE to ask */
+	#safe {
+		position: fixed; visibility: hidden;
+		padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+	}
+	/* A ring that waits for its light, as on a board */
+	svg { position: absolute; left: 50%; top: 50%; width: 56px; margin: -28px; transform: rotate(-90deg); fill: none; stroke-width: 2; transition: opacity .3s }
+	svg :first-child { stroke: #1b2030 }
+	#ring { stroke: #abbad4; stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .2s }
+	.ready canvas { opacity: 1 }
+	.ready svg { opacity: 0 }
+	.broken #ring { stroke: #ff707d; stroke-dasharray: .02 .03; stroke-dashoffset: 0 }
+</style>
+<div id="stage">
+	<canvas id="canvas"></canvas>
+	<svg viewBox="0 0 56 56"><circle cx="28" cy="28" r="26"/><circle id="ring" cx="28" cy="28" r="26" pathLength="1"/></svg>
+</div>
+<div id="safe"></div>
+<script>
+"use strict";
+// build.py fills in what is in double braces
+const ENGINE = "{{love.js}}", WASM = "{{love.wasm}}", GAME = "{{game.love}}", BYTES = {{bytes}};
+const FOLDER = "/home/web_user/.local/share/chromatic-flow", FILE = FOLDER + "/save.txt", KEPT = "chromatic-flow/save";
+const page = document.documentElement, [stage, canvas, ring, safe] = ["stage", "canvas", "ring", "safe"].map(id => document.getElementById(id));
+let game, sound;
+
+// Where the game stands ------------------------------------------------------------------------
+// It fills a phone. Anywhere larger it is as large as a phone, in the middle. On a phone that is
+// turned it stays as it is, like an app that knows only one way up.
+
+let turned = 0;          // by how many degrees the phone is
+
+function place() {
+	let w = stage.clientWidth, h = stage.clientHeight, x = 0, y = 0;
+	turned = matchMedia("(pointer: coarse)").matches && w > h && h < 500 ? (screen.orientation?.angle ?? window.orientation) === 90 ? 90 : 270 : 0;
+	if (turned) {
+		x = (w - h) / 2; y = (h - w) / 2;
+		[w, h] = [h, w];
+	} else if (w > 500) {
+		// Only sizes and places that are whole pixels too, or everything would be a little blurred
+		let step = 1;
+		while (step < 20 && Math.abs(step * devicePixelRatio - Math.round(step * devicePixelRatio)) > .001) step++;
+		const whole = v => Math.floor(v / step) * step;
+		const wide = w, high = h;
+		h = whole(Math.min(high, 956));
+		w = whole(Math.max(375, h * 390 / 844));
+		x = whole((wide - w) / 2); y = whole((high - h) / 2);
+	}
+	Object.assign(canvas.style, { left: x + "px", top: y + "px", width: w + "px", height: h + "px", transform: turned ? `rotate(${-turned}deg)` : "" });
+}
+place();
+addEventListener("resize", place);          // before LÖVE hears of it
+const resized = () => dispatchEvent(new Event("resize"));
+new ResizeObserver(resized).observe(stage);
+(function sharp() {          // on another screen, or zoomed
+	matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener("change", () => { resized(); sharp(); }, { once: true });
+})();
+
+// Left, top, right and bottom, as the game sees them
+function safeArea() {
+	const s = getComputedStyle(safe), [left, top, right, bottom] = [s.paddingLeft, s.paddingTop, s.paddingRight, s.paddingBottom].map(parseFloat);
+	if (parseFloat(canvas.style.left) > 0 && !turned) return [0, 0, 0, 0];
+	return turned === 90 ? [bottom, left, top, right] : turned ? [top, right, bottom, left] : [left, top, right, bottom];
+}
+
+// Fingers, mouse, keys -------------------------------------------------------------------------
+
+// SDL measures the canvas and doesn't know that it is turned
+const measure = canvas.getBoundingClientRect;
+canvas.getBoundingClientRect = () => turned ? new DOMRect(0, 0, canvas.clientWidth, canvas.clientHeight) : measure.call(canvas);
+for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) {
+	addEventListener(type, e => {
+		if (!turned || !e.isTrusted) return;
+		e.stopImmediatePropagation();
+		const { pointerId, pointerType, button, buttons, pressure } = e;
+		const [clientX, clientY] = turned === 90 ? [canvas.clientWidth - e.clientY, e.clientX] : [e.clientY, canvas.clientHeight - e.clientX];
+		canvas.dispatchEvent(new PointerEvent(type, { pointerId, pointerType, button, buttons, pressure, clientX, clientY }));
+	}, true);
+}
+// A mouse that drags something may leave the canvas
+canvas.addEventListener("pointerdown", e => { if (e.isTrusted) canvas.setPointerCapture(e.pointerId); });
+// No loupe, no zoom, no way back by a swipe from the edge
+for (const type of ["touchstart", "touchmove", "gesturestart", "contextmenu"]) {
+	stage.addEventListener(type, e => e.preventDefault(), { passive: false });
+}
+// All other keys are the browser's
+for (const type of ["keydown", "keyup"]) {
+	addEventListener(type, e => { if (!["Escape", "Delete", "Backspace"].includes(e.key)) e.stopImmediatePropagation(); }, true);
+}
+
+// Sound ----------------------------------------------------------------------------------------
+// A browser lets nothing sound before the first touch. What would have, mustn't all come then.
+
+let woken = -1000;
+if (window.AudioContext) window.AudioContext = class extends AudioContext {
+	constructor(options) { super(options); sound = this; }
+	createBufferSource() {
+		const source = super.createBufferSource();
+		if (this.state !== "running" && performance.now() - woken > 500) source.start = source.stop = () => {};
+		return source;
+	}
+};
+function wake() {
+	if (!sound || sound.state === "running" || document.hidden) return;
+	woken = performance.now();
+	sound.resume();
+}
+for (const type of ["pointerdown", "pointerup", "touchend", "keydown"]) addEventListener(type, wake, true);
+if (navigator.audioSession) navigator.audioSession.type = "ambient";          // the player's own music goes on
+
+// What the game remembers ----------------------------------------------------------------------
+// LÖVE's files are only in memory here. localStorage, since it has it at once, even as a page goes.
+
+let written;
+function keep() {
+	const file = game.FS.analyzePath(FILE).object;
+	if (!file || file.mtime === written) return;
+	written = file.mtime;
+	try { localStorage.setItem(KEPT, game.FS.readFile(FILE, { encoding: "utf8" })); } catch {}
+}
+function kept() { try { return localStorage.getItem(KEPT); } catch {} }
+
+// The page is put away, maybe for good: the game hears it, and gets one more frame to save
+function rest() {
+	if (!game) return;
+	dispatchEvent(new Event("blur"));
+	game._love_frame();
+	keep();
+	sound?.suspend();
+}
+document.addEventListener("visibilitychange", () => document.hidden ? rest() : wake());
+addEventListener("pagehide", rest);
+// A phone may take the graphics away meanwhile
+canvas.addEventListener("webglcontextlost", () => {
+	if (document.hidden) document.addEventListener("visibilitychange", () => location.reload());
+	else location.reload();
+});
+
+// Emscripten turns on whatever there is, and Safari warns of this one
+const extension = WebGL2RenderingContext.prototype.getExtension;
+WebGL2RenderingContext.prototype.getExtension = function (name) { return name === "WEBGL_polygon_mode" ? null : extension.call(this, name); };
+
+// Loading --------------------------------------------------------------------------------------
+
+let loaded = 0;
+async function get(url) {
+	const response = await fetch(url);
+	if (!response.ok) throw new Error(url + ": " + response.status);
+	(async () => {
+		for (const reader = response.clone().body.getReader(); ;) {
+			const { done, value } = await reader.read();
+			if (done) return;
+			ring.style.strokeDashoffset = 1 - Math.min(1, (loaded += value.length) / BYTES);
+		}
+	})().catch(() => {});
+	return response;
+}
+const script = new Promise((done, failed) => {
+	document.head.append(Object.assign(document.createElement("script"), { src: ENGINE, onload: done, onerror: failed }));
+});
+
+async function start() {
+	const wasm = get(WASM), files = get(GAME).then(r => r.arrayBuffer());
+	const [data] = await Promise.all([files, wasm, script]);
+	let frames = 0;
+	await new Promise((_, failed) => Love({
+		canvas, safeArea,
+		arguments: ["--fused", "/game.love"],
+		instantiateWasm(imports, done) {
+			WebAssembly.instantiateStreaming(wasm, imports).then(r => done(r.instance, r.module), failed);
+			return {};
+		},
+		preRun(module) {
+			module.FS.writeFile("/game.love", new Uint8Array(data));
+			module.FS.mkdirTree(FOLDER);
+			if (kept()) module.FS.writeFile(FILE, kept());
+			written = module.FS.analyzePath(FILE).object?.mtime;
+			game = module;
+		},
+		postMainLoop() {
+			keep();
+			if (++frames === 2) {          // LÖVE starts the game in the first, and draws it in the second
+				page.classList.add("ready");
+				navigator.serviceWorker?.register("sw.js").catch(() => {});
+			}
+		},
+		onAbort: failed,
+		ended: () => failed(new Error("LÖVE has ended")),
+	}).catch(failed));
+}
+start().catch(error => {
+	console.error(error);
+	page.classList.add("broken");          // a touch tries it again
+	addEventListener("pointerup", () => location.reload());
+});
+</script>
