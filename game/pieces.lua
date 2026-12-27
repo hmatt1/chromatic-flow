@@ -53,6 +53,14 @@ end
 -- How large the piece is drawn, and how far it is turned off its place, while it gives or turns. The
 -- light in it does neither: it stays with the beam outside, which it has to reach.
 local scaled, turned = 1, 0
+-- A piece can step back and the light in it doesn't, see opts.dim. Between shining() and Style.unfade everything is
+-- as bright as if it hadn't
+local bright, dimmed = 1, false
+local function shining()
+    local was = Style.faded()
+    if dimmed then Style.unfade(bright) end
+    return was
+end
 local function hold()
     if turned == 0 then return end
     love.graphics.push()
@@ -65,15 +73,16 @@ local function release() if turned ~= 0 then love.graphics.pop() end end
 -- from: where it was as bright as `beam` says
 local function run(dx, dy, t0, t1, s, beam, flow, from)
     hold()
+    local previous = shining()
     Style.beam(0, 0, dx, dy, t0, t1, s, intensity(beam), hue(beam), flow, from)
+    Style.unfade(previous)
     release()
 end
 
 -- Where the beam outside stops and the one inside a piece carries on, from the centre: coming in, and going
--- out. They must not overlap, or see-through beams show a band there. A copy of a piece that has no board
--- around it draws them further out itself, see opts.reach.
+-- out. They must not overlap, or see-through beams show a band there.
 local MEET, LEAVE = 0.38, 0.36
-local meet, leave = MEET, LEAVE
+Pieces.LEAVE = LEAVE
 
 -- How far the swells of a beam have moved in this piece. from: -1 for light coming in, which is
 -- counted from the cell before
@@ -84,7 +93,7 @@ local function beamIn(face, s, reach, light)
     local beam = light and light.into[face]
     if beam then
         local dx, dy = Style.dir(face)
-        run(-dx, -dy, -meet / scaled, -reach, s, beam, moved(light, beam, -1), -1)
+        run(-dx, -dy, -MEET / scaled, -reach, s, beam, moved(light, beam, -1), -1)
     end
     return beam
 end
@@ -93,7 +102,7 @@ local function beamOut(face, s, from, light)
     local beam = light and light.out[face]
     if beam then
         local dx, dy = Style.dir(face)
-        run(dx, dy, from, leave / scaled, s, beam, moved(light, beam))
+        run(dx, dy, from, LEAVE / scaled, s, beam, moved(light, beam))
     end
     return beam
 end
@@ -341,7 +350,7 @@ function DRAW.SOURCE(config, s, o)
     local c = Style[ch]
     emitters[face] = emitters[face] or hull(face, BACK, BALL, NOSE_AT, NOSE)
     for _, f in ipairs(FACES) do if f ~= face then lost(emitters[face], f, s, o.light) end end
-    beamOut(face, s, 0.20, o.light)
+    local beam = beamOut(face, s, dimmed and 0 or 0.20, o.light)
     Glass.drawBody(emitters[face], s, c, 0.75)
     Style.glowSpot(dx * s * 0.24, dy * s * 0.24, s * 0.26, c, 0.45)
     if Pieces.shapes then
@@ -361,6 +370,11 @@ function DRAW.SOURCE(config, s, o)
     love.graphics.pop()
     tip(face, s, o.light, c, 1, "drop")
     Glass.drawShine(emitters[face], s, c, 0.95)
+    if dimmed and beam then                         -- the less glass there is around it, the more one sees where the beam begins
+        local previous = shining()
+        Style.pool(0, 0, s * 0.20, hue(beam), math.min(1, 1.5 * (1 - o.dim)))
+        Style.unfade(previous)
+    end
 end
 
 -- Just a diagonal line that reflects on both sides. No disc, so the light can be
@@ -385,15 +399,17 @@ function DRAW.MIRROR(config, s, o)
         if beam then
             -- The lit side, brightest where the beam lands and fading towards the ends
             local nx, ny = k * side * 0.026 * s, side * 0.026 * s
-            local ang, bright = math.atan2(-k, 1), Style.beamAlpha(intensity(beam))
-            Style.glowSpot(nx * 1.6, ny * 1.6, s * 0.34, hue(beam), 0.45 * bright)
+            local ang, strong = math.atan2(-k, 1), Style.beamAlpha(intensity(beam))
+            local previous = shining()
+            Style.glowSpot(nx * 1.6, ny * 1.6, s * 0.34, hue(beam), 0.45 * strong)
             love.graphics.push()
             love.graphics.translate(nx, ny)
             love.graphics.rotate(ang)
             love.graphics.scale(1, 0.150)
-            Style.core(0, 0, s * 0.62, hue(beam), bright)
-            Style.core(0, 0, s * 0.46, hue(beam), bright)
+            Style.core(0, 0, s * 0.62, hue(beam), strong)
+            Style.core(0, 0, s * 0.46, hue(beam), strong)
             love.graphics.pop()
+            Style.unfade(previous)
         end
     end
 end
@@ -449,9 +465,10 @@ function DRAW.ORB(config, s, o)
         tip(f, s, light)
     end
     if lit then
-        local total = intensity(lit) * math.max(1, #outs)
+        local total, previous = intensity(lit) * math.max(1, #outs), shining()
         Style.pool(0, 0, s * 0.30, hue(lit), 1 - math.exp(-3.2 * total))
         Style.glowSpot(0, 0, s * 0.34, hue(lit), 0.28 * (1 - math.exp(-2 * total)))
+        Style.unfade(previous)
     end
     shine(shape, s, light, lit)
     if kept and lit and Pieces.shapes then stamp(0, 0, s, lit) end          -- no beam that leaves could show them
@@ -494,6 +511,7 @@ function DRAW.PRISM(config, s, o)
             fans = { Glass.fan(-DOME_X, across, SPREAD, lobe(-0.56)), Glass.fan(-DOME_X, across, SPREAD, lobe(0)),
                      Glass.fan(-DOME_X, across, SPREAD, lobe(0.56)) }
         end
+        local previous = shining()
         love.graphics.setBlendMode("add")
         for _, out in ipairs(PRISM_OUT) do
             local f = config[out[2]]
@@ -506,6 +524,7 @@ function DRAW.PRISM(config, s, o)
         end
         love.graphics.setBlendMode("alpha")
         Style.core(ix * (DOME_X - 0.03) * s, iy * (DOME_X - 0.03) * s, s * 0.17, hue(beam), 0.9 * Style.beamAlpha(intensity(beam)))
+        Style.unfade(previous)
     end
     for _, out in ipairs(PRISM_OUT) do
         local f = config[out[2]]
@@ -642,7 +661,9 @@ function DRAW.BOOSTER(config, s, o)
     facet(pass, s, CUT, CUT_HALF, light)
     if arriving then
         hold()
-        Style.beamThrough(dx, dy, -meet / scaled, leave / scaled, s, intensity(arriving), hue(arriving), out and intensity(out) or 0, out and hue(out), moved(light, arriving, -1))
+        local previous = shining()
+        Style.beamThrough(dx, dy, -MEET / scaled, LEAVE / scaled, s, intensity(arriving), hue(arriving), out and intensity(out) or 0, out and hue(out), moved(light, arriving, -1))
+        Style.unfade(previous)
         release()
     end
     if out then tip(exit, s, light) else tip(exit, s, light, light and Style.asleep or Style.glyph, 1 - 0.65 * full) end
@@ -900,16 +921,16 @@ end
 -- Expects alpha blending and smooth lines, which Renderer.draw sets once.
 -- opts: alpha, scale, angle, glass { r, g, b } (see DRAW.BOOSTER),
 --       light { into = {face->beam}, out = {face->beam}, flow = how far all swells have moved, or nil },
---       reach: how far from the centre its beams go, if not as far as on the board; joins, heat, part (see DRAW.WALL)
+--       dim: how much there is to see of the piece itself, but not of the beams in it; joins, heat, part (see DRAW.WALL)
 function Pieces.draw(objType, config, cx, cy, size, opts)
     opts = opts or NONE
     config = config or NONE
     love.graphics.push()
     love.graphics.translate(cx, cy)
     scaled, turned = opts.scale or 1, opts.angle or 0
-    meet, leave = opts.reach or MEET, opts.reach or LEAVE
     if scaled ~= 1 then love.graphics.scale(scaled) end
     local previous = Style.fade(opts.alpha or 1)
+    bright, dimmed = Style.fade(opts.dim or 1), (opts.dim or 1) < 1
     if turned ~= 0 then love.graphics.rotate(turned) end
     if DRAW[objType] then DRAW[objType](config, size, opts) end
     Style.unfade(previous)

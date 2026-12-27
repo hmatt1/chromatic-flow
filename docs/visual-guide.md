@@ -16,8 +16,14 @@ understands why it works. (By Astra, the game's art director.)
 
 ## Color and readability (values are in game/style.lua)
 - Saturated color means light. Everything the player touches is neutral.
-- Controls on the board are thin, flat, open lines in ivory with a dark edge. They never
-  cover a piece, the opening of a ring, or the place where a beam goes in or out.
+- Controls on the board are thin, flat, open lines in ivory with a dark edge. They are always at the piece itself,
+  on its frame and just outside, and as large as a finger needs however small the squares are.
+- What is around a selected piece steps back, as far as its controls go and softly beyond: pieces and slabs to 0.28,
+  rings to 0.30, lines to a quarter. Light never does, nor what is lit in a ring: it is the answer. No plate, no
+  circle. Not for what has no controls, nor while something is in the hand or a hint shows.
+- The two arrows take the side with the most room: of a Boost across from its bolt, of a Light with its colors
+  across from them and none on its beam, red first. There they stay while the piece is turned. At the edge of
+  the screen everything moves inwards, nothing is cut off. Under an arrow or a color no other piece takes the tap.
 - A beam is one solid color. No white streaks or white impact flashes.
 - Two beams that run into each other head-on stop there and spray out to the sides, each in its
   own color. They never overlap. The brighter one pushes the other back.
@@ -37,7 +43,7 @@ understands why it works. (By Astra, the game's art director.)
 - Light changes immediately. The response to that change may linger.
 - The answer to a finger is there in the next frame. What happens often is done in 0.10 s, only
   rare rewards take longer, and nothing blocks the next touch.
-- 0.08 s: touch and snap, controls appear, the bin opens. 0.18 s: a piece falls into it and the tray is back.
+- 0.08 s: touch and snap, controls appear and what is around them steps back (0.10 s to come again), the bin opens. 0.18 s: a piece falls into it and the tray is back.
 - 0.10 s: settle and release. 0.12 s: a part of a ring fills. 0.14 s: a double tap zooms.
 - 0.16 s: light that has just changed. 0.25 s: a ring accepts light (a halo; sparks mean solved), a square refuses a piece.
 - Ease out for contact: 1-(1-t)^3. Smoothstep for a soft change. Fade light with (1-t)^2.

@@ -42,7 +42,7 @@ local function areas(P)
 end
 
 -- An Orb with no point and with all four, next to a glass Block: without light, with one color, with a mix, and with
--- shapes. Then a finger on one of its sides, and taps on the real one and on the larger copy
+-- shapes. Then a finger on one of its sides, and taps on the piece and on its marks
 function S.orb(P)
     P.knowsAll()
     local Board, s = require "game.board", P.scene()
@@ -126,7 +126,7 @@ function S.touch(P)
 end
 
 -- A blue Source in its own light, taken elsewhere, and over a blue beam; its colors, dragged from the first to the
--- last; the larger copy next to the light it changes, also while the board is moved
+-- last; on small squares next to the light it changes, also while the board is moved
 function S.source(P)
     P.knowsAll()
     P.open("mine")

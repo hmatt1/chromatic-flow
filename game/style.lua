@@ -84,6 +84,9 @@ end
 
 function Style.unfade(previous) alphaMul = previous end
 
+-- And how much that is now
+function Style.faded() return alphaMul end
+
 -- Fades everything drawn inside fn
 function Style.withAlpha(a, fn)
     local previous = Style.fade(a)

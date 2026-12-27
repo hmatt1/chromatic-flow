@@ -172,7 +172,7 @@ describe("Chromatic controls: tapping pieces", function()
     it("a ring next to a selected piece keeps its tap", function()
         local s = new_scene(); put(s, 6, 5, "ORB", { outputs = { "E", "S" } })
         s.grid.holes = { { x = 7, y = 5, entryDir = "E", target = { r = 1, g = 0, b = 0 } } }; s:_edited()
-        for _, cs in ipairs({ 36, 49, 60 }) do
+        for _, cs in ipairs({ 42, 49, 60 }) do
             local x, y = at(s, 6, 5); s.cam:zoomAt(x, y, cs, 0.1); frames(s, 40); s:_select(6, 5); frames(s, 2)
             tapCell(s, 7, 5)
             assert.same({ "E", "S" }, s.grid:get(6, 5).config.outputs); assert.is_nil(s.view.selected)
@@ -236,37 +236,41 @@ describe("Chromatic controls: tapping pieces", function()
         end
     end)
 
-    it("everything around a piece can be reached wherever it is, and the piece itself too", function()
-        for _, zoom in ipairs({ false, true }) do
-            for _, c in ipairs({ { 1, 1 }, { 16, 1 }, { 1, 20 }, { 16, 20 }, { 8, 1 }, { 8, 20 }, { 1, 9 }, { 16, 9 }, { 8, 9 } }) do
+    it("everything around a piece can be reached wherever it is and however small, all of it is on the screen, and the piece itself can too", function()
+        for _, phone in ipairs(Map.PHONES) do for _, cs in ipairs({ 0, 30, 44, 60 }) do
+            for _, c in ipairs({ { 1, 1 }, { 16, 1 }, { 1, 20 }, { 16, 20 }, { 8, 1 }, { 8, 20 }, { 1, 9 }, { 16, 9 }, { 8, 9 }, { 2, 2 }, { 15, 19 } }) do
                 for _, t in ipairs({ "PRISM", "ORB", "BOOSTER", "SOURCE" }) do
-                    local s = new_scene(); s.grid.holes = {}
-                    put(s, c[1], c[2], t, s.view.configs[t])
-                    if zoom then local x, y = at(s, c[1], c[2]); s.cam:zoomAt(x, y, 48, 0.01); frames(s, 5) end
-                    local where = t .. " at " .. c[1] .. "," .. c[2]
+                    local s = new_scene(); s.grid.holes = {}; Screen.w, Screen.h = phone.w, phone.h; s:onResize(phone.w, phone.h)
+                    if cs == 0 then s.cam:fit() else s.cam:place(c[1] - 0.5, c[2] - 0.5, cs) end
+                    put(s, c[1], c[2], t, s.view.configs[t]); s:_edited(); frames(s, 1)
+                    local where = ("%s at %d,%d, %d, %s"):format(t, c[1], c[2], cs, phone.name)
                     tapCell(s, c[1], c[2]); assert.equal(c[1], s.view.selected.x)
                     local g, p = Layout.gripOf(s.view), s.view.layout.play
-                    assert.equal(t == "ORB", g.cw == nil)
-                    if not zoom then assert.is_true(g.copy) elseif c[1] == 8 and c[2] == 9 then assert.is_false(g.copy) end
-                    for i, h in ipairs(g.handles) do
-                        assert(h.x - 4 >= p.x and h.x + 4 <= p.x + p.w and h.y - 4 >= p.y and h.y + 4 <= p.y + p.h, where .. ": " .. h.id .. " is off")
-                        local kind, data = s:hit(h.x, h.y); assert.equal("handle", kind); assert.equal(h.id, data.id)
-                        for j = i + 1, #g.handles do
-                            local o = g.handles[j]
-                            assert((h.x - o.x) ^ 2 + (h.y - o.y) ^ 2 > 44 ^ 2, where .. ": too close together")
+                    assert.equal(t == "ORB", g.cw == nil); assert(g.h >= 18 and g.mark >= 25 and (not g.r or g.r >= 52), where)
+                    local all = Map.controls(g)
+                    for i, h in ipairs(all) do
+                        assert(h.x - 7 >= p.x and h.x + 7 <= p.x + p.w and h.y - 7 >= p.y and h.y + 7 <= p.y + p.h, where .. ": " .. h.id .. " is off")
+                        assert(Map.at(s, h.x, h.y) == h.id, where .. ": " .. h.id .. " is " .. Map.at(s, h.x, h.y))
+                        for j = i + 1, #all do
+                            local o = all[j]
+                            assert((h.x - o.x) ^ 2 + (h.y - o.y) ^ 2 > (g.sides and 15 or h.id == "bolt" and 24 or 32) ^ 2, where .. ": too close together, " .. h.id .. " " .. o.id)
                         end
                     end
                     for way = -1, g.cw and 1 or -2, 2 do
-                        local x, y = arrowAt(s, way)
-                        assert(Layout.hit(p, x, y), where .. ": arrow outside")
-                        for _, off in ipairs({ -0.35, 0, 0.38 }) do
-                            local kind, data = s:hit(arrowAt(s, way, off * way)); assert.equal("turn", kind); assert.equal(way, data.way)
+                        for _, off in ipairs({ -0.38, 0, 0.40 }) do
+                            local x, y = arrowAt(s, way, off * way)
+                            assert(x >= p.x + 4 and x <= p.x + p.w - 4 and y >= p.y + 4 and y <= p.y + p.h - 4, where .. ": an arrow is cut off")
+                            local kind, data = s:hit(x, y); assert.equal("turn", kind); assert.equal(way, data.way)
                         end
+                    end
+                    if g.cw then
+                        local x1, y1 = arrowAt(s, 1); local x2, y2 = arrowAt(s, -1)
+                        assert((x1 - x2) ^ 2 + (y1 - y2) ^ 2 >= 45.9 ^ 2, where .. ": arrows too close")
                     end
                     local kind = s:hit(at(s, c[1], c[2])); assert.equal("piece", kind)
                 end
             end
-        end
+        end end
     end)
 
     -- Every piece of every solution, with all the others there, on both phones
@@ -289,94 +293,131 @@ describe("Chromatic controls: tapping pieces", function()
         return best
     end
 
-    it("every control in every level is 44 points to touch, or 32 with nothing else in it next to another piece", function()
-        local n = 0
+    it("every control in every level is at least 44 points to touch; only a side of an Orb gives way to a piece right next to it", function()
+        local n, less = 0, 0
         Map.each(openLevel, function(phone, number, s, p, g)
             for _, c in ipairs(Map.controls(g)) do
                 local m = Map.measure(s, c)
                 local where = ("%s level %d, %s %d,%d %s: %d x %d, clear %.0f"):format(phone.name, number, p.type, p.x, p.y, c.id, m.across, m.out, m.clear)
                 n = n + 1
-                assert(m.clear >= 32, where)
-                assert(m.across >= 44 and m.out >= 44 or not g.copy and toNearest(s, p, c.x, c.y) < 48, where)
+                assert(m.across >= 44 and m.clear >= 32, where)
+                if m.out < 44 then less = less + 1; assert(g.sides and m.out >= 34 and toNearest(s, p, c.x, c.y) < 32, where) end
                 assert(c.w >= 24, where .. ": drawn too small")
             end
         end)
-        assert(n > 400, "only " .. n)
+        assert(n > 400, "only " .. n); assert(less <= 40, less .. " are smaller")
     end)
 
-    it("the larger copy is not in the way of the light of its own piece", function()
-        for _, c in ipairs({ { 3, 18 }, { 16, 3 }, { 8, 9 }, { 1, 1 }, { 16, 20 }, { 8, 20 } }) do
-            for _, t in ipairs({ "PRISM", "ORB", "BOOSTER", "SOURCE" }) do
-                local s = new_scene(); s.grid.holes = {}; put(s, c[1], c[2], t, s.view.configs[t]); s:_select(c[1], c[2])
-                local g, cam, x, y = Layout.gripOf(s.view), s.cam, at(s, c[1], c[2])
-                assert.is_true(g.copy)
-                local off = g.y + g.rim <= cam.y or g.y - g.rim >= cam.y + 20 * cam.cs
-                assert(off or math.abs(g.x - x) >= g.rim and math.abs(g.y - y) >= g.rim, t .. " at " .. c[1] .. "," .. c[2])
+    it("a tap on a control in every level does what it says, and nothing else", function()
+        Map.each(openLevel, function(phone, number, s, p, g)
+            for _, c in ipairs(Map.controls(g)) do
+                local cell = s.grid:get(p.x, p.y)
+                local before = cell.config
+                s:_select(p.x, p.y); s.view.won = nil
+                for _, one in ipairs(Map.controls(Layout.gripOf(s.view))) do if one.id == c.id then tap(s, one.x, one.y) end end
+                frames(s, 1)
+                local now, where = s.grid:get(p.x, p.y).config, ("%s level %d, %s %s"):format(phone.name, number, p.type, c.id)
+                if c.id == "turn_cw" or c.id == "turn_ccw" then
+                    local want = CF._rotated(before); if c.id == "turn_ccw" then want = CF._rotated(CF._rotated(want)) end
+                    for k, v in pairs(want) do assert(now[k] == v, where) end
+                elseif c.id == "bolt" then assert(now.feedFace ~= before.feedFace and now.passFace == before.passFace, where)
+                elseif c.id:find("^color") then assert(now.color == c.id:sub(-1) and now.dir == before.dir, where)
+                else assert(math.abs(#now.outputs - #before.outputs) == 1, where) end
+                cell.config = before; s:_edited(); s.view.won = nil
             end
+        end)
+    end)
+
+    it("the arrows of a Boost are across from its bolt if there is room, and everything keeps clear of the light of a Light", function()
+        local across = { N = math.pi / 2, S = -math.pi / 2, E = math.pi, W = 0 }
+        for _, f in ipairs({ "N", "E", "S", "W" }) do
+            local s = new_scene(); s.grid.holes = {}; s.cam:place(8, 9, 44)
+            put(s, 8, 9, "BOOSTER", { passFace = (f == "N" or f == "S") and "W" or "N", exitFace = (f == "N" or f == "S") and "E" or "S", feedFace = f }); s:_select(8, 9)
+            local g = Layout.gripOf(s.view); near(1, math.cos((g.cw + g.ccw) / 2 - across[f]))
         end
+        for _, c in ipairs({ { 8, 9 }, { 1, 9 }, { 16, 9 }, { 8, 1 }, { 8, 20 }, { 1, 1 }, { 16, 20 } }) do for _, d in ipairs({ "N", "E", "S", "W" }) do for _, cs in ipairs({ 0, 44 }) do
+            local s = new_scene(); s.grid.holes = {}; if cs > 0 then s.cam:place(c[1], c[2], cs) end
+            put(s, c[1], c[2], "SOURCE", { color = "R", dir = d }); s:_edited(); frames(s, 1); s:_select(c[1], c[2])
+            local g = Layout.gripOf(s.view)
+            for _, h in ipairs(g.handles) do
+                local dx, dy = h.x - g.x, h.y - g.y
+                local along, off = d == "N" and -dy or d == "S" and dy or d == "E" and dx or -dx, math.abs((d == "N" or d == "S") and dx or dy)
+                assert(along < 0 or off > 14 or not s.grid:isInBounds(s.cam:toCell(h.x, h.y)), ("%s at %d,%d %s: on its beam"):format(h.id, c[1], c[2], d))
+            end
+            assert(g.handles[1].x < g.handles[3].x or math.abs(g.handles[1].x - g.handles[3].x) < 40 and g.handles[1].y < g.handles[3].y, "red comes first")
+        end end end
     end)
 
     it("the grip is worked out again only when something it depends on is different, and costs no memory meanwhile", function()
         local s = new_scene(); s.grid.holes = {}; put(s, 8, 9, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" }); put(s, 3, 3); s:_select(8, 9)
-        local g = Layout.gripOf(s.view); assert.is_true(g.copy)
+        local g = Layout.gripOf(s.view)
         local function same() local now = Layout.gripOf(s.view); local was = now == g; g = now; return was end
         assert.is_true(same())
         collectgarbage(); collectgarbage("stop"); local before = collectgarbage("count")
         for _ = 1, 200 do Layout.gripOf(s.view) end
         local more = collectgarbage("count") - before; collectgarbage("restart")
         assert(more < 1, more .. " KB")
-        s:_handle("bolt"); assert.is_false(same()); assert.equal(math.pi / 2, g.handles[1].a)
-        put(s, 12, 12); assert.is_false(same()); s.grid.cells["12,12"] = nil; assert.is_false(same()); assert.is_true(same())
-        s.grid.holes = { { x = 5, y = 5, entryDir = "E", target = { r = 1, g = 0, b = 0 } } }; assert.is_false(same())
-        s.grid.holes[1].x = 6; assert.is_false(same()); assert.is_true(same())
-        s.cam.x = s.cam.x + 1; assert.is_false(same())
+        s:_handle("bolt"); assert.is_false(same()); assert.equal(math.pi / 2, g.handles[1].a); assert.is_true(same())
+        put(s, 12, 12); assert.is_true(same())
+        s.cam.x = s.cam.x + 1; assert.is_false(same()); assert.is_true(same())
         s:onResize(375, 667); assert.is_false(same()); assert.is_true(same())
         s:_select(3, 3); assert.is_nil(Layout.gripOf(s.view))
         put(s, 3, 3, "ORB", { outputs = { "N" } }); assert.equal(4, #Layout.gripOf(s.view).handles)
     end)
 
-    it("the larger copy goes along when the board is moved, and doesn't jump", function()
-        for _, t in ipairs({ "PRISM", "ORB", "BOOSTER", "SOURCE" }) do
-            local s = new_scene(); s.grid.holes = {}
-            for x = 2, 15, 3 do for y = 2, 19, 4 do put(s, x, y) end end
-            put(s, 8, 9, t, s.view.configs[t]); s:_edited()
-            s.cam.cs, s.cam.x, s.cam.y = 32, -50, 0; s:_select(8, 9)
-            local g = Layout.gripOf(s.view); assert.is_true(g.copy)
-            for i = 1, 160 do
-                local dx, dy = i <= 40 and 1 or i <= 80 and -1 or 0, i > 80 and (i <= 120 and 1 or -1) or 0
-                s.cam.x, s.cam.y = s.cam.x + dx, s.cam.y + dy
-                local now = Layout.gripOf(s.view)
-                assert(math.abs(now.x - g.x) <= 1.01 and math.abs(now.y - g.y) <= 1.01, t .. " jumped at step " .. i)
-                g = now
+    -- Where the arrows are around the piece
+    local function where(s) local g = Layout.gripOf(s.view); return ("%.3f %.3f"):format(g.cw, g.ccw) end
+    it("the controls stay on their side whatever the piece is turned to and whatever is built around it", function()
+        for _, t in ipairs({ "PRISM", "BOOSTER", "SOURCE" }) do for _, c in ipairs({ { 8, 9 }, { 1, 1 }, { 16, 9 } }) do for _, cs in ipairs({ 0, 44 }) do
+            local s = new_scene(); s.grid.holes = {}; if cs > 0 then s.cam:place(c[1], c[2], cs) end
+            put(s, c[1], c[2], t, s.view.configs[t]); s:_edited(); frames(s, 1); s:_select(c[1], c[2])
+            local first, g = where(s), Layout.gripOf(s.view)
+            for i = 1, 8 do
+                tapArrow(s, i % 3 == 0 and -1 or 1); frames(s, 3); assert.equal(first, where(s))
+                if t == "BOOSTER" then tapHandle(s, "bolt"); frames(s, 3); assert.equal(first, where(s)) end
+                for k, h in ipairs(t == "SOURCE" and g.handles or {}) do local now = Layout.gripOf(s.view).handles[k]; near(h.x, now.x); near(h.y, now.y) end
             end
-        end
+            for _, by in ipairs({ { 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 }, { 0, 2 } }) do
+                if s.grid:isInBounds(c[1] + by[1], c[2] + by[2]) then put(s, c[1] + by[1], c[2] + by[2]) end
+            end
+            s:_edited(); frames(s, 2); assert.equal(first, where(s))
+            turnBy(s, math.rad(100), true); s:focus(false); frames(s, 2); assert.equal(first, where(s)); clean(s)           -- a call
+        end end end
     end)
 
-    it("in every level the middle of the piece and of all others stay theirs, and nothing is drawn on them", function()
+    it("they go along when the board is moved, and look for another side only once it rests and they don't fit any more", function()
+        local s = new_scene(); s.grid.holes = {}; s.cam:place(8, 9, 60); put(s, 8, 9, "PRISM", s.view.configs.PRISM); s:_edited(); frames(s, 1); s:_select(8, 9)
+        local first, g = where(s), Layout.gripOf(s.view)
+        local fx, fy = 195, 640
+        s:touchpressed(1, fx, fy)
+        for i = 1, 60 do s:touchmoved(1, fx - i * 1.5, fy); frames(s, 1); local x = at(s, 8, 9); near(x, Layout.gripOf(s.view).x); assert.equal(first, where(s)) end
+        frames(s, 20); s:touchreleased(1, fx - 90, fy); frames(s, 30); assert.equal(first, where(s))           -- there is still room
+        -- Up to the top edge, where there is none above it. Nothing changes under the finger
+        s:touchpressed(1, 195, 640); for i = 1, 100 do s:touchmoved(1, 195, 640 - i * 6); frames(s, 1); if Layout.gripOf(s.view) then assert.equal(first, where(s)) end end
+        local _, y = at(s, 8, 9); s.cam.y = s.cam.y + s.view.layout.play.y + 40 - y; frames(s, 10); assert.equal(first, where(s))
+        s:touchreleased(1, 195, 40); s.cam:stop(); frames(s, 2); assert(where(s) ~= first, "should have moved"); assert(Layout.gripOf(s.view) ~= g)
+        local below = where(s); local _, ay = arrowAt(s, 1); assert(ay > select(2, at(s, 8, 9)))
+        frames(s, 30); assert.equal(below, where(s))
+    end)
+
+    it("in every level the middle of the piece stays its own, and others react as always unless an arrow or a color is on them", function()
+        local under = 0
         Map.each(openLevel, function(phone, number, s, p, g)
-            local where = ("%s level %d, %s %d,%d"):format(phone.name, number, p.type, p.x, p.y)
+            local name = ("%s level %d, %s %d,%d"):format(phone.name, number, p.type, p.x, p.y)
             local still = g.sides and 5 or 8                    -- of an Orb only the very middle does nothing
-            for dx = -still, still, still do for dy = -still, still, still do assert.equal("own", Map.at(s, g.x + dx, g.y + dy)) end end
+            for dx = -still, still, still do for dy = -still, still, still do assert.equal(p.type == "BOOSTER" and "bolt" or "own", Map.at(s, g.x + dx, g.y + dy)) end end
             local function free(x, y, what)
                 if x == p.x and y == p.y then return end
                 local px, py = at(s, x, y)
-                if g.copy then
-                    assert(math.sqrt((px - g.x) ^ 2 + (py - g.y) ^ 2) > g.rim, where .. ": the copy hides " .. x .. "," .. y)
-                elseif px > 0 and px < phone.w then
-                    assert.equal(what, Map.at(s, px, py))
-                    for _, c in ipairs(Map.controls(g)) do
-                        assert(math.sqrt((px - c.x) ^ 2 + (py - c.y) ^ 2) > 22, where .. ": " .. c.id .. " covers " .. x .. "," .. y)
-                    end
-                end
+                if not Layout.hit(s.view.layout.play, px, py) then return end
+                local got = Map.at(s, px, py)
+                if got:find("^turn") or got:find("^color") then under = under + 1
+                else assert(got == what, name .. ": " .. got .. " takes " .. x .. "," .. y) end
             end
             for key in pairs(s.grid.cells) do local x, y = key:match("(%d+),(%d+)"); free(tonumber(x), tonumber(y), "other") end
             for _, ring in ipairs(s.grid.holes) do free(ring.x, ring.y, "ring") end
-            -- The copy stays where it is whatever the piece is changed to
-            if g.copy then
-                s:_rotate(p.x, p.y); local now = Layout.gripOf(s.view); assert.equal(g.x, now.x); assert.equal(g.y, now.y)
-                for _ = 1, 3 do s:_rotate(p.x, p.y) end
-            end
         end)
+        assert(under < 60, under .. " are under an arrow")
     end)
 
     it("6pt of wobble taps, 8pt picks up", function()
@@ -714,11 +755,10 @@ describe("Chromatic controls: handles", function()
         assert.equal(16, n, "every arrangement can be reached")
     end)
 
-    -- An Orb in the middle of the board, selected, in squares of cs points; under 34 it has a larger copy
+    -- An Orb in the middle of the board, selected, in squares of cs points
     local function orbScene(cs, outputs)
         local s = new_scene(); s.grid.holes = {}; put(s, 8, 9, "ORB", { outputs = outputs or { "N" } }); s:_edited()
         s.cam:fit(); s.cam:zoomAt(195, 380, cs, 0.01); frames(s, 5); s:_select(8, 9); frames(s, 1)
-        assert.equal(cs < 34, Layout.gripOf(s.view).copy)
         return s, function() return table.concat(s.grid:get(8, 9).config.outputs) end
     end
     local FACES = { "N", "E", "S", "W" }
@@ -732,7 +772,7 @@ describe("Chromatic controls: handles", function()
     it("a tap anywhere on a selected Orb changes the side it is nearest to, and in the very middle none", function()
         for _, cs in ipairs({ 24, 48, 62 }) do
             local s, out = orbScene(cs)
-            local cx, cy = at(s, 8, 9); local half, n = math.floor(cs / 2) - 1, { 0, 0 }
+            local cx, cy = at(s, 8, 9); local half, n = math.floor(math.max(18, cs / 2)) - 1, { 0, 0 }
             for dy = -half, half, 3 do for dx = -half, half, 3 do if math.abs(dx) ~= math.abs(dy) or dx == 0 then
                 local far = math.sqrt(dx * dx + dy * dy)
                 local was = out(); tap(s, cx + dx, cy + dy)
@@ -741,23 +781,16 @@ describe("Chromatic controls: handles", function()
             end end end
             assert(n[1] > 10 and n[2] > 0)
         end
-        -- And on the copy, up to its rim and beyond
-        local s, out = orbScene(24); local g = Layout.gripOf(s.view)
-        for _, r in ipairs({ 10, 25, 40, 55 }) do for a = 5, 355, 10 do
-            local dx, dy = math.cos(math.rad(a)) * r, math.sin(math.rad(a)) * r
-            local was = out(); tap(s, g.x + dx, g.y + dy); if a % 90 ~= 45 then assert.equal(meant(dx, dy), changed(was, out())) end
-        end end
-        local was = out(); tap(s, g.x, g.y); assert.equal(was, out()); assert.is_not_nil(s.view.selected)
     end)
 
     it("the space around an Orb belongs to its sides as well, up to where the next piece begins", function()
         local s, out = orbScene(48)
         local cx, cy = at(s, 8, 9)
-        for _, r in ipairs({ 30, 45, 60, 75 }) do for a = 5, 355, 10 do if a % 90 ~= 45 then
+        for _, r in ipairs({ 30, 45, 60, 71 }) do for a = 5, 355, 10 do if a % 90 ~= 45 then
             local dx, dy = math.cos(math.rad(a)) * r, math.sin(math.rad(a)) * r
             local was = out(); tap(s, cx + dx, cy + dy); assert.equal(meant(dx, dy), changed(was, out()))
         end end end
-        s, out = orbScene(56); cx, cy = at(s, 8, 9); put(s, 9, 9); s:_edited(); frames(s, 1); assert.is_false(Layout.gripOf(s.view).copy)
+        s, out = orbScene(56); cx, cy = at(s, 8, 9); put(s, 9, 9); s:_edited(); frames(s, 1)
         local was = out(); tapCell(s, 9, 9); assert.equal(was, out()); assert.equal(9, s.view.selected.x)
         s:_select(8, 9); tap(s, cx + 32, cy); assert.equal("E", changed(was, out()))
         was = out(); tap(s, cx, cy + 90); assert.equal(was, out()); assert.is_nil(s.view.selected)                 -- far away: let go of it
@@ -824,8 +857,7 @@ describe("Chromatic controls: handles", function()
                 if not s.grid:get(8, 9) then s.grid:clear(); put(s, 8, 9, "ORB", { outputs = { "N" } }); put(s, 8, 8); put(s, 10, 9); s:_edited() end
                 s:_select(8, 9); frames(s, 1)
                 local cell, was, grip = s.grid:get(8, 9), out(), Layout.gripOf(s.view)
-                local on = grip.copy and rnd(2) == 0 and grip or nil
-                local cx, cy = at(s, 8, 9); if on then cx, cy = on.x, on.y end
+                local cx, cy = grip.x, grip.y
                 local x, y = cx + rnd(161) - 80, cy + rnd(161) - 80
                 s:touchpressed(1, x, y)
                 for _ = 1, rnd(4) do x, y = x + rnd(41) - 20, y + rnd(41) - 20; s:touchmoved(1, x, y); frames(s, rnd(3)) end
@@ -850,12 +882,12 @@ describe("Chromatic controls: handles", function()
             local s = new_scene(); s.grid.holes = {}; put(s, 8, 9, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" }); s:_edited()
             s.cam:fit(); s.cam:zoomAt(195, 380, cs, 0.01); frames(s, 5); s:_select(8, 9); frames(s, 1)
             local g, cx, cy = Layout.gripOf(s.view), at(s, 8, 9); local n = 0
-            for _, on in ipairs(g.copy and { { cx, cy, cs }, { g.x, g.y, 48 } } or { { cx, cy, cs } }) do
+            do
                 for dx = -0.4, 0.41, 0.2 do for dy = -0.4, 0.41, 0.2 do
                     local was = s.grid:get(8, 9).config.feedFace
-                    tap(s, on[1] + dx * on[3], on[2] + dy * on[3]); frames(s, 25)
+                    tap(s, cx + dx * g.h * 2, cy + dy * g.h * 2); frames(s, 25)
                     local c, now = s.grid:get(8, 9).config, Layout.gripOf(s.view)
-                    assert(now and now.x == g.x and now.y == g.y, ("%d: after %.1f %.1f of %d the copy went from %.0f %.0f to %s %s, selected %s"):format(cs, dx, dy, on[3], g.x, g.y, tostring(now and now.x), tostring(now and now.y), tostring(s.view.selected and s.view.selected.x)))
+                    assert.equal(g.cw, now.cw); assert.equal(g.r, now.r)
                     assert.equal("W", c.passFace); assert.equal("E", c.exitFace); assert.equal(was == "N" and "S" or "N", c.feedFace); n = n + 1
                     assert.equal(8, s.view.selected.x)
                 end end
@@ -868,7 +900,7 @@ describe("Chromatic controls: handles", function()
         local s = new_scene(); s.grid.holes = {}; put(s, 8, 9, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" })
         tapCell(s, 8, 9)
         local function face() return s.grid:get(8, 9).config.feedFace end
-        pull(s, "bolt", 0, 30); assert.equal("N", face())             -- not far enough
+        pull(s, "bolt", 0, 20); assert.equal("N", face())             -- not far enough
         pull(s, "bolt", 0, 80, true); assert.equal("S", face()); s:back(); assert.equal("N", face())
         pull(s, "bolt", 0, 120); assert.equal("S", face()); clean(s)
         pull(s, "bolt", 0, -120); assert.equal("N", face())
@@ -1013,17 +1045,25 @@ describe("Chromatic controls: forgiveness", function()
         frames(s, 40); tap(s, 40, 640); assert.is_nil(s.view.selected)
     end)
 
-    it("the arrows keep out of the way of other pieces, which can be picked up all the same", function()
+    it("the arrows keep out of the way of other pieces, and where they can't, they come first", function()
         local s = new_scene(); s.grid.holes = {}
-        put(s, 8, 9, "PRISM", { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" })
-        s.cam:zoomAt(195, 380, 40, 0.01); frames(s, 5); tapCell(s, 8, 9)
+        s.cam:zoomAt(195, 380, 40, 0.01); frames(s, 5)
         for _, c in ipairs({ { 7, 8 }, { 9, 8 } }) do put(s, c[1], c[2]) end
+        put(s, 8, 9, "PRISM", { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" }); tapCell(s, 8, 9)
         for way = -1, 1, 2 do local _, y = arrowAt(s, way); local _, py = at(s, 8, 9); assert(y > py, "should be below") end
         for x = 5, 11 do for y = 6, 12 do if not s.grid:get(x, y) then put(s, x, y) end end end
+        local taken = 0
         for x = 5, 11 do for y = 6, 12 do
             local px, py = at(s, x, y)
-            if (x ~= 8 or y ~= 9) and Layout.hit(s.view.layout.play, px, py) then assert.equal("piece", (s:hit(px, py))) end
+            if (x ~= 8 or y ~= 9) and Layout.hit(s.view.layout.play, px, py) then
+                local kind = s:hit(px, py)
+                if kind == "turn" then taken = taken + 1 else assert.equal("piece", kind) end
+            end
         end end
+        assert(taken >= 2 and taken <= 4, taken .. " are under an arrow")
+        -- A tap on one of the others selects it, a drag takes it along
+        tapCell(s, 6, 7); assert.equal(6, s.view.selected.x)
+        s:_select(8, 9); s.grid:remove(6, 10); dragTo(s, 8, 8, 6, 10); isAt(s, 6, 10, "MIRROR"); assert.is_nil(s.grid:get(8, 8))
     end)
 
     it("a flick of an arrow turns the piece, the same way slowly does not, and a wobble is a tap", function()
@@ -1430,9 +1470,9 @@ describe("Chromatic controls: camera", function()
             frames(s, 5)
         end
         s:touchreleased(4, arrowAt(s, 1)); assert.equal("E", s.grid:get(8, 9).config.dir); assert(s.view.anims["8,9"]); clean(s)
-        -- On the larger copy of an Orb: zoomed, and still the same Orb
+        -- On the sides of an Orb: zoomed, and still the same Orb
         put(s, 8, 9, "ORB", { outputs = { "N", "E" } }); s:_select(8, 9); frames(s, 2)
-        local g, cs = Layout.gripOf(s.view), s.cam.cs; assert.is_true(g.copy)
+        local g, cs = Layout.gripOf(s.view), s.cam.cs
         s:touchpressed(1, g.x - 30, g.y); s:touchpressed(2, g.x + 30, g.y)
         for i = 1, 20 do s:touchmoved(1, g.x - 30 - i * 3, g.y); s:touchmoved(2, g.x + 30 + i * 3, g.y); frames(s, 1) end
         assert(s.cam.cs > cs * 2, "should zoom"); s:touchreleased(1, g.x - 90, g.y); s:touchreleased(2, g.x + 90, g.y)

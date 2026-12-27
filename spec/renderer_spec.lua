@@ -1436,20 +1436,110 @@ describe("Renderer.draw states", function()
         assert.same({ SOURCE = 3, MIRROR = -1, ORB = 4, PRISM = 0, BOOSTER = 1, WALL = -1 }, at)
     end)
 
-    it("the larger copy of a piece in a crowd has the same light in it as the piece", function()
-        local view = newView(); view.grid.holes = {}; view.cam.cs = 24              -- so small that every piece gets one
-        view.grid:place(5, 8, { type = "SOURCE", config = { color = "G", dir = "E" } }); view.grid:place(8, 8, { type = "ORB", config = { outputs = { "E" } } })
-        solve(view, 2); view.selected = { x = 8, y = 8 }
-        local real, seen = Pieces.draw, {}
-        Pieces.draw = function(kind, config, x, y, size, o)
-            if kind == "ORB" and o and o.light then seen[#seen + 1] = { size = size, into = o.light.into.W, out = o.light.out.E, flow = o.light.flow } end
-            return real(kind, config, x, y, size, o)
+    -- A Prism in the middle with a Mirror beside it, a Light two squares away, one far away, and two rings
+    local function crowd()
+        local view = newView()
+        view.grid.holes = { { x = 9, y = 10, entryDir = "S", target = { r = 0, g = 0, b = 1 } }, { x = 8, y = 7, entryDir = "N", target = { r = 1, g = 0, b = 0 } } }
+        view.grid:place(8, 9, { type = "PRISM", config = CONFIGS.PRISM }); view.grid:place(9, 9, { type = "MIRROR", config = CONFIGS.MIRROR })
+        view.grid:place(6, 9, { type = "SOURCE", config = { color = "R", dir = "E" } }); view.grid:place(2, 18, { type = "SOURCE", config = { color = "G", dir = "E" } })
+        view.grid:place(9, 8, { type = "ORB", config = CONFIGS.ORB }); view.grid:place(9, 4, { type = "BOOSTER", config = CONFIGS.BOOSTER })
+        solve(view, 2); view.prefs = {}
+        return view
+    end
+    local Grip = require "game.grip"
+    local function step(view, dt) view.time = view.time + dt; Renderer.update(view, dt) end
+
+    it("what is around the selected piece steps back in 0.08 s, itself and what is far away doesn't, and comes back in 0.10 s", function()
+        for _, calm in ipairs({ false, true }) do
+            local view = crowd(); view.prefs.calm = calm; step(view, 0.02)
+            for _, c in ipairs({ { 8, 9 }, { 9, 9 }, { 2, 18 } }) do assert.equal(1, Grip.dim(view, c[1], c[2])) end
+            view.selected = { x = 8, y = 9 }; step(view, 1 / 60)
+            local first = Grip.dim(view, 9, 9); assert(first < 0.75, "in the first frame it is " .. first)          -- most of it at once
+            step(view, 0.035); if calm then assert(approx(Grip.dim(view, 9, 9), 0.28)) end; step(view, 0.03)
+            assert(approx(Grip.dim(view, 9, 9), 0.28)); assert(approx(Grip.dim(view, 9, 10, true), 0.30)); assert.equal(1, Grip.dim(view, 8, 9)); assert.equal(1, Grip.dim(view, 2, 18))
+            -- Softly back to normal within one more square
+            local g, cs, last = Layout.gripOf(view), view.cam.cs, 0
+            for d = 1, 6, 0.1 do
+                local a = Grip.dim(view, 8 + d, 9); assert(a >= last - 1e-9); last = a
+                if d * cs <= g.far then assert(approx(a, 0.28)) elseif d * cs >= g.far + 12 + cs then assert.equal(1, a) end
+            end
+            view.selected = nil; step(view, 1 / 60); assert(Grip.dim(view, 9, 9) > first - 0.35); step(view, 0.09); assert.equal(1, Grip.dim(view, 9, 9))
         end
-        for _ = 1, 20 do seen = {}; drawChecked(view) end
-        Pieces.draw = real
-        assert.is_true(Layout.gripOf(view).copy); assert.equal(2, #seen); assert.equal(Layout.COPY, seen[2].size)
-        assert(seen[1].into and seen[1].out and seen[1].flow)
-        for _, what in ipairs({ "into", "out", "flow" }) do assert.equal(seen[1][what], seen[2][what]) end
+    end)
+
+    it("only the glass fades: beams, those inside of pieces too, and light in a ring are as bright as before", function()
+        local view = crowd(); step(view, 0.02)
+        local function look()
+            local out, beam, through, body = {}, Style.beam, Style.beamThrough, Glass.drawBody
+            local function note(what) local key = what; out[key] = out[key] or {}; table.insert(out[key], Style.faded()) end
+            Style.beam = function(...) note("beam"); return beam(...) end; Style.beamThrough = function(...) note("beam"); return through(...) end
+            Glass.drawBody = function(...) note("glass"); return body(...) end
+            record(); Renderer.drawBeams(view); Renderer.drawHoles(view); Renderer.drawPieces(view)
+            Style.beam, Style.beamThrough, Glass.drawBody = beam, through, body
+            return out
+        end
+        local before = look(); view.selected = { x = 8, y = 9 }; step(view, 0.2); local after = look()
+        assert.equal(#before.beam, #after.beam); assert(#after.beam > 10)
+        for _, a in ipairs(after.beam) do assert.equal(1, a) end
+        local least, most = 1, 0; for _, a in ipairs(after.glass) do least, most = math.min(least, a), math.max(most, a) end
+        assert(least < 0.35 and most == 1)
+        -- A ring without light fades, one that has it doesn't
+        local function ring(lit)
+            view.beams = lit and { ["9,10,S"] = { r = 0, g = 0, b = 1 } } or {}; record(); Renderer.drawHoles(view)
+            local n = 0; for _, c in ipairs(log.colors) do if c[4] and c[4] > 0.85 then n = n + 1 end end; return n
+        end
+        view.grid.holes[2] = nil; assert.equal(0, ring(false)); assert(ring(true) >= 3)
+    end)
+
+    it("it glides from one selected piece to the next, and a new board starts without it", function()
+        local view = crowd(); view.selected = { x = 8, y = 9 }; for _ = 1, 10 do step(view, 1 / 60) end
+        assert.equal(1, Grip.dim(view, 8, 9)); local far = Grip.dim(view, 9, 4); assert.equal(1, far)
+        view.selected = { x = 9, y = 4 }; local was, now = 1, Grip.dim(view, 9, 4)
+        for _ = 1, 6 do
+            step(view, 1 / 60)
+            local a, b = Grip.dim(view, 8, 9), Grip.dim(view, 9, 4)
+            assert(math.abs(a - was) < 0.75 and b >= 0.28); was, now = a, b
+        end
+        assert.equal(1, now); assert.equal(1, Grip.dim(view, 8, 9))                           -- out of its reach
+        view.selected = { x = 9, y = 8 }; for _ = 1, 10 do step(view, 1 / 60) end; assert(approx(Grip.dim(view, 8, 9), 0.28))
+        view.selected = { x = 8, y = 9 }; step(view, 0.01); local half = Grip.dim(view, 8, 9); assert(half > 0.28 and half < 1)
+        view.selected = { x = 8, y = 9 }; step(view, 0.01); assert(Grip.dim(view, 8, 9) >= half)
+        local other = newView(); step(other, 0.01); assert.equal(1, Grip.dim(other, 8, 9)); assert.equal(1, Grip.dim(view, 9, 9))
+    end)
+
+    it("a call in the middle of it, with no time or a lot of it before the next frame, leaves nothing half done", function()
+        local view = crowd(); view.selected = { x = 8, y = 9 }; step(view, 0.02); local half = Grip.dim(view, 9, 9); assert(half > 0.28 and half < 1)
+        step(view, 0); assert.equal(half, Grip.dim(view, 9, 9)); drawChecked(view)
+        step(view, 30); assert(approx(Grip.dim(view, 9, 9), 0.28)); drawChecked(view)
+        view.selected = { x = 9, y = 8 }; step(view, 0.02); view.selected = nil; step(view, 0); drawChecked(view); step(view, 30); assert.equal(1, Grip.dim(view, 9, 9))
+        view.selected = { x = 8, y = 9 }; step(view, 0.02); view.grid.cells["8,9"] = nil; step(view, 30); drawChecked(view); assert.equal(1, Grip.dim(view, 9, 9))
+    end)
+
+    it("nothing steps back for a Mirror, a Block, a piece in hand, a hint or a level that is solved, or on a small board", function()
+        local view = crowd()
+        local function settled() for _ = 1, 12 do step(view, 1 / 60) end; return Grip.dim(view, 8, 9), Grip.dim(view, 9, 8) end
+        view.selected = { x = 9, y = 9 }; assert.equal(1, (settled()))
+        view.selected = { x = 9, y = 8 }; assert(settled() < 0.5)
+        assert.equal(1, Grip.dim({ cam = view.cam, grid = view.grid }, 8, 9))                 -- the same board drawn by somebody else
+        view.drag = { type = "ORB", config = CONFIGS.ORB, x = 100, y = 100, from = { x = 9, y = 8 } }; assert.equal(1, (settled())); view.drag = nil
+        assert(settled() < 0.5)
+        view.level = { fixed = {}, goal = { x = 3, y = 3 } }; assert.equal(1, (settled())); view.level.goal = nil; assert(settled() < 0.5)
+        view.won = { quiet = true, t = 0 }; assert.equal(1, (settled())); view.won, view.level = nil, nil
+    end)
+
+    it("the lines of the board fade around it and nowhere else, and are all there", function()
+        local view = crowd()
+        local function lines()
+            record(); local real, out = love.graphics.line, { long = 0, faint = 1 }
+            love.graphics.line = function(x0, y0, x1, y1)
+                out.long = out.long + math.abs(x1 - x0) + math.abs(y1 - y0); out.faint = math.min(out.faint, log.colors[#log.colors][4] / Style.grid[4])
+                return real(x0, y0, x1, y1)
+            end
+            Renderer.drawBoard(view); love.graphics.line = real; return out
+        end
+        step(view, 0.02); local before = lines(); assert(approx(before.faint, 1))
+        view.selected = { x = 8, y = 9 }; for _ = 1, 12 do step(view, 1 / 60) end
+        local after = lines(); assert(approx(after.long, before.long, 0.01), after.long .. " " .. before.long); assert(approx(after.faint, 0.25, 0.001))
     end)
 
     it("a Boost has one mark at its bolt, and a seat on the other side only on the way there", function()
@@ -1464,7 +1554,7 @@ describe("Renderer.draw states", function()
                 for _ = 1, 20 do count() end
                 local g = Layout.gripOf(view)
                 local rest = count()                      -- corners and the mark are lines of 3 points, the seat of 4
-                local corners = 4 + (g.copy and 4 or 0)
+                local corners = 4
                 assert.equal(corners + 1, rest[6]); assert.is_nil(rest[8])
                 view.pressed = "bolt"; assert.equal(corners + 1, count()[6]); assert.is_nil(marks[8]); view.pressed = nil
                 view.adjust = { id = "bolt", grip = g, at = g.mark / 2 }; assert.equal(1, count()[8]); assert.equal(corners + 1, marks[6])

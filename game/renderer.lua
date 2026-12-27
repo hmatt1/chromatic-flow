@@ -107,14 +107,8 @@ function Renderer.drawBoard(view)
     Style.color(Style.board)
     love.graphics.rectangle("fill", x0, y0, w, h, cs * 0.25, cs * 0.25)
 
-    Style.color(Style.grid)
     love.graphics.setLineWidth(1)
-    for x = 1, view.grid.gridW + 2 * room - 1 do
-        love.graphics.line(x0 + x * cs, y0, x0 + x * cs, y0 + h)
-    end
-    for y = 1, view.grid.gridH + 2 * room - 1 do
-        love.graphics.line(x0, y0 + y * cs, x0 + w, y0 + y * cs)
-    end
+    Grip.lines(view, x0, y0, w, h)
 end
 
 -- ── Beams ────────────────────────────────────────────────────────────────────
@@ -297,6 +291,8 @@ function Renderer.drawBeams(view)
                 -- with 0 at the cell centre.
                 local t0, t1 = -0.5, 0.5
                 if cells[p.cell] then t0 = 0 end
+                -- One can see into a piece that has stepped back: from there on it is drawn with that, see Pieces.draw
+                local through = pass == 2 and t0 == 0 and cells[p.cell].type ~= "MIRROR" and Grip.dim(view, p.x, p.y) < 1
                 if grid:getHole(p.x, p.y) then t1 = -0.36
                 elseif cells[p.ahead] then
                     -- Light runs right up to a mirror, so you see it bounce
@@ -309,6 +305,7 @@ function Renderer.drawBeams(view)
                     local push = p.contact.push * p.step
                     stop, splash = stop + push, p.splash and p.splash + push
                 end
+                if through then t0 = Pieces.LEAVE end
                 local goes = not stop or stop > t0
                 local ends = goes and stop and stop <= t1
                 if ends then t1 = stop end
@@ -470,9 +467,11 @@ function Renderer.drawHoles(view)
                 love.graphics.pop()
             end
         end
-        Style.color(Style.bg)
+        -- Around a selected piece a ring steps back, but not the light in it: see Grip.dim
+        local there = lit and 1 or Grip.dim(view, hole.x, hole.y, true)
+        Style.color(Style.bg, there)
         love.graphics.circle("fill", cx, cy, rad)
-        Style.color(arrived, lit and 0.34 or 0.10)
+        Style.color(arrived, lit and 0.34 or 0.10 * there)
         love.graphics.circle("fill", cx, cy, rad)
         -- Light that will do runs on through the opening and ends in the middle
         local inside = (lit or state == "faint") and intensity(beam) or 0
@@ -501,10 +500,11 @@ function Renderer.drawHoles(view)
             if hole.order then c = Style.light(hole.order[i + 1].r, hole.order[i + 1].g, hole.order[i + 1].b) end
             if hole.min then                    -- solid, or the pieces an arc is made of show where they overlap
                 local bg = Style.bg
-                Style.rgb(bg[1] + (c[1] - bg[1]) * 0.39, bg[2] + (c[2] - bg[2]) * 0.39, bg[3] + (c[3] - bg[3]) * 0.39)
+                local k = 0.39 * there
+                Style.rgb(bg[1] + (c[1] - bg[1]) * k, bg[2] + (c[2] - bg[2]) * k, bg[3] + (c[3] - bg[3]) * k)
                 arc(cx, cy, rad, a, a + each, full)
             end
-            Style.color(c, 0.9)
+            Style.color(c, 0.9 * there)
             arc(cx, cy, hole.min and rad + full / 2 or rad, a, a + each, thin)
             local fill = math.min(1, math.max(0, done - i))
             if fill > 0 then
@@ -547,7 +547,7 @@ function Renderer.drawHoles(view)
                     Style.color(Style[ch])
                     Style.symbol(ch, cx + ox, cy, dotR, "fill")
                 else
-                    Style.color(Style[ch])
+                    Style.color(Style[ch], there)
                     love.graphics.setLineWidth(math.max(1, cs * 0.05))
                     Style.symbol(ch, cx + ox, cy, dotR, "line")
                 end
@@ -576,7 +576,7 @@ function Renderer.drawHoles(view)
         local tip = rad - cs * 0.02
         local arrow = 1 - math.min(1, inside / Goals.FAINT)
         if state ~= "wrong_color" and arrow > 0 then
-            Style.color(c, arrow)
+            Style.color(c, arrow * there)
             Style.arrow(cx - dx * tip, cy - dy * tip, dx, dy, cs * 0.19, cs * 0.16)
         end
     end
@@ -592,6 +592,7 @@ function Renderer.drawFixed(view)
     for _, p in pairs(fixed) do
         local x, y = cam.x + (p.x - 1) * cs, cam.y + (p.y - 1) * cs
         local inset = cs * 0.035
+        local previous = Style.fade(Grip.dim(view, p.x, p.y))
         Style.color(Style.slab)
         local size, r = cs - inset * 2, cs * 0.16
         love.graphics.rectangle("fill", x + inset, y + inset, size, size, r, r)
@@ -600,6 +601,7 @@ function Renderer.drawFixed(view)
         love.graphics.rectangle("line", x + inset, y + inset, size, size, r, r)
         Style.color(Style.white, 0.16)
         love.graphics.line(x + inset + r, y + inset, x + inset + size - r, y + inset)
+        Style.unfade(previous)
     end
 end
 
@@ -656,9 +658,6 @@ local function lightIn(p, view)
     return pieceLight
 end
 
--- The same for the larger copy of a piece, see grip.lua
-local function lightAt(view, x, y) return view.beams and lightIn(parseKey(x .. "," .. y), view) end
-
 -- The cells around a block, in the order of the bits in Pieces' joins
 local AROUND = { { 0, -1 }, { 1, 0 }, { 0, 1 }, { -1, 0 }, { 1, -1 }, { 1, 1 }, { -1, 1 }, { -1, -1 } }
 local blockHeat = { n = 0 }
@@ -711,6 +710,8 @@ local function joinsOf(key, p, view)
     return joins, blockHeat
 end
 
+local frame = { on = false, x = 0, y = 0, half = 0 }          -- the corners around the selected piece
+
 -- part: for a steel block, "body" or "light"; nil for everything else
 local function drawPiece(key, cell, view, part)
     local cam, cs = view.cam, view.cam.cs
@@ -735,7 +736,7 @@ local function drawPiece(key, cell, view, part)
     o.scale, o.alpha, o.glass = scale, lifted and 0.25 or 1, cell.glass
     o.angle, o.light = a and a.angle, nil
     if view.turn and view.turn.x == p.x and view.turn.y == p.y then o.angle = view.turn.angle end
-    o.part, o.joins, o.heat = part, nil, nil
+    o.part, o.joins, o.heat, o.dim = part, nil, nil, Grip.dim(view, p.x, p.y)
     if part then o.joins, o.heat = joinsOf(key, p, view) end
     if view.beams and not lifted then
         o.light = lightIn(p, view)
@@ -743,9 +744,11 @@ local function drawPiece(key, cell, view, part)
     local selected = view.selected and view.selected.x == p.x and view.selected.y == p.y and not view.drag
     Pieces.draw(cell.type, cell.config, cx, cy, cs, o)
 
-    if selected and part ~= "body" then
-        W.marks(W.corners(cx, cy, cs * Layout.FRAME * scale, cs * 0.15), W.strokeWidth(cs))
-    end
+    if selected then frame.on, frame.x, frame.y, frame.half = true, cx, cy, Layout.frame(cs, cell.type) * scale end
+end
+-- Over all pieces: on a board seen from far away they are larger than its square
+local function drawFrame(view)
+    if frame.on then W.marks(W.corners(frame.x, frame.y, frame.half, frame.half * 0.295), W.strokeWidth(view.cam.cs)) end
 end
 
 -- Still on its way to its square?
@@ -761,6 +764,7 @@ function Renderer.drawPieces(view)
     -- The steel of every block goes first, so the glow of light landing on a wall isn't
     -- cut off where the next block starts
     local late = false
+    frame.on = false
     for key, cell in pairs(view.grid.cells) do
         if flying(key, view) then late = true
         elseif isSteel(cell) then drawPiece(key, cell, view, "body") end
@@ -768,13 +772,14 @@ function Renderer.drawPieces(view)
     for key, cell in pairs(view.grid.cells) do
         if not (late and flying(key, view)) then drawPiece(key, cell, view, isSteel(cell) and "light" or nil) end
     end
-    if not late then return end
+    if not late then return drawFrame(view) end
     for key, cell in pairs(view.grid.cells) do          -- over everything else, steel too
         if flying(key, view) then
             if isSteel(cell) then drawPiece(key, cell, view, "body") end
             drawPiece(key, cell, view, isSteel(cell) and "light" or nil)
         end
     end
+    drawFrame(view)
 end
 
 -- Tapped, though it belongs to the level: a little lock shows that it stays as it is
@@ -1023,7 +1028,7 @@ local function drawPlay(view)
     Renderer.drawHints(view)
     Renderer.drawLock(view)
     drawRefused(view)
-    Grip.draw(view, lightAt)
+    Grip.draw(view)
     Renderer.drawDrag(view)
     love.graphics.setScissor()
 
