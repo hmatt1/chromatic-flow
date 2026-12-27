@@ -271,7 +271,7 @@ end
 
 -- The one thing explained before it is played: that a ring in parts counts flashes. The small
 -- board on the card is a source that goes on and off. Whoever hasn't pressed Play sees it again.
-local BLINK, BLINKS, REST = 1.1, 3, 1.4       -- seconds from one flash to the next, how many, and the pause after
+local BLINK, REST = 1.1, 1.4                  -- seconds from one flash to the next, and the pause after as many as the ring has parts
 function CF:_introduce()
     if not self.level or not Levels.flashes(self.level) or loadSet(SEEN_KEY).FLASH then return end
     local grid = Grid.new()
@@ -284,9 +284,10 @@ end
 
 function CF:_updateCard(demo, dt)
     demo.time = demo.time + dt
-    local t = demo.time % (BLINK * BLINKS + REST)
+    local blinks = demo.goals.rings[1].flashes
+    local t = demo.time % (BLINK * blinks + REST)
     if t < dt then demo.goals:reset() end
-    demo.machine.lamp = t < BLINK * BLINKS and t % BLINK > 0.35 and t % BLINK < 0.85 and Solver.LAMP or 0
+    demo.machine.lamp = t < BLINK * blinks and t % BLINK > 0.35 and t % BLINK < 0.85 and Solver.LAMP or 0
     demo.machine:light()
     demo.goals:update(demo.machine.beams, dt)
 end
@@ -404,27 +405,7 @@ end
 --   next: the piece that comes next, nil if all are there. there: the player's piece on that square, if any.
 --   from: { x, y } of a piece on the board to take for it, if the tray has none. extra: a set of "x,y", pieces that
 --   aren't part of the answer. lift: in a level with steps, the piece that has to be taken off again
-function CF:_closest(last)
-    if Levels.closest then return Levels.closest(self.level, self.grid, last, self.goals) end
-    local grid, fixed, near, dark = self.grid, Levels.read(self.level).fixed, { extra = {} }, nil
-    for key in pairs(grid.cells) do if not fixed[key] then near.extra[key] = true end end
-    local pieces = self.level.steps and { Levels.step(self.level, self.goals) } or Levels.read(self.level).solution
-    for _, p in ipairs(pieces) do
-        local there = grid:get(p.x, p.y)
-        if there and there.type == p.type then near.extra[p.x .. "," .. p.y] = nil end
-        if Levels.same(p, there) then near.lift = self.level.steps and p or nil
-        else
-            for _, d in ipairs({ "N", "E", "S", "W" }) do       -- one that a beam reaches makes sense from what is there
-                local b = self.view.beams[p.x .. "," .. p.y .. "," .. d]
-                if b and b.r + b.g + b.b > 0 then near.next = near.next or p end
-            end
-            dark = dark or p
-        end
-    end
-    near.next = near.next or dark
-    near.there = near.next and grid:get(near.next.x, near.next.y)
-    return near
-end
+function CF:_closest(last) return Levels.closest(self.level, self.grid, last, self.goals) end
 
 -- What goes with a hint on the board as it is now: a picture, or a hand that takes a piece up. After every
 -- change, and after every tap on the bulb.

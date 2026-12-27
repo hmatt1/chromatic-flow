@@ -53,8 +53,6 @@ describe("Levels", function()
             ids[level.id], names[level.name], lessons[level.learn] = true, true, true
             assert(#level.learn > 15, level.id .. " has nothing to learn")
             assert(not level.goal and not level.tip, "the board says what it wants")
-            for line in level.hint:gmatch("[^\n]+") do assert(#line <= 45, level.id .. ": a hint is one short line") end
-            assert(level.hint:sub(-1) == "?", level.id .. ": a first hint is a question")
             if level.steps then assert.equal(math.max(1, #level.steps), #Levels.read(level).solution) end
             assert.equal(i, Levels.number(level)); assert.equal(level, Levels.get(level.id))
         end

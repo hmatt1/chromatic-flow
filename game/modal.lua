@@ -63,20 +63,22 @@ local function drawAnswers(view, modal, L)
     Style.icon(ICON[modal.kind], yes.x + yes.w / 2, yes.y + yes.h - 12, 24)
 end
 
--- Rings in parts count flashes. With reduced motion, three rings side by side show the same thing
--- standing still.
+-- Rings in parts count flashes. With reduced motion, rings side by side show the same thing standing
+-- still, one for every part.
 local function drawCard(view, demo, L, cx)
     local b, play = L.cardBoard, L.card[1]
     local y = play.y + play.h / 2
     if W.calm(view) then
         local ry = b.y + b.h / 2 - 2
-        for i = 1, 3 do
-            local x = cx + (i - 2) * 80
-            for part = 0, 2 do
-                local from = math.pi + 0.5 + part * 1.86
-                W.arc(x, ry, 20, part < i and Style.R or Style.mute, part < i and 6 or 2, from, from + 1.62)
+        local parts = demo.goals.rings[1].flashes
+        local each = (5.34 - 0.24 * (parts - 1)) / parts
+        for i = 1, parts do
+            local x = cx + (i - (parts + 1) / 2) * 80
+            for part = 0, parts - 1 do
+                local from = math.pi + 0.5 + part * (each + 0.24)
+                W.arc(x, ry, 20, part < i and Style.R or Style.mute, part < i and 6 or 2, from, from + each)
             end
-            if i < 3 then W.chevron(x + 40, ry, 1, Style.silver) end
+            if i < parts then W.chevron(x + 40, ry, 1, Style.silver) end
         end
     else Mini.draw(demo, view.prefs, b) end
     W.touched(play.id, cx, y, 40, 21)

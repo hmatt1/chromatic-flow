@@ -52,7 +52,7 @@ function S.crowded(P)
     end
 end
 
--- Every kind of piece alone, then levels 12, 20, 30, 40, 44, 46, 48 and 50. $env:AREAS = 1 lays over it what a
+-- Every kind of piece alone, then levels 12, 20, 30, 40, 43, 45, 47 and 50. $env:AREAS = 1 lays over it what a
 -- tap does: every control in a color of its own, the piece itself in white, other pieces in gray
 function S.touch(P)
     P.knowsAll()
@@ -86,7 +86,7 @@ function S.touch(P)
     P.open("level:below"); P.place("BOOSTER", 4, 1); P.shot(30)
     P.open("level:yourlight"); P.place("SOURCE", 4, 8); P.shot(30)
     P.open("level:rainbow"); P.place("PRISM", 6, 4); P.shot(30)
-    for _, n in ipairs({ 12, 20, 30, 40, 44, 46, 48, 50 }) do selectBusiest(solved(P, P.Levels.LIST[n].id)); P.shot(25) end
+    for _, n in ipairs({ 12, 20, 30, 40, 43, 45, 47, 50 }) do selectBusiest(solved(P, P.Levels.LIST[n].id)); P.shot(25) end
 end
 
 -- A blue Source in its own light, taken elsewhere, and over a blue beam; its colors, dragged from the first to the
@@ -181,8 +181,8 @@ function S.menus(P)
     s:_edited(); P.shot(60); P.press("reset"); P.shot()
     P.press("ask", 1); P.press("home"); P.shot(); P.press("door"); P.check(not P.view().screen and next(s.grid.cells) ~= nil, "a tap on the small board")
     P.press("reset"); P.press("ask", 2); P.check(next(s.grid.cells) == nil, "Clear")
-    P.Save.set("seen", ""); P.open("level:" .. P.Levels.LIST[42].id); P.shot(98)
-    P.Save.set("reduce_motion", 1); P.open("level:" .. P.Levels.LIST[42].id); P.shot(98); P.Save.set("reduce_motion", 0)
+    P.Save.set("seen", ""); P.open("level:" .. P.Levels.LIST[41].id); P.shot(98)
+    P.Save.set("reduce_motion", 1); P.open("level:" .. P.Levels.LIST[41].id); P.shot(98); P.Save.set("reduce_motion", 0)
     P.press("card", 1); P.check(not P.view().modal, "Play")
 
     -- Back at once: this level was left solved, and would count again
@@ -371,7 +371,7 @@ function S.memory(P)
     P.knowsAll()
     P.open("level:memory"); P.shot(200)
     P.place("WALL", 2, 4); P.shot(360); P.remove(2, 4); P.shot(100)
-    P.place("WALL", 5, 4); P.shot(400); P.remove(5, 4); P.shot(150); P.check(P.view().won ~= nil, "41 solved")
+    P.place("WALL", 5, 4); P.shot(400); P.remove(5, 4); P.shot(150); P.check(P.view().won ~= nil, "48 solved")
     P.open("level:wake"); P.shot(200); P.place("WALL", 2, 5); P.shot(500); P.remove(2, 5); P.shot(840)
     P.check(P.view().won ~= nil, "49 solved")
 end
