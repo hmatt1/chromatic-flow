@@ -13,6 +13,7 @@ local TurnArrow = require "game.turn_arrow"
 local Grip = {}
 
 local PRESS_TIME, RELEASE_TIME, MISS_TIME = 0.065, 0.08, 0.20
+local GIVE, GIVE_TIME = 0.06, 0.08              -- how far a mark gives when it is used, in cells, and for how long
 local COME, COME_CALM = 0.08, 0.05              -- how long it takes to appear
 local OTHERS, ASIDE, BACK = 0.32, 0.08, 0.10    -- how much of the rest stays while one part is used; seconds to there and back
 
@@ -182,6 +183,15 @@ end
 
 -- ── The marks on the frame ───────────────────────────────────────────────────
 
+-- What was just used gives a little and settles, by itself: the piece it belongs to stays as it is. 1 to 0
+local function giving(view, id)
+    local g, s = view.give, view.selected
+    if not g or g.id ~= id or g.x ~= s.x or g.y ~= s.y or W.calm(view) then return 0 end
+    local u = ((view.time or 0) - g.t) / GIVE_TIME
+    return u >= 0 and u < 1 and (1 - u) ^ 3 * math.min(1, view.prefs and view.prefs.effects or 1) or 0
+end
+local function inwards(g, k) return math.min(3, GIVE * g.cs) * k end
+
 -- Runs fn with the origin at (x, y) and "up" towards the side at angle a
 local function facing(x, y, a, fn)
     love.graphics.push()
@@ -193,9 +203,9 @@ end
 
 -- A side of an Orb. Where light goes in, the frame is closed by a bar; where it comes out, it
 -- opens into a point. The beam itself is the shaft of that arrow. It gives a little under a finger.
-local function drawSide(g, h, open, active)
+local function drawSide(g, h, open, active, give)
     local wide, deep = h.w / 2, h.d / 2
-    local y = active and 2 or 0
+    local y = math.max(active and 2 or 0, inwards(g, give))
     facing(h.x, h.y, h.a, function()
         W.marks({ open and { -wide, y + deep, 0, y - deep, wide, y + deep } or { -wide, y, wide, y } },
             math.max(open and 0 or 3, W.strokeWidth(g.cs)) + (active and 0.75 or 0), active and Style.white or W.IVORY)
@@ -204,12 +214,12 @@ end
 
 -- The bolt of a Boost can go to the other side: a point across the piece. Only while it is
 -- dragged, and until it is across, there is an empty seat on the other side, where it would land
-local function drawAcross(g, h, a, at, active)
+local function drawAcross(g, h, a, at, active, give)
     local wide, deep = h.w / 2, h.d / 2
     local ux, uy, hx, hy = math.cos(a), math.sin(a), h.x, h.y
     if a ~= h.a then hx, hy = g.x + ux * g.mark, g.y + uy * g.mark end          -- it goes round with the piece while that is turned
     local home = (hx - g.x) * ux + (hy - g.y) * uy
-    local y = at and home - at or active and 2 or 0                    -- from where it rests towards the piece
+    local y = at and home - at or math.max(active and 2 or 0, inwards(g, give))         -- from where it rests towards the piece
     local color = active and Style.white or W.IVORY
     facing(hx, hy, a, function()
         if at and at > 0 then
@@ -224,7 +234,7 @@ local function drawAcross(g, h, a, at, active)
 end
 
 -- A color of a Source is a flat square: rings and lights are round
-local function drawColor(view, h, on)
+local function drawColor(view, h, on, give)
     local ch, r = h.id:sub(-1), Layout.SWATCH / 2
     local function square(mode, more, corner)
         love.graphics.rectangle(mode, h.x - r - more, h.y - r - more, (r + more) * 2, (r + more) * 2, corner, corner)
@@ -240,7 +250,7 @@ local function drawColor(view, h, on)
     if on then
         Style.color(W.IVORY)
         love.graphics.setLineWidth(2)
-        square("line", 3, 8)
+        square("line", 3 - 2 * give, 8)
     end
 end
 
@@ -251,15 +261,15 @@ local function drawHandles(view, g, cell, turned)
     for _, h in ipairs(g.handles) do
         local active = mine == h.id
         Style.withAlpha(active and 1 or others, function()
-            local face = h.id:match("^out_(%a)$")
+            local face, give = h.id:match("^out_(%a)$"), giving(view, h.id)
             if face then
                 local open = false
                 for _, f in ipairs(cell.config.outputs) do open = open or f == face end
-                drawSide(g, h, open, active)
+                drawSide(g, h, open, active, give)
             elseif h.id == "bolt" then
-                drawAcross(g, h, h.a + turned, adjust and adjust.at, active)
+                drawAcross(g, h, h.a + turned, adjust and adjust.at, active, give)
             else
-                drawColor(view, h, (cell.config.color or "R") == h.id:sub(-1))
+                drawColor(view, h, (cell.config.color or "R") == h.id:sub(-1), give)
             end
         end)
     end

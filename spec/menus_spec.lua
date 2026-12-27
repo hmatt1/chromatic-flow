@@ -477,6 +477,44 @@ describe("Menus: levels", function()
     end)
 end)
 
+describe("Menus: a chapter opens", function()
+
+    -- Level n on the table, the ones before it solved but for some
+    local function solving(n, save)
+        local s = start(save or { open = "level:" .. Levels.LIST[n].id, solved = first(n - 1) }); s:_goto(nil); solve(s)
+        return s
+    end
+
+    it("shows itself at its ring on the first visit to the levels, once, and a restart before that loses nothing", function()
+        local s = solving(7); assert.is_nil(settings.opened)
+        s = solving(8); assert.equal(2, settings.opened); assert.is_nil(s.view.opened)
+        s = start(settings); assert.equal("title", s.view.screen); tap(s, s.view.layout.gear); tap(s, s.view.layout.back); assert.equal(2, settings.opened)
+        sounds = {}; tap(s, s.view.layout.levels); assert.equal(2, s.view.opened.chapter); assert.same({ "enter" }, sounds)
+        assert(s.view.opened.t < 0); assert.equal(2, settings.opened); frames(s, 60); assert.is_nil(settings.opened)         -- once the circle rests
+        tap(s, s.view.layout.gear); s:_goto("title"); tap(s, s.view.layout.levels); assert.is_nil(s.view.opened)
+        s = start(settings); tap(s, s.view.layout.levels); assert.is_nil(s.view.opened)
+        for n = 9, 10 do s = solving(n); s:_goto("levels"); assert.is_nil(settings.opened); assert.is_nil(s.view.opened) end
+    end)
+
+    it("waits for the next visit if nobody stayed to see it, and is over for whoever goes there", function()
+        local s = solving(8); s:_goto("levels"); frames(s, 6); s:_goto(nil); assert.equal(2, settings.opened); assert.is_nil(s.view.opened)
+        s:_goto("levels"); assert.is_not_nil(s.view.opened); tap(s, s.view.layout.chapters[2]); assert.equal(2, s.view.dial.chapter)       -- it was open all along
+        assert.is_true(s.view.dial.open); assert.is_nil(s.view.opened); assert.is_nil(settings.opened)
+    end)
+
+    it("not for what was open already: an older save, a level solved again, the last chapter, and with all of it open", function()
+        local s = start({ open = "level:first", solved = first(9) }); tap(s, s.view.layout.levels); assert.is_nil(s.view.opened)
+        s = solving(3, { open = "level:sides", solved = first(8) }); assert.is_nil(settings.opened)
+        s = solving(50); assert.is_nil(settings.opened)
+        Levels.allOpen = true
+        local ok, err = pcall(function()
+            s = solving(8); assert.is_nil(settings.opened); settings.opened = 2; s:_goto("levels"); assert.is_nil(s.view.opened)
+        end)
+        Levels.allOpen = nil; assert(ok, err)
+        for _, odd in ipairs({ "", 0, 9, "2" }) do s = start({ open = "level:first", solved = first(8), opened = odd }); tap(s, s.view.layout.levels); frames(s, 60); assert.is_nil(s.view.opened) end
+    end)
+end)
+
 describe("Menus: the dial", function()
 
     -- Level 26 on the table, at the sixth place; 21 to 25 are solved, 27 and 28 open, 29 and 30 closed
@@ -523,13 +561,40 @@ describe("Menus: the dial", function()
     it("a tap on another ring turns it to the arrow the short way, and counts at once; a second one there plays it", function()
         local s, d = dial()
         tapRing(s, 8); assert.equal(28, d.pick); assert.equal(8, d.to); assert.equal(1, count("ratchet"))
-        frames(s, 60); assert.equal(8, d.at); assert.equal(2, count("ratchet")); assert.equal("levels", s.view.screen)
+        frames(s, 60); assert.equal(8, d.at); assert.equal(1, count("ratchet")); assert.equal("levels", s.view.screen)     -- what went by was never shown
         tapRing(s, 1); assert.equal(11, d.to); frames(s, 60); assert.equal(1, d.at); assert.equal(21, d.pick)           -- over the end
         tapRing(s, 1); assert.is_nil(s.view.screen); assert.equal(21, Levels.number(s.level))
         s, d = dial(); tapRing(s, 7); tap(s, s.view.layout.middle); assert.equal(27, Levels.number(s.level))               -- not even a frame between
         s, d = dial(); local x, y = ringAt(s, 4)
         for _ = 1, 2 do s:touchpressed(1, x, y); frames(s, 3); s:touchreleased(1, x, y); frames(s, 3) end
         assert.is_nil(s.view.screen); assert.equal(24, Levels.number(s.level))                                         -- twice in the same place
+    end)
+
+    it("one tooth for every level that comes to the middle, however it gets there, and none for anything else", function()
+        local Haptics = require "game.haptics"; local play, felt = Haptics.play, {}
+        Haptics.play = function(name) felt[#felt + 1] = name end
+        local ok, err = pcall(function()
+            local function picks(s, d, fn)                       -- how often another level came to the middle, by looking every frame
+                local pick, n, real = d.pick, 0, s._pick
+                s._pick = function(self, to) if to ~= self.view.dial.pick then n = n + 1 end; return real(self, to) end
+                felt, sounds = {}, {}; fn(); s._pick = nil
+                assert.equal(n, count("ratchet")); assert.equal(n, #felt); for _, name in ipairs(felt) do assert.equal("pick", name) end
+                return n
+            end
+            local s, d = dial()
+            assert.equal(1, picks(s, d, function() tapRing(s, 2); frames(s, 90) end)); assert.equal(22, d.pick)
+            assert.equal(3, picks(s, d, function() local x, y = around(s, 100, -36 * 3); frames(s, 10); s:touchreleased(1, x, y); frames(s, 60) end)); assert.equal(25, d.pick)
+            -- Caught on its way: nothing more, and the middle has what is at the arrow
+            local x, y = around(s, 100, 54, 6); s:touchreleased(1, x, y); frames(s, 6); assert.is_true(Dial.coasts(d))
+            assert.equal(0, picks(s, d, function() s:touchpressed(1, ringAt(s, 1)); frames(s, 20) end)); s:touchreleased(1, ringAt(s, 1)); frames(s, 60)
+            -- Taken hold of while it is on its way to a ring that was tapped: the finger has it now
+            toRing(s, 6); tapRing(s, 2); frames(s, 3); x, y = around(s, 100, 9, 3); assert.equal(20 + Dial.wrap(d.notch), d.pick); s:touchreleased(1, x, y); frames(s, 60); assert.equal(20 + d.at, d.pick)
+            -- A no is a no and nothing else
+            toRing(s, 6); felt, sounds = {}, {}; tapRing(s, 9); frames(s, 60); assert.same({ "reject" }, felt); assert.same({ "reject" }, sounds); assert.equal(29, d.pick)
+            math.randomseed(3)
+            for _ = 1, 40 do picks(s, d, function() local px, py = around(s, math.random(360), math.random(-200, 200), math.random(2, 12)); s:touchreleased(1, px, py); frames(s, 80) end) end
+        end)
+        Haptics.play = play; assert(ok, err)
     end)
 
     it("closed ones turn along: a lock in the middle, and what is missing lights up", function()
@@ -674,6 +739,13 @@ describe("Menus: the sandbox", function()
         s = start(settings); assert.is_nil(s.view.unveil)
         s = onTitle(31, { unveiled = FOUR .. ",PRISM" }); assert.equal("BOOSTER", names(s.view.unveil.pieces)); assert.is_false(s.view.unveil.whole)
         s = onTitle(13, { unveiled = FOUR }); assert.is_nil(s.view.unveil)
+    end)
+
+    it("a later piece is heard as it lands, but no hand has put it there, so none feels it", function()
+        local Haptics, Unveil = require "game.haptics", require "game.unveil"; local play, landing, felt = Haptics.play, Unveil.landing, {}
+        Haptics.play = function(name) felt[#felt + 1] = name end; Unveil.landing = function() return 0.5 end          -- known once it has been drawn
+        local s = onTitle(21, { unveiled = FOUR }); frames(s, 60); Haptics.play, Unveil.landing = play, landing
+        assert.is_true(s.view.unveil.landed); assert.same({ "drop" }, sounds); assert.equal(0, #felt)
     end)
 
     it("play.bat has it all from the start, and nothing to unveil", function()

@@ -172,6 +172,7 @@ end
 -- One of the board that was let go over the bin falls in, and then the tray is there again. It can be touched
 -- before that. How far on it is, 0 to 1, or nil
 local FALL_TIME = 0.18
+local LANDS = 0.088                       -- it is in there when the sound and the hand have it land, see "gone" in sounds.lua
 local function falling(view)
     local g = view.gone
     local k = g and not g.back and ((view.time or 0) - g.t) / FALL_TIME
@@ -184,7 +185,7 @@ function UI.drawReturn(view, size)
     local g, k = view.gone, falling(view)
     if k then
         local x, y = Layout.bin(view.layout)
-        k = k / 0.55
+        k = k * FALL_TIME / LANDS
         if k >= 1 then return end
         local over = k * k                         -- down faster and faster, and to the middle at once
         Pieces.draw(g.type, g.config, x + (g.x - x) * (1 - k) ^ 2, g.y + (y + 4 - g.y) * over, size,

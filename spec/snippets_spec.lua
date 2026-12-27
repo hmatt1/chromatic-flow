@@ -141,6 +141,31 @@ describe("Hints", function()
         end
     end)
 
+    it("the bulb rings once; what comes after that is a touch, and asking again for what is there is silent and moves nothing", function()
+        local function heard(s) sounds = {}; hint(s); return table.concat(sounds, " ") end
+        for _, id in ipairs({ "sides", "shared", "mix" }) do                -- the way back first, a machine and then the way, a machine
+            local s = open(id); frames(s, 0.1); local l, stages = s.view.level, 0
+            assert.equal("hint", heard(s))
+            while not l.goal do assert.equal("step", heard(s)); stages = stages + 1 end
+            assert(l.goal.spot and stages <= 2); assert.equal(s.view.time, l.goal.t + 1 / 60)
+            local goal, t = l.goal, l.goal.t
+            assert.equal("step", heard(s)); assert.is_nil(l.goal.spot)
+            for _ = 1, 3 do frames(s, 0.3); assert.equal("", heard(s)); assert.equal(goal, l.goal); assert.equal(t, l.goal.t) end
+            s:_reset(); frames(s, 0.1); assert.equal("hint", heard(s))                            -- from the start again
+        end
+        -- A machine that was sent away is something new to see
+        local s = open("mix"); frames(s, 0.1); hint(s); tap(s, s.cam:cellCentre(2, 2)); assert.is_nil(s.view.level.snippet); assert.equal("step", heard(s)); assert.is_not_nil(s.view.level.snippet)
+        -- The same hand about the same pieces goes on
+        s = open("crossing"); frames(s, 0.1); for _, p in ipairs(solution(s)) do put(s, p) end
+        put(s, { x = 2, y = 2, type = "MIRROR", config = { orient = "NW" } }); put(s, { x = 3, y = 2, type = "MIRROR", config = { orient = "NW" } })
+        s.goals.update = function() return false end; for _ = 1, 3 do hint(s) end
+        local show = s.view.level.show; assert.equal("back", show.key); assert.equal("", heard(s)); assert.equal(show, s.view.level.show)
+        -- Nothing left but the idea: the machine that plays it isn't begun again
+        s = open("heartbeat"); s.goals.update = function() return false end; for _, p in ipairs(solution(s)) do put(s, p) end
+        s.view.level.edited = -100; frames(s, 0.1); assert.equal("hint", heard(s)); local machine = s.view.level.snippet; frames(s, 0.5)
+        assert.equal("", heard(s)); assert.equal(machine, s.view.level.snippet)
+    end)
+
     it("a touch anywhere sends the small machine away at once, and the same tap still does what it does", function()
         local L
         for i, where in ipairs({ "board", "tray", "home" }) do
