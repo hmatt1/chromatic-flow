@@ -1,20 +1,20 @@
 -- Makes sounds out of tones and noise, so there are no sound files. Sounds as lists of layers, the
--- filtered noise, clusters of grains, the send to a room and the partials of a bell come from
+-- filtered noise, clusters of grains and the send to a room come from
 -- foley.js 2.10.0 (MIT license, https://github.com/eakbulut/foley); see THIRD-PARTY.md.
 --
 -- foley leans on Web Audio, which LÖVE doesn't have. What stands in for it is made to be cheap, since
 -- everything is made while the game starts, on phones without a JIT:
 --   a tone is a point going round a circle that shrinks: no sine and no exponential per sample;
---   the room is what a room leaves of a tone: the same tone, later, swelling and dying slowly, twice
---   and a little apart, so that it wavers. foley filters everything through 1.4 seconds of noise.
+--   a bow keeps feeding the string after the attack, at first enough to sustain it, then less;
+--   the room is a late, diffuse return of that same pitch. No chorus: even a long chord stays pure.
 
 local Synth = {}
 
-Synth.RATE = 44100
+Synth.RATE = 22050
 local MAX_SECONDS = 3
 local TWO_PI = math.pi * 2
 local SILENT = 0.0001                           -- where a decay ends, as in foley
-local ROOM = { late = 0.014, a = 0.045, d = 1.0, apart = 1.1 }      -- seconds, and Hz between the two
+local ROOM = { late = 0.033, a = 0.085, d = 1.0 }
 
 -- Numbers from 0 to 1, always the same for a seed
 local function random(seed)
@@ -63,8 +63,22 @@ local function tone(buf, rate, at, l)
         buf[j] = buf[j] + y * rise((j - first) / attack)
         x, y = x * c - y * s, x * s + y * c
     end
-    c, s = c * shrink, s * shrink
-    for j = math.max(i, first + attack), last do
+    i = math.max(i, first + attack)
+    if l.bow then
+        -- The string falls away in an arc, not a line: add a little damping on each
+        -- turn until the bow comes away. Same final level as an unbowed note.
+        local n = math.floor(l.bow * rate)
+        local fall = math.exp(math.log(SILENT / peak) / ((last - i + 1 - (n + 1) / 2) * n))
+        for j = i, math.min(last, i + n - 1) do
+            buf[j] = buf[j] + y
+            x, y = x * c - y * s, x * s + y * c
+            c, s = c * fall, s * fall
+        end
+        i = i + n
+    else
+        c, s = c * shrink, s * shrink
+    end
+    for j = i, last do
         buf[j] = buf[j] + y
         x, y = x * c - y * s, x * s + y * c
     end
@@ -122,10 +136,9 @@ local function play(buf, rate, l)
     tone(buf, rate, at, l)
     if l.send then
         local f = l.f2 or l.f
-        local late = math.ceil(ROOM.late * f) / f          -- in step with the tone, or it would sound a little flat
-        for i = -1, 1, 2 do
-            tone(buf, rate, at + late, { f = f + i * ROOM.apart / 2, a = ROOM.a, d = l.room or ROOM.d, peak = l.peak * l.send / 2 })
-        end
+        local late = math.ceil(ROOM.late * f) / f
+        local d = l.room or ROOM.d
+        tone(buf, rate, at + late, { f = f, a = ROOM.a, bow = d * 0.31, d = d, peak = l.peak * l.send })
     end
 end
 
