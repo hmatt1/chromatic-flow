@@ -67,6 +67,51 @@ end
 local Machine = {}
 Machine.__index = Machine
 
+-- Does light that comes in at a face go on into this ray of the piece?
+local function goesOn(node, face, ray)
+    if node.type == "MIRROR" then return node.turn[face] == ray.at / 3 + 1
+    elseif node.type == "BOOSTER" then return face == node.pass
+    elseif node.type == "PRISM" then return face == node.into
+    elseif node.type == "ORB" then
+        for _, out in ipairs(node.outs) do if out == face then return false end end
+        return true
+    end
+    return false
+end
+
+-- Gives every beam along: how many cells its light has come from its Light, around mirrors and
+-- through pieces. Drawing needs it, to let the swells run on without a jump. Each Light starts
+-- somewhere else, or all of them would swell in step: across and down so many cells later that no
+-- two within 8 cells look alike, and neighbors don't seem to follow each other. It depends only on
+-- where a Light stands, whatever is changed elsewhere. Where light from several comes together, the
+-- shortest way counts. Dark beams have it too: a machine that blinks doesn't move the swells.
+local ACROSS_LATER, DOWN_LATER = 8.375, 22
+local function measure(nodes)
+    local starts, d, last = {}, 0, 0        -- by distance: a ray that starts there, how much later its Light is, the next ray, ...
+    local function start(ray, distance, later)
+        local list = starts[distance] or {}
+        starts[distance], last = list, math.max(last, distance)
+        list[#list + 1], list[#list + 2] = ray, later
+    end
+    for _, node in ipairs(nodes) do
+        if node.type == "SOURCE" then start(node.rays[1], 0, node.x * ACROSS_LATER + node.y * DOWN_LATER) end
+    end
+    while d <= last do
+        local list = starts[d] or {}
+        for n = 1, #list, 2 do
+            local ray, later = list[n], list[n + 1]
+            if not ray.distance or ray.distance == d and later < ray.later then
+                ray.distance, ray.later = d, later
+                for k, beam in ipairs(ray.beams) do beam.along = d + k - 1 + later end
+                for _, on in ipairs(ray.target and ray.target.rays or {}) do
+                    if goesOn(ray.target, ray.into / 3 + 1, on) then start(on, d + #ray.beams, later) end
+                end
+            end
+        end
+        d = d + 1
+    end
+end
+
 -- layout: { cells, holes, gridW, gridH, minX, minY }. Cells hold { type, config, glass }.
 -- lamp: brightness of its Lights
 function Solver.compile(layout, lamp)
@@ -117,6 +162,7 @@ function Solver.compile(layout, lamp)
     for _, node in pairs(byKey) do if node.type == "SOURCE" then visit(node) end end
     for _, node in pairs(byKey) do visit(node) end
     for n = #order, 1, -1 do self.nodes[#self.nodes + 1] = order[n] end
+    measure(self.nodes)
 
     self.holes = layout.holes or {}
     self:light(MAX_SWEEP)

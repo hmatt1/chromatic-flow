@@ -61,12 +61,16 @@ end
 -- They must not overlap, or see-through beams show a band there.
 local MEET = 0.38
 
+-- How far the swells of a beam have moved in this piece. from: -1 for light coming in, which is
+-- counted from the cell before
+local function moved(light, beam, from) return light.flow and Style.flowAt(light.flow, beam, from) end
+
 -- Light coming in at a face, as far as `reach` from the centre
 local function beamIn(face, s, reach, light)
     local beam = light and light.into[face]
     if beam then
         local dx, dy = Style.dir(face)
-        run(-dx, -dy, -MEET, -reach, s, beam, light.flow, -1)
+        run(-dx, -dy, -MEET, -reach, s, beam, moved(light, beam, -1), -1)
     end
     return beam
 end
@@ -75,7 +79,7 @@ local function beamOut(face, s, from, light)
     local beam = light and light.out[face]
     if beam then
         local dx, dy = Style.dir(face)
-        run(dx, dy, from, 0.36, s, beam, light.flow)
+        run(dx, dy, from, 0.36, s, beam, moved(light, beam))
     end
     return beam
 end
@@ -616,7 +620,7 @@ function DRAW.BOOSTER(config, s, o)
     end
     facet(pass, s, CUT, CUT_HALF, light)
     if arriving then
-        Style.beamThrough(dx, dy, -MEET, 0.36, s, intensity(arriving), hue(arriving), out and intensity(out) or 0, out and hue(out), light.flow)
+        Style.beamThrough(dx, dy, -MEET, 0.36, s, intensity(arriving), hue(arriving), out and intensity(out) or 0, out and hue(out), moved(light, arriving, -1))
     end
     if out then tip(exit, s, light) else tip(exit, s, light, light and Style.asleep or Style.glyph, 1 - 0.65 * full) end
     -- The glass reflects the beam, and the light it holds as far as that has spread

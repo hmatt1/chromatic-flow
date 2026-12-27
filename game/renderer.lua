@@ -260,7 +260,7 @@ function Renderer.drawBeams(view)
     for pass = 1, shapes and 3 or 2 do
         love.graphics.setBlendMode(pass == 1 and "add" or "alpha")
         if pass == 1 then drawGlowsAround(view) end
-        if pass == 2 then Style.beginBeams(flow, calm) end
+        if pass == 2 then Style.beginBeams() end
         for key, beam in pairs(beams) do
             local I = intensity(beam)
             -- However faint: up to where it runs into another one it is there
@@ -307,12 +307,12 @@ function Renderer.drawBeams(view)
                         Style.glowLine(cx + dx * 0.5 * cs, cy + dy * 0.5 * cs, cx + dx * cs, cy + dy * cs, gw, c, ga, "out")
                         Style.glowDot(cx + dx * cs, cy + dy * cs, cs * (0.6 + 0.2 * s), c, 0.22 * a)
                     end
-                    if g1 > g0 then Style.glowLine(cx + dx * g0 * cs, cy + dy * g0 * cs, cx + dx * g1 * cs, cy + dy * g1 * cs, gw, c, ga) end
+                    if g1 > g0 then Style.glowLine(cx + dx * g0 * cs, cy + dy * g0 * cs, cx + dx * g1 * cs, cy + dy * g1 * cs, gw, c, ga, t1 == -0.36 and "out") end
                 elseif pass == 2 then
                     -- Swells travelling along the beam show which way the light goes;
                     -- with shapes on, those do it instead
-                    local moved = not shapes and not calm and Style.flowAt(flow, p.x, p.y) or nil
-                    Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c, moved, 0, stop and p.splash)
+                    local moved = not shapes and not calm and Style.flowAt(flow, beam) or nil
+                    Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c, moved, 0, stop and p.splash, t1 == 0.62 or t1 == -0.36)
                 else
                     -- One shape per cell, taking turns between the colours in the
                     -- beam. The count is carried along so a shape keeps its form
@@ -430,7 +430,7 @@ function Renderer.drawHoles(view)
         local inside = (lit or state == "faint") and intensity(beam) or 0
         if inside > 0 then
             local dx, dy = Style.dir(hole.entryDir)
-            local flow = not shapes and Style.flowAt((calm and 0.5 or time * FLOW_SPEED), hole.x, hole.y) or nil
+            local flow = not shapes and not calm and Style.flowAt(time * FLOW_SPEED, beam) or nil
             love.graphics.push()
             love.graphics.translate(cx, cy)
             Style.beamThrough(dx, dy, -0.38, 0.22, cs, inside * math.exp(0.15), Style.light(beam.r, beam.g, beam.b), 0, nil, flow)
@@ -605,7 +605,7 @@ local function lightIn(p, view)
         pieceLight.hit[f] = view.grid == lastGrid and hitAt[p.out[f]] and view.time - hitAt[p.out[f]]
     end
     -- With shapes on or reduced motion, beams are even, inside pieces too
-    pieceLight.flow = not Pieces.shapes and not pieceLight.calm and Style.flowAt(pieceFlow, p.x, p.y) or nil
+    pieceLight.flow = not Pieces.shapes and not pieceLight.calm and pieceFlow or nil
     return pieceLight
 end
 
@@ -697,7 +697,7 @@ function Renderer.drawPieces(view)
     local calm = view.prefs and view.prefs.calm
     local time = view.time or 0
     local pulse = calm and 1 or 0.5 + 0.5 * math.sin(time * 5)
-    pieceFlow = calm and 0.5 or time * FLOW_SPEED
+    pieceFlow = time * FLOW_SPEED
     pieceLight.time = calm and 0.4 or time
     pieceLight.calm, pieceLight.effects = calm, view.prefs and view.prefs.effects or 1
     -- The steel of every block goes first, so the glow of light landing on a wall isn't

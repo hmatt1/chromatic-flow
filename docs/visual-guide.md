@@ -37,6 +37,8 @@ understands why it works. (By Astra, the game's art director.)
 - Ease out for contact: 1-(1-t)^3. Smoothstep for a soft change. Fade light with (1-t)^2.
 - Springs only for physical pieces.
 - Beam flow: 1.6 cells/s. Never restart it on an edit.
+- No two swells of a beam in a row are alike, in height, length or the space between them, and no
+  two Lights near each other swell in step. Never in groups: those look like flashes to count.
 - Motion explains direction, cause, material or progress. Otherwise stop.
 - Reduce motion removes embellishment, never information or the state of a machine. Beams are
   flat then, without pulses.

@@ -87,15 +87,14 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
 -- with its corners, so a whole board of beams is drawn in one go. Distances are in cells, t
 -- along the beam and y across it, from the middle of the cell the stretch belongs to.
 --
--- Swells move along the beam the way the light goes. Each one has a long shallow wake where
--- light gathers, a shoulder that rises to the crest, and a short nose in front, so its shape
--- shows the direction even in a still picture. tide changes those proportions a little over
--- time, or every swell would look like the same stamp. Small quick ripples overtake the
--- swells, like current in water; current is how far ahead of them they have got. And each
--- crest carries a glow along, in the colour of the beam, that trails behind it like a comet's.
+-- Swells move along the beam the way the light goes, like breath. Each one has a long wake that
+-- rises to the crest, and a short nose in front, so its shape shows the direction even in a still
+-- picture. It carries a glow along, in the colour of the beam, that trails behind it like a
+-- comet's. No two in a row are alike: each has its own height, length, and space in front of it,
+-- in an order the eye can't follow. After 16 of them, 48 cells or half a minute, it starts again.
 --
--- Everything here repeats every 2 cells or a whole part of that, which is what keeps it
--- unbroken round corners and through pieces: see Style.flowAt.
+-- They are counted along the way from the Light, which keeps them unbroken round corners and
+-- through pieces: see Style.flowAt. Style.swellAt is the same for phones without this shader.
 --
 -- Two beams that run into each other head-on stop there, a hair apart. Each is pushed out to the
 -- sides and a little back, like water from two hoses, and more so whenever a swell arrives. Each
@@ -124,31 +123,19 @@ vec4 position(mat4 transform_projection, vec4 vertex_position)
 #endif
 
 #ifdef PIXEL
-uniform float tide;
-uniform float current;
-
-// Distance from the crest, negative behind it. It jumps where the beam is even.
-float fromCrest(float t, float moved) { return mod(t - moved + 1.5, 2.0) - 1.5; }
-
-float swellAt(float x)
+// How much wider the beam is at t, and how much glow there is. Every swell has three cells to
+// itself and is over before they end, so nothing jumps from one to the next.
+vec2 swellAt(float t)
 {
-    float wake = smoothstep(-1.26 - 0.085 * tide, -0.34, x);
-    float shoulder = smoothstep(-0.55 + 0.045 * tide, 0.0, x);
-    float nose = 1.0 - smoothstep(0.0, 0.30 + 0.02 * tide, x);
-    return (0.275 * wake + 0.725 * shoulder) * nose;
-}
-
-float cometAt(float x)
-{
-    float tail = clamp((x + 1.35) / 1.35, 0.0, 1.0);
-    return tail * tail * (1.0 - smoothstep(0.0, 0.34, x));
-}
-
-float rippleAt(float t, float moved)
-{
-    float x = 3.14159265 * mod(t - moved - current, 2.0);
-    // Leaning forward a little, as waves do
-    return sin(3.0 * x + 0.5 * sin(3.0 * x)) * 0.7 + sin(5.0 * x + 1.7) * 0.3;
+    LOVE_HIGHP_OR_MEDIUMP float s = mod(t - path.z, 48.0);
+    float i = floor(s / 3.0);
+    float later = fract((2.0 * i * i + 7.0 * i) / 16.0);        // where in its cells the crest is
+    float size = fract((2.0 * i * i + 9.0 * i + 8.0) / 16.0);
+    float x = s - 3.0 * i - (1.29 + 1.33 * later);              // from the crest, negative behind it
+    float wake = clamp(1.0 + x / (1.12 + 1.17 * later), 0.0, 1.0);
+    // Never below zero, not even by rounding: sqrt() of that is undefined
+    float swell = max(0.0, wake * wake * (1.0 - smoothstep(0.0, 0.17 + 0.16 * size, x)));
+    return vec2((0.37 + 0.48 * size) * swell, (0.88 + 0.67 * size) * sqrt(swell));
 }
 
 vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
@@ -159,11 +146,8 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
     float width = 0.08 + mix(strength.x, strength.y, k) * fade.x;
     vec2 solid = min(vec2(1.0), strength.zw * fade.y);
     float moving = step(0.0, path.z);               // 0 for an even beam
-    float x = fromCrest(t, path.z);
-    float swell = moving * swellAt(x);
-    float wide = smoothstep(0.15, 0.30, width);
-    float ripple = moving * rippleAt(t, path.z) * (1.0 - 0.6 * swell);
-    float radius = 0.5 * width * (1.0 + mix(0.60, 0.20, wide) * swell + mix(0.09, 0.05, wide) * ripple);
+    vec2 swell = moving * swellAt(t);
+    float radius = 0.5 * width * (1.0 + mix(0.60, 0.20, smoothstep(0.15, 0.30, width)) * swell.x);
 
     float y = abs(path.y);
     float edge = y - radius;
@@ -172,7 +156,7 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
     {
         float left = destination.w - t;                 // to where they meet
         before = clamp(left / 0.12, 0.0, 1.0);
-        float push = moving * swellAt(fromCrest(destination.w, path.z));
+        float push = 0.62 * moving * swellAt(destination.w).y;       // of the swell that gets there now
         float reach = min(0.56, (0.22 + 1.30 * width) * (1.0 + 0.30 * push));
         float face = 0.014 + 0.75 * y * y;              // bent back, away from the other one
         float spray = (0.07 + 0.42 * width) * max(0.0, 1.0 - y / reach)
@@ -186,8 +170,8 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
 
     // The glow that travels with a crest
     float closeness = clamp(1.0 - max(0.0, edge) / (0.14 + 0.9 * width), 0.0, 1.0);
-    float glow = 0.46 * moving * cometAt(x) * closeness * closeness * closeness
-               * smoothstep(shine.x, shine.x + 0.35, t) * (1.0 - smoothstep(shine.y - 0.35, shine.y, t)) * before;
+    float glow = 0.46 * swell.y * closeness * closeness * closeness
+               * smoothstep(shine.x, shine.x + 0.35, t) * (1.0 - smoothstep(shine.y - 0.14, shine.y, t)) * before;
     inside = max(inside, glow);
     return vec4(mix(color.rgb, destination.rgb, k), color.a * mix(solid.x, solid.y, k) * inside);
 }

@@ -2129,19 +2129,168 @@ describe("Beams", function()
         end
     end)
 
-    it("pulses carry on evenly from cell to cell, whichever way the light turns", function()
-        -- Where the end of one cell and the start of the next sit in the two-cell pattern
-        for _, step in ipairs({ { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do
-            for x = 5, 6 do
-                for y = 5, 6 do
-                    local leaving  = 1 - Style.flowAt(7.3, x, y)
-                    local entering = 0 - Style.flowAt(7.3, x + step[1], y + step[2])
-                    local gap = (leaving - entering) % 2
-                    assert(gap < 1e-6 or gap > 2 - 1e-6, "a pulse would jump by " .. gap)
+    -- Every stretch of beam on a board, inside pieces and rings too: { x, y (its cell's middle), dx, dy,
+    -- t0, t1, flow, where = "board", "piece" or "ring" }
+    local PERIOD = 48
+    local function everyStretch(view)
+        local all, where, at, beam, through = {}, nil, { { 0, 0 } }, Style.beam, Style.beamThrough
+        local function add(cx, cy, dx, dy, t0, t1, flow)
+            local cam, o = view.cam, at[#at]
+            all[#all + 1] = { x = (cx + o[1] - cam.x) / cam.cs + 0.5, y = (cy + o[2] - cam.y) / cam.cs + 0.5,
+                dx = dx, dy = dy, t0 = t0, t1 = t1, flow = flow, where = where }
+        end
+        record()
+        local g = love.graphics
+        g.push = function() at[#at + 1] = { at[#at][1], at[#at][2] } end
+        g.pop = function() at[#at] = nil end
+        g.translate = function(x, y) local o = at[#at]; o[1], o[2] = o[1] + x, o[2] + y end
+        Style.beam = function(cx, cy, dx, dy, t0, t1, _, _, _, flow) add(cx, cy, dx, dy, t0, t1, flow) end
+        Style.beamThrough = function(dx, dy, t0, t1, _, _, _, _, _, flow) add(0, 0, dx, dy, t0, t1, flow) end
+        local ok, err = pcall(function()
+            where = "board"; Renderer.drawBeams(view)
+            where = "ring"; Renderer.drawHoles(view)
+            where = "piece"; Renderer.drawPieces(view)
+        end)
+        Style.beam, Style.beamThrough = beam, through
+        assert(ok, err)
+        return all
+    end
+    local function apart(a, b) return math.abs((a - b + PERIOD / 2) % PERIOD - PERIOD / 2) end
+    -- A Light, a booster, a mirror, an Orb, a Prism, a mirror the other way, and a ring at the end
+    local function longWay()
+        local view = newView()
+        view.grid.holes = { { x = 14, y = 3, entryDir = "E", target = { r = 1, g = 0, b = 0 } } }
+        Board.decode("1;2,2,SOURCE,RE;5,2,BOOSTER,WEN,1,0,0;8,2,MIRROR,NE;8,5,ORB,E;11,5,PRISM,WNES;11,3,MIRROR,NW", view.grid)
+        solve(view, Solver.LAMP)
+        return view
+    end
+
+    it("swells run on without a jump: from cell to cell, around mirrors, through pieces and into rings", function()
+        local view = longWay()
+        for _, time in ipairs({ 1, 7.3, 3600, 36001.7 }) do
+            view.time = time
+            local edges, middles, count = {}, {}, { board = 0, piece = 0, ring = 0 }
+            for _, p in ipairs(everyStretch(view)) do
+                count[p.where] = count[p.where] + 1
+                local cell = ("%.0f,%.0f"):format(p.x, p.y)
+                -- Where in the pattern both edges of its cell and the middle are, for this stretch
+                for t = -0.5, 0.5, 0.5 do
+                    local place = t == 0 and cell or ("%.1f,%.1f,%d,%d"):format(p.x + p.dx * t, p.y + p.dy * t, p.dx, p.dy)
+                    local at, seen = t - p.flow, t == 0 and middles or edges
+                    if t ~= 0 or view.grid.cells[cell] then
+                        assert(not seen[place] or apart(seen[place], at) < 1e-6, time .. " s: a jump at " .. place .. " in the " .. p.where)
+                        seen[place] = at
+                    end
                 end
             end
+            assert(count.board >= 18 and count.piece >= 6 and count.ring == 1, "not everything was looked at")
+            for cell in pairs(view.grid.cells) do assert(middles[cell], "no light in " .. cell) end
         end
     end)
+
+    it("swells move on as evenly after an hour as at the start, and are where they would be", function()
+        local view = longWay()
+        local function at(time) view.time = time; return everyStretch(view) end
+        local first, later = at(2), at(3602)                -- 5760 cells: 120 times the pattern
+        for i, p in ipairs(first) do assert(apart(p.flow, later[i].flow) < 1e-6, "somewhere else after an hour") end
+        local a, b = at(3600), at(3600 + 1 / 60)
+        for i, p in ipairs(a) do assert(approx(b[i].flow - p.flow, 1.6 / 60, 1e-6), "a step of another size") end
+    end)
+
+    it("swells don't notice what changes elsewhere, nor a machine that blinks", function()
+        local function along(board)
+            local view = newView(); view.grid.holes = {}
+            Board.decode(board, view.grid); solve(view, Solver.LAMP)
+            return view.beams
+        end
+        local pair = "1;2,5,SOURCE,RE;9,5,MIRROR,NE;4,12,SOURCE,GE;7,12,BOOSTER,WEN"
+        local one, two = along(pair .. ",1,0,0"), along(pair .. ",0,1,0;14,2,SOURCE,BS;12,16,ORB,E")
+        assert(Solver.intensity(one["8,12,E"]) < 0.012 and Solver.intensity(two["8,12,E"]) > 1, "red glass should stop green light")
+        for key, b in pairs(one) do if b.along and two[key] then assert.equal(b.along, two[key].along, key) end end
+        assert(approx(one["8,12,E"].along - one["4,12,E"].along, 4) and approx(one["9,6,S"].along - one["2,5,E"].along, 8))
+    end)
+
+    it("swells follow the shortest way where light comes together, and always the same one", function()
+        for _ = 1, 5 do
+            local view = newView(); view.grid.holes = {}
+            Board.decode("1;2,5,SOURCE,RE;8,5,ORB,E;8,3,SOURCE,GS;8,7,SOURCE,BN", view.grid); solve(view, Solver.LAMP)
+            assert.equal(2, view.beams["8,5,E"].along - view.beams["8,3,S"].along)       -- 8,7 is as near
+        end
+        -- Light in a ring of Orbs comes back to where it was
+        local view = newView(); view.grid.holes = {}
+        Board.decode("1;2,5,SOURCE,RE;5,5,ORB,E;9,5,MIRROR,NE;9,9,MIRROR,NW;5,9,MIRROR,NE", view.grid); solve(view, Solver.LAMP)
+        assert.equal(3, view.beams["5,5,E"].along - view.beams["2,5,E"].along)
+        assert.equal(15, view.beams["5,9,N"].along - view.beams["2,5,E"].along)
+    end)
+
+    it("swells are all different, and nothing in them comes back within half a minute", function()
+        local N, v, mean = 16, {}, 0                           -- samples in a cell
+        for i = 0, PERIOD * N - 1 do v[i] = Style.swellAt((i + 0.5) / N); mean = mean + v[i] / (PERIOD * N) end
+        local function same(lag)
+            local sum, all = 0, 0
+            for i = 0, PERIOD * N - 1 do
+                sum, all = sum + (v[i] - mean) * (v[(i + lag) % (PERIOD * N)] - mean), all + (v[i] - mean) ^ 2
+            end
+            return sum / all
+        end
+        assert(approx(same(0), 1))
+        for lag = 1.6 * N, PERIOD * N - 1.6 * N, 4 do          -- from a second on
+            lag = math.floor(lag); assert(same(lag) < 0.5, ("%.1f s later it looks the same: %.2f"):format(lag / N / 1.6, same(lag)))
+        end
+        -- Nor do two Lights near each other look alike
+        local function along(x, y)
+            return Solver.solve(makeLayout({ [x .. "," .. y] = { type = "SOURCE", config = { color = "R", dir = "E" } } }))[x .. "," .. y .. ",E"].along
+        end
+        local here = along(8, 1)
+        for x = 0, 16 do
+            for y = 1, 9 do
+                local lag = math.floor((along(x, y) - here) * N + 0.5) % (PERIOD * N)
+                assert(x == 8 and y == 1 or same(lag) < 0.5, ("in step with the Light at %d, %d: %.2f"):format(x - 8, y - 1, same(lag)))
+            end
+        end
+        local last = 0
+        for i = 0, 15 do
+            local top = 0
+            for s = 0, 2.99, 0.01 do top = math.max(top, Style.swellAt(i * 3 + s)) end
+            assert(top > 0.35 and top < 0.85, "too flat to show the way, or as thick as a stronger beam: " .. top)
+            assert(math.abs(top - last) > 0.02, "two alike in a row"); last = top
+            assert(Style.swellAt(i * 3) < 1e-9 and Style.swellAt(i * 3 - 1e-6) < 1e-9, "a jump before swell " .. i)
+        end
+    end)
+
+    it("swells are the same in the shader as without it", function()
+        local f = assert(io.open("game/shaders.lua")); local src = f:read("*a"); f:close()
+        local body = assert(src:match("vec2 swellAt%(float t%)%s*{(.-)\n}"))
+        body = body:gsub("//[^\n]*", ""):gsub("LOVE_HIGHP_OR_MEDIUMP ", ""):gsub("float ", "local ")        -- now it is Lua
+        local function clamp(x, lo, hi) return math.max(lo, math.min(hi, x)) end
+        local env = { path = { z = 0 }, floor = math.floor, sqrt = math.sqrt, max = math.max, clamp = clamp,
+            mod = function(a, b) return a % b end, fract = function(x) return x % 1 end, vec2 = function(x) return x end,
+            smoothstep = function(a, b, x) x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x) end }
+        local run = assert(loadstring("return function(t) " .. body .. " end"))
+        local inShader = setfenv(run, env)()
+        for s = 0, 2 * PERIOD, 0.07 do assert(approx(inShader(s), Style.swellAt(s)), "different at " .. s) end
+    end)
+
+    it("the glow of a swell ends softly where a beam ends, and runs on around a mirror", function()
+        local view, real, ends = longWay(), Style.beam, {}
+        Style.beam = function(cx, cy, _, _, _, _, cs, _, _, _, _, _, last)
+            local x, y = math.floor((cx - view.cam.x) / cs) + 1, math.floor((cy - view.cam.y) / cs) + 1
+            if last then ends[#ends + 1] = x .. "," .. y end
+        end
+        record()
+        local ok, err = pcall(Renderer.drawBeams, view)
+        Style.beam = real
+        assert(ok, err)
+        table.sort(ends)
+        assert.equal("10,5 14,3 4,2 8,4", table.concat(ends, " "))       -- the Prism, the ring, the booster, the Orb
+    end)
+
+    it("light in a ring is flat with reduced motion too", function()
+        local view = longWay()
+        view.prefs = { calm = true }
+        for _, p in ipairs(everyStretch(view)) do assert(not p.flow, "a swell in the " .. p.where) end
+    end)
+
     -- What is drawn of the beams of a board: key -> its stretches, each { t0, t1, stop }, and the view
     local function stretches(board, shapes, holes)
         local view, found, real = newView(), {}, Style.beam

@@ -292,34 +292,45 @@ end
 
 -- A beam is one solid colour, and pulses travel along it as a gentle swell in its
 -- thickness. A swell rises slowly and drops off quickly in front, so its shape points
--- the way the light goes. The outline is a repeating texture: sliding it along moves
--- every swell seamlessly with one draw per stretch of beam.
+-- the way the light goes.
 -- Thickness at the top of a swell, relative to the beam: for beams up to brightness 1, and
 -- from about brightness 7. A wide beam needs less of a swell to show it.
 Style.SWELL, Style.SWELL_WIDE = 1.6, 1.15
 
--- Swells are two cells apart. Every step along a beam, whichever way it turns, flips
--- the checkerboard colour of the cell, so counting from that keeps them evenly
--- spaced around corners and through pieces.
-local SPACING = 2
+-- No two swells in a row are alike, but after this many cells they start again. The solver
+-- counts how many cells the light in a beam has come (along), whichever way it turned, so they
+-- run on evenly around corners and through pieces. flow is how far all swells have moved; the
+-- result is that for the cell the beam is in. from: -1 in the cell after it, for light coming in
+local SPACING = 48
 local STEP = 20              -- longest stretch of beam drawn at one width, in points
-function Style.flowAt(flow, x, y) return flow - (x + y) % SPACING end
+function Style.flowAt(flow, beam, from) return flow - (beam.along or 0) + (from or 0) end
 
+-- How much a beam swells, 0 to 1, s cells into those 48. The same as swellAt in the beam shader.
+function Style.swellAt(s)
+    s = s % SPACING
+    local i = math.floor(s / 3)
+    local later, size = (2 * i * i + 7 * i) / 16 % 1, (2 * i * i + 9 * i + 8) / 16 % 1
+    local x = s - 3 * i - (1.29 + 1.33 * later)
+    local wake = math.max(0, math.min(1, 1 + x / (1.12 + 1.17 * later)))
+    local nose = math.max(0, math.min(1, x / (0.17 + 0.16 * size)))
+    return (0.37 + 0.48 * size) * wake * wake * (1 - nose * nose * (3 - 2 * nose))
+end
+
+-- For the plain way to draw a beam: its outline is a repeating texture, and sliding that along
+-- moves every swell with one draw per stretch of beam.
 local swell, swellQuad
-local SWELL_W, SWELL_H, SWELL_FILL = 128, 64, 0.9
+local SWELL_W, SWELL_H, SWELL_FILL = 1024, 64, 0.9
 local ROWS = 6                              -- sizes of swell, from full to slight, under each other
 local function rowSwell(row) return Style.SWELL + (Style.SWELL_WIDE - Style.SWELL) * row / (ROWS - 1) end
 local function buildSwell()
     if swell ~= nil then return end
     swell = false
     if not (love.image and love.image.newImageData and love.graphics.newImage and love.graphics.newQuad) then return end
-    local d = love.image.newImageData(SWELL_W, SWELL_H * ROWS)
+    local d, rise = love.image.newImageData(SWELL_W, SWELL_H * ROWS), {}
+    for x = 0, SWELL_W - 1 do rise[x] = Style.swellAt((x + 0.5) * SPACING / SWELL_W) end
     d:mapPixel(function(x, y)
-        local t, rise = (x + 0.5) / SWELL_W, 0
-        if t > 0.25 and t <= 0.56 then rise = 0.5 - 0.5 * math.cos((t - 0.25) / 0.31 * math.pi)
-        elseif t > 0.56 and t < 0.72 then rise = 0.5 + 0.5 * math.cos((t - 0.56) / 0.16 * math.pi) end
         local size = rowSwell(math.floor(y / SWELL_H))
-        local half = SWELL_FILL * (1 + (size - 1) * rise) / size
+        local half = SWELL_FILL * (1 + (size - 1) * rise[x]) / size
         local v = math.abs((y % SWELL_H + 0.5) / SWELL_H * 2 - 1)
         return 1, 1, 1, math.max(0, math.min(1, (half - v) * SWELL_H / 2 / 1.5 + 0.5))
     end)
@@ -352,10 +363,10 @@ local function plainBeam(cx, cy, dx, dy, t0, t1, cs, width, c, a, flow, from)
         if swell then
             local along = cs / perCell
             if flow then
-                swellQuad:setViewport((t + 0.5 - flow) * perCell, row * SWELL_H, len * perCell, SWELL_H)
+                swellQuad:setViewport((t - flow % SPACING) * perCell, row * SWELL_H, len * perCell, SWELL_H)
             else
-                -- One column from between the swells, stretched
-                swellQuad:setViewport(SWELL_W * 0.9, row * SWELL_H, 1, SWELL_H)
+                -- One column from between the last swell and the first, stretched
+                swellQuad:setViewport(SWELL_W - 4, row * SWELL_H, 1, SWELL_H)
                 along = len * cs
             end
             love.graphics.draw(swell, swellQuad, x, y, angle,
@@ -421,16 +432,7 @@ local function drawBeams(mesh, n)
     love.graphics.setShader(before)
 end
 
--- flow: how far the swells have moved, in cells, as given to Style.flowAt. still: with
--- reduced motion.
-local TIDE = 8                           -- cells of flow in which swells change shape and back
-local CURRENT = 0.75                     -- how much faster ripples go than swells
-function Style.beginBeams(flow, still)
-    if not shader then return end
-    shader:send("tide", still and 0 or math.sin(flow % TIDE / TIDE * 2 * math.pi))
-    shader:send("current", still and 0 or flow * CURRENT % SPACING)
-    collecting = true
-end
+function Style.beginBeams() collecting = shader ~= nil end
 
 function Style.endBeams()
     if current then drawBeams(current, count) end
@@ -483,13 +485,13 @@ end
 
 -- Draws a beam of brightness I and colour c from t0 to t1 along (dx, dy), measured in cells
 -- from (cx, cy). flow is from Style.flowAt; nil draws it without swells. I is its brightness
--- at at, 0 unless given. stop: see rectangle.
-function Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c, flow, at, stop)
+-- at at, 0 unless given. stop: see rectangle. last: does the light end at t1? Then the glow does softly.
+function Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c, flow, at, stop, last)
     if t1 <= t0 then return end
     if shader then
         I = I * math.exp(FADING * (at or 0))
         -- No glow inside pieces: glass has its own
-        return rectangle(cx, cy, dx, dy, t0, t1, cs, I, c, I, c, flow, stop, collecting and -9 or 8, 9)
+        return rectangle(cx, cy, dx, dy, t0, t1, cs, I, c, I, c, flow, stop, collecting and -9 or 8, last and t1 or 9)
     end
     local width, wide = cs * Style.beamWidth(I), stop and stop - t1 < 0.01 and math.min(0.22, t1 - t0)
     plainBeam(cx, cy, dx, dy, t0, wide and t1 - wide or t1, cs, width, c, Style.beamAlpha(I), flow, at)
