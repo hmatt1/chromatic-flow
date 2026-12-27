@@ -162,15 +162,42 @@ end
 
 -- Lifecycle -------------------------------------------------------------------
 
+-- Something went wrong, see love.errorhandler in main.lua. How often in a row, and where: "2 level:wall", or "menu"
+-- for all that isn't the board itself. There may be no scene yet
+local CRASHED_KEY, SAFE = "crashed", 10          -- seconds in the same place without a mistake, until it is forgotten
+local function crashes()
+    local n, where = tostring(Save.get(CRASHED_KEY) or ""):match("^(%d+) (.+)$")
+    return tonumber(n) or 0, where
+end
+local function place(self) return self and self.view and not self.view.screen and Save.get(OPEN_KEY) or "menu" end
+function CF.crashed(self)
+    local n, where = crashes()
+    local here = place(self)
+    Save.set(CRASHED_KEY, (where == here and n + 1 or 1) .. " " .. here)
+end
+
+-- Twice in a row at the same board: it may be what is on it, so that is put aside, and the board is as it was at first.
+-- Nothing is thrown away: it is still in the file. In the menus it may be the small board of the puzzle, or else the player's own
+function CF:_putAside()
+    local n, where = crashes()
+    self.wrong, self.well = where, 0
+    if n < 2 then return end
+    local puzzle = Save.get(PUZZLE_KEY)
+    local what = where ~= "menu" and where or n >= 4 and "mine" or puzzle and "level:" .. puzzle
+    if what then
+        local key = what == "mine" and BOARD_KEY or BOARD_KEY .. "_" .. what:gsub(":", "_")
+        local board = Save.get(key)
+        if type(board) == "string" and board ~= "" then Save.set("aside_" .. key, board) end
+        Save.set(key, "")
+    end
+    if where ~= "menu" or n >= 4 then Save.set(CRASHED_KEY, ""); self.wrong = nil end
+end
+
 -- The game starts. Somebody new is in the first level at once. Whoever comes back sees the title,
 -- one tap from their board.
 function CF:start()
+    self:_putAside()
     local open = Save.get(OPEN_KEY)
-    -- It went wrong twice in a row, see love.errorhandler in main.lua: then it may be this board
-    if (Save.get("crashed") or 0) >= 2 then
-        Save.set(open == "mine" and BOARD_KEY or "board_" .. tostring(open):gsub(":", "_"), "")
-        Save.set("crashed", 0)
-    end
     -- Someone left their own board open before it had to be earned: it waits for them, and they go on with the puzzles
     if open == "mine" and not Sandbox.isOpen(loadSet(DONE_KEY)) then
         open = "level:" .. (Levels.get(Save.get(PUZZLE_KEY)) or Levels.current(loadSet(DONE_KEY))).id
@@ -539,6 +566,7 @@ function CF:focus(focused)
 end
 
 function CF:onResize(w, h)
+    if w <= 0 or h <= 0 then return end          -- a window that is put away
     self:_letGo()
     self.view.layout = self:_layout(w, h)
     self.cam:resize(self.view.layout)
@@ -691,7 +719,7 @@ function CF:_turnTo(chapter)
     local view = self.view
     if not Levels.CHAPTERS[chapter] or chapter == view.dial.chapter then return end
     play("button")
-    view.lock = nil
+    view.lock, self.spin, self.flip = nil, nil, nil          -- a finger that rests on the circle turned the one before
     view.dial = self:_dial(chapter, chapter > view.dial.chapter and 1 or -1)
 end
 
@@ -812,14 +840,21 @@ function CF:_flipUp(id)
     return true
 end
 
+-- A finger comes down. Is another one turning something? Then it does nothing. If it is the same again, it had left without a word
+function CF:_tooMany(id)
+    if self:_isTurning() then
+        if (self.spin or self.flip).id ~= id then return true end
+        self:_letGo()
+    end
+    if self.spin and self.spin.id == id then self.spin = nil end
+    if self.flip and self.flip.id == id then self.flip = nil end
+end
+
 function CF:touchpressed(id, x, y)
     Haptics.prepare()
     self.view.tapped = true
     if self.swipe then self:_noSwipe() end
-    if self:_isTurning() then
-        if (self.spin or self.flip).id ~= id then return end
-        self:_letGo()                      -- the same one again: it had left without a word
-    end
+    if self:_tooMany(id) then return end
     if self:_edgeSwipe(x, y) then self.swipe = { id = id, x = x, y = y, t = self.gestures.clock }
     else
         if not self:_spinDown(id, x, y) then self:_flipDown(id, x, y) end
@@ -865,6 +900,7 @@ end
 function CF:mousepressed(x, y, button, istouch)
     if istouch or button ~= 1 then return end
     self.view.tapped = true
+    if self:_tooMany("mouse") then return end
     if not self:_spinDown("mouse", x, y) then self:_flipDown("mouse", x, y) end
     self.gestures:down("mouse", x, y, true)
 end
@@ -880,7 +916,7 @@ function CF:mousereleased(x, y, button, istouch)
     self:_spinMove("mouse", x, y)
     if self:_spinUp("mouse") then return end
     if self:_flipMove("mouse", x, y) and self:_flipUp("mouse") then return end
-    self.flip = nil
+    if self.flip and self.flip.id == "mouse" then self.flip = nil end
     self.gestures:up("mouse", x, y)
 end
 
@@ -1943,12 +1979,11 @@ function CF:_watchFill()
     end
 end
 
-local SAFE = 10          -- seconds without a mistake until the last one is forgotten
 function CF:update(dt)
     local view = self.view
-    if self.calm ~= true then
-        self.calm = (self.calm or 0) + dt
-        if self.calm > SAFE then self.calm = true; if (Save.get("crashed") or 0) > 0 then Save.set("crashed", 0) end end
+    if self.wrong and self.wrong == place(self) then
+        self.well = self.well + dt
+        if self.well > SAFE then Save.set(CRASHED_KEY, ""); self.wrong = nil end
     end
     local step = math.min(dt, MAX_STEP)
     Sounds.update(dt)

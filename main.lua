@@ -72,11 +72,11 @@ function love.keypressed(key)
 end
 
 -- There is no console on a phone, so a mistake shows on the screen. Everything is saved, and a tap starts the game
--- again. What has gone wrong is counted, so that a board that does it every time can be put back, see CF:start
+-- again. What has gone wrong is counted, so that a board that does it every time can be put aside, see CF:crashed
 function love.errorhandler(message)
     local text = tostring(message) .. "\n\n" .. debug.traceback("", 2)
     print(text)
-    pcall(function() Save.set("crashed", (Save.get("crashed") or 0) + 1) end)
+    pcall(Scene.crashed, scene)
     pcall(Save.flush)
     return function()
         love.event.pump()

@@ -104,7 +104,7 @@ function Layout.compute(sw, sh, gridW, gridH, types, own)
     -- A phone on its side leaves no room for the board, so the player is asked to turn it
     local turned = sw > sh and sh < 480
     -- A sliver of a desktop window still needs a play area with positive size
-    sh = math.max(sh, Layout.HUD_H + Layout.DOCK_H + 80)
+    sw, sh = math.max(sw, 200), math.max(sh, Layout.HUD_H + Layout.DOCK_H + 80)
     local L = { sw = sw, sh = sh, turned = turned }
     L.margin = math.max(0, (sw - Layout.MAX_W) / 2)
     L.hud  = rect(0, 0, sw, Layout.HUD_H, "hud")

@@ -238,11 +238,60 @@ describe("Menus: getting about", function()
         s:_button("reset_yes"); assert.is_nil(s.grid:get(4, 6)); assert.is_not_nil(now.grid:get(4, 6))
     end)
 
-    it("a board that brings the game down twice in a row is put back, and nothing else is lost", function()
-        local save = { open = "level:sides", solved = first(4), board = "1;3,3,ORB,NE", board_level_sides = "1;4,4,MIRROR,NW", crashed = 1 }
-        local s = start(save); assert.equal("1;4,4,MIRROR,NW", settings.board_level_sides); frames(s, 60 * 11); assert.equal(0, settings.crashed)
-        save.crashed, save.board_level_sides = 2, "1;4,4,MIRROR,NW"
-        s = start(save); assert.equal("", settings.board_level_sides); assert.equal(first(4), settings.solved); assert.equal("1;3,3,ORB,NE", settings.board); assert.equal(3, Levels.number(s.level))
+    it("a board that brings the game down twice in a row is put aside, and nothing else is touched or lost", function()
+        local save = { open = "level:sides", solved = first(12), board = "1;3,3,ORB,NE", board_level_sides = "1;4,4,MIRROR,NW", puzzle = "sides" }
+        local s = start(save); s:_goto(nil); s:crashed(); assert.equal("1 level:sides", settings.crashed)
+        s = start(settings); assert.equal("1;4,4,MIRROR,NW", settings.board_level_sides)
+        frames(s, 60 * 11); assert.equal("1 level:sides", settings.crashed)                      -- waiting on the title says nothing about the board
+        s:_goto(nil); frames(s, 60 * 11); assert.equal("", settings.crashed)
+        s:crashed(); s = start(settings); s:_goto(nil); frames(s, 60 * 2); s:crashed(); assert.equal("2 level:sides", settings.crashed)
+        s = start(settings); assert.equal("", settings.board_level_sides); assert(settings.aside_board_level_sides:find("4,4,MIRROR,NW")); assert.equal("", settings.crashed)
+        assert.equal(first(12), settings.solved); assert.equal("1;3,3,ORB,NE", settings.board); assert.equal(3, Levels.number(s.level))
+        -- Two mistakes in two places are not the fault of the second
+        s = start({ open = "level:sides", solved = first(12), board = "1;3,3,ORB,NE" }); s:_goto(nil); s:crashed(); s = start(settings); s:_open("mine"); s:crashed()
+        assert.equal("1 mine", settings.crashed); s = start(settings); assert.is_not_nil(s.grid:get(3, 3))
+        -- In the menus: first the board of the puzzle, which is small there, and only if that doesn't help the player's own
+        s = start({ open = "mine", puzzle = "sides", solved = first(12), board = "1;3,3,ORB,NE", board_level_sides = "1;4,4,MIRROR,NW" })
+        s:crashed(); s = start(settings); s:crashed(); assert.equal("2 menu", settings.crashed); s = start(settings); assert.equal("", settings.board_level_sides); assert.equal("1;3,3,ORB,NE", settings.board)
+        s:crashed(); s = start(settings); assert.equal("1;3,3,ORB,NE", settings.board); s:crashed(); s = start(settings); assert.equal("", settings.board); assert.equal("1;3,3,ORB,NE", settings.aside_board); assert.equal("", settings.crashed)
+        -- What an older build has written, and before there is a scene at all
+        s = start({ open = "level:sides", solved = first(12), board_level_sides = "1;4,4,MIRROR,NW", crashed = 2 }); assert.equal("1;4,4,MIRROR,NW", settings.board_level_sides)
+        CF.crashed(nil); assert.equal("1 menu", settings.crashed)
+    end)
+
+    it("whatever is asked for while a machine runs, in every level and at any moment, nothing goes wrong", function()
+        for _, level in ipairs(Levels.LIST) do
+            local s = start({ open = "level:" .. level.id, solved = first(50) }); s:_goto(nil)
+            if not level.steps then Levels.solve(level, s.grid) end
+            s:_edited(); s.changed = true
+            for _ = 1, 45 do
+                frames(s, 17)
+                s:_ask("reset"); frames(s, 4); s:_answer("cancel"); frames(s, 1)
+                s:_goto("title"); frames(s, 4); s:_goto("levels"); frames(s, 4); s:_goto(nil); frames(s, 1)
+            end
+        end
+    end)
+
+    it("a window that is put away, or thinner than anything, changes nothing", function()
+        local s = start({ open = "level:first" }); s:_goto(nil); local cs = s.cam.cs
+        s:onResize(0, 0); s:focus(false); s:onResize(390, 844); s:onResize(Screen.w, Screen.h); assert.equal(cs, s.cam.cs)
+        s = start({ open = "mine", solved = first(12) }); s:_goto(nil); s:onResize(0, 0); s:focus(false); assert(settings.camera:match("^%-?[%d.]+,%-?[%d.]+,[%d.]+$"), settings.camera)
+        for _, w in ipairs({ 1, 60, 90, 150 }) do
+            s:onResize(w, 500); s:_place(3, 3, "MIRROR", { orient = "NW" }); s:_ask("reset"); frames(s, 3)
+            local L = s.view.layout; assert(L.ask[1].w > 0 and L.play.w > 0); for _, r in ipairs(L.tray) do assert(r.w > 0) end
+            s:_answer("cancel")
+        end
+    end)
+
+    it("a finger that rests on the circle turns nothing once another chapter is there, nor one that left without a word", function()
+        local s = start({ open = "level:first", solved = first(3) }); tap(s, s.view.layout.levels); local L = s.view.layout
+        local x, y = L.dial.x + L.dial.r, L.dial.y
+        s:touchpressed(1, x, y); frames(s, 30); s:touchpressed(2, centre(L.chapters[2])); s:touchreleased(2, centre(L.chapters[2])); assert.equal(2, s.view.dial.chapter)
+        local pick = s.view.dial.pick
+        for i = 1, 20 do s:touchmoved(1, L.dial.x + L.dial.r * math.cos(i / 8), L.dial.y + L.dial.r * math.sin(i / 8)); frames(s, 1) end
+        s:touchreleased(1, x, y); assert.equal(pick, s.view.dial.pick); assert(not s.view.dial.held)
+        s = start({ open = "level:first", solved = first(3) }); tap(s, s.view.layout.levels); frames(s, 40)
+        s:touchpressed(1, x, y); frames(s, 5); local bx, by = centre(L.back); s:touchpressed(1, bx, by); s:touchmoved(1, bx + 2, by); s:touchreleased(1, bx + 2, by); assert(s.view.screen ~= "levels")
     end)
 
     it("a board of one's own that isn't earned yet waits: the game goes on with the puzzle, and has it again later", function()

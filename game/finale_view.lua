@@ -575,7 +575,7 @@ local function drawStreams(view, bx, by)
     for _, ring in ipairs(score.rings) do
         local way = (t - score.leave) / (score.arrive - score.leave)
         local front, tail = math.min(1, math.max(0, way)) ^ 1.7, math.min(1, math.max(0, way - TAIL)) ^ 1.7
-        if tail < 1 then
+        if tail < 1 and front > tail then          -- in its very first moment it has no length
             curveOf(view, ring, bx, by)
             local c = Style.light(ring.color[1], ring.color[2], ring.color[3])
             if shader then

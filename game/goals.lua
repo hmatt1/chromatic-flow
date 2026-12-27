@@ -82,7 +82,7 @@ function Goals:reset(all)
     all = all or self.solved
     self.held, self.solved, self.clock = 0, false, 0
     for _, ring in ipairs(self.rings) do
-        if all or not ring.order or ring.flashes then self.times[ring], self.on[ring], ring.passing = {}, nil, nil end
+        if all or not ring.order or ring.flashes then self.times[ring], self.on[ring], ring.passing, ring.seen = {}, nil, nil, nil end
         if all and ring.order then ring.target = ring.order[1] end
         -- What it has stays, but it isn't news: that was before the clock started over
         for i in ipairs(self.times[ring]) do self.times[ring][i] = -1 end
@@ -138,7 +138,7 @@ function Goals:turn(ring, beams, lit)
     end
     if not lit then
         ring.target = self:wants(ring)
-        ring.passing = #self.times[ring] > 0 and self.clock - ring.seen < GLIMPSE or nil
+        ring.passing = #self.times[ring] > 0 and ring.seen and self.clock - ring.seen < GLIMPSE or nil          -- a small board has counted, but seen nothing yet
     end
     return lit
 end
