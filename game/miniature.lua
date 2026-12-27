@@ -34,17 +34,11 @@ function Mini.ofLevel(level, saved, goals)
     local grid = Grid.new()
     Levels.lay(level, grid)
     Levels.fill(level, grid, saved)
-    -- Rings in an order change their color as they count: these are its own
-    for i, ring in ipairs(grid.holes) do
-        if i == 1 then grid.holes = {} end
-        local own = {}
-        for k, v in pairs(ring) do own[k] = v end
-        grid.holes[i] = own
-    end
     local mini = running(grid)
     mini.fixed = Levels.read(level).fixed           -- these stand on a slab
     for i, ring in ipairs(goals and goals.rings or {}) do
         for n = 1, goals:count(ring) do mini.goals.times[grid.holes[i]][n] = -1 end       -- it isn't news
+        grid.holes[i].target = ring.target
     end
     return mini
 end

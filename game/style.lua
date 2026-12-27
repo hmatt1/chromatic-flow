@@ -424,6 +424,7 @@ function Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c, flow, at, stop, last)
     if wide then                         -- it opens out in front of the other one
         local x0, y0, x1, y1 = cx + dx * (t1 - wide) * cs, cy + dy * (t1 - wide) * cs, cx + dx * (t1 - 0.02) * cs, cy + dy * (t1 - 0.02) * cs
         local a, b = width * 0.45, width * 0.5 + 0.20 * cs
+        Style.color(c, Style.beamAlpha(I))
         love.graphics.polygon("fill", x0 - dy * a, y0 + dx * a, x1 - dy * b, y1 + dx * b, x1 + dy * b, y1 - dx * b, x0 + dy * a, y0 - dx * a)
     end
 end

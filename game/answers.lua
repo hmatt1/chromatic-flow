@@ -42,6 +42,7 @@ function Answers.write(level, pieces)
     local w, out = Levels.read(level).w, {}
     for i, p in ipairs(pieces) do
         local square, kind = (p.y - 1) * w + p.x, numbers[word(p)]
+        assert(square <= #SIGNS, level.id .. ": no sign for a square that far down")
         out[i] = SIGNS:sub(square, square) .. SIGNS:sub(kind, kind)
     end
     return table.concat(out)

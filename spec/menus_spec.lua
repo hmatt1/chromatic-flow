@@ -188,6 +188,29 @@ describe("Menus: getting about", function()
         for i, ring in ipairs(s.view.dial.mini.goals.rings) do assert.equal(s.goals:count(s.goals.rings[i]), s.view.dial.mini.goals:count(ring)) end
     end)
 
+    it("a ring with an order keeps its color for the level, and has the one it is at on a small board", function()
+        local s = start({ open = "level:memory", solved = first(47) }); s:_goto(nil)
+        local own = Levels.read(s.level).rings[1].target
+        local p = Levels.read(s.level).solution[1]; frames(s, 60 * 4)
+        s:_place(p.x, p.y, p.type, {}); frames(s, 60 * 4); s:_delete(p.x, p.y); frames(s, 60 * 6)
+        local ring = s.goals.rings[1]; assert.equal(2, s.goals:count(ring)); assert.not_equal(own, ring.target)
+        assert.equal(own, Levels.read(s.level).rings[1].target)
+        s:_goto("levels"); local mini = s.view.dial.mini; assert.same(ring.target, mini.grid.holes[1].target)
+    end)
+
+    it("the glass before a reset keeps showing the board that was, while it fades", function()
+        local s = start({ open = "level:first" }); s:_place(4, 6, "MIRROR", { orient = "NW" }); frames(s, 2); s:_button("reset")
+        local now = s.view.modal.now; assert.is_not_nil(now.grid:get(4, 6)); assert.equal(Levels.read(s.level).fixed, now.fixed)
+        s:_button("reset_yes"); assert.is_nil(s.grid:get(4, 6)); assert.is_not_nil(now.grid:get(4, 6))
+    end)
+
+    it("a button that isn't there isn't in the way of the one beside it", function()
+        local s = start({ open = "level:first" }); s:_goto(nil); frames(s, 2); local L = s.view.layout
+        assert.is_false(s:_canReset()); assert.is_true(s:_canHint())
+        local kind, r = s:hit(L.reset.x + 4, L.hint.y + 20); assert.equal("button", kind); assert.equal("hint", r.id)
+        s:_place(1, 1, "MIRROR", { orient = "NW" }); kind, r = s:hit(L.reset.x + 4, L.hint.y + 20); assert.equal("reset", r.id)
+    end)
+
     it("a tap in the very first frame of a screen counts, wherever it came from", function()
         -- Not one update between what brings a screen up and the next tap, and with one
         for _, wait in ipairs({ 0, 1 }) do

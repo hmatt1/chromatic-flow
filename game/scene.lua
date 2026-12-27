@@ -276,7 +276,12 @@ function CF:_ask(kind)
     play("button")
     local modal, text = { kind = kind }, Board.encode(self.grid)
     if self.level then
-        modal.now, modal.after = Mini.new(self.grid, self.view.beams, self.goals), Mini.ofLevel(self.level)
+        -- As it is, live, but with pieces of its own: a reset empties the board while the glass still fades
+        local was = Grid.new()
+        was.gridW, was.gridH, was.holes = self.grid.gridW, self.grid.gridH, self.grid.holes
+        for key, cell in pairs(self.grid.cells) do was.cells[key] = cell end
+        modal.now, modal.after = Mini.new(was, self.view.beams, self.goals), Mini.ofLevel(self.level)
+        modal.now.fixed = Levels.read(self.level).fixed
         modal.now.clip, modal.after.clip = true, true
     else modal.now, modal.after = Mini.ofBoard(text), Mini.ofBoard(text, true) end
     self.view.modal = modal
@@ -398,16 +403,15 @@ end
 function CF:_checkRight()
     local l, near = self.view.level, self.view.level.near
     l.edited = self.view.time
-    if self.level.steps then       -- right once the last Block has done its work and is gone
-        local pieces = Levels.read(self.level).solution
-        local p = pieces[#pieces]
+    local n, all = 0, Levels.read(self.level).solution
+    for key in pairs(self.grid.cells) do if not l.fixed[key] then n = n + 1 end end
+    if self.level.steps then       -- right once the last Block has done its work and is gone, not only somewhere else
+        local p = all[#all]
         local there = Levels.same(p, self.grid:get(p.x, p.y))
-        l.right = not there and l.put ~= nil and self.view.time - l.put >= TURN_OVER
+        l.right = n == 0 and l.put ~= nil and self.view.time - l.put >= TURN_OVER
         l.put = there and (l.put or Levels.step(self.level, self.goals) == p and self.view.time) or nil
         return
     end
-    local n, all = 0, Levels.read(self.level).solution
-    for key in pairs(self.grid.cells) do if not l.fixed[key] then n = n + 1 end end
     l.right = n == #all
     for _, p in ipairs(all) do l.right = l.right and Levels.same(p, self.grid:get(p.x, p.y)) end
     if near and not near.next and not near.lift and not next(near.extra) then l.right = true end       -- another answer
@@ -768,8 +772,8 @@ function CF:hit(x, y)
         if gx and not self:_isFixed(gx, gy) then return "piece", { x = gx, y = gy, crowded = crowded } end
         return "board"
     elseif y < L.play.y then
-        local r = rectAt({ L.home, L.reset, L.hint }, x, y)
-        if r == L.reset and not self:_canReset() or r and r == L.hint and not self:_canHint() then return nil end      -- it isn't there
+        -- What isn't there isn't in the way of the one beside it either
+        local r = rectAt({ L.home, self:_canReset() and L.reset or L.home, self:_canHint() and L.hint or L.home }, x, y)
         if r then return "button", r end
     elseif view.level and view.level.snippet then
         return "button", { x = 0, y = L.strip.y, w = L.sw, h = L.sh - L.strip.y, id = "snippet" }

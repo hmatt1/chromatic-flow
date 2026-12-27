@@ -132,8 +132,8 @@ function Goals:update(beams, dt, ready, machine)
     local all, steady = #self.rings > 0 and ready ~= false, false
     self.clock = self.clock + dt
     for _, ring in ipairs(self.rings) do
-        local lit = Goals.state(ring, beams) == "lit"
-        local was = self.on[ring]
+        local state, was = Goals.state(ring, beams), self.on[ring]
+        local lit = state == "lit"
         if ring.order and not lit then            -- has it gone over to the next color?
             ring.target = self:wants(ring)
             lit = Goals.state(ring, beams) == "lit"
@@ -143,7 +143,7 @@ function Goals:update(beams, dt, ready, machine)
         end
         if ring.flashes then
             -- A flash ends only once it is clearly darker, so flickering at the edge isn't many
-            if was and not lit and intensity(Goals.beamAt(ring, beams)) > Goals.need(ring) * 0.6 then lit = true end
+            if was and state == "faint" and intensity(Goals.beamAt(ring, beams)) > Goals.need(ring) * 0.6 then lit = true end
             local times = self.times[ring]
             if #times < ring.flashes then
                 if lit and was == false then times[#times + 1] = self.clock end

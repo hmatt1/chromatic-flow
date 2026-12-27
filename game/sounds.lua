@@ -253,6 +253,7 @@ local function fire(group, key, cue, pitch, gain, gap, importance)
     local source = takes[takes.turn]
     local copy = source:isPlaying()
     if copy then source = source:clone() end
+    for i = #ending, 1, -1 do if ending[i].source == source then table.remove(ending, i) end end         -- it begins again
     source:setPitch(pitch)
     source:setVolume(math.min(1, gain) * volume)
     source:play()

@@ -207,6 +207,8 @@ describe("Hints", function()
         local s = open("wake"); frames(s, 6)
         local p = solution(s)[1]
         put(s, p); frames(s, 1); s:_delete(p.x, p.y); assert.is_true(s:_canHint())          -- too soon
+        -- Taken off its square, but put down on another one, so the board isn't right
+        put(s, p); frames(s, 3); s:_move({ x = p.x, y = p.y }, { x = 1, y = 1 }); assert.is_true(s:_canHint()); s:_delete(1, 1); s:_reset(); frames(s, 6)
         put(s, p); frames(s, 3); assert.is_true(s:_canHint()); s:_delete(p.x, p.y)
         while not s.view.won do assert(not s:_canHint()); frames(s, 0.1) end
         s = open("memory"); frames(s, 4); p = solution(s)[2]

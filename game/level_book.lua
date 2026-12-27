@@ -195,7 +195,13 @@ end
 -- Sets an empty grid up as the level: its size, its rings and its own pieces
 function Levels.lay(level, grid)
     local l = Levels.read(level)
-    grid.gridW, grid.gridH, grid.holes = l.w, l.h, l.rings
+    grid.gridW, grid.gridH, grid.holes = l.w, l.h, {}
+    -- Rings in an order change their color as they count, so every board has its own
+    for i, ring in ipairs(l.rings) do
+        local own = {}
+        for k, v in pairs(ring) do own[k] = v end
+        grid.holes[i] = own
+    end
     for _, p in pairs(l.fixed) do place(grid, p) end
 end
 
@@ -244,7 +250,7 @@ end
 -- The piece of the solution whose turn it is, in a level with steps
 function Levels.step(level, goals)
     local l = Levels.read(level)
-    local want = goals:wants(l.rings[1])
+    local want = goals:wants(goals.rings[1])
     for i, color in ipairs(level.steps) do if COLORS[color] == want then return l.solution[i] end end
     return l.solution[1]
 end

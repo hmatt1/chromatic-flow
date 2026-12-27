@@ -101,12 +101,12 @@ describe("Levels", function()
         if level.steps then
             it(level.name .. ": is solved by taking the Block off again, and only from the right squares", function()
                 local l = Levels.read(level)
-                local g, goals = board(level), Goals.new(Levels.read(level).rings)
+                local g = board(level); local goals = Goals.new(g.holes)
                 assert.is_nil(play(level, g, 8, goals))
                 for i, p in ipairs(l.solution) do
                     assert.equal(p, Levels.step(level, goals))
                     g:place(p.x, p.y, { type = p.type, config = {} }); assert.is_nil(play(level, g, 9, goals))
-                    assert.equal(i, math.max(1, goals:count(l.rings[1])))            -- nothing happens while it is there
+                    assert.equal(i, math.max(1, goals:count(goals.rings[1])))            -- nothing happens while it is there
                     g:remove(p.x, p.y)
                     local t = play(level, g, 30, goals)
                     assert.equal(i == #l.solution, t ~= nil)
@@ -119,7 +119,7 @@ describe("Levels", function()
                         play(level, other, 6, goals)
                         other:place(x, y, { type = "WALL", config = {} }); assert.is_nil(play(level, other, 9, goals))
                         other:remove(x, y); assert.is_nil(play(level, other, 9, goals))
-                        assert(goals:count(l.rings[1]) <= 1, "a Block at " .. x .. "," .. y .. " does it too")
+                        assert(goals:count(goals.rings[1]) <= 1, "a Block at " .. x .. "," .. y .. " does it too")
                     end
                 end end
             end)
@@ -196,6 +196,12 @@ describe("Goals", function()
         local won = false
         for _ = 1, 4 do won = run(g, OFF, 1) or won; won = run(g, ON, 1) or won end
         assert.is_true(won)
+    end)
+
+    it("another bright color ends a flash as the dark does", function()
+        local r = ring({ flashes = 3 }); local g = Goals.new({ r }); run(g, OFF, 1); run(g, ON, 1); assert.equal(1, g:count(r))
+        local other = {}; for key in pairs(ON) do other[key] = { r = 0, g = 0, b = 2 } end
+        run(g, other, 1); run(g, ON, 1); assert.equal(2, g:count(r))
     end)
 
     it("a ring in a hurry is content once it had its flashes, even if the win comes later", function()
