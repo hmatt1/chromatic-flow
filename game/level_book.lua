@@ -71,8 +71,13 @@ function Levels.pieces(text)
 end
 
 -- For the card about rings that flash: a source that goes on and off, and such a ring
+-- in as many parts as in the first level that has one
 Levels.FLASHES = { id = "flashes", map = [[
     R>   .    .    .    *R>~ ]] }
+for _, level in ipairs(Levels.LIST) do
+    if level.map:find("~", 1, true) then Levels.FLASHES.flashes = level.flashes; break end
+end
+
 local function parse(level)
     local out = { fixed = {}, rings = {}, solution = {}, give = {}, w = 0, h = 0 }
     for line in level.map:gmatch("[^\n]+") do
@@ -284,12 +289,29 @@ function Levels.same(a, b)
     return true
 end
 
+-- What a hint should lead to: the answer closest to the player's board, ours if they are near none.
+-- last: what this gave before, if the player has been following it. goals: only for levels with steps.
+-- Returns a table:
+--   next    the piece that comes next: { x, y, type, config }. nil if all are there
+--   there   the player's piece on that square. If it is of the same type it only has to be set as next is,
+--           if not it is in the way
+--   from    { x, y } of a piece on the board to take for it, if the tray has none left
+--   extra   a set of "x,y": pieces of the player's that aren't part of this answer
+--   pieces  all pieces of the answer
+--   ours    is it the one in levels.lua?
+--   lift    only in a level with steps: the piece that is where it does its work, to be taken off again
+function Levels.closest(level, grid, last, goals)
+    return require("game.answers").closest(level, grid, last, goals)
+end
+
 -- How long all rings of a level have to stay lit. Only a Boost changes light by itself, or keeps
 -- some that could light a ring in passing. Without one a board is right at once, or not at all,
 -- and nobody should have to wait to be told.
 function Levels.hold(level)
     if level.hold then return level.hold end
-    local l = Levels.read(level)
+    local l, counts = Levels.read(level), true
+    for _, r in ipairs(l.rings) do counts = counts and (r.flashes or r.order) ~= nil end
+    if counts then return Goals.QUICK end          -- what a ring has counted stays counted
     for _, p in pairs(l.fixed) do if p.type == "BOOSTER" then return Goals.HOLD end end
     return (l.give.BOOSTER or 0) > 0 and Goals.HOLD or Goals.QUICK
 end

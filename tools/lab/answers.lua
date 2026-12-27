@@ -1,0 +1,184 @@
+-- luajit tools/lab/main.lua answers [most per level=2000] [only=id,id] [dry]
+-- Makes game/answers_data.lua: the answers hints can lead to. Run it again after a map, a tray or a rule of light
+-- has changed; the specs say so. only: for these levels, the others stay as they are in the file. All of them take
+-- about three quarters of an hour, half of it for 30. The same levels always give the same file.
+--
+-- Where they come from: back.lua finds all answers of a level that stands still. For machines it is the search in
+-- machines.lua, and where that would take too long, a walk from our answers to others. In a level that starts with
+-- pieces on the board, each of them is moved along its own beam.
+-- Which ones stay: those that win in the game itself, with every piece needed, also when the glass of the Boosts is
+-- full of any color to begin with, since a player's is. If there are more than fit, the ones that agree with the most
+-- boards one or two pieces short of an answer.
+local Levels, Goals, Grid, Solver = require "game.level_book", require "game.goals", require "game.grid", require "game.solver"
+local Answers = require "game.answers"
+local STEP, LONGEST = 1 / 30, 32
+local BOARDS = 400000000                     -- for one level, going back from the rings; 30 takes 300 million
+local BIG = { loud = 300, yours = 2000 }     -- machines nobody can search completely: how many tries
+
+local GLASS = { {}, { r = 1 }, { g = 1 }, { b = 1 }, { r = 0.5 }, { g = 0.5 }, { b = 0.5 } }
+
+local function board(level, pieces, without)
+    local g = Grid.new()
+    Levels.lay(level, g)
+    for i, p in ipairs(pieces) do
+        if i ~= without and not g:place(p.x, p.y, { type = p.type, config = p.config }) then return nil end
+    end
+    return g
+end
+local function wins(level, g, glass)
+    if not g then return false end
+    local changes = false
+    for _, c in pairs(g.cells) do if c.type == "BOOSTER" then
+        changes = true
+        if glass then c.glass = { r = glass.r or 0, g = glass.g or 0, b = glass.b or 0 } end
+    end end
+    local machine, goals = Solver.compile(g:toLayout()), Goals.new(g.holes, Levels.hold(level))
+    for _ = 1, (changes and LONGEST or 1) / STEP do
+        machine:step(STEP)
+        if goals:update(machine.beams, STEP) then return true end
+    end
+    return false
+end
+local function good(level, pieces)
+    if not wins(level, board(level, pieces)) then return false end
+    if not level.start then
+        for i = 1, #pieces do if wins(level, board(level, pieces, i)) then return false end end
+    end
+    local boosts = false
+    for _, c in pairs(board(level, pieces).cells) do boosts = boosts or c.type == "BOOSTER" end
+    for i = 1, boosts and #GLASS or 0 do if not wins(level, board(level, pieces), GLASS[i]) then return false end end
+    return true
+end
+
+-- Every answer there is, as text, and how many boards that took. all: is none missing?
+local function find(level)
+    local list, seen = {}, {}
+    local function add(text) if not seen[text] then seen[text] = true; list[#list + 1] = text end end
+    if level.start then
+        local g, own = Grid.new(), {}
+        Levels.lay(level, g); Levels.fill(level, g)
+        local fixed = Levels.read(level).fixed
+        for key, c in pairs(g.cells) do
+            if not fixed[key] then own[#own + 1] = { x = tonumber(key:match("^%d+")), y = tonumber(key:match("%d+$")), type = c.type, config = c.config } end
+        end
+        table.sort(own, function(p, q) return p.y * 100 + p.x < q.y * 100 + q.x end)
+        for _, p in ipairs(own) do g:remove(p.x, p.y) end
+        local Dir = require("game.objects").Dir
+        local function move(i, text)
+            local p = own[i]
+            if not p then return add(text) end
+            local dx, dy = Dir.toVector(p.config.dir)
+            for way = -1, 1, 2 do                              -- back, and on
+                local x, y = p.x + (way < 0 and -dx or 0), p.y + (way < 0 and -dy or 0)
+                while g:isInBounds(x, y) and not g:get(x, y) and not g:getHole(x, y) do
+                    move(i + 1, ("%s  %d,%d %s%s"):format(text, x, y, p.config.color, ({ N = "^", E = ">", S = "v", W = "<" })[p.config.dir]))
+                    x, y = x + way * dx, y + way * dy
+                end
+            end
+        end
+        move(1, "")
+        return list, true
+    elseif Levels.flashes(level) then
+        local M = require "machines"
+        local function found(pieces) add(M.write(pieces)); return true end
+        if BIG[level.id] then
+            local from = {}
+            local own = require("spec.own_ways")[level.id]
+            for _, pieces in ipairs({ Levels.read(level).solution, own and Levels.pieces(own) }) do
+                local ps = {}
+                for i, p in ipairs(pieces) do ps[i] = { x = p.x, y = p.y, p = M.find(p) } end
+                from[#from + 1] = ps
+            end
+            for seed = 1, 4 do
+                M.walk(level, M.bag(level), { waste = 1, seed = seed, each = 20000, boosts = 0, off = 4, tries = BIG[level.id], from = from },
+                    function(pieces) if not M.needed(level, pieces) then return false end return found(pieces) end)
+            end
+            return list, false
+        end
+        local info = M.search(level, M.bag(level), { nodes = 1e12, secs = 1e9, waste = 1, seed = 0, each = 1, boosts = 0 }, found)
+        return list, info.complete
+    end
+    return list, (require("back").search(level, BOARDS, add))
+end
+
+-- Up to `most` of them: again and again the one that agrees with the most boards one or two pieces short of an
+-- answer for which there is none yet
+local function choose(list, most)
+    if #list <= most then return list end
+    local short, count = {}, {}
+    for i, a in ipairs(list) do
+        short[i] = {}
+        for p = 1, #a do for q = p, #a do
+            local rest = {}
+            for k = 1, #a do if k ~= p and k ~= q then rest[#rest + 1] = a[k] end end
+            local key = table.concat(rest, " ")
+            if key ~= "" then short[i][#short[i] + 1] = key; count[key] = (count[key] or 0) + 1 end
+        end end
+    end
+    local out, taken, covered = {}, {}, {}
+    for _ = 1, most do
+        local best, gain = nil, -1
+        for i in ipairs(list) do if not taken[i] then
+            local n = 0
+            for _, key in ipairs(short[i]) do if not covered[key] then n = n + count[key] end end
+            if n > gain then best, gain = i, n end
+        end end
+        out[#out + 1], taken[best] = list[best], true
+        for _, key in ipairs(short[best]) do covered[key] = true end
+    end
+    return out
+end
+
+return function(a)
+    local most, only, dry = tonumber(a[2]) or 2000, nil, false
+    for i = 2, #a do
+        if a[i] == "dry" then dry = true end
+        if a[i]:match("^only=") then only = "," .. a[i]:sub(6) .. "," end
+    end
+    local ok, kept = pcall(require, "game.answers_data")
+    kept = only and ok and kept or {}
+    local lines, total = {}, 0
+    for i, level in ipairs(Levels.LIST) do
+        if only and not only:find("," .. level.id .. ",", 1, true) then
+            if kept[level.id] then
+                lines[#lines + 1] = ("    %s = \"%s\","):format(level.id, kept[level.id])
+                total = total + select(2, kept[level.id]:gsub("%S+", ""))
+            end
+        elseif not level.steps then
+            local started = os.clock()
+            local found, all = find(level)
+            local ours, list, seen = Answers.write(level, Levels.read(level).solution), {}, {}
+            local function sorted(text)                -- the pieces of an answer in one order, however it was found
+                local parts = {}
+                for k = 1, #text, 2 do parts[#parts + 1] = text:sub(k, k + 1) end
+                table.sort(parts)
+                return parts
+            end
+            seen[table.concat(sorted(ours))] = true
+            for _, text in ipairs(found) do
+                local pieces = Levels.pieces(text)
+                local parts = sorted(Answers.write(level, pieces))
+                local key = table.concat(parts)
+                if not seen[key] and good(level, pieces) then list[#list + 1] = parts end
+                seen[key] = true
+            end
+            table.sort(list, function(p, q) if #p ~= #q then return #p < #q end return table.concat(p) < table.concat(q) end)
+            local n = #list
+            list = choose(list, most)
+            table.sort(list, function(p, q) if #p ~= #q then return #p < #q end return table.concat(p) < table.concat(q) end)
+            local out = {}
+            for k, parts in ipairs(list) do out[k] = table.concat(parts) end
+            if #out > 0 then lines[#lines + 1] = ("    %s = \"%s\","):format(level.id, table.concat(out, " ")) end
+            total = total + #out
+            print(("%2d %-10s found %4d%s, good %4d besides ours, kept %3d   %.0f s"):format(i, level.id, #found, all and "" or "+", n, #out, os.clock() - started))
+            io.stdout:flush()
+        end
+    end
+    local text = "-- Made by tools/lab/answers.lua; how to read it is in answers.lua. Besides ours, for every level.\nreturn {\n"
+        .. table.concat(lines, "\n") .. "\n}\n"
+    print(("%d answers, %.1f KB"):format(total, #text / 1024))
+    if not dry then
+        local f = assert(io.open("game/answers_data.lua", "wb"))
+        f:write(text); f:close()
+    end
+end

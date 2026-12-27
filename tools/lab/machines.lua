@@ -237,7 +237,7 @@ function M.search(level, bag, opt, found)
             list[i] = { x = (c - 1) % w + 1, y = math.floor((c - 1) / w) + 1, p = at[c] }
         end
         if opt.built then opt.built(list) end
-        local t = M.run(cells, l, level.hold)
+        local t = M.run(cells, l, Levels.hold(level))
         if t then found(list, t) end
         for i = 1, #order do
             local c = order[i]
@@ -342,7 +342,7 @@ end
 
 -- For levels too big for that: starts from our solution, takes some pieces off, looks for ways to
 -- put pieces there again, and goes on from one of those. opt.off: how many at most; opt.each:
--- boards to look at per try. found says whether the solution is new and good
+-- boards to look at per try; opt.tries: how many of those, instead of opt.secs. found says whether the solution is new and good
 function M.walk(level, bag, opt, found)
     math.randomseed(math.max(1, opt.seed))
     local started, total, runs = os.clock(), 0, 0
@@ -360,7 +360,9 @@ function M.walk(level, bag, opt, found)
         found(list, 0)
         file(works, list); file(built, list)
     end
-    while os.clock() - started < opt.secs do
+    local tries = 0
+    while opt.tries and tries < opt.tries or not opt.tries and os.clock() - started < opt.secs do
+        tries = tries + 1
         local on = math.random() < 0.5 and works or built
         local group = on.groups[on.names[math.random(#on.names)]]
         local from = group[math.random(#group)]
@@ -372,7 +374,7 @@ function M.walk(level, bag, opt, found)
             keep[#keep + 1] = pool[i]
             rest[pool[i].p.t] = rest[pool[i].p.t] - 1
         end
-        local info = M.search(level, rest, { nodes = 1e12, secs = 5, waste = opt.waste, seed = 1, each = opt.each,
+        local info = M.search(level, rest, { nodes = 1e12, secs = opt.tries and 1e9 or 5, waste = opt.waste, seed = 1, each = opt.each,
             boosts = opt.boosts, keep = keep, built = function(list) file(built, list) end }, function(list, t)
             if found(list, t) then file(works, list) end
         end)
@@ -450,7 +452,7 @@ end
 function M.needed(level, list)
     local l = Levels.read(level)
     for i, q in ipairs(list) do
-        if q.p.t ~= "L" and M.run(toCells(level, list, i), l, level.hold) then return false end
+        if q.p.t ~= "L" and M.run(toCells(level, list, i), l, Levels.hold(level)) then return false end
     end
     return true
 end
@@ -463,7 +465,7 @@ function M.weak(level, list)
             for k, v in pairs(q.p.config) do copy[k] = v end
             copy[side] = copy.inputFace
             cells[q.x .. "," .. q.y].config = copy
-            if not M.run(cells, l, level.hold) then used = used + 1 end
+            if not M.run(cells, l, Levels.hold(level)) then used = used + 1 end
         end
         if used < 2 then return true end
     end end
@@ -495,7 +497,7 @@ return setmetatable(M, { __call = function(_, a)
     for s in (opt.from or ""):gmatch("[^;]+") do starts[#starts + 1] = read(s) end
     opt.from = {}
     for i, list in ipairs(starts) do
-        local t, why = M.run(toCells(level, list), Levels.read(level), level.hold)
+        local t, why = M.run(toCells(level, list), Levels.read(level), Levels.hold(level))
         print(("%s %s  %s"):format(i == 1 and "ours: " or "yours:", t and ("%.1fs"):format(t) or "NOT SOLVED, " .. why, write(list)))
         if t then opt.from[#opt.from + 1] = list end
     end

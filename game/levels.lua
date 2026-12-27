@@ -269,13 +269,17 @@ Levels.LEVELS = {
   learn = "Beams fade on their way, so distance changes a mix.",
   hint = "Do both paths travel equally far?",
   map = [[
-    .    .    .    .    .    .    .    .    .    .    .
-    .    *Y<  .    .    .    ?\   .    .    .    .    .
-    .    .    .    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .    .    .    .
-    R>   .    .    .    .    ?@N  .    .    .    .    G<
-    .    .    .    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .    .    .    .
+    .    .    Rv   .    .    .    .
+    .    .    .    .    .    *V^  .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    ?@E  .    .    ?/   .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    B^   .    .    .    .
   ]] },
 
 { id = "passon", name = "Pass it on", spare = { MIRROR = 3 },
@@ -298,13 +302,16 @@ Levels.LEVELS = {
   learn = "Two different mixes can need the same color.",
   hint = "What do the two mixes have in common?",
   map = [[
-    .    .    .    .    .    .    .    .    .    .
-    *M<  .    ?@W  .    .    .    .    .    .    R<
-    .    .    .    .    .    .    .    .    .    .
-    B>   .    ?@NS .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .    .    .
-    *C<  .    ?@W  .    .    .    .    .    .    G<
-    .    .    .    .    .    .    .    .    .    .
+    .    *C^  .    Bv   .    *M^  .
+    .    .    .    .    .    .    .
+    .    ?@N  .    ?@EW .    ?@N  .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    G^   .    .    .    R^   .
   ]] },
 { id = "crossroads", name = "Crossroads", spare = { MIRROR = 3 },
   learn = "Mirrors carry mixes like anything else.",
@@ -518,13 +525,15 @@ Levels.LEVELS = {
   learn = "A Boost keeps its own color and weakens the others.",
   hint = "What changes when you feed the other side?",
   map = [[
-    .    .    Rv   .    .    .    Rv   .    .
-    .    .    .    .    .    .    .    .    .
-    .    .    .    .    Rv   .    .    .    .
-    *R<! .    ?+EN .    @EW  .    ?+WS .    *G>!
-    .    .    .    .    G^   .    .    .    .
-    .    .    .    .    .    .    .    .    .
-    .    .    G^   .    .    .    G^   .    .
+    .    .    .    *R^! .    .    .
+    .    .    .    .    .    .    .
+    G>   .    .    ?+SE .    .    R<
+    .    .    .    .    .    .    .
+    .    .    G>   @NS  R<   .    .
+    .    .    .    .    .    .    .
+    G>   .    .    ?+NW .    .    R<
+    .    .    .    .    .    .    .
+    .    .    .    *Gv! .    .    .
   ]] },
 
 { id = "itself", name = "One little Light", bright = 0.75, hold = 4,
@@ -582,6 +591,18 @@ Levels.LEVELS = {
     .    .    *Rv  .    .    .    .    .
   ]] },
 
+{ id = "letblue", name = "Let blue through", spare = { MIRROR = 2 },
+  learn = "Hold back what holds you back.",
+  hint = "What keeps the last glass full?",
+  map = [[
+    .    .    .    .    .    .    .
+    R>   ?@ES .    ?\   .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    G>   +WN  @S   +EN  G<   .    .
+    B>   .    +WN  .    .    *B>  .
+  ]] },
+
 { id = "evenmore", name = "Brighter still", bright = 2.45, hold = 3, spare = { MIRROR = 1 },
   learn = "Boosts in a row add up.",
   hint = "Can you make it stronger more than once?",
@@ -596,33 +617,9 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .    .
   ]] },
 
-{ id = "letblue", name = "Let blue through", spare = { MIRROR = 2 },
-  learn = "Hold back what holds you back.",
-  hint = "What keeps the last glass full?",
-  map = [[
-    .    .    .    .    .    .    .
-    R>   ?@ES .    ?\   .    .    .
-    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    G>   +WN  @S   +EN  G<   .    .
-    B>   .    +WN  .    .    *B>  .
-  ]] },
-
 -- ── Machines ─────────────────────────────────────────────────────────────
 
-{ id = "memory", name = "It remembers", steps = { "G", "R" }, give = { WALL = 1 },
-  learn = "A board can remember, either way: the winner stays after you let go.",
-  hint = "What if the Block doesn't stay?",
-  map = [[
-    .    .    .    *RGR^ .   .    .
-    .    /    .    @N   .    \    .
-    .    .    .    .    Gv   .    .
-    R>   ?#   +WS  @ES  ?#   /    .
-    .    \    @WN  +ENR /    .    .
-    .    .    .    .    .    .    .
-  ]] },
-
-{ id = "heartbeat", name = "Heartbeat",
+{ id = "heartbeat", name = "Heartbeat", flashes = 2,
   learn = "Three that hold each other back never come to rest.",
   hint = "What could make each path take a turn?",
   map = [[
@@ -651,21 +648,21 @@ Levels.LEVELS = {
     .    .    .    B^   .    .    .    .
   ]] },
 
-{ id = "round", name = "Round they go", spare = { MIRROR = 1, ORB = 1 },
+{ id = "round", name = "Round they go", spare = { MIRROR = 1, ORB = 1 }, flashes = 2,
   learn = "Rebuild the circle: each one acts on the next.",
   hint = "Which path should affect the next one?",
   map = [[
     .    .    .    .    .    .    .    .
-    .    .    .    *R^~ .    Gv   .    .
-    .    R>   +WS  @EN  .    ?+NW .    .
-    .    .    .    .    .    ?@SE *G>~ .
-    .    .    .    .    .    .    .    .
-    .    .    ?\   .    @WS  +EN  B<   .
-    .    .    .    .    *Bv~ .    .    .
+    .    .    .    .    .    Gv   .    .
+    .    .    ?/   .    .    +NW  .    .
+    .    .    .    .    .    @ES  *G>~ .
+    .    *R<~ @NW  .    .    .    .    .
+    .    .    +SE  .    ?@SW ?+EN B<   .
+    .    .    R^   .    *Bv~ .    .    .
     .    .    .    .    .    .    .    .
   ]] },
 
-{ id = "faster", name = "Faster", flashes = 4, within = 14,
+{ id = "faster", name = "Faster", flashes = 3, within = 9,
   learn = "Stronger beams make a machine run faster.",
   hint = "4 flashes in 14 seconds.\nWhat makes the glass fill faster?",
   start = "1;1,4,SOURCE,RE;7,1,SOURCE,GS;10,8,SOURCE,BW",
@@ -683,7 +680,7 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .    .    .    .
   ]] },
 
-{ id = "five", name = "Five in a circle",
+{ id = "five", name = "Five in a circle", flashes = 2,
   learn = "The circle works with five as well.",
   hint = "Can you follow it all the way around?",
   map = [[
@@ -715,17 +712,31 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .    .
   ]] },
 
-{ id = "onebeam", name = "One beam, three colors", spare = { MIRROR = 2 },
+{ id = "onebeam", name = "One beam, three colors", spare = { MIRROR = 2 }, flashes = 2,
   learn = "Colors that take turns can share one path and be split at the end.",
   hint = "Do the three need separate paths?",
   map = [[
-    .    .    .    .    .    .    .    .    .
-    *B<~ .    ?\   .    .    .    .    Gv   .
-    .    .    .    .    R>   +WS  @ES  +NW  .
-    *G<~ .    ?%E  .    .    .    ?@W  @SW  .
-    .    .    .    .    .    \    @WN  +EN  B<
-    *R<~ .    ?/   .    .    .    .    .    .
-    .    .    .    .    .    .    .    .    .
+    .    *R^~ .    *G^~ .    *B^~ .
+    .    .    .    .    .    .    .
+    .    ?\   .    ?%S  .    ?/   .
+    .    .    .    .    .    .    .
+    .    .    .    .    Rv   .    .
+    .    .    /    .    +NW  .    .
+    .    .    @NE  ?@N  @SW  .    .
+    .    .    +SE  @NW  +EN  G<   .
+    .    .    B^   .    .    .    .
+  ]] },
+
+{ id = "memory", name = "It remembers", steps = { "G", "R" }, give = { WALL = 1 },
+  learn = "A board can remember, either way: the winner stays after you let go.",
+  hint = "What if the Block doesn't stay?",
+  map = [[
+    .    .    .    *RGR^ .   .    .
+    .    /    .    @N   .    \    .
+    .    .    .    .    Gv   .    .
+    R>   ?#   +WS  @ES  ?#   /    .
+    .    \    @WN  +ENR /    .    .
+    .    .    .    .    .    .    .
   ]] },
 
 { id = "wake", name = "Wake it up", steps = {},
@@ -742,7 +753,7 @@ Levels.LEVELS = {
   ]] },
 -- A circle only beats while it is short, a dozen squares or so all the way around. Lights further
 -- away hardly matter for that, so ours is as small as can be, and the room is around it.
-{ id = "yours", name = "Your own rhythm", spare = { MIRROR = 2, ORB = 1 },
+{ id = "yours", name = "Your own rhythm", spare = { MIRROR = 2, ORB = 1 }, flashes = 2,
   learn = "Build a whole machine from what you know.",
   hint = "How could the last path affect the first?",
   map = [[
