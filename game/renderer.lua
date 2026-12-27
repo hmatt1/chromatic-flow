@@ -764,7 +764,7 @@ function Renderer.drawLock(view)
     local by = math.max(p.y + 14, math.min(p.y + p.h - 14, y + 3))
     Style.color(Style.bg, a)
     love.graphics.circle("fill", bx, by, 12.5, 32)
-    Style.color(Style.glyph, a)
+    Style.color(Style.silver, a)
     Style.icon("lock", bx, by, 18)
 end
 
@@ -793,12 +793,11 @@ function Renderer.drawDrag(view)
     end
 end
 
-local OVER_DOCK, OVER_DOCK_ALPHA = 0.8, 0.55       -- its size and strength over the dock
 local function heldSize(view) return math.max(view.cam.cs * 1.12, 46) end
 
--- A piece that was let go over the dock is off the board at once; what the hand held shrinks away, or
--- in a level goes back to the tray. One from the tray that found no square always does
-local GONE_TIME, BACK_TIME, FREE_PIECE = 0.08, 0.10, 52
+-- A piece that was let go over the bin is off the board at once; what the hand held falls in, see ui.lua. One from
+-- the tray that found no square goes back there
+local BACK_TIME, FREE_PIECE = 0.10, 52
 local function drawBack(view, g)
     local k = ((view.time or 0) - g.t) / BACK_TIME
     if k >= 1 or effects(view) <= 0 then return end
@@ -812,13 +811,9 @@ local function drawBack(view, g)
 end
 local function drawGone(view)
     local g = view.gone
-    local t = g and ((view.time or 0) - g.t) / GONE_TIME
-    if g and view.level then return UI.drawReturn(view, heldSize(view) * (g.back and 1 or OVER_DOCK)) end
-    if g and g.back then return drawBack(view, g) end
-    if not t or t >= 1 or effects(view) <= 0 then return end
-    Pieces.draw(g.type, g.config, g.x, g.y, heldSize(view), {
-        alpha = OVER_DOCK_ALPHA * effects(view), scale = OVER_DOCK * (1 - t * t), glass = g.glass,
-    })
+    if not g then return end
+    if g.back and not view.level then return drawBack(view, g) end
+    UI.drawReturn(view, heldSize(view))
 end
 
 -- The piece in hand is drawn last, over everything, and never smaller than a
@@ -829,7 +824,7 @@ function Renderer.drawHeld(view)
     local size = heldSize(view)
     Style.glowSpot(d.x, d.y, size * 0.95, Style.white, 0.16)
     Pieces.draw(d.type, d.config, d.x, d.y, size, {
-        alpha = d.overTrash and OVER_DOCK_ALPHA or 1, scale = d.overTrash and OVER_DOCK or 1, glass = d.glass,
+        scale = 1 - Snippets.LESS * (view.bin or 0), glass = d.glass,
     })
 end
 

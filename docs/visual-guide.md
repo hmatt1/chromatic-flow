@@ -37,11 +37,11 @@ understands why it works. (By Astra, the game's art director.)
 - Light changes immediately. The response to that change may linger.
 - The answer to a finger is there in the next frame. What happens often is done in 0.10 s, only
   rare rewards take longer, and nothing blocks the next touch.
-- 0.08 s: touch and snap, controls appear, a piece in the trash shrinks away.
+- 0.08 s: touch and snap, controls appear, the bin opens. 0.18 s: a piece falls into it and the tray is back.
 - 0.10 s: settle and release. 0.12 s: a part of a ring fills. 0.14 s: a double tap zooms.
 - 0.16 s: light that has just changed. 0.25 s: a ring accepts light (a halo; sparks mean solved), a square refuses a piece.
 - Ease out for contact: 1-(1-t)^3. Smoothstep for a soft change. Fade light with (1-t)^2.
-- Springs only for physical pieces. What belongs to the level stands still.
+- Springs only for physical pieces, and the dial of the levels. What belongs to the level stands still.
 - One answer to each event: a flash fills its part of a ring, and the whole ring stays quiet.
 - A finished chapter is one moment for eye, ear and hand: its ten rings are lit all at once, with the chord and the
   strong tap that go with it, 0.56 s after the last ring. The way on is there from the start.
@@ -53,6 +53,8 @@ understands why it works. (By Astra, the game's art director.)
   flat then, without pulses.
 
 ## Interface
+- White (Style.glyph) is what a tap does something with. Gray (silver, or mute for what is closed) only says something:
+  the number in the bar, how many of a piece, a chapter's name. The name of the game is the one exception.
 - The interface is made of what is on the board: rings, corners, a mirror's slash, glass. No plates,
   no boxes, no lines around things. Nothing stands under the tray, the bar or a line of text.
 - Everything is one of four things, and looks and works the same wherever it is:
@@ -63,8 +65,9 @@ understands why it works. (By Astra, the game's art director.)
     that is next. The number says which; without one it is the player's own board. A closed ring has no way in, so
     there the arrow stops just outside.
   - **A door** is a small picture of the place it leads to: a board, or the circle of the levels. The title
-    has the board the player left, running, and from a level the player's own. Before a reset there are two, the board as it is and as it
-    would be: a tap takes one of them.
+    always has the puzzle the player was at last, running, and under it, from left to right, the levels, the way back into
+    that puzzle and the player's own board. They never change places, wherever one comes from; until it is earned the last
+    place is empty. Before a reset there are two, the board as it is and as it would be: a tap takes one of them.
   - **A switch** is a small way of light. Off, its ring waits at the lamp and dots show where it can go. On,
     it is on the other side and light runs into it. All beams on that screen do what the switches say:
     without motion they lie still, with shapes on they carry them, still moving, and the rings show them too. The
@@ -77,16 +80,26 @@ understands why it works. (By Astra, the game's art director.)
 - What is closed shows what is missing for it: those rings light up themselves, and stay open. A second ring
   around one only ever means that it is touched. A closed chapter has as many rings around its lock as it takes to
   open it, and nothing else.
-- Familiar signs stay where a new one would only slow people down: back, the gear, the bulb, the round
-  arrow, the can, the lock, the loudspeaker.
-- The tray never goes away. The place of a piece in the hand has corners: let go there, it is off the board.
+- **The levels are a dial.** It turns one to one with a finger, with a notch for each; the arrow at the top stands
+  still, and the board of the level there is in the middle. A tap on a ring turns it to the arrow, one there or in the middle
+  plays it. The small turn with which it comes to rest when the screen opens is all that says so.
+- The player's own board is seen from where it was left. The first time a square is 44 points on a phone of 390.
+- The sandbox comes with level 12, with the pieces of the levels that are solved. Nothing hints at it before. The next
+  time on the title light goes on out of the board there, over Mirrors, to its place, and the pieces come along: once, 1.5 s.
+  A new piece comes the same way.
+- Familiar signs stay where a new one would only slow people down: back, the gear, the bulb, two arrows in a
+  circle, the can, the lock, the loudspeaker. The bulb has a screw of the steel a Boost's cap is made of, and is lit as
+  long as what it brought is there.
+- While a piece that lay on the board is in the hand, the tray is a bin, from the first frame on: it opens and lights up
+  under the piece, which gets smaller there, and takes it. Then the tray is back, in a level with that piece. It is white,
+  not pink-red: nothing is lost. A piece that is just being taken out leaves the tray as it is, with corners at its place.
 - Four corners: this is what your finger is on, or what the next tap is about. Something round gets
   a ring instead. They are there in the frame of the touch.
 - Glass asks, and only before something is lost for good. Nothing explains a level before it is played. It is the only thing that covers the board, which goes dark and runs on. No is on the
   left. Next to the glass is no, and so is back.
 - Lines are 2 points, thin ones 1, rings in their light 3. Ivory-white is for what counts now, silver for
-  what is there, mute for what is closed or used up, the darkest for what does nothing right now.
-- Newsreader for the names of the game and its chapters (55 to 68, 40). Space Grotesk for what is read at a glance: numbers 14 to 23. Nothing under 11.
+  what only says something, mute for what is closed or used up, the darkest for what does nothing right now.
+- Newsreader for the names of the game (48, and 23 for the line under it) and its chapters (40), never italic. Space Grotesk for what is read at a glance: numbers 14 to 23. Nothing under 11.
 - Touch targets are at least 44 points and never overlap. Icons are 24.
 - Every chapter has its own dark, in its levels only (Style.setChapter). It is never lighter than the
   usual one. Menus and the sandbox have the usual one.
@@ -98,7 +111,7 @@ understands why it works. (By Astra, the game's art director.)
 
 ## Words
 - Show it first. A word is for what no picture can say, and there is none on or around the board.
-- The only ones left are the names of the game and its chapters. One that has to come sounds like a friend who
+- The only ones left are the names of the game and its chapters, and "Sandbox", the first time it is there. One that has to come sounds like a friend who
   sits next to you, never like a manual. No questions, no warnings, no praise.
 - An idea is shown by a small real machine in the place of the tray (game/snippets.lua): how it is, one
   thing a hand does, what the light makes of it. Real rules, other colors than the level, not its answer.

@@ -80,7 +80,7 @@ function S.controls(P)
     P.down(x, y); P.move(x, y, x, y + 100, 14); P.shot(3); P.up(x, y + 100); P.shot(30)
     P.open("level:yourlight"); P.place("SOURCE", 4, 8); P.tap(P.handle("color_B")); P.shot(30)
     P.open("level:rainbow"); P.place("PRISM", 6, 4); P.shot(30); P.remove(6, 4)
-    P.open("mine"); P.place("ORB", 16, 3); P.shot(30); P.place("SOURCE", 3, 18); P.shot(30); P.place("BOOSTER", 8, 9); P.shot(30)
+    P.Save.set("solved", ""); P.open("mine"); P.scene().cam:fit(); P.place("ORB", 16, 3); P.shot(30); P.place("SOURCE", 3, 18); P.shot(30); P.place("BOOSTER", 8, 9); P.shot(30)
 end
 
 -- Puts the solution of a level on the board and lets it run, without the end of the level
@@ -187,6 +187,13 @@ local function solve(P)
     P.shot(110)
 end
 
+-- A ring on the levels screen, by its number in the chapter
+local function ring(P, i)
+    local view = P.view()
+    return P.Layout.ring(view.layout, view.dial.at, i)
+end
+local function toRing(P, i) P.tap(ring(P, i)); P.wait(30) end
+
 -- Every screen, and all ways between them. The pictures are in the order of the art director's: title,
 -- levels halfway, settings, a level, reset, solved, chapter finished, levels for somebody new, first
 -- Next, a crowded board, the last level, sandbox, clear, the first level with rings that flash; and then a
@@ -207,21 +214,21 @@ function S.menus(P)
     solve(P); P.press("next"); P.check(P.view().level.number == 27, "Next")
     solved(P, 9); P.open("level:" .. P.Levels.LIST[10].id); solve(P)
     solved(P, 0); P.open("level:" .. P.Levels.LIST[1].id); P.wait(30); P.press("home"); P.shot()
-    P.press("rings", 1); P.check(P.view().level.number == 1 and not P.view().screen, "level 1"); solve(P)
+    P.tap(ring(P, 1)); P.wait(16); P.check(P.view().level.number == 1 and not P.view().screen, "level 1"); solve(P)
     solved(P, 38); P.open("level:" .. P.Levels.LIST[40].id); solve(P)
     solved(P, 49); P.open("level:" .. P.Levels.LIST[50].id); solve(P)
     P.press("next"); P.check(P.view().screen == "levels", "after the last one, the levels")
-    P.press("back"); P.shot(); P.press("other"); P.check(not P.view().screen and not P.view().level, "Sandbox is the free board")
+    P.press("back"); P.shot(); P.press("other"); P.check(not P.view().screen and not P.view().level, "Sandbox is the free board"); s.cam:fit()
     require("game.board").decode("1;10,10,PRISM,WNES;10,13,WALL,glass;10,7,WALL,glass;13,10,WALL,glass;"
         .. "4,10,SOURCE,RE;6,10,ORB,E;6,12,SOURCE,BN;6,8,SOURCE,GS", s.grid)
     s:_edited(); P.shot(60); P.press("reset"); P.shot()
-    P.press("ask", 1); P.press("home"); P.shot(); P.press("door"); P.check(not P.view().screen and next(s.grid.cells) ~= nil, "a tap on the small board")
+    P.press("ask", 1); P.press("home"); P.shot(); P.check(P.view().puzzle.number == 50, "the puzzle is still in the middle"); P.press("other"); P.check(not P.view().screen and next(s.grid.cells) ~= nil, "a tap on the small board")
     P.press("reset"); P.press("ask", 2); P.check(next(s.grid.cells) == nil, "Clear")
     P.open("level:" .. P.Levels.LIST[41].id); P.shot(60); P.check(not P.view().modal, "nothing before a level")
 
     -- Back at once: this level was left solved, and would count again
     P.knowsAll(); solved(P, 25); P.open("level:" .. P.Levels.LIST[26].id); P.press("home")
-    P.press("rings", 9); P.shot(5); P.check(P.view().screen == "levels" and P.view().lock ~= nil, "a closed level says no")
+    toRing(P, 9); P.shot(5); P.check(P.view().screen == "levels" and P.view().lock ~= nil, "a closed level says no")
     P.press("chapters", 4); P.press("middle"); P.shot(5); P.press("chapters", 3); P.press("chapters", 2); P.shot()
     local x, y = P.button("middle")
     P.down(x, y); P.move(x, y, x + 90, y, 9); P.shot(1); P.up(x + 90, y); P.wait(3); P.shot(1); P.wait(20)
@@ -248,6 +255,133 @@ function S.menus(P)
     x, y = P.button("toggles", 2)
     P.down(x, y); P.shot(3); P.up(x, y); P.wait(3); P.shot(1); P.wait(20); P.check(not P.view().prefs.haptics, "Vibration is off"); P.press("toggles", 2)
     love.system = real
+end
+
+-- The title before the sandbox, when it comes, and afterwards; when a Prism and a Boost join it; and into a board that
+-- has something on it. $env:CALM = 1 for reduced motion, $env:ONLY = "12" for one of them, $env:DOOR = 26 for another level on the table
+function S.doors(P)
+    P.knowsAll(); P.Save.set("reduce_motion", os.getenv("CALM") and 1 or 0)
+    local function title(name, n, unveiled, board, times)
+        if os.getenv("ONLY") and os.getenv("ONLY") ~= name then return end
+        solved(P, n); P.Save.set("unveiled", unveiled); P.Save.set("board", board or "")
+        P.open("level:" .. P.Levels.LIST[tonumber(os.getenv("DOOR")) or n + 1].id); P.wait(20)
+        local s, from, to = P.scene(), nil, nil
+        local x, y = P.button("home")
+        P.tap(x, y); P.wait(20); P.press("back")
+        s:_goto(nil); P.Save.set("unveiled", unveiled); P.wait(20); s:_goto("title")
+        local clock = 0
+        for _, t in ipairs(times) do
+            while clock < t do P.wait(); clock = clock + 1 / 60 end
+            to = P.shot(0); clock = clock + 2 / 60; from = from or to
+        end
+        print("strip", "title_" .. name, from, to, 0, 0, P.view().layout.sw, P.view().layout.sh)
+    end
+    local EARNED = "SOURCE,MIRROR,ORB,WALL"
+    title("11", 11, "", nil, { 0.6 })
+    title("12", 12, "", nil, { 0.02, 0.14, 0.26, 0.38, 0.50, 0.62, 0.74, 0.86, 0.98, 1.10, 1.22, 1.40, 1.80 })
+    title("13", 13, EARNED, nil, { 0.6 })
+    title("21", 21, EARNED, nil, { 0.02, 0.26, 0.38, 0.50, 0.62, 0.74, 0.90, 1.20 })
+    title("31", 31, EARNED .. ",PRISM", "1;8,8,ORB,E;5,8,SOURCE,RE;8,11,SOURCE,BN;12,8,MIRROR,NW", { 0.02, 0.26, 0.38, 0.50, 0.62, 0.74, 0.90, 1.20 })
+end
+
+-- The circle of the levels: as it comes up, turned by a finger, let go of with a flick, a tap on another level and on one
+-- that is closed. $env:CALM = 1 for reduced motion
+function S.dial(P)
+    P.knowsAll(); P.Save.set("reduce_motion", os.getenv("CALM") and 1 or 0)
+    solved(P, 25); P.open("level:" .. P.Levels.LIST[26].id); P.wait(30)
+    local s, view = P.scene(), P.view()
+    local c = view.layout.dial
+    local function strip(name, from, to) print("strip", name, from, to, 0, 56, view.layout.sw, 560) end
+    s:_goto("levels"); view = P.view()
+    local from, to
+    for _, n in ipairs({ 1, 3, 3, 3, 4, 8 }) do to = P.shot(n); from = from or to end
+    strip("open", from, to); from = nil
+    P.check(view.dial.pick == 26 and math.abs(view.dial.at - 6) < 0.05, "it comes up with the level of the player")
+    -- A finger goes a third of the way around
+    local a0 = math.rad(100)
+    local function at(a) return c.x + math.cos(a) * c.r, c.y + math.sin(a) * c.r end
+    P.down(at(a0)); P.wait(2)
+    for i = 1, 5 do
+        for k = 1, 5 do local x, y = at(a0 + math.rad(22) * (i - 1 + k / 5)); s:touchmoved(1, x, y); P.wait() end
+        to = P.shot(0); from = from or to
+    end
+    P.wait(12); s:touchreleased(1, at(a0 + math.rad(110))); to = P.shot(2); to = P.shot(30); strip("turn", from, to); from = nil
+    P.check(view.dial.pick == 23, "three levels back: " .. view.dial.pick)
+    P.down(at(a0)); for i = 1, 6 do s:touchmoved(1, at(a0 - math.rad(9) * i)); P.wait() end; s:touchreleased(1, at(a0 - math.rad(54)))
+    for _, n in ipairs({ 0, 3, 3, 4, 6, 30 }) do to = P.shot(n); from = from or to end
+    strip("flick", from, to); from = nil
+    P.check(view.dial.pick > 25 or os.getenv("CALM") ~= nil and view.dial.pick == 25, "a flick goes on: " .. view.dial.pick)
+    P.tap(ring(P, 2)); for _, n in ipairs({ 0, 2, 2, 30 }) do to = P.shot(n); from = from or to end
+    strip("tap", from, to); from = nil; P.check(view.dial.pick == 22 and view.screen == "levels", "a tap turns it there")
+    P.tap(ring(P, 9)); to = P.shot(6); from = to; to = P.shot(30); strip("closed", from, to)
+    P.check(view.dial.pick == 29 and view.dial.mini == nil and view.lock ~= nil, "a closed one: the lock, and what is missing")
+    toRing(P, 7); toRing(P, 7); P.check(not P.view().screen and P.view().level.number == 27, "a tap on the one at the arrow plays it")
+    -- How long a notch takes: the slowest frame of ten turned past, with boards nobody has looked at yet
+    s:_goto("levels"); P.wait(30); view = P.view()
+    local update, draw, slow, sum, count = s.update, s.draw, 0, 0, 0
+    local began
+    s.update = function(self, dt) began = love.timer.getTime(); update(self, dt) end
+    s.draw = function(self) draw(self); if not began then return end; local t = (love.timer.getTime() - began) * 1000; slow, sum, count = math.max(slow, t), sum + t, count + 1 end
+    P.down(at(a0)); for i = 1, 60 do s:touchmoved(1, at(a0 + math.rad(6) * i)); P.wait() end; P.up(at(a0)); P.wait(20)
+    s.update, s.draw = nil, nil
+    print(("a turn past ten levels: %.2f ms a frame, the slowest %.2f"):format(sum / count, slow))
+end
+
+-- A piece of the board on its way into the bin, in a level and in the sandbox; one from the tray; and the hand that shows
+-- it. $env:CALM = 1 for reduced motion
+function S.bin(P)
+    P.knowsAll(); solved(P, 12); P.Save.set("reduce_motion", os.getenv("CALM") and 1 or 0)
+    for _, what in ipairs({ "level:crossing", "mine" }) do
+        P.open(what); P.wait(20)
+        local s, x, y = P.scene(), what == "mine" and 7 or 3, what == "mine" and 9 or 3
+        s:_place(x, y, "MIRROR", { orient = "NW" }); s.view.selected = nil; P.wait(10)
+        local x0, y0 = P.cell(x, y)
+        local dock = s.view.layout.dock.y
+        P.down(x0, y0); P.wait(2); P.move(x0, y0, x0, y0 + 60, 8); local from = P.shot(1)
+        P.move(x0, y0 + 60, 200, dock + 20, 12); P.shot(2); P.move(200, dock + 20, 195, dock + 66, 6); P.shot(8)
+        P.up(195, dock + 66); local to
+        for _ = 1, 4 do to = P.shot(1) end
+        to = P.shot(10); P.check(not s.grid:get(x, y), "it is off the board")
+        print("strip", "bin_" .. what:sub(1, 4), from, to)
+        local tx, ty = P.button("tray", 1)
+        P.down(tx, ty); P.wait(2); P.move(tx, ty, tx, ty - 90, 8); P.shot(3); P.up(tx, ty - 90); P.wait(20)
+    end
+    P.open("level:crossing"); P.Levels.solve(P.scene().level, P.scene().grid); P.scene():_place(5, 5, "MIRROR", P.scene().view.configs.MIRROR)
+    P.scene().view.selected = nil; P.scene().goals.update = function() return false end; P.wait(20)
+    for _ = 1, 3 do P.press("hint") end
+    for _ = 1, 400 do if P.view().hand and P.view().hand.bin then break end P.wait() end
+    P.shot(1); P.shot(50); P.shot(20); P.shot(20)
+end
+
+-- The sandbox as it is seen the first time, empty and with something on it, and after it was left zoomed in
+function S.camera(P)
+    P.knowsAll(); solved(P, 31)
+    P.Save.set("camera", ""); P.Save.set("board", ""); P.open("mine"); P.shot(30)
+    P.Save.set("camera", ""); P.Save.set("board", "1;4,4,SOURCE,RE;7,4,ORB,E;7,6,SOURCE,BN;10,4,PRISM,WNES"); P.open("mine"); P.shot(30)
+    P.scene().cam:zoomAt(200, 300, 66, 0.01); P.wait(5); P.press("home"); P.shot(80); P.press("resume"); P.shot(10); P.press("home"); P.press("back"); P.press("other"); P.shot(10)
+    P.scene():doubleTap(200, 400); P.shot(30)
+end
+
+-- The bar at its size, and its signs large. $env:PLAY_SCALE = 2 for the pixels of a phone
+function S.signs(P)
+    P.knowsAll(); solved(P, 3)
+    P.open("level:" .. P.Levels.LIST[4].id); P.wait(30); P.shot(20)
+    P.scene():_place(1, 1, "MIRROR", { orient = "NW" }); P.scene().view.selected = nil; P.shot(20)
+    P.press("hint"); P.shot(20); P.tap(P.cell(3, 9)); P.press("reset"); P.shot(20)
+    local W, Style = require "game.widgets", require "game.style"
+    P.scene().draw = function()
+        love.graphics.push("all"); love.graphics.setLineStyle("smooth"); love.graphics.clear(Style.bg); Style.beginFrame()
+        for i, k in ipairs({ 1, 2, 4 }) do
+            for j = 1, 4 do
+                love.graphics.push(); love.graphics.translate(70 * j + 10, ({ 40, 100, 200 })[i]); love.graphics.scale(k)
+                if j == 1 then W.bulb(0, 0, Style.glyph) elseif j == 2 then W.bulb(0, 0, Style.glyph, true)
+                elseif j == 3 then W.reload(0, 0, Style.glyph) else W.can(0, 0, Style.glyph) end
+                love.graphics.pop()
+            end
+        end
+        love.graphics.pop()
+    end
+    P.shot(3)
 end
 
 -- Every level as it comes. S.boards1 to S.boards5: by chapter

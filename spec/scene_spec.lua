@@ -28,7 +28,7 @@ local settings, sounds
 local function frames(s, n) for _ = 1, n or 1 do s:update(DT) end end
 
 local function new_scene()
-    settings, sounds = { open = "mine" }, {}
+    settings, sounds = { open = "mine", camera = "0,0,0" }, {}          -- all of the board is in sight
     Screen.w, Screen.h = 390, 844
     Save.get, Save.set, Save.flush = function(k) return settings[k] end, function(k, v) settings[k] = v end, function() end
     Sounds.play = function(n) assert(Sounds.EVENTS[n], "no such sound: " .. tostring(n)); sounds[#sounds + 1] = n end
@@ -526,6 +526,21 @@ describe("Chromatic controls: dragging pieces", function()
         isAt(s, 5, 5, "MIRROR"); assert.is_nil(s.view.gone)
     end)
 
+    it("the bin takes what lay on the board, wherever over the bar it is let go; what is called off stays", function()
+        local s = new_scene(); put(s, 5, 5); put(s, 9, 9)
+        local x, y = at(s, 5, 5); local dock = s.view.layout.dock
+        for _, off in ipairs({ "back", "cancelled", "focus" }) do
+            s:touchpressed(1, x, y); s:touchmoved(1, x, y - 12); frames(s, 40); s:touchmoved(1, 60, dock.y + 60); frames(s, 1); assert.is_true(s.view.drag.overTrash)
+            -- A second finger on the tray that isn't there now does nothing
+            local tx, ty = centre(slot(s, "ORB")); s:touchpressed(2, tx, ty); s:touchreleased(2, tx, ty); assert.is_nil(s.view.armed); assert.is_not_nil(s.view.drag)
+            if off == "back" then s:back() elseif off == "cancelled" then s:touchcancelled(1) else s:focus(false) end
+            s:touchreleased(1, 60, dock.y + 60); assert.equal(2, count(s)); assert.is_nil(s.view.gone); frames(s, 20); s.view.selected = nil
+        end
+        s:touchpressed(1, x, y); s:touchmoved(1, x, y - 12); frames(s, 40); s:touchmoved(1, 60, dock.y + 60); frames(s, 1); s:touchreleased(1, 60, dock.y + 60)
+        assert.equal(1, count(s)); assert.equal("delete", sounds[#sounds]); assert.is_nil(s.view.gone.back)
+        tap(s, centre(slot(s, "ORB"))); assert.equal("ORB", s.view.armed)                   -- the tray is there to touch in the same frame
+    end)
+
     it("a quick sloppy tap does not move the piece", function()
         local s = new_scene(); put(s, 5, 5)
         local x, y = at(s, 5, 5)
@@ -702,7 +717,7 @@ describe("Chromatic controls: handles", function()
     -- An Orb in the middle of the board, selected, in squares of cs points; under 34 it has a larger copy
     local function orbScene(cs, outputs)
         local s = new_scene(); s.grid.holes = {}; put(s, 8, 9, "ORB", { outputs = outputs or { "N" } }); s:_edited()
-        s.cam:zoomAt(195, 380, cs, 0.01); frames(s, 5); s:_select(8, 9); frames(s, 1)
+        s.cam:fit(); s.cam:zoomAt(195, 380, cs, 0.01); frames(s, 5); s:_select(8, 9); frames(s, 1)
         assert.equal(cs < 34, Layout.gripOf(s.view).copy)
         return s, function() return table.concat(s.grid:get(8, 9).config.outputs) end
     end
@@ -824,6 +839,7 @@ describe("Chromatic controls: handles", function()
                 assert(not s.view.anims["8,9"] or s.view.anims["8,9"].angle == 0, "turned")
                 if now ~= "" then flips = flips + 1 end
                 clean(s)
+                if s.view.screen then s:_goto(nil) end                 -- it went back from the edge; the title leads to a puzzle
             end
             assert(flips > 200, "only " .. flips)
         end
@@ -1128,7 +1144,7 @@ describe("Chromatic: pausing", function()
         frames(s, 120)
         assert.equal(was, full())
         s:wheelmoved(0, 5)
-        go(s, s.view.layout.resume)
+        go(s, s.view.layout.other)
         assert.is_nil(s.view.screen); assert.equal(7, s.view.selected.x); assert.equal(zoom, s.cam:targetCs())
         assert(full() > was)
     end)
@@ -1476,7 +1492,7 @@ describe("Chromatic: leaving", function()
         local s = new_scene(); put(s, 5, 5); put(s, 9, 9)
         s:deleteSelected(); assert.equal(2, count(s))
         tapCell(s, 5, 5); s:back(); s:deleteSelected(); assert.equal(2, count(s))       -- not from the title
-        go(s, s.view.layout.resume); s:deleteSelected(); assert.equal(1, count(s)); isAt(s, 9, 9, "MIRROR")
+        go(s, s.view.layout.other); s:deleteSelected(); assert.equal(1, count(s)); isAt(s, 9, 9, "MIRROR")
     end)
 
     it("a swipe in from the left edge goes back; anything else there works as always", function()
@@ -1493,7 +1509,7 @@ describe("Chromatic: leaving", function()
         swipe(500, 80, 0); assert.equal("title", s.view.screen)
         go(s, s.view.layout.gear); swipe(500, 80, 0); assert.equal("title", s.view.screen)
         go(s, s.view.layout.levels); swipe(500, 80, 0); assert.equal("title", s.view.screen)
-        go(s, s.view.layout.resume); s:_ask("clear"); swipe(500, 80, 0); assert.is_nil(s.view.modal); assert.is_nil(s.view.screen)
+        go(s, s.view.layout.other); s:_ask("clear"); swipe(500, 80, 0); assert.is_nil(s.view.modal); assert.is_nil(s.view.screen)
         local _, y = at(s, 1, 9)
         s:touchpressed(1, 12, y); s:touchreleased(1, 12, y); assert.equal(1, s.view.selected.x)    -- a tap on a piece there
         dragTo(s, 1, 9, 6, 9); assert.is_nil(s.view.screen); isAt(s, 6, 9, "MIRROR")

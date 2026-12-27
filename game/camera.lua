@@ -91,19 +91,30 @@ function Camera:boundsY(cs)
     return axisBounds(self.play.y, self.play.h, self.gridH * cs)
 end
 
--- New screen size: keep a fitted board fitted, otherwise keep the same cell centred.
-function Camera:resize(layout)
-    local fitted = self.cs <= self.minCs * 1.02
-    local p = self.play
-    local wx = (p.x + p.w / 2 - self.x) / self.cs
-    local wy = (p.y + p.h / 2 - self.y) / self.cs
-    self:setLayout(layout)
-    local cs = fitted and self.minCs or clamp(self.cs, self.minCs, self.maxCs)
+-- Where it looks, or is about to: the point in the middle, in cells from the corner, and the size of a cell, 0 if
+-- the whole board is in sight
+function Camera:view()
+    local a, p = self.anim, self.play
+    local x, y, cs = self.x, self.y, self.cs
+    if a then x, y, cs = a.x1, a.y1, a.cs1 end
+    return (p.x + p.w / 2 - x) / cs, (p.y + p.h / 2 - y) / cs, cs > self.minCs * 1.02 and cs or 0
+end
+
+-- The other way round, as far as the screen and the edges of the board allow
+function Camera:place(wx, wy, cs)
     self:fit()
+    cs = clamp(cs, self.minCs, self.maxCs)
+    local p = self.play
     self.cs = cs
-    p = self.play
     self.x = clamp(p.x + p.w / 2 - wx * cs, self:boundsX(cs))
     self.y = clamp(p.y + p.h / 2 - wy * cs, self:boundsY(cs))
+end
+
+-- New screen size: keep a fitted board fitted, otherwise keep the same cell centred.
+function Camera:resize(layout)
+    local wx, wy, cs = self:view()
+    self:setLayout(layout)
+    self:place(wx, wy, cs)
 end
 
 function Camera:toCell(sx, sy)

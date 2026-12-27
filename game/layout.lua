@@ -23,6 +23,9 @@ end
 
 local function around(x, y, w, h, id) return rect(x - w / 2, y - h / 2, w, h, id) end
 
+-- The middle of the bin, which is in the place of the tray while a piece of the board is in the hand
+function Layout.bin(L) return L.sw / 2, L.dock.y + 46 end
+
 -- How long whatever comes takes to be all there, and whatever goes to be gone. Nobody ever waits for
 -- it: what comes can be touched in its first frame, and both do most of their way at once. With
 -- reduced motion it is only just not a jump.
@@ -41,24 +44,20 @@ local function menus(L)
     local left, right = cx - w / 2, cx + w / 2
     L.back, L.gear = around(left + 32, 28, 48, 48, "back"), around(right - 32, 28, 48, 48, "settings")
 
-    -- The title: the name, the board the player left, and under it the way back to it between two doors
+    -- The title: the name, the puzzle the player was at, and under it the way back to it between two doors
     L.name = { x = cx, y = h * 0.145 }
     L.door = around(cx, h * 0.515, w - 64, h * 0.38, "door")
+    -- These never change places. The last one is empty until the sandbox is earned
     local low, aside = h * 0.86, w * 0.32
-    L.resume = around(cx, low, 84, 84, "resume")
-    L.levels, L.other = around(cx - aside, low, 88, 88, "levels"), around(cx + aside, low, 70, 70, "other")
+    L.levels, L.resume = around(cx - aside, low, 88, 88, "levels"), around(cx, low, 84, 84, "resume")
+    L.other = around(cx + aside, low, 70, 70, "other")
 
-    -- One chapter: its ten levels in a circle around the board of one of them
+    -- One chapter: its ten levels in a circle around the board of the one at the top, where the arrow is
     local r = math.min(w * 0.374, h * 0.24)
-    local y, per = h * 0.50, Levels.PER_CHAPTER
+    local y = h * 0.50
     L.dial = { x = cx, y = y, r = r }
     L.chapterName = { x = cx, y = h * 0.145 }
-    L.rings, L.chapters = {}, {}
-    for i = 1, per do
-        local a = -math.pi / 2 + 2 * math.pi * (i - 1) / per
-        L.rings[i] = around(cx + r * math.cos(a), y + r * math.sin(a), 50, 50, "ring_" .. i)
-        L.rings[i].a = a
-    end
+    L.chapters = {}
     local middle = math.min(144, 2 * (r * 0.809 - 26))
     L.middle = around(cx, y, middle, middle, "middle")
     for i = 1, #Levels.CHAPTERS do L.chapters[i] = around(cx + (i - 3) * 48, h * 0.86, 48, 56, "chapter_" .. i) end
@@ -70,6 +69,25 @@ local function menus(L)
     for i, id in ipairs(ids) do L.toggles[i] = around(cx, h * 0.54 + (i - (n + 1) / 2) * step, 264, step, id) end
 end
 
+-- Level i of the circle when at is the one at the top: its middle, and which way that is from the middle of the circle
+local PER = Levels.PER_CHAPTER
+function Layout.ring(L, at, i)
+    local c, a = L.dial, -math.pi / 2 + 2 * math.pi * (i - at) / PER
+    return c.x + c.r * math.cos(a), c.y + c.r * math.sin(a), a
+end
+
+-- Is a point on the circle, where a finger turns it? And which level is there
+local RIM = 33
+function Layout.onDial(L, x, y)
+    return math.abs(math.sqrt((x - L.dial.x) ^ 2 + (y - L.dial.y) ^ 2) - L.dial.r) <= RIM
+end
+function Layout.ringAt(L, at, x, y)
+    for i = 1, PER do
+        local rx, ry = Layout.ring(L, at, i)
+        if math.sqrt((rx - x) ^ 2 + (ry - y) ^ 2) <= RIM then return around(rx, ry, 50, 50, "ring_" .. i) end
+    end
+end
+
 -- The glass that asks before a reset. It holds two boards to choose from: as it is, and as it would be
 local function modals(L)
     local w, bottom, cx = math.min(350, L.sw - 40), math.floor(L.sh * 0.72 + 0.5), L.sw / 2
@@ -79,8 +97,9 @@ local function modals(L)
     L.ask[1], L.ask[2] = around(cx - half / 2 - 7, y, half, tall, "cancel"), around(cx + half / 2 + 7, y, half, tall, "reset_yes")
 end
 
--- types: the pieces in the tray of a level, which also has hints; nil in the sandbox
-function Layout.compute(sw, sh, gridW, gridH, types)
+-- types: the pieces in the tray of a level, which also has hints; nil in the sandbox. own: those of the sandbox, if
+-- not all of them are there yet
+function Layout.compute(sw, sh, gridW, gridH, types, own)
     -- A phone on its side leaves no room for the board, so the player is asked to turn it
     local turned = sw > sh and sh < 480
     -- A sliver of a desktop window still needs a play area with positive size
@@ -100,10 +119,10 @@ function Layout.compute(sw, sh, gridW, gridH, types)
     -- Tray slots. In a level there is a number under each piece
     L.tray = {}
     local pad = L.margin + 6
-    local slots = types or Layout.TRAY_TYPES
+    local slots = types or own or Layout.TRAY_TYPES
     local n = #slots
     local slotW = (sw - pad * 2) / n
-    if types then slotW = math.min(slotW, 84) end
+    if types or own then slotW = math.min(slotW, 84) end
     local x = (sw - n * slotW) / 2
     for i, t in ipairs(slots) do
         local r = rect(x + (i - 1) * slotW, L.dock.y + (types and -4 or 8), slotW, types and 86 or 80, "tray_" .. t)

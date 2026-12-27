@@ -11,6 +11,7 @@ local Levels = require "game.level_book"
 local Mini   = require "game.miniature"
 local Pieces = require "game.pieces"
 local Style  = require "game.style"
+local Unveil = require "game.unveil"
 local W      = require "game.widgets"
 
 local Home = {}
@@ -92,42 +93,51 @@ end
 
 -- What there is to build with, as long as nothing has been built: the picture of an empty board of one's own
 local function drawPieces(view, r)
-    for i, kind in ipairs(Layout.TRAY_TYPES) do
-        Pieces.draw(kind, view.configs[kind], r.x + r.w * ((i - 1) % 3 * 2 + 1) / 6, r.y + r.h * (math.floor((i - 1) / 3) * 2 + 1.35) / 4.7, r.w * 0.30)
+    for i, kind in ipairs(view.pieces) do
+        if not Unveil.isNew(view.unveil, kind) then
+            local x, y, size = Unveil.seat(r, i, #view.pieces)
+            Pieces.draw(kind, view.configs[kind], x, y, size)
+        end
     end
 end
 
--- The board the player left, running. Under it the way back to it, between two doors: to the levels, and
--- to the player's own board. From there it is the way on to the level that is next
+-- The player's own board. The first time, it comes with a word: a picture alone never told anybody what it is
+local function drawOwn(view, r)
+    local u, empty = view.unveil, not next(view.other.grid.cells)
+    local previous = Style.fade(Unveil.there(u))
+    Mini.draw(view.other, view.prefs, r)
+    Style.unfade(previous)
+    if empty then drawPieces(view, r) end
+    if u then
+        Unveil.draw(view, r, view.pieces, empty)
+        Style.color(Style.silver, Unveil.name(u))
+        if Unveil.name(u) > 0 then Style.textC("Sandbox", r.x + r.w / 2, r.y + r.h + 18, 20, "book") end
+    end
+    W.around(view.other, "other")
+end
+
+-- The puzzle the player was at last, running. Under it the way back to it, between two doors: to the levels, and
+-- to the player's own board, once that is earned. All of it is always in the same place, wherever one comes from
 local function drawTitle(view)
-    local L, level = view.layout, view.level
+    local L, level = view.layout, view.puzzle
     local x, y = middle(L.gear)
     W.touched("settings", x, y, 20)
-    Style.color(Style.silver)
+    Style.color(Style.glyph)
     Style.icon("settings", x, y, 24)
 
-    Style.color(Style.glyph)
-    Style.textC("Chromatic", L.name.x, L.name.y, 55, "book")
-    Style.textC("Flow", L.name.x, L.name.y + 56, 68, "italic")
+    Style.textC("Chromatic Flow", L.name.x, L.name.y, 48, "book")
+    Style.color(Style.silver)
+    Style.textC("puzzle game", L.name.x, L.name.y + 40, 23, "book")
 
     if view.door then
         Mini.draw(view.door, view.prefs, L.door)
         W.around(view.door, "door")
     end
     x, y = middle(L.resume)
-    local solved = level and view.solved[level.def.id]
-    W.way("resume", x, y, 27, level and level.number, solved and W.lightOf(level.def))
+    W.way("resume", x, y, 27, level.number, view.solved[level.def.id] and W.lightOf(level.def))
     x, y = middle(L.levels)
-    W.levels("levels", x, y, 27, Levels.chapterOf(level and level.number or Levels.number(Levels.current(view.solved))), view.solved)
-    if not level then
-        x, y = middle(L.other)
-        local on = Levels.current(view.solved)
-        W.way("other", x, y, 27, Levels.number(on), view.solved[on.id] and W.lightOf(on))
-    elseif view.other then
-        Mini.draw(view.other, view.prefs, L.other)
-        if not next(view.other.grid.cells) then drawPieces(view, L.other) end
-        W.around(view.other, "other")
-    end
+    W.levels("levels", x, y, 27, Levels.chapterOf(level.number), view.solved)
+    if view.other then drawOwn(view, L.other) end
 end
 
 -- ── Levels ───────────────────────────────────────────────────────────────────
@@ -136,39 +146,50 @@ end
 local MISSING_FADE = 0.3
 local function missing(view) return view.lock and math.min(1, view.lock.t / MISSING_FADE) or 0 end
 
--- Ten rings in a circle. A solved level is a ring in its light, an open one a ring that waits for it,
--- and of those that are closed the first has a lock.
+-- At whole pixels, or a number would tremble while its ring moves
+local function sharp(v)
+    local pixels = love.graphics.getDPIScale and love.graphics.getDPIScale() or 1
+    return math.floor(v * pixels + 0.5) / pixels
+end
+
+-- Ten rings in a circle that a finger can turn. A solved level is a ring in its light, an open one a ring that
+-- waits for it, and of those that are closed the first has a lock. The arrow stands still, and shows which is in
+-- the middle. It is white if that can be played
+local RADIUS = 20
 local function drawRings(view, d)
     local L, first, locked = view.layout, (d.chapter - 1) * Levels.PER_CHAPTER, false
-    for i, r in ipairs(L.rings) do
-        local n, a = first + i, r.a
-        local x, y = middle(r)
+    for i = 1, Levels.PER_CHAPTER do
+        local n = first + i
+        local x, y, a = Layout.ring(L, d.at, i)
+        x, y = sharp(x), sharp(y)
         local level, here = Levels.LIST[n], n == d.pick
-        local open, solved = here or Levels.isOpen(n, view.solved), view.solved[level.id]
-        if solved then W.ring(x, y, 20, W.lightOf(level))
-        elseif open then W.gate(x, y, 20, here and Style.glyph or Style.silver, a + math.pi, missing(view))
+        local open, solved = view.puzzle and view.puzzle.number == n or Levels.isOpen(n, view.solved), view.solved[level.id]
+        if solved then W.ring(x, y, RADIUS, W.lightOf(level))
+        elseif open then W.gate(x, y, RADIUS, Style.glyph, a + math.pi, missing(view))
         elseif not locked then
             Style.color(Style.mute)
             Style.icon("lock", x, y, 17)
             locked = true
         else W.closed(x, y, 3) end
+        W.touched("ring_" .. i, x, y, 26)
         if open then
-            W.touched(r.id, x, y, 26)
+            love.graphics.push()
+            love.graphics.translate(x, y)
             Style.color(Style.glyph)
-            Style.textC(tostring(n), x, y, 17, here and "bold" or "text")
-        end
-        if here then
-            local dx, dy, tip = math.cos(a), math.sin(a), solved and 20 + W.ASIDE or 13          -- a closed ring has no way in
-            Style.arrow(x - tip * dx, y - tip * dy, dx, dy, 10, 6)
+            Style.textC(tostring(n), 0, 0, 17, here and "bold" or "text")
+            love.graphics.pop()
         end
     end
+    local c = L.dial
+    Style.color(d.mini and Style.glyph or Style.mute)
+    Style.arrow(c.x, c.y - c.r + RADIUS + W.ASIDE, 0, -1, 11, 7)
 end
 
 -- A chapter that is closed: a lock, and around it as many rings as it takes to open it. Those that are
 -- solved in the chapter before have their light, the others are missing
 local function drawClosed(view, d)
     local c, n = view.layout.dial, 0
-    Style.color(Style.glyph)
+    Style.color(Style.mute)
     Style.icon("lock", c.x, c.y, 32)
     local first, r = (d.chapter - 2) * Levels.PER_CHAPTER, c.r * 0.40
     for i = first + 1, first + Levels.PER_CHAPTER do
@@ -182,17 +203,21 @@ local function drawClosed(view, d)
     for i = n, Levels.ENOUGH - 1 do
         local a = -math.pi / 2 + 2 * math.pi * i / Levels.ENOUGH
         local x, y = c.x + r * math.cos(a), c.y + r * math.sin(a)
-        W.gate(x, y, 8, Style.silver, a + math.pi, missing(view))
+        W.gate(x, y, 8, Style.mute, a + math.pi, missing(view))
     end
 end
 
 local board = { x = 0, y = 0, w = 0, h = 0 }         -- where the one in the middle goes
 local function drawChapter(view, d)
     local L, c = view.layout, view.layout.dial
-    Style.color(Style.glyph)
+    Style.color(Style.silver)
     Style.textC(Levels.CHAPTERS[d.chapter], L.chapterName.x, L.chapterName.y, 40, "book")
     if not d.open then return drawClosed(view, d) end
     drawRings(view, d)
+    if not d.mini then
+        Style.color(Style.mute)
+        return Style.icon("lock", c.x, c.y, 32)
+    end
     local k = math.min(1, c.r / 140)
     board.w, board.h = 148 * k, 160 * k
     board.x, board.y = c.x - board.w / 2, c.y - board.h / 2
@@ -201,7 +226,7 @@ local function drawChapter(view, d)
 end
 
 -- The five chapters, the one that shows larger: closed in white, all light together, once all of it is
--- solved, open while there is something to solve, and a dot, brighter if it shows, if nobody can get in yet
+-- solved, open while there is something to solve, and a gray dot if nobody can get in yet
 local function drawChapters(view, d)
     for i, r in ipairs(view.layout.chapters) do
         local x, y = middle(r)
@@ -209,8 +234,8 @@ local function drawChapters(view, d)
         local size = here and 11 or 6
         W.touched(r.id, x, y, 19)
         if Levels.solvedIn(i, view.solved) == Levels.PER_CHAPTER then W.ring(x, y, size, Style.white)
-        elseif Levels.chapterOpen(i, view.solved) then W.gate(x, y, size, here and Style.glyph or Style.mute)
-        else W.closed(x, y, here and 5 or 3, here and Style.glyph or nil) end
+        elseif Levels.chapterOpen(i, view.solved) then W.gate(x, y, size, Style.glyph)
+        else W.closed(x, y, here and 5 or 3) end
     end
 end
 

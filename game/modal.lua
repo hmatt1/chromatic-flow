@@ -47,7 +47,7 @@ local function pane(p)
 end
 
 -- Which one do you want? The board as it is, or as it would be, with the sign of the button that asked
-local ICON, FOOT = { reset = "reset", clear = "delete" }, 34
+local FOOT = 34
 local place = { x = 0, y = 0, w = 0, h = 0 }
 local function drawChoice(view, mini, r)
     place.x, place.y, place.w, place.h = r.x, r.y, r.w, r.h - FOOT
@@ -59,8 +59,9 @@ local function drawAnswers(view, modal, L)
     local no, yes = L.ask[1], L.ask[2]
     drawChoice(view, modal.now, no)
     drawChoice(view, modal.after, yes)
-    Style.color(Style.danger)
-    Style.icon(ICON[modal.kind], yes.x + yes.w / 2, yes.y + yes.h - 12, 24)
+    local x, y = yes.x + yes.w / 2, yes.y + yes.h - 12
+    if modal.kind == "reset" then return W.reload(x, y, Style.danger) end
+    W.can(x, y, Style.danger)
 end
 
 function Modal.draw(view)

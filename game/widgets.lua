@@ -118,7 +118,7 @@ function W.levels(id, x, y, r, chapter, solved, lit)
             local previous = Style.fade(k)
             W.ring(rx, ry, size, W.lightOf(level))
             Style.unfade(previous)
-        elseif Levels.isOpen(n, solved) then W.gate(rx, ry, size, Style.silver, a + math.pi)
+        elseif Levels.isOpen(n, solved) then W.gate(rx, ry, size, Style.glyph, a + math.pi)
         else W.closed(rx, ry, 1.8) end
     end
 end
@@ -128,6 +128,124 @@ function W.around(mini, id)
     if not pressT[id] then return end
     local cam = mini.cam
     W.touched(id, cam.x + mini.w * cam.cs / 2, cam.y + mini.h * cam.cs / 2, mini.w * cam.cs / 2 + 7, mini.h * cam.cs / 2 + 7)
+end
+
+-- ── Signs ────────────────────────────────────────────────────────────────────
+
+-- Back to how it was: two arrows that each make half of a circle. Against the clock, as time goes back
+-- Foot and tip of each head are on the circle, so that it lies along it. Bent ones look like claws
+local HALF, HEAD, HEAD_HALF = 7.8, 5.8, 3.2
+function W.reload(x, y, color)
+    Style.color(color)
+    for side = 0, 1 do
+        local from = side * math.pi + 0.72
+        local foot = from - math.pi + 1.10
+        local tip = foot - 2 * math.asin(HEAD / 2 / HALF)
+        love.graphics.setLineWidth(2)
+        love.graphics.arc("line", "open", x, y, HALF, foot - 0.12, from, 32)          -- a little into the head
+        local bx, by = x + HALF * math.cos(foot), y + HALF * math.sin(foot)
+        local tx, ty = x + HALF * math.cos(tip), y + HALF * math.sin(tip)
+        local wx, wy = -(ty - by) / HEAD * HEAD_HALF, (tx - bx) / HEAD * HEAD_HALF
+        love.graphics.polygon("fill", tx, ty, bx + wx, by + wy, bx - wx, by - wy)
+        love.graphics.setLineWidth(0.6)                        -- so that its edges are smooth
+        love.graphics.line(tx, ty, bx + wx, by + wy, bx - wx, by - wy, tx, ty)
+    end
+end
+
+-- The can, in the same line. open: 0 to 1, how far its lid is up. k: how large, 1 in the bar and on glass
+local LID, MOUTH, FLOOR, TALL, ROUND = 9, 6.8, 5.4, 9.6, 2
+local body
+function W.can(x, y, color, open, k)
+    open, k = open or 0, k or 1
+    if not body then
+        body = { -MOUTH, -4 }
+        local bottom = TALL
+        for i = 0, 6 do
+            local a = math.pi - math.pi / 2 * i / 6
+            body[#body + 1], body[#body + 2] = -FLOOR + ROUND + ROUND * math.cos(a), bottom - ROUND + ROUND * math.sin(a)
+        end
+        for i = #body - 1, 1, -2 do body[#body + 1], body[#body + 2] = -body[i], body[i + 1] end
+    end
+    love.graphics.push()
+    love.graphics.translate(x, y)
+    love.graphics.scale(k)
+    Style.color(color)
+    love.graphics.setLineWidth(k > 1 and 1.5 or 2)
+    love.graphics.line(body)
+    love.graphics.setLineWidth(k > 1 and 1.2 or 1.4)
+    for side = -1, 1, 2 do love.graphics.line(side * 2.3, -0.8, side * 2, 6) end
+    -- The lid, on a hinge at its right end
+    love.graphics.translate(LID + 2.5 * open, -7)
+    love.graphics.rotate(1.30 * open)
+    love.graphics.translate(-LID, 0)
+    love.graphics.setLineWidth(k > 1 and 1.5 or 2)
+    love.graphics.line(-LID, 0, LID, 0)
+    love.graphics.line(-3, 0, -3, -3, 3, -3, 3, 0)
+    love.graphics.pop()
+end
+
+-- The bulb: clear glass, in the line of everything else, on a screw of brushed steel, the same as the cap of a
+-- Boost. Three turns of its thread, a dark gap between them, and the contact under them.
+-- lit: is what it brought still there?
+local GLASS_R, GLASS_Y, NECK, NECK_Y = 6.9, -4.8, 3.3, 4.2
+local SCREW, SCREW_Y, TURN_H, PITCH, SLANT = 4.4, 5.4, 1.85, 2.6, 0.8
+local outline, screw
+local function buildBulb()
+    outline = {}
+    local open = 0.62                                          -- where the glass leaves the circle, from straight down
+    local function add(px, py) outline[#outline + 1] = px; outline[#outline + 1] = py end
+    local ex, ey = GLASS_R * math.sin(open), GLASS_Y + GLASS_R * math.cos(open)
+    for i = 0, 5 do                                            -- up from the neck, in one bend
+        local k = i / 6
+        local mx, my = NECK, ey + 1.6
+        add(-((1 - k) ^ 2 * NECK + 2 * k * (1 - k) * mx + k * k * ex), (1 - k) ^ 2 * NECK_Y + 2 * k * (1 - k) * my + k * k * ey)
+    end
+    for i = 0, 40 do
+        local a = math.pi / 2 + open + (2 * math.pi - 2 * open) * i / 40
+        add(GLASS_R * math.cos(a), GLASS_Y + GLASS_R * math.sin(a))
+    end
+    for i = 5, 0, -1 do add(-outline[i * 2 + 1], outline[i * 2 + 2]) end
+    if not love.graphics.newMesh then return end
+    local vertices, map, n = {}, {}, 14
+    -- One turn, lighter above and darker below, across it the shine of brushed steel
+    local function turn(y, half, h, slant)
+        local first = #vertices
+        for i = 0, n do
+            local t = i / n
+            local k = 0.66 + 0.36 * math.exp(-((t - 0.30) / 0.16) ^ 2) + 0.17 * math.exp(-((t - 0.80) / 0.10) ^ 2) - 0.24 * math.exp(-((t - 1) / 0.10) ^ 2)
+            local at, round = y + slant * (0.5 - t), math.sqrt(math.max(0, 1 - (math.abs(2 * t - 1)) ^ 6))
+            for _, row in ipairs({ { -h / 2 - 0.25, 1.15, 0 }, { -h / 2 + 0.2, 1.25, 1 }, { h / 2 - 0.2, 0.72, 1 }, { h / 2 + 0.25, 0.6, 0 } }) do
+                local b = math.min(1.25, k * row[2])
+                vertices[#vertices + 1] = { (2 * t - 1) * half, at + row[1] * (0.35 + 0.65 * round), 0, 0, math.min(1, 0.86 * b), math.min(1, 0.92 * b), math.min(1, 1.03 * b), row[3] }
+            end
+            if i > 0 then
+                for r = 1, 3 do
+                    local q = first + (i - 1) * 4 + r
+                    for _, v in ipairs({ q, q + 1, q + 4, q + 1, q + 5, q + 4 }) do map[#map + 1] = v end
+                end
+            end
+        end
+    end
+    for i = 0, 2 do turn(SCREW_Y + i * PITCH, SCREW - i * 0.25, TURN_H, SLANT) end
+    turn(SCREW_Y + 3 * PITCH - 0.35, 1.7, 1.3, 0)
+    screw = love.graphics.newMesh(vertices, "triangles", "static")
+    screw:setVertexMap(map)
+end
+function W.bulb(x, y, color, lit)
+    if not outline then buildBulb() end
+    love.graphics.push()
+    love.graphics.translate(x, y)
+    if lit then
+        Style.glowSpot(0, GLASS_Y, 20, Style.white, 0.50)
+        Style.pool(0, GLASS_Y, GLASS_R + 1.5, Style.white, 1)
+    end
+    Style.color(color)
+    love.graphics.setLineWidth(2)
+    love.graphics.line(outline)
+    Style.color(Style.white)
+    if screw then love.graphics.draw(screw)
+    else for i = 0, 2 do love.graphics.rectangle("fill", -SCREW, SCREW_Y + i * PITCH - TURN_H / 2, SCREW * 2, TURN_H) end end
+    love.graphics.pop()
 end
 
 -- ── Switches ─────────────────────────────────────────────────────────────────
