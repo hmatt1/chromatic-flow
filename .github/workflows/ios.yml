@@ -21,15 +21,15 @@ jobs:
     permissions:
       contents: read
     env:
-      # The same LÖVE as in tools/build-love.ps1, and the libraries that belong to it
-      LOVE: cd273035e9b06cc3d5e2e73a3df0deaada25443d
+      # Our fork: the LÖVE of tools/build-love.ps1 with haptics (docs/haptics.md there), and the libraries that belong to it
+      LOVE: b8e07336e673934caaeccbc6dcc74d3c2c5e4fe9
       LIBRARIES: a5522634f1e581a1ebab73bf3ab4bd7a853b7a3e
       SIGN: ${{ inputs.upload && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
         with: { path: game }
       - uses: actions/checkout@v4
-        with: { repository: love2d/love, ref: "${{ env.LOVE }}", path: love }
+        with: { repository: hmatt1/love, ref: "${{ env.LOVE }}", path: love }
       - uses: actions/checkout@v4
         with: { repository: love2d/love-apple-dependencies, ref: "${{ env.LIBRARIES }}", path: libraries }
 
