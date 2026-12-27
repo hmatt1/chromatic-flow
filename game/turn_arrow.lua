@@ -11,8 +11,9 @@ local TurnArrow = {}
 local BACK, TIP = 0.40, 0.42            -- how far it reaches from its middle, in radians
 TurnArrow.BACK, TurnArrow.TIP = BACK, TIP
 
-local TAIL, NECK = 3.5, 4.5             -- width of the body where it starts and at the head
-local HEAD_LONG, HEAD_WIDE = 12, 15
+local TAIL, NECK = 4, 5.5               -- width of the body where it starts and at the head
+local HEAD_LONG, HEAD_WIDE = 15, 20
+TurnArrow.WIDE = HEAD_WIDE
 local EDGE, EDGE_FADE = 1.5, 2          -- the dark edge: solid this far, then gone over this
 local EDGE_ALPHA = 0.82
 

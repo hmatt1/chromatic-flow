@@ -88,9 +88,6 @@ end
 
 -- ── The marks on the frame ───────────────────────────────────────────────────
 
--- They grow a little with the square, but never so much that they reach into the next one
-local function size(g) return math.max(1, math.min(1.45, g.cs / 44)) end
-
 -- Runs fn with the origin in the middle of the piece and "up" towards the side at angle a
 local function facing(g, a, fn)
     love.graphics.push()
@@ -103,31 +100,28 @@ end
 -- A side of an Orb. Where light goes in, the frame is closed by a bar; where it comes out, it
 -- opens into a point. The beam itself is the shaft of that arrow.
 local function drawSide(g, h, open, off, active)
-    local wide, deep = 6.5 * size(g), 5.5 * size(g)
-    local y = -g.h - off
+    local wide, deep = h.w / 2, h.d / 2
+    local y = -g.mark - off
     facing(g, h.a, function()
-        W.marks({ open and { -wide, y, 0, y - deep, wide, y } or { -wide, y, wide, y } },
+        W.marks({ open and { -wide, y + deep, 0, y - deep, wide, y + deep } or { -wide, y, wide, y } },
             math.max(open and 0 or 3, W.strokeWidth(g.cs)) + (active and 0.75 or 0), active and Style.white or W.IVORY)
     end)
 end
 
--- The bolt of a Boost can go to the other side: two points across the piece, and on the other
--- side of the frame an empty seat where it would land
-local function drawAcross(g, a, at, active)
-    local y = -(at or g.h)
+-- The bolt of a Boost can go to the other side: a point across the piece. Only while it is
+-- dragged, and until it is across, there is an empty seat on the other side, where it would land
+local function drawAcross(g, h, a, at, active)
+    local wide, deep = h.w / 2, h.d / 2
+    local y = -(at or g.mark) + (active and not at and 2 or 0)
     local color = active and Style.white or W.IVORY
     facing(g, a, function()
-        local seat, z = g.h, size(g)
-        y = y - (at and 0 or 3 * z)              -- clear of the bolt itself
-        Style.withAlpha(at and 1 or 0.55, function()
-            W.marks({ { -6 * z, seat - 3 * z, -6 * z, seat + 1, 6 * z, seat + 1, 6 * z, seat - 3 * z } }, 2.5, color)
-        end)
+        if at and at > 0 then
+            local seat = g.mark
+            W.marks({ { -wide, seat - 5, -wide, seat + 2, wide, seat + 2, wide, seat - 5 } }, 2.5, color)
+        end
         -- Nearly gone while it passes over the piece, which should stay in sight
-        local over = at and math.abs(at) < g.h / 3
-        local press = active and not at and 2 or 0
-        Style.withAlpha(over and 0.25 or 1, function()
-            W.marks({ { -6 * z, y - 5 * z + press, 0, y - z + press, 6 * z, y - 5 * z + press },
-                { -6 * z, y + z + press, 0, y + 5 * z + press, 6 * z, y + z + press } }, 2.5, color)
+        Style.withAlpha(at and math.abs(at) < g.h / 2 and 0.25 or 1, function()
+            W.marks({ { -wide, y - deep, 0, y + deep, wide, y - deep } }, W.strokeWidth(g.cs) + (active and 0.75 or 0), color)
         end)
     end)
 end
@@ -144,7 +138,7 @@ local function drawColor(view, h, on)
     square("fill", 0, 5)
     if view.prefs and view.prefs.shapes then
         Style.color(Style.bg)
-        Style.symbol(ch, h.x, h.y, 5)
+        Style.symbol(ch, h.x, h.y, 6)
     end
     if on then
         Style.color(W.IVORY)
@@ -155,10 +149,12 @@ end
 
 local function drawHandles(view, g, cell, turned)
     local adjust, mine = view.adjust, used(view)
+    -- A finger that goes over the colors is on the one the piece has now, not where it came down
+    if adjust and cell.type == "SOURCE" then mine = "color_" .. cell.config.color end
     for _, h in ipairs(g.handles) do
         local active = mine == h.id
         if UI.pointed(view, h.id) then                  -- a lesson or a note is about it
-            Style.glowSpot(g.x + math.cos(h.a) * g.h, g.y + math.sin(h.a) * g.h, 26, Style.white, 0.15 + 0.35 * (view.pulse or 1))
+            Style.glowSpot(h.x, h.y, 26, Style.white, 0.15 + 0.35 * (view.pulse or 1))
             active = true
         end
         Style.withAlpha(mine == h.id and 1 or others, function()
@@ -168,7 +164,7 @@ local function drawHandles(view, g, cell, turned)
                 for _, f in ipairs(cell.config.outputs) do open = open or f == face end
                 drawSide(g, h, open, adjust and adjust.id == h.id and adjust.dx * math.cos(h.a) + adjust.dy * math.sin(h.a) or 0, active)
             elseif h.id == "bolt" then
-                drawAcross(g, h.a + turned, adjust and adjust.at, active)
+                drawAcross(g, h, h.a + turned, adjust and adjust.at, active)
             else
                 drawColor(view, h, (cell.config.color or "R") == h.id:sub(-1))
             end
@@ -178,7 +174,7 @@ end
 
 -- The piece itself stays marked; a line leads from it to a larger copy of it
 local function drawCopy(view, g, s, cell)
-    local cs, rim = view.cam.cs, Layout.COPY_RIM
+    local cs, rim = view.cam.cs, g.rim
     local px, py = view.cam.x + (s.x - 0.5) * cs, view.cam.y + (s.y - 0.5) * cs
     local dx, dy = g.x - px, g.y - py
     local d = math.max(1, math.sqrt(dx * dx + dy * dy))

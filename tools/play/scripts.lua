@@ -22,26 +22,118 @@ function S.controls(P)
     P.open("mine"); P.place("ORB", 16, 3); P.shot(30); P.place("SOURCE", 3, 18); P.shot(30); P.place("BOOSTER", 8, 9); P.shot(30)
 end
 
+-- Puts the solution of a level on the board and lets it run, without the end of the level
+local function solved(P, id)
+    P.open("level:" .. id)
+    local s, level = P.scene(), P.Levels.get(id)
+    P.Levels.solve(level, s.grid); s:_edited(); P.wait(100)
+    s.view.won, s.goals.solved = nil, true
+    return s, P.Levels.read(level).solution
+end
+-- Selects the piece of the solution with the most around it
+local function selectBusiest(s, solution)
+    local best, most
+    for _, p in ipairs(solution) do
+        local n = 0
+        for key in pairs(s.grid.cells) do
+            local x, y = key:match("(%d+),(%d+)")
+            if math.abs(x - p.x) <= 2 and math.abs(y - p.y) <= 2 then n = n + 1 end
+        end
+        if p.type ~= "MIRROR" and p.type ~= "WALL" and n > (most or 0) then best, most = p, n end
+    end
+    s:_select(best.x, best.y)
+end
+
 -- The controls where they are most in the way: crowded levels, solved and running
 function S.crowded(P)
     P.knowsAll()
-    for _, at in ipairs({ { "common", 3, 4 }, { "orange", 4, 5 }, { "takeout", 4, 4 }, { "strongred", 5, 5 },
-        { "round", 6, 3 }, { "five", 4, 3 }, { "onebeam", 3, 4 }, { "yours", 6, 4 } }) do
-        P.open("level:" .. at[1])
-        local s, level = P.scene(), P.Levels.get(at[1])
-        P.Levels.solve(level, s.grid); s:_edited(); P.wait(100)
-        s.view.won, s.goals.solved = nil, true
-        -- The piece of the solution with the most around it
-        local best, most
-        for _, p in ipairs(P.Levels.read(level).solution) do
-            local n = 0
-            for key in pairs(s.grid.cells) do
-                local x, y = key:match("(%d+),(%d+)")
-                if math.abs(x - p.x) <= 2 and math.abs(y - p.y) <= 2 then n = n + 1 end
+    for _, id in ipairs({ "common", "orange", "takeout", "strongred", "round", "five", "onebeam", "yours" }) do
+        selectBusiest(solved(P, id)); P.shot(25)
+    end
+end
+
+-- Every kind of piece alone, then levels 12, 20, 30, 40, 44, 46, 48 and 50. $env:AREAS = 1 lays over it what a
+-- tap does: every control in a color of its own, the piece itself in white, other pieces in gray
+function S.touch(P)
+    P.knowsAll()
+    local s = P.scene()
+    if os.getenv("AREAS") then
+        local Map, draw, shown, dots = require "spec.touch_map", s.draw, nil, nil
+        local COLORS = { out_N = { 1, 0.4, 0.2 }, out_E = { 0.2, 0.9, 0.4 }, out_S = { 0.3, 0.6, 1 }, out_W = { 1, 0.9, 0.2 },
+            bolt = { 1, 0.4, 0.9 }, turn_cw = { 0.2, 0.9, 0.9 }, turn_ccw = { 1, 0.6, 0.2 }, own = { 1, 1, 1 }, other = { 0.5, 0.5, 0.6 },
+            color_R = { 1, 0.2, 0.2 }, color_G = { 0.2, 1, 0.2 }, color_B = { 0.3, 0.4, 1 } }
+        s.draw = function(self)
+            draw(self)
+            local p, sel = self.view.layout.play, self.view.selected
+            if not sel then return end
+            if sel ~= shown then                -- thousands of taps: once for every piece is enough
+                shown, dots = sel, {}
+                for y = p.y + 1, p.y + p.h - 1, 3 do
+                    for x = p.x + 1, p.x + p.w - 1, 3 do
+                        local c = COLORS[Map.at(self, x, y)]
+                        if c then dots[#dots + 1] = { x, y, c } end
+                    end
+                end
             end
-            if p.type ~= "MIRROR" and p.type ~= "WALL" and n > (most or 0) then best, most = p, n end
+            for _, d in ipairs(dots) do
+                love.graphics.setColor(d[3][1], d[3][2], d[3][3], 0.42)
+                love.graphics.rectangle("fill", d[1] - 1.5, d[2] - 1.5, 3, 3)
+            end
+            love.graphics.setColor(1, 1, 1)
         end
-        s:_select(best.x, best.y); P.shot(25)
+    end
+    P.open("level:share"); P.place("ORB", 4, 5); P.shot(30)
+    P.open("level:below"); P.place("BOOSTER", 4, 1); P.shot(30)
+    P.open("level:yourlight"); P.place("SOURCE", 4, 8); P.shot(30)
+    P.open("level:rainbow"); P.place("PRISM", 6, 4); P.shot(30)
+    for _, n in ipairs({ 12, 20, 30, 40, 44, 46, 48, 50 }) do selectBusiest(solved(P, P.Levels.LIST[n].id)); P.shot(25) end
+end
+
+-- A blue Source in its own light, taken elsewhere, and over a blue beam; its colors, dragged from the first to the
+-- last; the larger copy next to the light it changes, also while the board is moved
+function S.source(P)
+    P.knowsAll()
+    P.open("mine")
+    local s = P.scene()
+    s:_place(3, 9, "SOURCE", { color = "B", dir = "E" }); s:_place(14, 5, "SOURCE", { color = "B", dir = "W" })
+    s.cam:zoomAt(195, 330, 44, 0.01); P.wait(5)
+    s.cam.x = 0; s:_select(3, 9); P.shot(30)
+    local x, y = P.cell(3, 9)
+    local x1, y1 = P.cell(3, 12)
+    P.down(x, y); P.wait(2); P.move(x, y, x1, y1 + 44); P.shot(10)
+    local x2, y2 = P.cell(3, 5)
+    P.move(x1, y1 + 44, x2, y2 + 44); P.shot(10); P.scene():back(); P.wait(30)
+    s:_select(3, 9); P.tap(P.handle("color_R")); P.wait(20)
+    local rx, ry = P.handle("color_R")
+    local bx, by = P.handle("color_B")
+    P.down(rx, ry); P.wait(3); P.move(rx, ry, bx, by, 13); P.shot(6); P.up(bx, by)
+    for _, dir in ipairs({ "S", "E" }) do
+        P.open("mine"); s:_place(8, 8, "SOURCE", { color = "R", dir = dir }); s:_select(8, 8); P.shot(30)
+        s.cam:zoomAt(195, 330, 32, 0.01); P.wait(5)
+        P.shot(20); s.cam.x = s.cam.x + 40; P.shot(5); s.cam.x = s.cam.x - 80; P.shot(5)
+    end
+end
+
+-- A Boost at rest, pressed, dragged halfway and across; in a crowd; and all with reduced motion. $env:NO_MARK = 1: as
+-- it would be without a mark at the bolt
+function S.boost(P)
+    P.knowsAll()
+    if os.getenv("NO_MARK") then
+        local Grip = require "game.grip"
+        local draw, gripOf = Grip.draw, P.Layout.gripOf
+        Grip.draw = function(view)
+            P.Layout.gripOf = function(v) local g = gripOf(v); return g and setmetatable({ handles = {} }, { __index = g }) end
+            draw(view)
+            P.Layout.gripOf = gripOf
+        end
+    end
+    for _, calm in ipairs({ 0, 1 }) do
+        P.Save.set("reduce_motion", calm); P.Save.set("board_level_below", "")
+        P.open("level:below"); P.place("BOOSTER", 4, 1); P.shot(30)
+        local x, y = P.handle("bolt")
+        P.down(x, y); P.shot(6); P.move(x, y, x, y + 24, 8); P.shot(3); P.move(x, y + 24, x, y + 62, 8); P.shot(3); P.up(x, y + 62); P.shot(30)
+        P.Save.set("known", "place,select,turn,mirror,ring,place_BOOSTER,place_MIRROR"); P.Save.set("board_level_below", "")
+        P.open("level:below"); P.place("BOOSTER", 4, 1); P.shot(330); P.knowsAll()
     end
 end
 

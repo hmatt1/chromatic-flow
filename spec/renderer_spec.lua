@@ -1348,6 +1348,69 @@ describe("Renderer.draw states", function()
         assert.same({ SOURCE = 3, MIRROR = -1, ORB = 4, PRISM = 0, BOOSTER = 1, WALL = -1 }, at)
     end)
 
+    it("a Boost has one mark at its bolt, and a seat on the other side only on the way there", function()
+        for _, calm in ipairs({ false, true }) do
+            local view = newView(); view.prefs = { calm = calm }
+            view.grid:place(8, 10, { type = "BOOSTER", config = CONFIGS.BOOSTER }); view.selected = { x = 8, y = 10 }
+            local marks, W, was = nil, require "game.widgets", nil
+            was = W.marks
+            W.marks = function(lines, ...) for _, l in ipairs(lines) do marks[#l] = (marks[#l] or 0) + 1 end; return was(lines, ...) end
+            local function count() marks = {}; drawChecked(view); return marks end
+            local ok, err = pcall(function()
+                for _ = 1, 20 do count() end
+                local g = Layout.gripOf(view)
+                local rest = count()                      -- corners and the mark are lines of 3 points, the seat of 4
+                local corners = 4 + (g.copy and 4 or 0)
+                assert.equal(corners + 1, rest[6]); assert.is_nil(rest[8])
+                view.pressed = "bolt"; assert.equal(corners + 1, count()[6]); assert.is_nil(marks[8]); view.pressed = nil
+                view.lesson = { buttons = { bolt = true } }; assert.equal(corners + 1, count()[6]); view.lesson = nil
+                view.adjust = { id = "bolt", dx = 0, dy = 0, grip = g, at = g.mark / 2 }; assert.equal(1, count()[8]); assert.equal(corners + 1, marks[6])
+                view.adjust.at = -g.mark; assert.is_nil(count()[8])
+            end)
+            W.marks = was
+            assert(ok, err)
+        end
+    end)
+
+    it("while a color is dragged, the one under the finger is the bright one", function()
+        for _, calm in ipairs({ false, true }) do
+            local view = newView(); view.prefs = { calm = calm }
+            view.grid:place(8, 10, { type = "SOURCE", config = { color = "B", dir = "E" } }); view.selected = { x = 8, y = 10 }
+            for _ = 1, 20 do drawChecked(view) end
+            view.adjust = { id = "color_R", color = "B", dx = 0, dy = 0, grip = Layout.gripOf(view) }        -- from red to blue
+            for _ = 1, 20 do drawChecked(view) end
+            local alpha, S = {}, require "game.style"
+            local was = S.withAlpha
+            S.withAlpha = function(a, fn) local n = #log.colors; was(a, fn); for i = n + 1, #log.colors do
+                for _, ch in ipairs({ "R", "G", "B" }) do local c, s = log.colors[i], S[ch]
+                    if c[1] == s[1] and c[2] == s[2] and c[3] == s[3] and a < 1 then alpha[ch] = a end end end end
+            drawChecked(view); S.withAlpha = was
+            assert.is_nil(alpha.B); assert(alpha.R and alpha.R < 0.5); assert(alpha.G and alpha.G < 0.5)
+        end
+    end)
+
+    it("the dots that show the way go only where no beam does", function()
+        local view = newView(); view.grid.holes = {}
+        local circles, was = 0, nil
+        local function dots(config)
+            record(); circles, was = 0, love.graphics.circle
+            love.graphics.circle = function(...) circles = circles + 1; return was(...) end
+            Renderer.drawGuides(view, "ORB", config, 5, 5)
+            love.graphics.circle = was
+            return circles
+        end
+        local both = dots({ outputs = { "N", "E" } }); local up = dots({ outputs = { "N" } })
+        assert(up > 0 and both > up)
+        for x = 6, 16 do view.beams[x .. ",5,E"] = { r = 1, g = 0, b = 0 } end
+        assert.equal(up, dots({ outputs = { "N", "E" } })); assert.equal(0, dots({ outputs = { "E" } }))
+        for x = 6, 16 do view.beams[x .. ",5,E"] = nil; view.beams[x .. ",5,W"] = { r = 1, g = 0, b = 0 } end
+        assert.equal(both, dots({ outputs = { "N", "E" } }))                -- one that comes the other way says nothing about it
+        -- Those of a Source have its color, but not over light, where it couldn't be seen
+        local blue = { color = "B", dir = "E" }
+        local function first() record(); Renderer.drawGuides(view, "SOURCE", blue, 5, 5); return log.colors[1] end
+        assert.equal(Style.glyph[1], first()[1]); view.beams = {}; assert.equal(Style.B[1], first()[1])
+    end)
+
     it("a tapped piece of the level shows its lock for a moment", function()
         local view = newView(); view.time = 1
         view.lockMark = { x = 3, y = 3, t = 1 }; drawChecked(view)

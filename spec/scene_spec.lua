@@ -19,6 +19,9 @@ local Screen  = require "game.screen"
 local Sounds  = require "game.sounds"
 local Solver  = require "game.solver"
 
+local Levels  = require "game.level_book"
+local Map     = require "touch_map"
+
 local DT = 1 / 60
 local settings, sounds
 
@@ -267,6 +270,115 @@ describe("Chromatic controls: tapping pieces", function()
                 end
             end
         end
+    end)
+
+    -- Every piece of every solution, with all the others there, on both phones
+    local function openLevel(phone, level)
+        local s = new_scene()
+        settings.open, settings.seen = "level:" .. level.id, "FLASH"
+        Screen.w, Screen.h = phone.w, phone.h
+        s:load(); s.quiet, s.guard = 0, 0
+        return s
+    end
+    -- How far the nearest other piece or ring is from a point
+    local function toNearest(s, p, x, y)
+        local best = math.huge
+        local function add(gx, gy)
+            local px, py = at(s, gx, gy)
+            if gx ~= p.x or gy ~= p.y then best = math.min(best, math.sqrt((px - x) ^ 2 + (py - y) ^ 2)) end
+        end
+        for key in pairs(s.grid.cells) do local gx, gy = key:match("(%d+),(%d+)"); add(tonumber(gx), tonumber(gy)) end
+        for _, ring in ipairs(s.grid.holes) do add(ring.x, ring.y) end
+        return best
+    end
+
+    it("every control in every level is 44 points to touch, or 32 with nothing else in it next to another piece", function()
+        local n = 0
+        Map.each(openLevel, function(phone, number, s, p, g)
+            for _, c in ipairs(Map.controls(g)) do
+                local m = Map.measure(s, c)
+                local where = ("%s level %d, %s %d,%d %s: %d x %d, clear %.0f"):format(phone.name, number, p.type, p.x, p.y, c.id, m.across, m.out, m.clear)
+                n = n + 1
+                assert(m.clear >= 32, where)
+                assert(m.across >= 44 and m.out >= 44 or not g.copy and toNearest(s, p, c.x, c.y) < 48, where)
+                assert(c.w >= 24, where .. ": drawn too small")
+            end
+        end)
+        assert(n > 400, "only " .. n)
+    end)
+
+    it("the larger copy is not in the way of the light of its own piece", function()
+        for _, c in ipairs({ { 3, 18 }, { 16, 3 }, { 8, 9 }, { 1, 1 }, { 16, 20 }, { 8, 20 } }) do
+            for _, t in ipairs({ "PRISM", "ORB", "BOOSTER", "SOURCE" }) do
+                local s = new_scene(); s.grid.holes = {}; put(s, c[1], c[2], t, s.view.configs[t]); s:_select(c[1], c[2])
+                local g, cam, x, y = Layout.gripOf(s.view), s.cam, at(s, c[1], c[2])
+                assert.is_true(g.copy)
+                local off = g.y + g.rim <= cam.y or g.y - g.rim >= cam.y + 20 * cam.cs
+                assert(off or math.abs(g.x - x) >= g.rim and math.abs(g.y - y) >= g.rim, t .. " at " .. c[1] .. "," .. c[2])
+            end
+        end
+    end)
+
+    it("the grip is worked out again only when something it depends on is different, and costs no memory meanwhile", function()
+        local s = new_scene(); s.grid.holes = {}; put(s, 8, 9, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" }); put(s, 3, 3); s:_select(8, 9)
+        local g = Layout.gripOf(s.view); assert.is_true(g.copy)
+        local function same() local now = Layout.gripOf(s.view); local was = now == g; g = now; return was end
+        assert.is_true(same())
+        collectgarbage(); collectgarbage("stop"); local before = collectgarbage("count")
+        for _ = 1, 200 do Layout.gripOf(s.view) end
+        local more = collectgarbage("count") - before; collectgarbage("restart")
+        assert(more < 1, more .. " KB")
+        s:_handle("bolt"); assert.is_false(same()); assert.equal(math.pi / 2, g.handles[1].a)
+        put(s, 12, 12); assert.is_false(same()); s.grid.cells["12,12"] = nil; assert.is_false(same()); assert.is_true(same())
+        s.grid.holes = { { x = 5, y = 5, entryDir = "E", target = { r = 1, g = 0, b = 0 } } }; assert.is_false(same())
+        s.grid.holes[1].x = 6; assert.is_false(same()); assert.is_true(same())
+        s.cam.x = s.cam.x + 1; assert.is_false(same())
+        s:onResize(375, 667); assert.is_false(same()); assert.is_true(same())
+        s:_select(3, 3); assert.is_nil(Layout.gripOf(s.view))
+        put(s, 3, 3, "ORB", { outputs = { "N" } }); assert.equal(4, #Layout.gripOf(s.view).handles)
+    end)
+
+    it("the larger copy goes along when the board is moved, and doesn't jump", function()
+        for _, t in ipairs({ "PRISM", "ORB", "BOOSTER", "SOURCE" }) do
+            local s = new_scene(); s.grid.holes = {}
+            for x = 2, 15, 3 do for y = 2, 19, 4 do put(s, x, y) end end
+            put(s, 8, 9, t, s.view.configs[t]); s:_edited()
+            s.cam.cs, s.cam.x, s.cam.y = 32, -50, 0; s:_select(8, 9)
+            local g = Layout.gripOf(s.view); assert.is_true(g.copy)
+            for i = 1, 160 do
+                local dx, dy = i <= 40 and 1 or i <= 80 and -1 or 0, i > 80 and (i <= 120 and 1 or -1) or 0
+                s.cam.x, s.cam.y = s.cam.x + dx, s.cam.y + dy
+                local now = Layout.gripOf(s.view)
+                assert(math.abs(now.x - g.x) <= 1.01 and math.abs(now.y - g.y) <= 1.01, t .. " jumped at step " .. i)
+                g = now
+            end
+        end
+    end)
+
+    it("in every level the middle of the piece and of all others stay theirs, and nothing is drawn on them", function()
+        Map.each(openLevel, function(phone, number, s, p, g)
+            local where = ("%s level %d, %s %d,%d"):format(phone.name, number, p.type, p.x, p.y)
+            for dx = -8, 8, 8 do for dy = -8, 8, 8 do assert.equal("own", Map.at(s, g.x + dx, g.y + dy)) end end
+            local function free(x, y, what)
+                if x == p.x and y == p.y then return end
+                local px, py = at(s, x, y)
+                if g.copy then
+                    assert(math.sqrt((px - g.x) ^ 2 + (py - g.y) ^ 2) > g.rim, where .. ": the copy hides " .. x .. "," .. y)
+                elseif px > 0 and px < phone.w then
+                    assert.equal(what, Map.at(s, px, py))
+                    for _, c in ipairs(Map.controls(g)) do
+                        assert(math.sqrt((px - c.x) ^ 2 + (py - c.y) ^ 2) > 22, where .. ": " .. c.id .. " covers " .. x .. "," .. y)
+                    end
+                end
+            end
+            for key in pairs(s.grid.cells) do local x, y = key:match("(%d+),(%d+)"); free(tonumber(x), tonumber(y), "other") end
+            for _, ring in ipairs(s.grid.holes) do free(ring.x, ring.y, "ring") end
+            -- The copy stays where it is whatever the piece is changed to
+            if g.copy then
+                s:_rotate(p.x, p.y); local now = Layout.gripOf(s.view); assert.equal(g.x, now.x); assert.equal(g.y, now.y)
+                for _ = 1, 3 do s:_rotate(p.x, p.y) end
+            end
+        end)
     end)
 
     it("6pt of wobble taps, 8pt picks up", function()
@@ -609,7 +721,7 @@ describe("Chromatic controls: handles", function()
         local s = new_scene(); s.grid.holes = {}; put(s, 8, 9, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" })
         tapCell(s, 8, 9)
         local function face() return s.grid:get(8, 9).config.feedFace end
-        pull(s, "bolt", 0, 40); assert.equal("N", face())             -- not far enough
+        pull(s, "bolt", 0, 30); assert.equal("N", face())             -- not far enough
         pull(s, "bolt", 0, 80, true); assert.equal("S", face()); s:back(); assert.equal("N", face())
         pull(s, "bolt", 0, 120); assert.equal("S", face()); clean(s)
         pull(s, "bolt", 0, -120); assert.equal("N", face())

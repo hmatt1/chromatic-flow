@@ -352,7 +352,8 @@ function Renderer.drawBeams(view)
     end
 end
 
--- Dotted lines showing where a piece would send light from this cell
+-- Dotted lines showing where a piece would send light from this cell. A beam that goes there
+-- already says so itself; over any other they are white, or blue ones couldn't be seen on blue
 function Renderer.drawGuides(view, objType, config, gx, gy)
     local grid, cam, cs = view.grid, view.cam, view.cam.cs
     local _, outs = Pieces.ports(objType, config)
@@ -366,11 +367,15 @@ function Renderer.drawGuides(view, objType, config, gx, gy)
             and (not grid:get(x, y) or (from and from.x == x and from.y == y)) do
             local a = 0.55 * math.exp(-0.13 * n)
             if a < 0.05 then break end
-            local cx, cy = center(cam, x, y)
-            Style.color(c, a)
-            for i = 0, 1 do
-                local t = -0.25 + i * 0.5
-                love.graphics.circle("fill", cx + dx * t * cs, cy + dy * t * cs, math.max(1, cs * 0.045))
+            if intensity(view.beams[x .. "," .. y .. "," .. face]) <= 0.012 then
+                local cx, cy = center(cam, x, y)
+                local over = false
+                for _, f in ipairs(FACES) do over = over or intensity(view.beams[x .. "," .. y .. "," .. f]) > 0.012 end
+                Style.color(over and Style.glyph or c, a)
+                for i = 0, 1 do
+                    local t = -0.25 + i * 0.5
+                    love.graphics.circle("fill", cx + dx * t * cs, cy + dy * t * cs, math.max(1, cs * 0.045))
+                end
             end
             x, y, n = x + dx, y + dy, n + 1
         end

@@ -662,12 +662,12 @@ function CF:hit(x, y)
     return nil
 end
 
--- Is another piece or a ring under the finger, squarely?
-function CF:_touchesOther(s, x, y)
+-- How far the finger is from the middle of the piece or ring under it, if that is another one than the selected one
+function CF:_toOther(s, x, y)
     local gx, gy = self.cam:toCell(x, y)
-    if (gx == s.x and gy == s.y) or not (self.grid:get(gx, gy) or self.grid:getHole(gx, gy)) then return false end
+    if (gx == s.x and gy == s.y) or not (self.grid:get(gx, gy) or self.grid:getHole(gx, gy)) then return nil end
     local px, py = self.cam:cellCentre(gx, gy)
-    return (px - x) ^ 2 + (py - y) ^ 2 < (TOUCHES_PIECE * self.cam.cs) ^ 2
+    return math.sqrt((px - x) ^ 2 + (py - y) ^ 2)
 end
 
 -- What of the selected piece's grip is here? "turn" and { way }, or "handle" and { id }: a
@@ -676,7 +676,7 @@ end
 function CF:_gripAt(x, y)
     local g, s = Layout.gripOf(self.view), self.view.selected
     if not g then return nil end
-    local other = not g.copy and self:_touchesOther(s, x, y)
+    local other = not g.copy and self:_toOther(s, x, y) or nil
     local id, near = Layout.handleAt(g, x, y, other)
     local best, way, missed = math.huge, nil, nil
     for w = -1, g.cw and 1 or -2, 2 do
@@ -686,17 +686,18 @@ function CF:_gripAt(x, y)
         local off = (math.atan2(y - g.y, x - g.x) - a + math.pi) % (2 * math.pi) - math.pi
         off = w * math.max(-TurnArrow.BACK, math.min(TurnArrow.TIP, w * off))
         local curve = math.sqrt((g.x + math.cos(a + off) * g.r - x) ^ 2 + (g.y + math.sin(a + off) * g.r - y) ^ 2)
-        if (curve <= ARROW_REACH or middle <= ARROW_MIDDLE) and curve < best then best, way = curve, w end
+        local taken = other and other < curve and middle > Layout.CLEAR
+        if (curve <= ARROW_REACH or middle <= ARROW_MIDDLE) and curve < best and not taken then best, way = curve, w end
         if middle <= ARROW_MISS then missed = missed or w end
     end
     if id and near <= best + 4 then return "handle", { id = id } end
 
     local toPiece = math.sqrt((g.x - x) ^ 2 + (g.y - y) ^ 2)
-    if way and toPiece >= best and not other then return "turn", { way = way } end
-    if g.copy and toPiece <= Layout.COPY_RIM then
+    if way and toPiece >= best then return "turn", { way = way } end
+    if g.copy and toPiece <= g.rim then
         return "handle", { id = toPiece <= Layout.COPY * 0.6 and "copy" or "none" }
     end
-    return nil, nil, not way and not other and toPiece > self.cam.cs * 0.5 and missed or nil
+    return nil, nil, not way and not (other and other < TOUCHES_PIECE * self.cam.cs) and toPiece > self.cam.cs * 0.5 and missed or nil
 end
 
 function CF:_isFixed(x, y) return self.level ~= nil and Levels.isFixed(self.level, x, y) end
@@ -940,7 +941,7 @@ end
 -- to the next. The piece changes meanwhile, so the light answers, and if the finger goes back
 -- it is all as it was.
 -- view.adjust: { id, x, y, grip, dx, dy, at } dx, dy: how far the mark of a side is drawn off
--- its place. at: where the one of the bolt is, from h on its own side to -h on the other
+-- its place. at: where the one of the bolt is, from grip.mark on its own side to -grip.mark on the other
 function CF:_adjustStart(id, s, g, x0, y0, x, y)
     if id == "copy" or id == "none" then return end
     local h
@@ -969,7 +970,7 @@ function CF:_adjustMove(x, y)
         -- The mark travels with the finger, along the frame's middle, and it goes over as the
         -- finger crosses the piece
         local at = (x - a.grip.x) * a.ux + (y - a.grip.y) * a.uy
-        a.at = math.max(-a.grip.h, math.min(a.grip.h, at))
+        a.at = math.max(-a.grip.mark, math.min(a.grip.mark, at))
         if at < -4 or a.over and at < 4 then
             want = copyConfig(a.config)
             want.feedFace = Objects.Dir.opposite(want.feedFace)
