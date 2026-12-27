@@ -42,7 +42,9 @@ Windows. It still runs on 11.5 too, the LÖVE app of the App Store. The places t
 | `docs/vision.md` | Where the game is going |
 | `docs/visual-guide.md` | How it looks and moves, and what it never does |
 
-The Material Icons font is by Google (Apache License 2.0). Parts of `synth.lua` come from
-[foley.js](https://github.com/eakbulut/foley) (MIT).
+## License
 
-This started inside love2d-iphone and moved here at build 75, with its history.
+MIT, see [LICENSE](LICENSE). What others made, a font and a part of the sounds, is in
+[THIRD-PARTY.md](THIRD-PARTY.md).
+
+This started inside love2d-iphone, a private collection of prototypes, and moved here at build 75.

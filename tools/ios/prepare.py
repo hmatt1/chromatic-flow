@@ -20,7 +20,7 @@ VERSION = "1.0"
 
 def zip_game(to):
     with zipfile.ZipFile(to, "w", zipfile.ZIP_DEFLATED) as z:
-        files = [ROOT / n for n in ("main.lua", "conf.lua", "version.lua")]
+        files = [ROOT / n for n in ("main.lua", "conf.lua", "version.lua", "LICENSE", "THIRD-PARTY.md")]
         files += [f for d in ("game", "assets") for f in sorted((ROOT / d).rglob("*")) if f.is_file()]
         for f in files:
             z.write(f, f.relative_to(ROOT).as_posix())
