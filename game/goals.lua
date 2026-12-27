@@ -84,6 +84,8 @@ function Goals:reset(all)
     for _, ring in ipairs(self.rings) do
         if all or not ring.order then self.times[ring], self.on[ring] = {}, nil end
         if all and ring.order then ring.target = ring.order[1] end
+        -- What it has stays, but it isn't news: that was before the clock started over
+        for i in ipairs(self.times[ring]) do self.times[ring][i] = -1 end
     end
 end
 

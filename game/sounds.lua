@@ -14,7 +14,7 @@ local Synth = require "game.synth"
 local Sounds = {}
 
 Sounds.PEAK = 0.16                              -- loudest sample of every cue
-local MAX_AT_ONCE = { hand = 2, note = 5, reward = 1 }      -- a chord, and most of the one before
+local MAX_AT_ONCE = { hand = 3, note = 5, reward = 1 }      -- quick taps; a chord, and most of the one before
 Sounds.MAX_AT_ONCE = MAX_AT_ONCE
 
 -- ── What they are made of ────────────────────────────────────────────────────
@@ -108,7 +108,7 @@ end
 Sounds.TAKES = { mirror = 3, glass = 3, steel = 3, touch = 3, pawl = 4, mirror_up = 2, glass_up = 2, steel_up = 2 }
 
 -- event = cue (false: by material), pitch, volume, seconds before it may sound again,
--- importance (a more important sound takes the place of a lesser one), whether it varies a little
+-- importance (a sound takes the place of a lesser one, or of the oldest like it), whether it varies a little
 local EVENTS = {
     pickup   = { false,     1.50, 0.46, 0.065, 2, true },       -- out of the tray
     lift     = { false,     1.25, 0.46, 0.065, 2, true },       -- off the board
@@ -140,6 +140,7 @@ local EVENTS = {
 }
 Sounds.EVENTS = EVENTS
 
+local REWARD = { solved = true, chapter = true, hint = true }      -- light plays these, not the hands
 local NOTE = { R = 1, G = 1.25, B = 1.5 }       -- a color's pitch
 local VARY = { 1.00, 0.962, 0.986, 0.946, 0.994, 0.971, 0.953 }    -- how loud
 local BEND = { 1.000, 1.006, 0.995, 1.003, 0.992 }                 -- and how high, but never a note: there pitch means color
@@ -156,6 +157,7 @@ end
 
 local bank, ready = {}, false                   -- cue = its takes, and .turn: the one that was heard last
 local playing, last = {}, {}                    -- what sounds now; when each event last did
+local ending = {}                               -- what another sound has taken the place of: silent, and stopped soon
 local volume, clock, turn = 1, 0, 0
 
 -- Renders everything, once. Without sound on this device the game just stays quiet.
@@ -178,10 +180,21 @@ function Sounds.init()
     return true
 end
 
+-- A copy is only good for one time
+local function over(p) if p.copy then p.source:release() end end
+local function tidy(list)
+    for i = #list, 1, -1 do
+        if not list[i].source:isPlaying() then over(table.remove(list, i)) end
+    end
+end
+
 function Sounds.stop()
-    for i = #playing, 1, -1 do
-        playing[i].source:stop()
-        playing[i] = nil
+    for _, list in ipairs({ playing, ending }) do
+        for i = #list, 1, -1 do
+            list[i].source:stop()
+            over(list[i])
+            list[i] = nil
+        end
     end
 end
 
@@ -192,34 +205,48 @@ function Sounds.setVolume(v)
     for _, p in ipairs(playing) do p.source:setVolume(p.gain * volume) end
 end
 
-function Sounds.update(dt) clock = clock + dt end
+function Sounds.update(dt)
+    clock = clock + dt
+    tidy(playing)
+    for i = #ending, 1, -1 do
+        local p = ending[i]
+        if p.waited then
+            p.source:stop()
+            over(table.remove(ending, i))
+        end
+        p.waited = true
+    end
+end
 
 local function fire(group, key, cue, pitch, gain, gap, importance)
     if not ready or volume == 0 or gain <= 0 or clock - (last[key] or -100) < gap then return false end
     local count, least = 0, nil
-    for i = #playing, 1, -1 do
-        if not playing[i].source:isPlaying() then table.remove(playing, i) end
-    end
-    for i, p in ipairs(playing) do
+    tidy(playing)
+    tidy(ending)                                                   -- or a source that is used again would be stopped
+    for i, p in ipairs(playing) do                                 -- the oldest first
         if p.group == group then
             count = count + 1
-            if p.importance < importance and (not least or p.importance < playing[least].importance) then least = i end
+            if p.importance <= importance and (not least or p.importance < playing[least].importance) then least = i end
         end
     end
     if count >= MAX_AT_ONCE[group] then
-        if group ~= "hand" or not least then return false end      -- a ringing note is never cut off
-        playing[least].source:stop()
-        table.remove(playing, least)
+        if group == "note" or not least then return false end      -- a ringing note is never cut off
+        -- Stopped at once it would click. Without a volume it dies away within some milliseconds, and the
+        -- next frame stops it
+        local old = table.remove(playing, least)
+        old.source:setVolume(0)
+        ending[#ending + 1] = old
     end
     local takes = bank[cue]
     takes.turn = takes.turn % #takes + 1
     local source = takes[takes.turn]
-    if source:isPlaying() then source = source:clone() end
+    local copy = source:isPlaying()
+    if copy then source = source:clone() end
     source:setPitch(pitch)
     source:setVolume(math.min(1, gain) * volume)
     source:play()
     last[key] = clock
-    playing[#playing + 1] = { source = source, group = group, gain = math.min(1, gain), importance = importance }
+    playing[#playing + 1] = { source = source, group = group, gain = math.min(1, gain), importance = importance, copy = copy }
     return true
 end
 
@@ -240,7 +267,7 @@ function Sounds.play(event, kind, config)
         gain = gain * VARY[turn % #VARY + 1]
     end
     local key = (event == "open" or event == "close") and "orb" or event
-    return fire((event == "solved" or event == "chapter") and "reward" or "hand", key, cue, pitch, gain, e[4], e[5])
+    return fire(REWARD[event] and "reward" or "hand", key, cue, pitch, gain, e[4], e[5])
 end
 
 -- ── Listening to the machine ─────────────────────────────────────────────────
@@ -249,7 +276,7 @@ local RATIO, CHANNELS = { 1, 1.25, 1.5 }, { "r", "g", "b" }
 local JOIN = 0.30                               -- how loud rings that are lit already join a new one
 local FLASH = 0.42                              -- how loud a flash is, compared to a ring lighting up
 
-local wasLit, flashes, counted = {}, {}, {}
+local wasLit, flashes, counted = {}, {}, {}      -- wasLit: by which target, since a ring with an order has several
 local wasFull = setmetatable({}, { __mode = "k" })       -- by the glass of a booster, which moves with it
 local toldFull, toldEmpty = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
 local first, edited = true, false
@@ -298,7 +325,8 @@ function Sounds.observe(grid, goals, hear)
     if goals then
         for _, ring in ipairs(goals.rings) do
             local on = goals.on[ring] == true
-            if hear and on and wasLit[ring] == false then
+            local was = wasLit[ring]
+            if hear and on and was ~= nil and was ~= ring.target then
                 if not ring.flashes then
                     news = true
                     add(steady, ring.target, 0.80)
@@ -307,7 +335,7 @@ function Sounds.observe(grid, goals, hear)
                     add(brief, ring.target, 0.80 * FLASH * flashGain(flashes[ring]))
                 end
             end
-            wasLit[ring] = on
+            wasLit[ring] = on and ring.target
             if ring.flashes or ring.order then           -- one more that counts, as the ring shows
                 local n = goals:count(ring)
                 if hear and n > (counted[ring] or n) then Sounds.play("count") end

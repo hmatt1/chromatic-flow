@@ -9,8 +9,8 @@ local Camera = {}
 Camera.__index = Camera
 
 local FRICTION     = 3.5    -- 1/s, inertia decay
-local SPRING       = 14     -- rad/s, critically damped return to bounds
-local ZOOM_SPRING  = 14     -- 1/s, return of an over-zoom
+local SPRING       = 22     -- rad/s, critically damped return to bounds
+local ZOOM_SPRING  = 22     -- 1/s, return of an over-zoom
 local STIFFNESS    = 0.55   -- share of finger motion followed just past an edge
 local ZOOM_SLACK   = 0.35   -- furthest over-zoom, in log units
 local PINCH_SLACK  = 0.35   -- share of the play area a pinch may push past an edge freely

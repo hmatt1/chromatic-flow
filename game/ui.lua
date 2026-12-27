@@ -15,9 +15,9 @@ local W       = require "game.widgets"
 
 local UI = {}
 
-local NOTE_TIME = 4                                   -- how long a note stays
-local POINT_DELAY, TALK_DELAY = 1.5, 4.5              -- how long a lesson waits before it points, and before it speaks
-local DEMO_START, DEMO_EVERY, DEMOS = 2, 4, 2         -- the piece that lifts out of the tray, before the words take over
+local NOTE_TIME = 3                                   -- how long a note stays
+local POINT_DELAY, TALK_DELAY = 0.8, 4.5              -- how long a lesson waits before it points, and before it speaks
+local DEMO_START, DEMO_EVERY, DEMOS = 1, 3, 2         -- the piece that lifts out of the tray, before the words take over
 local PIECE, FREE_PIECE = 44, 52                      -- size of a piece in the tray of a level, and in the sandbox
 
 local nextT = 0                       -- goes 0 -> 1 once the level is solved
@@ -54,8 +54,9 @@ function UI.update(view, dt)
     if (now and now.key) ~= (lesson and lesson.key) then lessonT = 0 end
     lesson = now
     lessonT = lessonT + dt
-    -- Two gentle pulses, then a steady outline
-    pulse = calm(view) and 1 or lessonT - POINT_DELAY < 1.7 and 0.5 - 0.5 * math.cos((lessonT - POINT_DELAY) / 0.85 * 2 * math.pi) or 0.65
+    -- Two quick pulses, and once more to stay
+    local t = lessonT - POINT_DELAY
+    pulse = calm(view) and 1 or t < 1 and 0.5 - 0.5 * math.cos(t / 0.5 * 2 * math.pi) or 0.65 * math.min(1, (t - 1) / 0.16)
     view.lesson = lesson and lessonT > POINT_DELAY and lesson or nil
     view.pulse = pulse
 end

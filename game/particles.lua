@@ -88,7 +88,7 @@ function Particles.draw(cam)
         local p = pool[i]
         if p.alive then
             local k = 1 - p.t / p.life
-            love.graphics.setColor(p.c[1], p.c[2], p.c[3], p.a * k)
+            love.graphics.setColor(p.c[1], p.c[2], p.c[3], p.a * k * k)
             love.graphics.circle("fill", cam.x + p.x * cam.cs, cam.y + p.y * cam.cs, p.size * k * cam.cs)
         end
     end

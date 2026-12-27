@@ -48,6 +48,7 @@ end
 function love.touchpressed(id, x, y)  scene:touchpressed(id, x - Screen.left, y - Screen.top) end
 function love.touchmoved(id, x, y)    scene:touchmoved(id, x - Screen.left, y - Screen.top) end
 function love.touchreleased(id, x, y) scene:touchreleased(id, x - Screen.left, y - Screen.top) end
+function love.touchcancelled(id)      scene:touchcancelled(id) end        -- only our own LÖVE sends it
 
 function love.mousepressed(x, y, button, istouch)
     scene:mousepressed(x - Screen.left, y - Screen.top, button, istouch)

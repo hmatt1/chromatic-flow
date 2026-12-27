@@ -1454,6 +1454,73 @@ describe("Renderer.draw states", function()
             Renderer.update(view, 0.016)
             assert.equal(0, halos(view))
         end
+        -- One with parts only once everything is solved, and not again with each beat after that
+        for _, more in ipairs({ { flashes = 3 }, { order = { { r = 1, g = 0, b = 0 }, { r = 0, g = 1, b = 0 } } } }) do
+            local view = newView()
+            for k, v in pairs(more) do view.grid.holes[1][k] = v end
+            view.grid:place(7, 5, { type = "SOURCE", config = { color = "R", dir = "E" } }); solve(view, 2)
+            local lit = view.beams
+            drawChecked(view); view.time = view.time + 0.1; assert.equal(0, halos(view))
+            view.won = {}; drawChecked(view); view.time = view.time + 0.1; assert.equal(1, halos(view))
+            view.time = view.time + 1; view.beams = {}; drawChecked(view); view.beams = lit; drawChecked(view); assert.equal(0, halos(view))
+        end
+    end)
+
+    it("only a flashing ring that wants bright light shows how weak it is, and a bright one is drawn solid", function()
+        for _, more in ipairs({ { flashes = 3 }, { flashes = 3, min = 2 }, { order = { { r = 1, g = 0, b = 0 }, { r = 0, g = 1, b = 0 } } } }) do
+            for _, I in ipairs({ 0.07, 4 }) do
+                local view, inner = newView(), 0
+                for k, v in pairs(more) do view.grid.holes[1][k] = v end
+                view.beams = { ["9,5,E"] = { r = I, g = 0, b = 0 } }
+                record(); love.graphics.arc = function(_, _, _, _, r) if r < view.cam.cs * 0.3 then inner = inner + 1 end end
+                Renderer.drawHoles(view); assert.equal(I < 1 and more.min and 1 or 0, inner)
+            end
+        end
+        local view, width = newView(), 0
+        view.grid.holes[1].min = 2
+        record(); love.graphics.setLineWidth = function(w) width = w end
+        love.graphics.arc = function() if width > view.cam.cs * 0.1 then assert.equal(1, log.colors[#log.colors][4]) end end
+        Renderer.drawHoles(view)
+    end)
+
+    it("a square that refuses a tap gets amber corners for a moment, with reduced motion too", function()
+        for _, calm in ipairs({ false, true }) do
+            local function amber(t)
+                local view = newView(); view.prefs, view.refused = { calm = calm }, { x = 4, y = 6, t = view.time - t }
+                drawChecked(view)
+                for _, c in ipairs(log.colors) do if c[1] == Style.warn[1] and c[2] == Style.warn[2] then return c[4] end end
+                return 0
+            end
+            assert(amber(0.01) > 0.8 and amber(0.2) > 0 and amber(0.26) == 0 and amber(-0.1) == 0)
+            assert((amber(0.2) == amber(0.01)) == calm)
+        end
+    end)
+
+    it("a selected piece that is pointed at has one frame, not two", function()
+        local W, view, n = require "game.widgets", newView(), 0
+        view.grid:place(3, 3, { type = "MIRROR", config = CONFIGS.MIRROR }); view.selected = { x = 3, y = 3 }
+        local real = W.marks; W.marks = function(...) n = n + 1; return real(...) end
+        record()
+        Renderer.drawPieces(view); assert.equal(1, n)
+        view.note = { t = view.time, cells = { ["3,3"] = true } }; Renderer.drawPieces(view); assert.equal(1, n)
+        view.note, view.lesson = nil, { cells = { ["3,3"] = true } }; Renderer.drawPieces(view); assert.equal(1, n)
+        view.lesson.cells = { ["4,4"] = true }; Renderer.drawPieces(view); assert.equal(2, n)
+        W.marks = real
+    end)
+
+    it("a piece on its way home goes over all the others, a steel block too", function()
+        local view, real, order = newView(), Pieces.draw, nil
+        for x = 2, 9 do view.grid:place(x, 3, { type = "WALL", config = {} }) end
+        view.grid:place(5, 6, { type = "ORB", config = CONFIGS.ORB })
+        view.anims["5,3"] = { dx = 0.5, dy = 1, scale = 1, angle = 0 }
+        Pieces.draw = function(_, _, x, y, _, o) order[#order + 1] = { x = x, y = y, part = o.part } end
+        order = {}; Renderer.drawPieces(view)
+        assert.equal(17, #order)                                          -- nothing twice, nothing left out
+        for i, part in ipairs({ "body", "light" }) do
+            assert.equal(part, order[15 + i].part); assert(approx(order[15 + i].x, 5 * 24, 0.01), "at " .. order[15 + i].x)
+        end
+        view.prefs = { calm = true }; order = {}; Renderer.drawPieces(view); assert.equal(17, #order)
+        Pieces.draw = real
     end)
 
     it("still draws when fonts and images are unavailable", function()
@@ -1509,7 +1576,7 @@ describe("Feel: what is only there to feel good", function()
                 else
                     assert(seen.x == 90 and seen.y == 700 and seen.scale < last and approx(seen.alpha, 0.55 * k)); last = seen.scale
                 end
-                view.time = view.time + 0.0199
+                view.time = view.time + 0.0133
             end
             Pieces.draw = real
         end)
@@ -1621,13 +1688,13 @@ describe("Feel: what is only there to feel good", function()
         return asked, view
     end
 
-    it("a ring takes light with 8 sparks and a few more for 0.8 s; without effects as before", function()
+    it("a ring takes light with 8 sparks, once; without effects as before", function()
         modes(function(prefs, k)
             local asked = sparks(prefs, nil, 2)
             if prefs.calm then return assert.equal(0, #asked) end
             assert.equal(k > 0 and "ring" or "burst", asked[1][1]); assert.equal(k > 0 and 8 or 14, asked[1][2])
-            assert.equal("trickle", asked[2][1]); assert.equal(k > 0 and 2 or 5, asked[2][2])
-            assert(approx(asked[#asked][3], k > 0 and 1.8 or 3, 0.03), "until " .. asked[#asked][3])
+            if k > 0 then return assert.equal(1, #asked) end
+            assert.equal(5, asked[2][2]); assert(approx(asked[#asked][3], 3, 0.03), "until " .. asked[#asked][3])
             for i = 2, #asked do assert.equal("trickle", asked[i][1]) end
         end)
     end)
@@ -1644,12 +1711,9 @@ describe("Feel: what is only there to feel good", function()
 
     it("solved: every ring throws 12 at once, unless it was solved before", function()
         for _, quiet in ipairs({ false, true }) do modes(function(prefs, k)
-            local n, last = 0, 0
-            for _, a in ipairs(sparks(prefs, nil, 2, { quiet = quiet })) do
-                if a[2] == (k > 0 and 12 or 26) then n = n + 1 else last = a[3] end
-            end
+            local n = 0
+            for _, a in ipairs(sparks(prefs, nil, 2, { quiet = quiet })) do if a[2] == (k > 0 and 12 or 26) then n = n + 1 end end
             assert.equal((quiet or prefs.calm) and 0 or 1, n)
-            if k > 0 then assert(last < 1.83, "being solved starts the trickle again") end
         end) end
     end)
 

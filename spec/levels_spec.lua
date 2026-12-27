@@ -207,6 +207,15 @@ describe("Goals", function()
         assert.is_true(run(g, ON, 1.5))
     end)
 
+    it("a ring with an order keeps its colors when something is changed, but they are no news", function()
+        local r = ring({}); r.order = { r.target, { r = 0, g = 1, b = 0 } }
+        local g = Goals.new({ r }); run(g, OFF, 1); run(g, ON, 3); assert.equal(1, g:count(r))
+        g:reset(); assert.equal(1, g:count(r)); assert(g.clock - g.times[r][1] > 0.2)
+        run(g, ON, 1); assert.equal(1, g:count(r)); assert.equal(r.order[2], g:wants(r))
+        run(g, { ["1,1,E"] = r.order[2] }, 0.5); assert.equal(2, g:count(r)); assert(g.times[r][2] > 0.9)
+        g:reset(true); assert.equal(0, g:count(r)); assert.equal(r.order[1], r.target)
+    end)
+
     it("a ring in a hurry forgets flashes that are too long ago", function()
         for gap, wins in pairs({ [1] = true, [4] = false }) do
             local g = Goals.new({ ring({ flashes = 3, within = 7 }) })
@@ -448,6 +457,7 @@ describe("Playing levels", function()
         local x, y = s.cam:cellCentre(1, 6)
         tap(s, x, y); tap(s, x, y); frames(s, 1)
         assert.equal(cs, s.cam.cs); assert.is_not_nil(s.view.lockMark)
+        assert.is_nil(next(s.view.anims), "what belongs to the level stands still")
     end)
 
     it("work is kept per level, and Reset brings it back as it came", function()

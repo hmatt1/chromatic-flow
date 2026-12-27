@@ -187,6 +187,42 @@ describe("Chromatic gestures: two fingers", function()
         assert.equal("dragEnd", h.log[#h.log]); assert.is_true(g:isIdle())
     end)
 
+    it("a finger that has lain still gives way to the next one, except to pinch the empty board", function()
+        local g, h = new()
+        g:down(1, 200, 200); g:update(0.4); g:down(2, 20, 300); g:up(2, 20, 300)
+        said(h, "press unpress press unpress tap"); assert.equal("piece", h.tapArgs[1]); g:up(1, 200, 200); assert.is_true(g:isIdle())
+        g, h = new()                                          -- not yet at rest: the second one may be a palm
+        g:down(1, 200, 200); g:update(0.2); g:down(2, 20, 300); g:up(2, 20, 300); said(h, "press"); g:up(1, 200, 200); assert.equal("board", h.tapArgs[1])
+        g, h = new()                                          -- a tray slot under a resting thumb isn't tapped as it lifts
+        g:down(1, 200, 600); g:update(0.4); g:down(2, 200, 50); g:up(1, 200, 600); g:up(2, 200, 50)
+        said(h, "press unpress press unpress tap"); assert.equal("button", h.tapArgs[1])
+        g, h = new()
+        g:down(1, 200, 200); g:update(0.4); g:down(2, 300, 200); g:move(2, 320, 200); said(h, "press unpress pinchStart pinchMove")
+        g, h = new()                                          -- a tap on the board next to it
+        g:down(1, 200, 200); g:update(0.4); g:down(2, 300, 200); g:up(2, 300, 200); assert.equal(300, h.tapArgs[3]); assert.is_true(g:isIdle())
+    end)
+
+    it("of two thumbs in turn, both are heard", function()
+        local g, h = new()
+        g:down(1, 200, 600); g:down(2, 300, 200); g:up(1, 200, 600); assert.equal("tray", h.tapArgs[1])
+        g:up(2, 300, 200); assert.equal("board", h.tapArgs[1]); said(h, "press unpress tap press unpress tap")
+        g, h = new()                                          -- but one that is still there long after isn't tapping
+        g:down(1, 200, 600); g:down(2, 300, 200); g:update(0.4); g:up(1, 200, 600); g:up(2, 300, 200); said(h, "press unpress tap")
+    end)
+
+    it("a finger that is taken away calls off what it did, and only that", function()
+        local g, h = new()
+        g:down(1, 20, 200); g:move(1, 20, 250); g:cancelled(1); said(h, "press unpress dragStart dragCancel"); assert.is_true(g:isIdle())
+        g:up(1, 20, 250); said(h, "press unpress dragStart dragCancel")
+        g, h = new(); g:down(1, 20, 200); g:cancelled(1); said(h, "press unpress")
+        g, h = new(); g:down(1, 20, 200); g:down(2, 300, 200); g:cancelled(2); g:up(1, 20, 200); said(h, "press unpress tap")
+        for _, gone in ipairs({ 1, 2 }) do
+            g, h = new(); g:down(1, 200, 200); g:down(2, 300, 200); g:move(2, 320, 200); g:cancelled(gone)
+            assert.equal(gone == 1 and 320 or 200, h.panStartArgs[1]); g:move(3 - gone, 310, 200); g:up(3 - gone, 310, 200)
+            said(h, "press unpress pinchStart pinchMove panStart panMove panEnd"); assert.is_true(g:isIdle())
+        end
+    end)
+
     it("a tray slot can be pulled up at a slant", function()
         local g, h = new()
         g:down(1, 200, 700); g:move(1, 265, 700); said(h, "press")

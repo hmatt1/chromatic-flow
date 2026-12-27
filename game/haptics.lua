@@ -61,19 +61,26 @@ local function system() return love.system and love.system.playHaptic and love.s
 -- Can this phone do it? Then the settings have a switch for it
 function Haptics.available()
     local s = system()
-    return s ~= nil and s.hasHaptics ~= nil and s.hasHaptics() == true
+    if not s or not s.hasHaptics then return false end
+    local ok, has = pcall(s.hasHaptics)
+    return ok and has == true
+end
+
+-- None of this may stop the game, whatever is the matter with the phone's motor: hence pcall
+function Haptics.stop()
+    local s = system()
+    if s and s.stopHaptics then pcall(s.stopHaptics) end
 end
 
 function Haptics.setOn(yes)
     on = yes and true or false
-    local s = system()
-    if not on and s and s.stopHaptics then s.stopHaptics() end
+    if not on then Haptics.stop() end
 end
 
 -- A finger has come down: whatever it does next should be felt without delay
 function Haptics.prepare()
     local s = system()
-    if on and s and s.prepareHaptics then s.prepareHaptics() end
+    if on and s and s.prepareHaptics then pcall(s.prepareHaptics) end
 end
 
 -- As Sounds.play. Returns whether there was something to feel
@@ -87,17 +94,18 @@ function Haptics.play(event, kind)
     last[event] = now
     local pattern = Haptics.PATTERNS[e[1]]
     if pattern then
-        made[e[1]] = made[e[1]] or s.newHaptic(pattern)
-        made[e[1]]:play()
-        return true
+        local ok, haptic = true, made[e[1]]
+        if not haptic then ok, haptic = pcall(s.newHaptic, pattern) end
+        ok = ok and haptic and pcall(haptic.play, haptic) or false
+        made[e[1]] = ok and haptic or nil            -- a broken one is made anew the next time
+        return ok
     end
     local style, strength = e[1], e[2]
     if not style then
         local m = MATERIAL[kind] or MATERIAL.ORB
         style, strength = m[1], m[2] * strength
     end
-    s.playHaptic(style, strength)
-    return true
+    return (pcall(s.playHaptic, style, strength))
 end
 
 return Haptics

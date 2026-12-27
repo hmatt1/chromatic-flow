@@ -86,6 +86,25 @@ describe("Haptics", function()
         love.system = {}; assert(not switches():find("toggle_haptics"))
     end))
 
+    it("when the app loses focus it stops, and an error in it stops nothing", after(function()
+        Haptics.stop(); assert.same({ "stop" }, felt)
+        local broken = function() error("the motor is gone") end
+        local make, hold = love.system.newHaptic, love.system.playHaptic
+        for name in pairs(love.system) do love.system[name] = broken end
+        Haptics.stop(); Haptics.prepare(); Haptics.setOn(false); Haptics.setOn(true); assert(not Haptics.available())
+        for name in pairs(Haptics.EVENTS) do Haptics.play(name, "ORB") end; clock = clock + 10; assert(Haptics.play("drop", "ORB") == false)
+        -- Made, but it can't be played: a new one the next time
+        clock = clock + 10; Haptics.PATTERNS.broken, Haptics.EVENTS.broken = {}, { "broken", 1, 0 }
+        love.system.newHaptic = function() return { play = broken } end; assert(Haptics.play("broken") == false)
+        clock = clock + 10; love.system.newHaptic, love.system.playHaptic = make, hold; assert(Haptics.play("broken") and Haptics.play("drop", "ORB"))
+        Haptics.PATTERNS.broken, Haptics.EVENTS.broken = nil, nil
+        local CF, Save, Haptic = require "game.scene", require "game.save", Haptics.stop
+        local n, flush = 0, Save.flush
+        Haptics.stop, Save.flush = function() n = n + 1 end, function() end
+        local s = setmetatable({ gestures = { cancel = function() end }, view = {}, _flush = function() end }, { __index = CF }); s:focus(true); s:focus(false)
+        Haptics.stop, Save.flush = Haptic, flush; assert.equal(1, n)
+    end))
+
     it("does nothing where LÖVE has no haptics", after(function()
         love.system = {}
         assert(not Haptics.available() and not Haptics.play("drop", "ORB")); Haptics.prepare(); Haptics.setOn(false)

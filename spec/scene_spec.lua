@@ -235,8 +235,15 @@ describe("Chromatic controls: tapping pieces", function()
         turnBy(s, math.rad(270)); assert.equal("N", dir())
         turnBy(s, math.rad(360)); assert.equal("N", dir())
         assert.equal(5, s.view.selected.x); clean(s)
-        turnBy(s, math.rad(100), true); s:back()
-        assert.is_nil(s.view.turn); assert.equal("E", dir()); clean(s)
+        -- Called off, it goes back to how it was, from where it is seen to be
+        for _, by in ipairs({ 100, 30, 200, 360, -100 }) do
+            for _, off in ipairs({ function() s:back() end, function() s:focus(false) end, function() s:touchcancelled(1) end }) do
+                turnBy(s, math.rad(by), true); local total = s.view.turn.total; off()
+                assert.is_nil(s.view.turn); assert.equal("N", dir()); assert.equal("N", s.view.configs.SOURCE.dir); clean(s)
+                near(1, math.cos(s.view.anims["5,5"].angle - total), 1e-6); assert(math.abs(s.view.anims["5,5"].angle) <= math.pi)
+                frames(s, 20)
+            end
+        end
     end)
 
     it("everything around a piece can be reached wherever it is, and the piece itself too", function()
@@ -878,9 +885,29 @@ describe("Chromatic controls: forgiveness", function()
         end
     end)
 
+    it("a tap on a ring with a piece in mind refuses there, and moves nothing", function()
+        local s = new_scene()
+        tap(s, centre(slot(s, "ORB"))); tapCell(s, 16, 1)
+        assert.equal(16, s.view.refused.x); assert.equal(s.view.time, s.view.refused.t); assert.equal("reject", sounds[#sounds])
+        assert.is_nil(next(s.view.anims)); assert.equal("ORB", s.view.armed); assert.equal(0, count(s))
+    end)
+
+    it("a piece is in its place 0.10 s after a turn or a drop, and four quick turns don't jump", function()
+        local s = new_scene(); s.grid.holes = {}; put(s, 8, 9, "SOURCE", { color = "R", dir = "E" }); s:_select(8, 9)
+        s:_rotate(8, 9); frames(s, 6); assert(math.abs(s.view.anims["8,9"].angle) < math.rad(6))
+        frames(s, 10); assert.is_nil(s.view.anims["8,9"])
+        -- What is seen: its position and how far it is off that. A tap must not change the sum
+        local dirs, quarters = { E = 0, S = 1, W = 2, N = 3 }, nil
+        local function seen()
+            local a = s.view.anims["8,9"]
+            return (dirs[s.grid:get(8, 9).config.dir] * math.pi / 2 + (a and a.angle or 0)) % (2 * math.pi)
+        end
+        for _ = 1, 4 do quarters = seen(); s:_rotate(8, 9); near(0, (seen() - quarters + 1) % (2 * math.pi) - 1, 1e-6); frames(s, 5) end
+    end)
+
     it("a zoom on its way stops when a piece is picked up", function()
         local s = new_scene(); put(s, 5, 5)
-        s.cam:zoomAt(195, 388, 48, 0.28); frames(s, 4)
+        s:_zoom(195, 388, 48); frames(s, 4)
         local x, y = at(s, 5, 5)
         s:touchpressed(1, x, y); s:touchmoved(1, x + 10, y)
         local cs = s.cam.cs; frames(s, 10); assert.equal(cs, s.cam.cs)
@@ -1170,6 +1197,12 @@ describe("Chromatic controls: camera", function()
         end
     end)
 
+    it("with reduced motion a double tap doesn't travel, it is there", function()
+        local s = new_scene(); s.view.prefs.calm = true
+        tap(s, 195, 388); frames(s, 5); tap(s, 195, 388); frames(s, 1)
+        assert.equal(48, s.cam.cs); assert.is_nil(s.cam.anim)
+    end)
+
     it("wheel zoom keeps the point under the cursor", function()
         local s = new_scene(); zoomIn(s)
         local wx = (150 - s.cam.x) / s.cam.cs
@@ -1178,16 +1211,81 @@ describe("Chromatic controls: camera", function()
         near(150, s.cam.x + wx * s.cam.cs)
     end)
 
+    it("a finger the system takes away drops, deletes and taps nothing", function()
+        local s = new_scene(); put(s, 5, 5); put(s, 9, 9, "ORB", { outputs = { "E" } })
+        local x, y = at(s, 5, 5)
+        s:touchpressed(1, x, y); s:touchcancelled(1, x, y); clean(s); assert.is_nil(s.view.selected)
+        hold(s, x, y, 12, 12); s:touchcancelled(1, 0, 0); clean(s); isAt(s, 5, 5, "MIRROR"); assert.equal(2, count(s))
+        s:touchpressed(1, x, y); s:touchmoved(1, x, y - 12); frames(s, 40); s:touchmoved(1, x, s.view.layout.dock.y + 60); frames(s, 20)
+        assert.is_true(s.view.drag.overTrash); s:touchcancelled(1); clean(s); isAt(s, 5, 5, "MIRROR"); assert.is_nil(s.view.gone)
+        local tx, ty = centre(slot(s, "PRISM"))
+        s:touchpressed(1, tx, ty); s:touchcancelled(1); clean(s); assert.is_nil(s.view.armed)
+        hold(s, tx, ty, 12, 12); s:touchcancelled(1); clean(s); assert.equal(2, count(s))
+        s:_select(9, 9); frames(s, 2); pull(s, "out_N", 0, -20, true); s:touchcancelled(1); clean(s)
+        assert.same({ "E" }, s.grid:get(9, 9).config.outputs)
+        s:touchpressed(1, centre(s.view.layout.home)); s:touchcancelled(1); clean(s); assert.is_nil(s.view.screen)
+        s:touchpressed(1, 5, 120); s:touchmoved(1, 20, 120); s:touchcancelled(1); s:touchmoved(1, 90, 120); clean(s); assert.is_nil(s.view.screen)
+        s:touchcancelled(77)
+        -- The others go on: one of a pinch still moves the board, and one that waited has its turn
+        zoomIn(s)
+        s:touchpressed(1, 150, 400); s:touchpressed(2, 250, 400); s:touchmoved(1, 140, 400); s:touchmoved(2, 260, 400)
+        s:touchcancelled(1); assert.equal("pan", s.gestures.mode); local was = s.cam.x; s:touchmoved(2, 250, 400); near(was - 10, s.cam.x)
+        s:touchreleased(2, 250, 400); clean(s); frames(s, 120)
+        s:touchpressed(1, tx, ty); s:touchpressed(2, centre(slot(s, "MIRROR"))); s:touchcancelled(1); s:touchreleased(2, centre(slot(s, "MIRROR")))
+        assert.equal("MIRROR", s.view.armed); clean(s)
+        s.view.armed = nil; go(s, s.view.layout.home); go(s, s.view.layout.levels); local chapter = s.view.dial.chapter
+        s:touchpressed(1, 300, 400); s:touchmoved(1, 200, 400); assert.is_not_nil(s.view.dial.drag); s:touchcancelled(1)
+        assert.is_nil(s.view.dial.drag); assert.equal(chapter, s.view.dial.chapter)
+    end)
+
+    it("a thumb that rests on the board, at the edge or on the tray doesn't block the other hand", function()
+        for _, rest in ipairs({ "board", "edge", "tray" }) do
+            local function resting(s)
+                if rest == "board" then s:touchpressed(9, 300, 600) elseif rest == "edge" then s:touchpressed(9, 6, 600) else s:touchpressed(9, centre(slot(s, "WALL"))) end
+                frames(s, 30)
+            end
+            local s = new_scene(); put(s, 5, 5); resting(s)
+            tapCell(s, 5, 5); assert.equal(5, s.view.selected.x); s:touchreleased(9, 300, 600); clean(s)
+            s = new_scene(); put(s, 5, 5); resting(s); local cs = s.cam.cs
+            dragTo(s, 5, 5, 9, 12); isAt(s, 9, 12, "MIRROR"); assert.equal(cs, s.cam.cs)
+            s = new_scene(); resting(s)
+            local x, y = hold(s, 0, 0, 0, 0); s:touchreleased(1, x, y)          -- outside of everything: nothing
+            x, y = centre(slot(s, "ORB")); x, y = hold(s, x, y, 7, 7); s:touchreleased(1, x, y); isAt(s, 7, 7, "ORB")
+            s = new_scene(); resting(s); tap(s, centre(s.view.layout.home)); assert.equal("title", s.view.screen)
+        end
+    end)
+
+    it("quick thumbs lose no taps, and two fingers on the controls of a piece zoom", function()
+        local s = new_scene()
+        s:touchpressed(1, centre(slot(s, "MIRROR"))); frames(s, 5); s:touchpressed(2, at(s, 4, 6)); frames(s, 2)
+        s:touchreleased(1, centre(slot(s, "MIRROR"))); frames(s, 3); s:touchreleased(2, at(s, 4, 6)); isAt(s, 4, 6, "MIRROR"); clean(s)
+        put(s, 8, 9, "SOURCE", { color = "R", dir = "E" }); s:_select(8, 9); frames(s, 30)
+        for i = 1, 4 do
+            s:touchpressed(i, arrowAt(s, 1)); frames(s, 2)
+            if i > 1 then s:touchreleased(i - 1, arrowAt(s, 1)) end
+            frames(s, 5)
+        end
+        s:touchreleased(4, arrowAt(s, 1)); assert.equal("E", s.grid:get(8, 9).config.dir); assert(s.view.anims["8,9"]); clean(s)
+        -- On the larger copy of an Orb: zoomed, and still the same Orb
+        put(s, 8, 9, "ORB", { outputs = { "N", "E" } }); s:_select(8, 9); frames(s, 2)
+        local g, cs = Layout.gripOf(s.view), s.cam.cs; assert.is_true(g.copy)
+        s:touchpressed(1, g.x - 30, g.y); s:touchpressed(2, g.x + 30, g.y)
+        for i = 1, 20 do s:touchmoved(1, g.x - 30 - i * 3, g.y); s:touchmoved(2, g.x + 30 + i * 3, g.y); frames(s, 1) end
+        assert(s.cam.cs > cs * 2, "should zoom"); s:touchreleased(1, g.x - 90, g.y); s:touchreleased(2, g.x + 90, g.y)
+        assert.same({ "N", "E" }, s.grid:get(8, 9).config.outputs); clean(s)
+    end)
+
     it("survives unknown releases and scrambled touches", function()
         local s = new_scene(); put(s, 5, 5); put(s, 8, 12, "WALL", {})
         s:touchreleased(77, 10, 10); s:touchmoved(77, 10, 10)
         local seed = 12345
         local function rnd(n) seed = (seed * 1103515245 + 12345) % 2147483648; return math.floor(seed / 65536) % n end
         for _ = 1, 3000 do
-            local id, x, y, op = rnd(3), rnd(390), 70 + rnd(774), rnd(8)
+            local id, x, y, op = rnd(3), rnd(390), 70 + rnd(774), rnd(9)
             if op < 2 then s:touchpressed(id, x, y)
             elseif op < 6 then s:touchmoved(id, x, y)
             elseif op == 6 then s:touchreleased(id, x, y)
+            elseif op == 8 then s:touchcancelled(id, x, y)
             else s:_updateDrag(DT); s.cam:update(DT); s:_updateAnims(DT); s.gestures:update(DT) end
             assert(s.cam.x == s.cam.x and s.cam.cs == s.cam.cs, "NaN camera")
         end

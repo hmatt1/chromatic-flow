@@ -14,11 +14,11 @@ local TurnArrow = require "game.turn_arrow"
 
 local Grip = {}
 
-local PRESS_TIME, RELEASE_TIME, MISS_TIME = 0.065, 0.110, 0.28
-local COME, COME_CALM = 0.14, 0.07              -- how long it takes to appear
+local PRESS_TIME, RELEASE_TIME, MISS_TIME = 0.065, 0.08, 0.20
+local COME, COME_CALM = 0.08, 0.05              -- how long it takes to appear
 local IDLE = 2.5                                -- left alone for this long, it steps back
 local RESTING, OTHERS = 0.68, 0.32              -- how much of it stays then, and of the rest while one part is used
-local AWAY, ASIDE, BACK = 0.22, 0.08, 0.10      -- seconds each of these takes
+local AWAY, ASIDE, BACK = 0.10, 0.08, 0.10      -- seconds each of these takes
 
 local push = { [1] = 0, [-1] = 0 }              -- how far each arrow is pressed, 0 to 1
 local shownKey, shownT, idle = nil, 0, 0        -- the piece it is around, for how long, untouched for how long

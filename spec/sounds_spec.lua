@@ -15,25 +15,31 @@ local Save   = require "game.save"
 local Screen = require "game.screen"
 
 -- Sources that only take notes
-local heard, sounding, settings = {}, 0, {}
+local heard, sounding, settings, copies = {}, 0, {}, 0          -- copies: of sources, not released yet
 local LENGTH = { bloom = 0.5, solved = 0.85 }
 local now, names = 0, {}
-local function newSource(name, take)
+local leaving = false
+local MOST = Sounds.MAX_AT_ONCE.hand + Sounds.MAX_AT_ONCE.note + Sounds.MAX_AT_ONCE.reward
+local function newSource(name, take, copy)
     local s = { name = name, take = take, till = 0, pitch = 1, volume = 1 }
-    function s:isPlaying() return self.till > now end
+    function s:isPlaying() assert(not self.gone, "used after its release"); return self.till > now end
     function s:setPitch(p) self.pitch = p end
     function s:setVolume(v) self.volume = v end
-    function s:stop() self.till = 0 end
-    function s:clone() return newSource(self.name, take) end
+    function s:stop()
+        assert(self.till <= now or self.volume == 0 or leaving, self.name .. " clicks")
+        self.till = 0
+    end
+    function s:clone() copies = copies + 1; return newSource(self.name, take, true) end
+    function s:release() assert(copy and not self.gone, "not to be released"); self.gone, copies = true, copies - 1 end
     function s:play()
         self.till = now + (LENGTH[self.name] or 0.12)
         heard[#heard + 1] = { name = self.name, take = take, pitch = self.pitch, volume = self.volume, source = self, t = now }
         local seen = {}
         sounding = 0
         for _, h in ipairs(heard) do
-            if h.source:isPlaying() and not seen[h.source] then seen[h.source], sounding = true, sounding + 1 end
+            if not h.source.gone and h.source:isPlaying() and h.source.volume > 0 and not seen[h.source] then seen[h.source], sounding = true, sounding + 1 end
         end
-        assert(sounding <= 8, "too much at once")
+        assert(sounding <= MOST, "too much at once")
     end
     return s
 end
@@ -51,6 +57,8 @@ local function samples(spec, take)
     return out
 end
 
+local stop = Sounds.stop
+Sounds.stop = function() leaving = true; stop(); leaving = false end          -- only then may it click
 local function scene(open, more)
     now = now + 5                                    -- whatever was sounding has died away
     settings = { open = open, seen = "MIRROR,ORB,WALL,PRISM,SOURCE,BOOSTER,FLASH" }
@@ -157,7 +165,7 @@ describe("Sounds", function()
         s:_togglePref("sound"); run(s, 1); s:_button("home"); assert.equal(1, #heard)
     end)
 
-    it("never more than eight at once, whatever happens", function()
+    it("never more at once than there may be, whatever happens, and no copy is kept", function()
         local s = scene("level:onebeam"); solve(s)
         local events = {}
         for name in pairs(Sounds.EVENTS) do events[#events + 1] = name end
@@ -166,6 +174,77 @@ describe("Sounds", function()
             run(s, 1 / 60)
             Sounds.play(events[math.random(#events)], "ORB")
         end
+        assert(copies < 12, copies .. " copies"); run(s, 5); assert.equal(0, copies)
+    end)
+
+    it("quick taps are all heard: three hands at once, and then the oldest dies away for the next", function()
+        local s = scene("mine"); put(s, 5, 5, "ORB", { outputs = { "N" } }); s:_select(5, 5); run(s, 0.2); heard = {}
+        for i, id in ipairs({ "out_E", "out_S", "out_E", "out_S" }) do s:_handle(id); assert.equal(i, #heard); if i < 4 then run(s, 0.07) end end
+        put(s, 8, 8, "SOURCE", { color = "R", dir = "E" }); s:_select(8, 8); run(s, 1); heard = {}
+        local real = LENGTH.light; LENGTH.light = 0.5
+        for i, c in ipairs({ "G", "B", "R", "G" }) do s:_handle("color_" .. c); assert.equal(i, #heard); if i < 4 then run(s, 0.07) end end
+        assert.equal(0, heard[1].source.volume); assert.is_true(heard[1].source:isPlaying())      -- silent first, and stopped after that
+        for i = 2, 4 do assert(heard[i].source.volume > 0 and heard[i].source:isPlaying()) end
+        run(s, 0.05); assert.is_false(heard[1].source.gone ~= true and heard[1].source:isPlaying())
+        LENGTH.light = real
+        -- A lesser one doesn't take the place of any of them
+        run(s, 1); heard = {}; for _, e in ipairs({ "drop", "delete", "rotate", "snap" }) do Sounds.play(e, "ORB") end
+        assert.equal(3, #heard)
+    end)
+
+    it("a hint takes no hand's place, and gives way to the level being solved", function()
+        local s = scene("mine"); run(s, 0.2)
+        LENGTH.hint = 0.5
+        for _, e in ipairs({ "drop", "delete", "rotate" }) do Sounds.play(e, "ORB") end
+        assert.is_true(Sounds.play("hint")); for i = 1, 3 do assert(heard[i].source.volume > 0) end
+        assert.is_true(Sounds.play("solved")); assert.equal(0, heard[4].source.volume)
+        now = now + 0.5; Sounds.update(0.5); assert.is_false(Sounds.play("hint"))
+        LENGTH.hint = nil
+    end)
+
+    it("what lights up while a piece is turned or adjusted is heard once it is let go of, and once only", function()
+        for _, how in ipairs({ "drag", "turn", "adjust" }) do
+            local s = scene("level:first"); run(s, 0.2)
+            local busy = s._updateTurn; s._updateTurn, s._updateDrag = function() end, function() end
+            s.view[how] = {}; local p = Levels.read(s.level).solution[1]
+            s.grid:place(p.x, p.y, { type = p.type, config = p.config }); s:_edited()
+            run(s, 0.5); assert.same({}, notes()); assert.is_nil(s.view.won); assert(next(s.view.beams), "but it is seen")
+            s.view[how] = nil; run(s, 0.1); assert.same({ 1 }, notes()); run(s, 0.2); assert.same({ 1 }, notes())
+            -- And what was lit all along, or went out again, is no news
+            s.view[how] = {}; s.goals.solved = true; s.view.won = nil; s.grid:remove(p.x, p.y); s:_edited(); run(s, 0.2)
+            s.grid:place(p.x, p.y, { type = p.type, config = p.config }); s:_edited(); run(s, 0.2); s.view[how] = nil; run(s, 0.2)
+            assert.same({ 1 }, notes()); s._updateTurn, s._updateDrag = nil, nil; assert(busy)
+        end
+    end)
+
+    it("a ring with an order plays every color, also straight after another one", function()
+        scene("mine"); Sounds.board()
+        local red, green = { r = 1, g = 0, b = 0 }, { r = 0, g = 1, b = 0 }
+        local ring, n = { order = { red, green }, target = red }, 0
+        local goals = { rings = { ring }, on = {}, count = function() return n end }
+        local function step(on, target) goals.on[ring], ring.target = on, target; now = now + 1; Sounds.update(1); return Sounds.observe({ cells = {} }, goals, true) end
+        step(false, red); step(true, red); assert.same({ 1 }, notes())
+        assert.is_true(step(true, green)); assert.same({ 1, 1.25 }, notes())
+        assert.is_false(step(true, green)); step(false, green); assert.equal(2, #notes())
+    end)
+
+    it("a tap that slips is heard once: as a pick-up, and as what it changes", function()
+        local s = scene("mine"); put(s, 5, 5, "MIRROR", { orient = "NW" }); run(s, 0.5); heard = {}
+        local felt, Haptics = {}, require "game.haptics"
+        local real = Haptics.play; Haptics.play = function(name) if name ~= "snap" then felt[#felt + 1] = name end end
+        local function slip(x, y)
+            run(s, 0.5); heard, felt = {}, {}
+            s:touchpressed(1, x, y); s:touchmoved(1, x, y - 10); run(s, 1 / 60); s:touchreleased(1, x, y - 10)
+            local out = {}; for i, h in ipairs(heard) do out[i] = h.name end
+            return table.concat(out, " "), table.concat(felt, " ")
+        end
+        local x, y = s.cam:cellCentre(5, 5)
+        local r; for _, t in ipairs(s.view.layout.tray) do if t.type == "ORB" then r = t end end
+        local a, b = slip(x, y); assert.equal("mirror_up", a); assert.equal("lift", b); assert.equal(5, s.view.selected.x)
+        a, b = slip(x, y); assert.equal("mirror_up pawl", a); assert.equal("lift", b); assert.equal("NE", s.grid:get(5, 5).config.orient)
+        a, b = slip(r.x + r.w / 2, r.y + r.h / 2); assert.equal("glass", a); assert.equal("pickup", b); assert.equal("ORB", s.view.armed)
+        s:tap("tray", { type = "ORB" }, 0, 0); assert.equal(2, #heard)                    -- the next one is heard again
+        Haptics.play = real
     end)
 
     it("every take of every cue begins and ends in silence, is as loud as it should be, and hand cues are short", function()
@@ -269,6 +348,16 @@ describe("Sounds", function()
         s:_button("reset"); run(s, 0.5); s:_button("cancel"); run(s, 0.5)
         assert.equal("touch", heard[1].name); assert.equal("back", heard[2].name); assert.equal(2, #heard)
         s:_button("reset"); run(s, 0.5); s:_button("reset_yes"); assert.equal("gone", heard[4].name)
+        -- A level that asks something first: that, and not a second sound for having got there
+        for _, how in ipairs({ "resume", "next" }) do
+            local n; for i, l in ipairs(Levels.LIST) do if not n and Levels.flashes(l) then n = i end end
+            local done = {}; for i = 1, n - 1 do done[i] = Levels.LIST[i].id end
+            s = scene("level:" .. Levels.LIST[how == "next" and n - 1 or n].id, { seen = "", solved = table.concat(done, ",") }); s.view.modal = nil
+            if how == "resume" then s:_goto("title") end
+            run(s, 0.5); heard = {}; s:_button(how); assert.equal(Levels.LIST[n].id, s.level.id); assert.is_not_nil(s.view.modal)
+            assert.equal(1, #heard); assert.equal("touch", heard[1].name)
+        end
+        s = scene("level:first"); s:_goto("title"); run(s, 0.5); heard = {}; s:_button("resume"); assert.equal(1, #heard); assert.equal("enter", heard[1].name)
         s = scene("level:heartbeat", { seen = "" }); run(s, 0.5); heard = {}
         s:_button("card_close"); assert.equal("enter", heard[1].name)
     end)

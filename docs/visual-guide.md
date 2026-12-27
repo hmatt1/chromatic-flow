@@ -26,16 +26,19 @@ understands why it works. (By Astra, the game's art director.)
 - A beam already glows. An effect next to one has to be wider than that glow (about 1.1 cells)
   or nobody sees it: compare pictures with and without it.
 - Width means strength. Never fake strength to celebrate a move.
-- Amber warns; pink-red removes.
+- Amber warns, and says "not here"; pink-red removes.
 - Red is a triangle, green a square, blue a circle, for whoever turns on Shapes.
 
 ## Motion
 - Light changes immediately. The response to that change may linger.
-- 0.08 s: touch and snap. 0.16 s: optical response and small interface parts.
-- 0.12 s: a square takes hold, a piece in the trash shrinks away.
-- 0.24 s: settle and release. 0.35 s: a ring accepts light.
+- The answer to a finger is there in the next frame. What happens often is done in 0.10 s, only
+  rare rewards take longer, and nothing blocks the next touch.
+- 0.08 s: touch and snap, a square takes hold, controls appear, a piece in the trash shrinks away.
+- 0.10 s: settle and release. 0.12 s: a part of a ring fills. 0.14 s: a double tap zooms.
+- 0.16 s: light that has just changed. 0.25 s: a ring accepts light, a square refuses a piece.
 - Ease out for contact: 1-(1-t)^3. Smoothstep for a soft change. Fade light with (1-t)^2.
-- Springs only for physical pieces.
+- Springs only for physical pieces. What belongs to the level stands still.
+- One answer to each event: a flash fills its part of a ring, and the whole ring stays quiet.
 - Beam flow: 1.6 cells/s. Never restart it on an edit.
 - No two swells of a beam in a row are alike, in height, length or the space between them, and no
   two Lights near each other swell in step. Never in groups: those look like flashes to count.

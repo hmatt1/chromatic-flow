@@ -23,14 +23,14 @@ local FACES         = { "N", "E", "S", "W" }
 
 local lastGrid = nil
 local litHoles = {}         -- since when each target has been lit, or false
-local litAt = setmetatable({}, { __mode = "k" })     -- when each target last lit up
-local HALO_TIME = 0.35
+local litAt = setmetatable({}, { __mode = "k" })     -- when each target last sent out a halo
+local HALO_TIME = 0.25
 local hitAt = {}            -- when each beam that ends at a source got there
 local celebrated = nil     -- the win that has had its sparks
--- Sparks off a ring as it accepts light, a few more for a moment, and when the level is solved
-local ACCEPT = { from = 0.36, slow = 1.2, fast = 2.2, short = 0.28, long = 0.45, small = 0.035, big = 0.060, alpha = 0.85 }
-local SOLVED = { from = 0.38, slow = 2.0, fast = 2.4, short = 0.45, long = 0.55, small = 0.055, big = 0.055, alpha = 0.90, even = true }
-local ACCEPTS, SOLVES, AFTER_RATE, AFTER_TIME = 8, 12, 2, 0.8
+-- Sparks off a ring as it accepts light, and when the level is solved. They start outside of it
+local ACCEPT = { from = 0.50, slow = 1.2, fast = 2.2, short = 0.18, long = 0.30, small = 0.035, big = 0.060, alpha = 0.85 }
+local SOLVED = { from = 0.50, slow = 2.0, fast = 2.4, short = 0.45, long = 0.55, small = 0.055, big = 0.055, alpha = 0.90, even = true }
+local ACCEPTS, SOLVES = 8, 12
 local SPRAY_RATE = 14                      -- sparks a second off each of two beams that run into each other
 
 -- ── Helpers ──────────────────────────────────────────────────────────────────
@@ -389,6 +389,7 @@ end
 
 local GATE = { E = math.pi, S = -math.pi / 2, W = 0, N = math.pi / 2 }
 
+local PART_TIME = 0.12                     -- a part of a ring that has just filled
 local function arc(cx, cy, rad, from, to, width)
     love.graphics.setLineWidth(width)
     love.graphics.arc("line", "open", cx, cy, rad, from, to, 36)
@@ -400,8 +401,6 @@ function Renderer.drawHoles(view)
     local shapes = view.prefs and view.prefs.shapes
     for _, hole in ipairs(view.grid:getHoles()) do
         local cx, cy = center(cam, hole.x, hole.y)
-        local shake = not calm and view.anims and view.anims[hole.x .. "," .. hole.y]
-        if shake then cx = cx + (shake.dx or 0) * cs end
         local t = hole.target
         local c = Style.light(t.r, t.g, t.b)
         local beam = Goals.beamAt(hole, view.beams)
@@ -417,7 +416,7 @@ function Renderer.drawHoles(view)
             local k = not calm and litAt[hole] and (time - litAt[hole]) / HALO_TIME or 1
             if k >= 0 and k < 1 then
                 local out = 1 - (1 - k) ^ 2
-                Style.color(arrived, 0.9 * (1 - k))
+                Style.color(arrived, 0.9 * (1 - k) ^ 2)
                 love.graphics.setLineWidth(cs * 0.10 * (1 - 0.6 * k))
                 love.graphics.circle("line", cx, cy, rad * (1 + 0.8 * out), 40)
             end
@@ -451,8 +450,9 @@ function Renderer.drawHoles(view)
         for i = 0, parts - 1 do
             local a, c = start + i * (each + gap), c
             if hole.order then c = Style.light(hole.order[i + 1].r, hole.order[i + 1].g, hole.order[i + 1].b) end
-            if hole.min then
-                Style.color(c, 0.32)
+            if hole.min then                    -- solid, or the pieces an arc is made of show where they overlap
+                local bg = Style.bg
+                Style.rgb(bg[1] + (c[1] - bg[1]) * 0.39, bg[2] + (c[2] - bg[2]) * 0.39, bg[3] + (c[3] - bg[3]) * 0.39)
                 arc(cx, cy, rad, a, a + each, full)
             end
             Style.color(c, 0.9)
@@ -464,13 +464,14 @@ function Renderer.drawHoles(view)
                 local running = hole.within and age and done < parts
                 Style.color(c, running and math.max(0.25, 1 - 0.75 * age / hole.within) or 1)
                 arc(cx, cy, rad, a, a + each * fill, full)
-                if age and age < 0.20 and not calm then
-                    Style.color(c, 0.8 * (1 - age / 0.20))
-                    arc(cx, cy, rad + full * (0.5 + age * 4), a, a + each, full * 0.5)
+                if age and age < PART_TIME and not calm then
+                    Style.color(c, 0.8 * (1 - age / PART_TIME) ^ 2)
+                    arc(cx, cy, rad + full * (0.5 + 0.8 * age / PART_TIME), a, a + each, full * 0.5)
                 end
             end
         end
-        -- A flash that isn't bright enough to count shows how far it gets
+        -- A flash that isn't bright enough to count shows how far it gets. Only where brightness is asked
+        -- for: any flash is weak for a moment as it comes and goes
         if hole.flashes and hole.min and state == "faint" then
             Style.color(c, 0.9)
             arc(cx, cy, rad * 0.70, start, start + span * math.min(1, intensity(beam) / hole.min), math.max(1.5, cs * 0.045))
@@ -661,6 +662,12 @@ local function joinsOf(key, p, view)
     return joins, blockHeat
 end
 
+-- Is a lesson or a note pointing at this cell? Then that is its frame
+local function outlined(key, view)
+    local l, n = view.lesson, view.note
+    return l and l.cells and l.cells[key] or n and n.cells and n.cells[key]
+end
+
 -- part: for a steel block, "body" or "light"; nil for everything else
 local function drawPiece(key, cell, view, pulse, part)
     local cam, cs = view.cam, view.cam.cs
@@ -688,9 +695,15 @@ local function drawPiece(key, cell, view, pulse, part)
     local selected = view.selected and view.selected.x == p.x and view.selected.y == p.y and not view.drag
     Pieces.draw(cell.type, cell.config, cx, cy, cs, o)
 
-    if selected and part ~= "body" then
+    if selected and part ~= "body" and not outlined(key, view) then
         W.marks(W.corners(cx, cy, cs * Layout.FRAME * scale, cs * 0.15), W.strokeWidth(cs))
     end
+end
+
+-- Still on its way to its square?
+local function flying(key, view)
+    local a = not (view.prefs and view.prefs.calm) and view.anims and view.anims[key]
+    return a and (math.abs(a.dx or 0) >= 0.02 or math.abs(a.dy or 0) >= 0.02)
 end
 
 function Renderer.drawPieces(view)
@@ -702,22 +715,31 @@ function Renderer.drawPieces(view)
     pieceLight.calm, pieceLight.effects = calm, view.prefs and view.prefs.effects or 1
     -- The steel of every block goes first, so the glow of light landing on a wall isn't
     -- cut off where the next block starts
+    local late = false
     for key, cell in pairs(view.grid.cells) do
-        if isSteel(cell) then drawPiece(key, cell, view, pulse, "body") end
+        if flying(key, view) then late = true
+        elseif isSteel(cell) then drawPiece(key, cell, view, pulse, "body") end
     end
     for key, cell in pairs(view.grid.cells) do
-        drawPiece(key, cell, view, pulse, isSteel(cell) and "light" or nil)
+        if not (late and flying(key, view)) then drawPiece(key, cell, view, pulse, isSteel(cell) and "light" or nil) end
+    end
+    if not late then return end
+    for key, cell in pairs(view.grid.cells) do          -- over everything else, steel too
+        if flying(key, view) then
+            if isSteel(cell) then drawPiece(key, cell, view, pulse, "body") end
+            drawPiece(key, cell, view, pulse, isSteel(cell) and "light" or nil)
+        end
     end
 end
 
 -- Tapped, though it belongs to the level: a little lock shows that it stays as it is
-local LOCK_TIME = 0.9
+local LOCK_TIME = 0.45
 function Renderer.drawLock(view)
     local m = view.lockMark
     local t = m and (view.time or 0) - m.t
     if not m or t >= LOCK_TIME then return end
     local cam, cs = view.cam, view.cam.cs
-    local a = math.min(1, (LOCK_TIME - t) / 0.25)
+    local a = math.min(1, (LOCK_TIME - t) / 0.20) ^ 2
     local x, y, inset, r = cam.x + (m.x - 1) * cs, cam.y + (m.y - 1) * cs, cs * 0.035, cs * 0.16
     Style.color(Style.silver, 0.9 * a)
     love.graphics.setLineWidth(2)
@@ -729,6 +751,17 @@ function Renderer.drawLock(view)
     love.graphics.circle("fill", bx, by, 12.5, 32)
     Style.color(Style.glyph, a)
     Style.icon("lock", bx, by, 18)
+end
+
+-- A tap that can't put the piece there: the corners a piece in hand gets on such a square
+local REFUSED_TIME = 0.25
+local function drawRefused(view)
+    local r = view.refused
+    local t = r and ((view.time or 0) - r.t) / REFUSED_TIME
+    if not t or t < 0 or t >= 1 then return end
+    local cs, cx, cy = view.cam.cs, center(view.cam, r.x, r.y)
+    Style.color(Style.warn, 0.9 * (view.prefs and view.prefs.calm and 1 or (1 - t) ^ 2))
+    corners(cx, cy, cs * 0.5, cs * 0.19, math.max(1.5, cs * 0.05))
 end
 
 -- Outlines around cells: what a lesson from coach.lua or a note is about
@@ -748,14 +781,14 @@ function Renderer.drawLesson(view)
         for key in pairs(view.lesson.cells) do outline(view, key, 0.20 + 0.80 * k, k) end
     end
     local n = view.note
-    if n and n.cells and (view.time or 0) - n.t < 4 then
+    if n and n.cells then
         for key in pairs(n.cells) do outline(view, key, 0.85, 1) end
     end
 end
 
 -- A square takes hold of the piece that comes to it: its corners start a little too far out
 -- and close in. How far out they are now, in points
-local HOLD_TIME, HOLD_FROM, HOLD_MOST = 0.12, 0.06, 3
+local HOLD_TIME, HOLD_FROM, HOLD_MOST = 0.08, 0.06, 3
 local function holdOff(view)
     local d = view.drag
     local t = d.valid and d.at and (view.time or 0) - d.at
@@ -769,12 +802,11 @@ function Renderer.drawDrag(view)
     local cam, cs = view.cam, view.cam.cs
     if d.cell and not d.overTrash then
         local cx, cy = center(cam, d.cell.x, d.cell.y)
-        local c = d.valid and Style.white or Style.danger
+        local c = d.valid and Style.white or Style.warn
         Style.color(c, 0.14)
         love.graphics.rectangle("fill", cx - cs / 2, cy - cs / 2, cs, cs, cs * 0.24, cs * 0.24)
         Style.color(c, 0.9)
         corners(cx, cy, cs * 0.5 + holdOff(view), cs * 0.19, math.max(1.5, cs * 0.05))
-        if d.valid then Pieces.draw(d.type, d.config, cx, cy, cs, { alpha = 0.45, glass = d.glass }) end
     end
 end
 
@@ -783,7 +815,7 @@ local function heldSize(view) return math.max(view.cam.cs * 1.12, 46) end
 
 -- A piece that was let go over the dock is off the board at once; what the hand held shrinks away, or
 -- in a level goes back to the tray
-local GONE_TIME = 0.12
+local GONE_TIME = 0.08
 local function drawGone(view)
     local g = view.gone
     local t = g and ((view.time or 0) - g.t) / GONE_TIME
@@ -857,11 +889,10 @@ function Renderer.update(view, dt)
         local lit = Goals.state(hole, view.beams) == "lit"
         local beam = lit and Goals.beamAt(hole, view.beams) or hole.target
         local c = Style.light(beam.r or 0, beam.g or 0, beam.b or 0)
-        if lit and not litHoles[hole] then litAt[hole] = view.time end
+        -- One answer each: what counts one by one fills a part of its ring, and that is enough
+        if lit and not litHoles[hole] and not hole.flashes and not hole.order then litAt[hole] = view.time end
         if lit and k > 0 then
-            local since = not hole.flashes and litHoles[hole]     -- flashes show in the ring's parts, that is enough
-            if since and view.time - since < AFTER_TIME then Particles.trickle(hole.x - 0.5, hole.y - 0.5, c, AFTER_RATE, dt, k)
-            elseif not since and not hole.flashes then Particles.ring(hole.x - 0.5, hole.y - 0.5, c, ACCEPTS, ACCEPT, k) end
+            if not litHoles[hole] and not hole.flashes then Particles.ring(hole.x - 0.5, hole.y - 0.5, c, ACCEPTS, ACCEPT, k) end
         elseif lit and sparks and not litHoles[hole] then
             Particles.burst(hole.x - 0.5, hole.y - 0.5, c, 14, 3)
         elseif lit and sparks then
@@ -905,7 +936,7 @@ end
 
 -- A mirror that was just turned catches the light: along the new way of the beam a little more
 -- of its color opens up and is gone again. The beam itself is there at once and stays as it is.
-local FLICK_OPEN, FLICK_GONE = 0.08, 0.24
+local FLICK_OPEN, FLICK_GONE = 0.05, 0.16
 local function drawFlick(view)
     local f, effects = view.flick, view.prefs and view.prefs.effects or 1
     local t = f and f.t and (view.time or 0) - f.t
@@ -927,7 +958,7 @@ end
 -- The player has just made a new mix in an Orb, or taken one apart in a Prism: its color wells up
 -- around the Orb, or each color where it leaves the Prism. Under the beams, so that everything
 -- going in keeps its own color, and laid over the board, not added, so it can't bleach.
-local MIX_OPEN, MIX_TIME, MIX_ALPHA = 0.08, 0.24, 0.85
+local MIX_OPEN, MIX_TIME, MIX_ALPHA = 0.05, 0.16, 0.85
 local MIX_FROM, MIX_TO = 0.45, 1.20
 local SPLIT_FROM, SPLIT_TO, SPLIT_AT = 0.25, 0.75, 0.34       -- the same at each point of a Prism
 local function drawMixes(view)
@@ -985,6 +1016,7 @@ local function drawPlay(view)
     Renderer.drawHints(view)
     Renderer.drawLesson(view)
     Renderer.drawLock(view)
+    drawRefused(view)
     Grip.draw(view)
     Renderer.drawDrag(view)
     love.graphics.setScissor()

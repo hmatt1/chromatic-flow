@@ -27,7 +27,7 @@ local GLASS_STEP       = 1 / 30 -- glass changes in steps of this, so a machine 
 local PICK_RADIUS      = 22
 local BUTTON_SLOP      = 8
 local LIFT             = 44     -- points a held piece floats above the finger
-local LIFT_RATE        = 18     -- 1/s
+local LIFT_RATE        = 40     -- 1/s
 local SNAP_STICKINESS  = 0.2    -- cells of advantage the current target keeps
 local DROP_REACH       = 1      -- cells from the drawn centre a drop may land
 local TWITCH_TIME      = 0.12   -- a pick-up this short and small was a sloppy tap
@@ -59,15 +59,16 @@ local FLICK_TIME       = 0.07
 local MAX_SPIN         = math.rad(135)   -- quick taps don't wind a piece up further than this
 
 local ZOOM_IN_CS       = 48
+local ZOOM_TIME        = 0.14
 local CROWD_CS         = 34     -- below this size, a tap between two pieces zooms in instead of guessing
 local CROWD_MARGIN     = 10     -- how much nearer one piece must be to be a clear choice
 local EDGE_ZONE        = 48
 local EDGE_SPEED       = 520    -- points per second at full depth
 local EDGE_DELAY       = 0.15   -- so passing through the edge on the way to the dock doesn't pan
-local EDGE_RAMP        = 0.3
+local EDGE_RAMP        = 0.15
 local CATCH_SPEED      = 60     -- touching a board gliding faster than this only stops it
 
-local ANIM_TIME        = 0.6
+local ANIM_TIME        = 0.25
 local LOCK_TIME        = 1.2    -- how long the rings that are missing for a level stay bright
 local SWIPE_EDGE       = 16     -- a finger that lands this near to the left edge and
 local SWIPE_DIST       = 40     -- moves this far to the right goes back
@@ -76,11 +77,16 @@ local FLIP_START       = 16     -- on the levels, a finger that goes this far ac
 local FLIP_DIST        = 40     -- and this far takes it to the next chapter
 
 local soundOn = true
+-- A tap that slipped has been heard and felt as a pick-up already. So it is nothing but that, unless it
+-- changes something: that is heard as well
+local slipped = false
+local QUIET = { tray = true, select = true, deselect = true }
 
 -- kind, config: the piece it is about, or the color for "color"
 local function play(name, kind, config)
+    if slipped and QUIET[name] then return end
     if soundOn then Sounds.play(name, kind, config) end
-    Haptics.play(name, kind)
+    if not slipped then Haptics.play(name, kind) end
 end
 
 local function copyConfig(c)
@@ -313,6 +319,11 @@ function CF:_doors()
     view.other = self.level and Mini.ofBoard(Save.get(BOARD_KEY)) or asLeft(Levels.current(self.solved))
 end
 
+-- Somewhere else now. If there is a question first, that is what is heard
+function CF:_entered()
+    if not self.view.modal then play("enter") end
+end
+
 function CF:_answer(id)
     local modal = self.view.modal
     self.view.modal = nil
@@ -444,6 +455,7 @@ function CF:focus(focused)
     if focused then return end
     self:_letGo()
     Sounds.stop()
+    Haptics.stop()
     self:_flush()
 end
 
@@ -576,7 +588,7 @@ end
 function CF:_noSwipe()
     local s = self.swipe
     self.swipe = nil
-    if s then self.gestures:down(s.id, s.x, s.y, false) end
+    if s then self.gestures:down(s.id, s.x, s.y, false, s.t) end
 end
 
 -- On the levels screen a finger that goes across takes the chapter along, and lets the next one in
@@ -614,7 +626,7 @@ end
 function CF:touchpressed(id, x, y)
     Haptics.prepare()
     if self.swipe then self:_noSwipe() end
-    if self:_edgeSwipe(x, y) then self.swipe = { id = id, x = x, y = y }
+    if self:_edgeSwipe(x, y) then self.swipe = { id = id, x = x, y = y, t = self.gestures.clock }
     else
         self:_flipDown(id, x, y)
         self.gestures:down(id, x, y, false)
@@ -643,6 +655,16 @@ function CF:touchreleased(id, x, y)
     self.gestures:up(id, x, y)
 end
 
+-- iOS took the finger away, which is not the same as lifting it: nothing is dropped, deleted or tapped
+function CF:touchcancelled(id)
+    if self.swipe and self.swipe.id == id then self.swipe = nil end
+    if self.flip and self.flip.id == id then
+        self.flip = nil
+        if self.view.dial then self.view.dial.drag = nil end
+    end
+    self.gestures:cancelled(id)
+end
+
 function CF:mousepressed(x, y, button, istouch)
     if istouch or button ~= 1 then return end
     self:_flipDown("mouse", x, y)
@@ -669,7 +691,7 @@ function CF:wheelmoved(_, dy)
     local x = self.mouseX or area.x + area.w / 2
     local y = self.mouseY or area.y + area.h / 2
     if not Layout.hit(area, x, y) then return end
-    self.cam:zoomAt(x, y, self.cam:targetCs() * 1.15 ^ dy, 0.12)
+    self.cam:zoomAt(x, y, self.cam:targetCs() * 1.15 ^ dy, 0.08)
 end
 
 -- Escape, or the back button of a phone that has one. First it calls off what the player is in the middle of
@@ -881,7 +903,7 @@ function CF:tap(kind, data, x, y)
         return
     elseif kind == "piece" then
         if data.crowded and self.cam:targetCs() < CROWD_CS and not sameCell(self.view.selected, data.x, data.y) then
-            self.cam:zoomAt(x, y, ZOOM_IN_CS, 0.28)
+            self:_zoom(x, y, ZOOM_IN_CS)
         else
             self:_tapPiece(data.x, data.y)
         end
@@ -936,7 +958,6 @@ function CF:_tapBoard(x, y)
         local px, py = self:_pieceAt(x, y)
         if px and not ring and self:_isFixed(px, py) then
             view.selected, view.lockMark = nil, { x = px, y = py, t = view.time }
-            self:_animate(px, py, { shake = 0.05 })
             play("deselect")
         else
             view.selected = nil
@@ -953,10 +974,13 @@ function CF:_tapBoard(x, y)
         self:_animate(gx, gy, { scale = 0.5 })
         play("drop", kind, view.configs[kind])
     else
-        self:_animate(gx, gy, { shake = 0.12 })
+        view.refused = { x = gx, y = gy, t = view.time }
         play("reject")
     end
 end
+
+-- With reduced motion it is simply there
+function CF:_zoom(x, y, cs) self.cam:zoomAt(x, y, cs, self.view.prefs.calm and 0.001 or ZOOM_TIME) end
 
 function CF:doubleTap(x, y)
     if self.view.armed then return false end
@@ -966,9 +990,9 @@ function CF:doubleTap(x, y)
     if missed or self.caughtGlide or self.grid:getHole(self.cam:toCell(x, y)) then return false end
     local cam = self.cam
     if cam:targetCs() > cam.minCs * 1.15 then
-        cam:zoomAt(x, y, cam.minCs, 0.28)
+        self:_zoom(x, y, cam.minCs)
     else
-        cam:zoomAt(x, y, math.max(ZOOM_IN_CS, cam.minCs * 1.5), 0.28)
+        self:_zoom(x, y, math.max(ZOOM_IN_CS, cam.minCs * 1.5))
     end
     return true
 end
@@ -991,7 +1015,7 @@ function CF:turnStart(data, x0, y0, x, y)
     if not g then return end
     if data.id then return self:_adjustStart(data.id, s, g, x0, y0, x, y) end
     self.view.turn = { x = s.x, y = s.y, grip = g, angle = 0, total = 0, quarters = 0, last = math.atan2(y0 - g.y, x0 - g.x),
-        x0 = x0, y0 = y0, far = 0, age = 0, trail = {}, way = data.way }
+        x0 = x0, y0 = y0, far = 0, age = 0, trail = {}, way = data.way, config = copyConfig(self.grid:get(s.x, s.y).config) }
     self.view.anims[s.x .. "," .. s.y] = nil
     self:turnMove(x, y)
 end
@@ -1045,14 +1069,18 @@ function CF:turnEnd()
             t.angle = t.angle - way * math.pi / 2
         end
     end
-    self:turnCancel()
+    self.view.turn = nil
+    if t and self.grid:get(t.x, t.y) then self:_animate(t.x, t.y, { angle = t.angle }) end
 end
 
+-- Called off: it goes back to how it was, the shorter way round
 function CF:turnCancel()
     if self.view.adjust then return self:_adjustCancel() end
     local t = self.view.turn
     self.view.turn = nil
-    if t and self.grid:get(t.x, t.y) then self:_animate(t.x, t.y, { angle = t.angle }) end
+    if not t or not self.grid:get(t.x, t.y) then return end
+    if t.quarters % 4 ~= 0 then self:_configure(t.x, t.y, t.config) end
+    self:_animate(t.x, t.y, { angle = (t.total + math.pi) % (2 * math.pi) - math.pi })
 end
 
 -- Handles -----------------------------------------------------------------------
@@ -1363,7 +1391,9 @@ function CF:dragEnd()
     if twitch then
         -- The finger slipped during a tap, so do what the tap would have done.
         if from then self:_glideFrom(drag, from.x, from.y) end
+        slipped = true
         self:tap(held.kind, held.data, held.x0, held.y0)
+        slipped = false
     elseif not from then
         if drag.valid then
             self:_place(cell.x, cell.y, drag.type, drag.config)
@@ -1613,9 +1643,8 @@ end
 function CF:_level(n)
     local view, what = self.view, "level:" .. Levels.LIST[n].id
     if self:_isOn(what) or Levels.isOpen(n, self.solved) then
-        play("enter")
         if self:_isOn(what) then self:_goto(nil) else self:_open(what) end
-        return
+        return self:_entered()
     end
     play("reject")
     view.lock = { t = LOCK_TIME }
@@ -1629,21 +1658,21 @@ function CF:_button(id)
         play(view.prefs[pref] == (pref ~= "calm") and "on" or "off")        -- the switch is for motion
     elseif id == "home" or id == "back" then self:_back()
     elseif id == "resume" or id == "door" then
-        play("enter")
         self:_goto(nil)
+        self:_entered()
     elseif id == "levels" or id == "settings" then
         play("enter")
         self:_goto(id)
     elseif id == "other" then
-        play("enter")
         self:_open(self.level and "mine" or "level:" .. Levels.current(self.solved).id)
+        self:_entered()
     elseif ring then self:_level((view.dial.chapter - 1) * Levels.PER_CHAPTER + tonumber(ring))
     elseif id == "middle" then self:_level(view.dial.pick)
     elseif chapter then self:_turnTo(tonumber(chapter))
     elseif id == "next" then
-        play("enter")
         local level = Levels.after(Levels.number(self.level), self.solved)
         if level then self:_open("level:" .. level.id) else self:_goto("levels") end
+        self:_entered()
     elseif id == "hint" then self:_hint()
     elseif id == "reset" then
         self:_ask(self.level and "reset" or "clear")
@@ -1674,10 +1703,10 @@ function CF:_updateAnims(dt)
         if a.t >= ANIM_TIME then
             anims[key] = nil
         else
-            local settle = math.exp(-20 * a.t) * (1 + 20 * a.t)
+            local settle = math.exp(-45 * a.t) * (1 + 45 * a.t)
             a.dx, a.dy, a.angle = a.dx0 * settle, a.dy0 * settle, a.angle0 * settle
-            a.dx = a.dx + a.shake * math.exp(-9 * a.t) * math.sin(45 * a.t)
-            a.scale = 1 + (a.scale0 - 1) * math.exp(-13 * a.t) * math.cos(20 * a.t)
+            a.dx = a.dx + a.shake * math.exp(-20 * a.t) * math.sin(60 * a.t)
+            a.scale = 1 + (a.scale0 - 1) * math.exp(-26 * a.t) * math.cos(40 * a.t)
         end
     end
 end
@@ -1698,9 +1727,10 @@ function CF:_simulate(dt)
     while self.owed >= GLASS_STEP - 1e-9 do
         self.machine:step(GLASS_STEP)
         self.owed = self.owed - GLASS_STEP
-        local won = self.level and self.goals:update(view.beams, GLASS_STEP,
-            not view.drag and not view.turn and not view.adjust)
-        if Sounds.observe(self.grid, self.goals, self.touched and not won and not view.won and not view.drag and not view.turn and not view.adjust) then Haptics.play("ring") end
+        local busy = view.drag or view.turn or view.adjust
+        local won = self.level and self.goals:update(view.beams, GLASS_STEP, not busy)
+        -- What comes of it is heard once the piece is let go of
+        if not busy and Sounds.observe(self.grid, self.goals, self.touched and not won and not view.won) then Haptics.play("ring") end
         if won then self:_win() end
     end
 end

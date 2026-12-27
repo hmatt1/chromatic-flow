@@ -765,8 +765,9 @@ end
 
 -- A block of frosted glass: it stops light like a steel one, and glows in the colour of
 -- all the light hitting it, brighter the more there is
+-- scale: smaller than 1 while a finger is on it, and then its beams run on to the glass
 local pane
-local function drawPane(s, light)
+local function drawPane(s, light, scale)
     if not pane then
         local pts = {}
         for i = 0, 95 do
@@ -782,7 +783,11 @@ local function drawPane(s, light)
     if light then
         for _, f in ipairs(FACES) do
             local beam = light.into[f]
-            if beam then r, g, b = r + beam.r, g + beam.g, b + beam.b end
+            if beam then
+                r, g, b = r + beam.r, g + beam.g, b + beam.b
+                local dx, dy = Style.dir(f)
+                if scale < 1 then run(-dx, -dy, -MEET / scale, -EDGE + 0.02, s, beam, light.flow, -1) end
+            end
         end
     end
     local lit = 1 - math.exp(-2 * (r + g + b))       -- a faint flash should still show
@@ -811,7 +816,7 @@ for i = 1, 6 do SPOTS[i], TINTS[i] = { 0, 0, 0 }, { 0, 0, 0 } end
 -- heat: where light lands on this block and the ones joined to it, { x, y, beam }
 function DRAW.WALL(config, s, o)
     local light = o.light
-    if config.look == "glass" then return drawPane(s, light) end
+    if config.look == "glass" then return drawPane(s, light, o.scale or 1) end
     local pl = plate(o.joins or 0)
     love.graphics.push()
     love.graphics.scale(s)
