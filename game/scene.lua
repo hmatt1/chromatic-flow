@@ -165,6 +165,11 @@ end
 -- one tap from their board.
 function CF:start()
     local open = Save.get(OPEN_KEY)
+    -- It went wrong twice in a row, see love.errorhandler in main.lua: then it may be this board
+    if (Save.get("crashed") or 0) >= 2 then
+        Save.set(open == "mine" and BOARD_KEY or "board_" .. tostring(open):gsub(":", "_"), "")
+        Save.set("crashed", 0)
+    end
     local back = type(open) == "string" and open ~= "" or next(loadSet(DONE_KEY)) or next(loadSet(KNOWN_KEY))
     self:load(back and "title" or nil)
 end
@@ -1713,7 +1718,8 @@ function CF:_reset()
         self:_endHints()
         l.left, l.asked, l.put = Levels.left(self.level, self.grid), 0, nil
         self:_checkRight()
-        self.goals:reset(true)
+        self.goals = Goals.new(self.grid.holes)          -- the board has new rings now, and these are followed
+        view.goals = self.goals
         Save.set(self:_boardKey(), "")
         self.changed = false
         Sounds.board()
@@ -1934,8 +1940,13 @@ function CF:_watchFill()
     end
 end
 
+local SAFE = 10          -- seconds without a mistake until the last one is forgotten
 function CF:update(dt)
     local view = self.view
+    if self.calm ~= true then
+        self.calm = (self.calm or 0) + dt
+        if self.calm > SAFE then self.calm = true; if (Save.get("crashed") or 0) > 0 then Save.set("crashed", 0) end end
+    end
     local step = math.min(dt, MAX_STEP)
     Sounds.update(dt)
     local frozen = view.screen or view.layout.turned
