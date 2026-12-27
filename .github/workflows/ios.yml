@@ -59,7 +59,7 @@ jobs:
           xcrun simctl install "$PHONE" "$APP"
           mkdir pictures
           xcrun simctl launch "$PHONE" com.hmatt1.chromaticflow
-          for i in 1 2 3; do sleep 8; xcrun simctl io "$PHONE" screenshot "pictures/$i.png"; done
+          for i in 1 2 3 4 5 6 7 8 9; do sleep 2; xcrun simctl io "$PHONE" screenshot "pictures/$i.png"; done
           xcrun simctl spawn "$PHONE" launchctl list | grep chromaticflow || { echo "It isn't running any more"; find ~/Library/Logs/DiagnosticReports -name 'ChromaticFlow*' -exec head -60 {} \; ; exit 1; }
           xcrun simctl terminate "$PHONE" com.hmatt1.chromaticflow
           xcrun simctl io "$PHONE" screenshot pictures/icon.png
