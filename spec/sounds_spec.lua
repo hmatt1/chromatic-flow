@@ -153,7 +153,7 @@ describe("Sounds", function()
         local s = scene("mine")
         s:_button("home"); assert.equal("back", heard[1].name); assert.equal(Sounds.EVENTS.back[3], heard[1].volume)
         s:_togglePref("sound"); heard = {}
-        s:_button("sandbox"); assert.equal(0, #heard)
+        s:_button("resume"); assert.equal(0, #heard)
         s:_togglePref("sound"); run(s, 1); s:_button("home"); assert.equal(1, #heard)
     end)
 
@@ -261,7 +261,7 @@ describe("Sounds", function()
         s:_button("toggle_calm"); run(s, 0.5); s:_button("toggle_calm"); run(s, 0.5)
         s:_button("toggle_sound"); run(s, 0.5); s:_button("toggle_sound")
         local names = {}; for i, h in ipairs(heard) do names[i] = h.name end
-        assert.same({ "back", "enter", "on", "off", "on" }, names)
+        assert.same({ "back", "enter", "off", "on", "on" }, names)          -- the first is for motion, which was on
     end)
 
     it("the glass that asks opens with a touch, and Cancel goes back", function()

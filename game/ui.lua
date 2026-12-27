@@ -1,5 +1,5 @@
--- Everything around the board: the bar on top, the tray (or the place to drop a piece), the line above
--- it for hints and the way on, and the turn-your-phone screen. The menus are in home.lua, the glass
+-- Everything around the board: the bar on top, the tray, the line above it for hints and the way on, and
+-- the turn-your-phone screen. The menus are in home.lua, the glass
 -- that asks is in modal.lua.
 --
 -- Words are for what a player asks for: hints and menus. The board speaks for itself, so by
@@ -18,15 +18,14 @@ local UI = {}
 local NOTE_TIME = 4                                   -- how long a note stays
 local POINT_DELAY, TALK_DELAY = 1.5, 4.5              -- how long a lesson waits before it points, and before it speaks
 local DEMO_START, DEMO_EVERY, DEMOS = 2, 4, 2         -- the piece that lifts out of the tray, before the words take over
-local PIECE, FREE_PIECE = 44, 52                      -- size of a piece in the tray, with a number under it and without
+local PIECE, FREE_PIECE = 44, 52                      -- size of a piece in the tray of a level, and in the sandbox
 
-local dockMode, dockT = "tray", 1     -- dockT goes 0 -> 1 after the dock changes
-local nextT = 0                       -- and nextT once the level is solved
+local nextT = 0                       -- goes 0 -> 1 once the level is solved
 local demoT = 0
 local lesson, lessonT, pulse = nil, 0, 1    -- what coach.lua has to teach now, since when, and how bright its outlines are
 
 function UI.reset()
-    dockMode, dockT, nextT = "tray", 1, 0
+    nextT = 0
     W.reset()
     demoT = 0
     lesson, lessonT = nil, 0
@@ -42,9 +41,6 @@ local function demoMove(view)
 end
 
 function UI.update(view, dt)
-    local mode, step = view.drag and "drag" or "tray", dt / Layout.fade(view, true)
-    if mode ~= dockMode then dockMode, dockT = mode, 0 end
-    dockT = math.min(1, dockT + step)
     W.update(view, dt)
     if view.layout.turned then return end
     Modal.update(view, dt)
@@ -110,10 +106,12 @@ local function drawExtraGoal(view, x, y)
     end
 end
 
+-- Only there while there is something for it to do
 local function bar(r, name, on)
+    if not on then return end
     local x, y = r.x + r.w / 2, r.y + r.h / 2
     W.touched(r.id, x, y, 20)
-    Style.color(on and Style.silver or Style.tile_hi)
+    Style.color(Style.silver)
     Style.icon(name, x, y, 24)
 end
 
@@ -124,10 +122,7 @@ local function drawHud(view)
     W.touched("home", L.home.x + 24, y, 20)
     W.chevron(L.home.x + 24, y, -1, Style.glyph, 1.23)
     bar(L.reset, l and "reset" or "delete", view.canReset)
-    if not l then
-        Style.color(Style.glyph)
-        return Style.caps("SANDBOX", cx, y)
-    end
+    if not l then return end
     bar(L.hint, "hint", not view.won)
     if view.won then W.ring(cx, y, 18, W.lightOf(l.def)) else W.gate(cx, y, 18, Style.silver) end
     Style.color(Style.glyph)
@@ -265,13 +260,16 @@ local function drawTray(view)
             pointAt(view, r.id, 60, 60, 14)
             Pieces.draw(r.type, view.configs[r.type], 0, 0, size, { alpha = empty and 0.25 or 1 })
         end)
-        if view.armed == r.type then          -- as on the board: this is what the next tap is about
-            Style.color(Style.glyph)
+        -- As on the board: this is what the next tap is about. And the piece in hand belongs here: let go
+        -- over the tray, it is off the board
+        local home = view.drag and view.drag.type == r.type
+        if view.armed == r.type or home then
+            Style.color(home and not view.drag.overTrash and Style.mute or Style.glyph)
             love.graphics.setLineWidth(2)
             for _, c in ipairs(W.corners(x, y, size / 2 + 5, 8)) do love.graphics.line(c) end
         end
-        if l then                             -- how many are left
-            Style.color(left == 0 and Style.mute or Style.glyph)
+        if l and left > 1 then                -- how many there are, if that can't be seen
+            Style.color(Style.glyph)
             Style.textC(tostring(left), x, y + 37, 14, "bold")
         end
     end
@@ -281,6 +279,9 @@ end
 -- glow a little more together. All of it takes 0.4 s. How much more, t seconds after the first began
 local RING_EVERY, RING_FILL = 0.02, 0.08
 local GLOW_MORE, GLOW_RISE, GLOW_SETTLE = 0.45, 0.04, 0.10
+-- How long ago the first of them began, and how much of its light the i-th has by now
+local sinceChapter = 0
+local function lightAt(i) return math.max(0, math.min(1, (sinceChapter - (i - 1) * RING_EVERY) / RING_FILL)) end
 local function glowMore(view, t)
     t = t - (Levels.PER_CHAPTER - 1) * RING_EVERY - RING_FILL
     if calm(view) or t <= 0 or t >= GLOW_RISE + GLOW_SETTLE then return 0 end
@@ -288,27 +289,26 @@ local function glowMore(view, t)
     return GLOW_MORE * k * (view.prefs and view.prefs.effects or 1)
 end
 
--- Solved: how far the chapter is, and the way on, an arrow into the ring of the next level. It is there
--- with the last ring that lights up, only its arrow still flies. The board and the tray stay as they are, so players can enjoy what they made and go on building.
--- For the last level of a chapter its ten rings light up, one after the other.
+-- Solved: the way on, an arrow into the ring of the next level. It is there with the last ring that lights
+-- up, only its arrow still flies. The board and the tray stay as they are, so players can enjoy what they
+-- made and go on building. For the last level of a chapter its ten rings light up, one after the other. If
+-- nothing comes next, the way on is the door to the levels.
 local function drawNext(view)
     local r = Layout.nextOf(view)
     if not r then return end
-    local n, solved, p, count = view.level.number, view.solved, view.layout.progress, 0
-    for _, level in ipairs(Levels.LIST) do if solved[level.id] then count = count + 1 end end
+    local n, solved, p = view.level.number, view.solved, view.layout.progress
     local on, y = Levels.after(n, solved), r.y + r.h / 2
 
     local chapter = view.won.chapter
-    if n == #Levels.LIST or count == #Levels.LIST then
-        Style.color(Style.glyph)
-        Style.textL(count .. " / " .. #Levels.LIST, p.x + 2, y, 18, "bold")
-    elseif chapter then
+    if chapter then
         view.won.t = view.won.t or view.time
-        local t = view.time - view.won.t
-        local more, step = glowMore(view, t), math.min(18, (p.w - 11) / (Levels.PER_CHAPTER - 1))
+        sinceChapter = calm(view) and 60 or view.time - view.won.t
+    end
+    if chapter and on then
+        local more, step = glowMore(view, sinceChapter), math.min(18, (p.w - 11) / (Levels.PER_CHAPTER - 1))
         for i = 1, Levels.PER_CHAPTER do
             local c = W.lightOf(Levels.LIST[(chapter - 1) * Levels.PER_CHAPTER + i])
-            local lit = calm(view) and 1 or math.max(0, math.min(1, (t - (i - 1) * RING_EVERY) / RING_FILL))
+            local lit = lightAt(i)
             local x = p.x + (i - 1) * step
             Style.color(c, 0.30)
             love.graphics.setLineWidth(1.5)
@@ -318,52 +318,13 @@ local function drawNext(view)
             love.graphics.setLineWidth(2.5)
             love.graphics.circle("line", x, y, 5.5, 24)
         end
-    else
-        W.ring(p.x + 12, y, 12, W.lightOf(view.level.def))
-        Style.color(Style.silver)
-        Style.textL(Levels.solvedIn(Levels.chapterOf(n), solved) .. " / " .. Levels.PER_CHAPTER, p.x + 38, y, 15)
     end
 
     local x = r.x + r.w / 2
-    W.touched("next", x + (on and 0 or 5), y, 60, 21)
-    Style.color(Style.glyph)
-    Style.textC(on and "Next" or "Levels", x - 22, y, 24, "italic")
     if on then
-        local grow = calm(view) and 1 or 1 - (1 - Layout.ease(nextT)) * (view.prefs and view.prefs.effects or 1)
-        W.gate(x + 32, y, 18, Style.glyph)
-        Style.arrow(x + 9 + 10 * grow, y, 1, 0, 10 * grow, 5 * grow)
-        Style.textC(tostring(Levels.number(on)), x + 32, y, 16, "bold")
-    else W.chevron(x + 32, y, 1) end
-end
-
-local function drawDropZone(view)
-    local L, d = view.layout, view.drag
-    if not d then return end
-    local existing = d.from ~= nil
-    local hot = d.overTrash
-    local x, y, w, h = L.margin + 12, L.dock.y + 8, L.sw - L.margin * 2 - 24, L.dock.h - 16
-    local c = existing and Style.danger or Style.mute
-    if hot then
-        Style.color(c, 0.22)
-        love.graphics.rectangle("fill", x, y, w, h)
-    end
-    Style.color(c)
-    love.graphics.setLineWidth(hot and 3 or 2)
-    for _, l in ipairs(W.frame(x + w / 2, y + h / 2, w / 2, h / 2, 14)) do love.graphics.line(l) end
-    local cx, cy = L.sw / 2, y + h / 2
-    if existing then Style.icon("delete", cx, cy, 38)
-    else                                       -- a new one, not wanted after all
-        love.graphics.setLineWidth(3)
-        love.graphics.line(cx - 10, cy - 10, cx + 10, cy + 10)
-        love.graphics.line(cx - 10, cy + 10, cx + 10, cy - 10)
-    end
-end
-
-local function drawDock(view)
-    local mode = view.drag and "drag" or "tray"         -- from the live view, so it can't lag a frame behind input
-    local previous = Style.fade(mode == dockMode and Layout.ease(dockT) or 0)
-    if mode == "drag" then drawDropZone(view) else drawTray(view) end
-    Style.unfade(previous)
+        local k = calm(view) and 1 or 1 - (1 - Layout.ease(nextT)) * (view.prefs and view.prefs.effects or 1)
+        W.way("next", x, y, 20, Levels.number(on), nil, k)
+    else W.levels("next", x, y, 19, Levels.chapterOf(n), solved, chapter and lightAt) end
 end
 
 local function drawTurn(view)
@@ -381,7 +342,7 @@ function UI.draw(view)
     drawHud(view)
     drawLine(view)
     drawNext(view)
-    drawDock(view)
+    drawTray(view)
     if not view.modal then drawDemo(view) end
 end
 

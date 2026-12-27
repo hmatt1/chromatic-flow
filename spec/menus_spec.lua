@@ -82,7 +82,7 @@ describe("Menus: starting", function()
             assert.equal(first(13), settings.solved); assert.equal(0, settings.sound)
             assert.is_nil(settings.board_rhythm); assert.is_nil(settings.board_strong)
             assert.equal("1;4,2,MIRROR,NE;4,6,MIRROR,NW", settings.board_level_turns)
-            tap(s, s.view.layout.sandbox); assert.equal(2, pieces(s)); assert.equal("1;3,3,ORB,NE;5,5,MIRROR,NW", settings.board)
+            tap(s, s.view.layout.other); assert.equal(2, pieces(s)); assert.equal("1;3,3,ORB,NE;5,5,MIRROR,NW", settings.board)
         end
         assert.equal("first", start({ open = "rhythm" }).level.id)
         assert.equal(50, Levels.number(start({ open = "rhythm", solved = first(50) }).level))
@@ -103,15 +103,55 @@ describe("Menus: getting about", function()
         local L = s.view.layout
         tap(s, L.gear); assert.equal("settings", s.view.screen); tap(s, L.back); assert.equal("title", s.view.screen)
         tap(s, L.levels); assert.equal("levels", s.view.screen); assert.equal(1, s.view.dial.chapter)
-        tap(s, L.chapters[2]); tap(s, L.gear); assert.equal("settings", s.view.screen)
-        s:back(); assert.equal("levels", s.view.screen); assert.equal(2, s.view.dial.chapter)              -- where it was
+        tap(s, L.chapters[2]); assert.equal(2, s.view.dial.chapter)
         s:back(); assert.equal("title", s.view.screen); s:back(); assert.equal("title", s.view.screen)
         tap(s, L.resume); tap(s, s.view.layout.home); assert.equal("levels", s.view.screen); assert.equal(3, s.view.dial.pick)
-        tap(s, L.back); tap(s, L.sandbox); assert.is_nil(s.view.screen); assert.is_nil(s.level); assert.equal("mine", settings.open)
+        tap(s, L.back); tap(s, L.other); assert.is_nil(s.view.screen); assert.is_nil(s.level); assert.equal("mine", settings.open)
         tap(s, s.view.layout.home); assert.equal("title", s.view.screen)
-        tap(s, s.view.layout.sandbox); assert.is_nil(s.view.screen); assert.is_nil(s.level)                     -- the one that is there already
+        tap(s, s.view.layout.door); assert.is_nil(s.view.screen); assert.is_nil(s.level)                     -- the one that is there already
         s:back(); tap(s, s.view.layout.levels); assert.equal(1, s.view.dial.chapter); assert.equal(3, s.view.dial.pick)
-        tap(s, s.view.layout.go); assert.equal("sides", s.level.id)
+        tap(s, s.view.layout.middle); assert.equal("sides", s.level.id)
+    end)
+
+    it("the title shows the board as it was left, running, and a tap on it goes there", function()
+        -- Level 42 needs a machine that flashes: what runs on the title must not touch the real one
+        local function look(save)
+            local s = start(save)
+            local was, time = require("game.board").encode(s.grid), s.view.time
+            local door = s.view.door
+            assert.not_equal(s.grid, door.grid); assert.not_equal(s.view.beams, door.beams)
+            local before = door.time; frames(s, 90)
+            assert(door.time > before + 1.4, "it stands still")
+            assert.equal(was, require("game.board").encode(s.grid)); assert.equal(time, s.view.time)
+            tap(s, s.view.layout.door); assert.is_nil(s.view.screen)
+            return s, door
+        end
+        local s, door = look({ open = "level:sides", solved = first(2) })
+        assert.equal("sides", s.level.id); assert.is_nil(s.view.won)
+        s, door = look({ open = "level:first", solved = first(1) }); assert.equal("first", s.level.id)          -- a solved one
+        s = look({ open = "level:heartbeat", solved = first(41) }); assert.equal("heartbeat", s.level.id)
+        s, door = look({ open = "mine", solved = first(2), board = "1;9,9,ORB,NE;11,12,MIRROR,NW" })
+        assert.is_nil(s.level); assert.is_true(door.clip); assert.equal(7, door.w)                             -- only the part in use
+        local n = 0; for _ in pairs(door.grid.cells) do n = n + 1 end; assert.equal(2, n)
+        look({ open = "mine", solved = first(2), board = "" })
+        -- Coming back with something new on it
+        s = start({ open = "level:first" }); s:_goto(nil); s:_place(2, 2, "MIRROR", { orient = "NW" }); s:_goto("title")
+        assert.equal("MIRROR", s.view.door.grid:get(2, 2).type)
+    end)
+
+    it("beside it is the other board: one's own from a level, and the level that is next from there", function()
+        local s = start({ open = "level:sides", solved = first(4), board = "1;3,3,ORB,NE" })
+        assert.is_not_nil(next(s.view.other.grid.cells)); tap(s, s.view.layout.other); assert.is_nil(s.level); assert.equal(1, pieces(s))
+        s:_goto("title"); tap(s, s.view.layout.other); assert.equal(5, Levels.number(s.level)); assert.is_nil(s.view.screen)
+    end)
+
+    it("what a machine does on the title, the one it was copied from doesn't", function()
+        local Mini = require "game.miniature"
+        local level = Levels.get("heartbeat")
+        local mini, twin = Mini.ofLevel(level), Mini.ofLevel(level)
+        for _ = 1, 60 do Mini.run(mini, 1 / 60) end
+        assert(mini.time > 0.99 and twin.time == 0)
+        assert.not_equal(mini.grid.holes[1], Levels.read(level).rings[1])          -- counting on it leaves the level's own rings alone
     end)
 
     it("a tap in the very first frame of a screen counts, wherever it came from", function()
@@ -120,7 +160,7 @@ describe("Menus: getting about", function()
             local s = start({ open = "level:first", solved = "first", board_level_first = "1;4,6,MIRROR,NW;1,6,SOURCE,RE" })
             local function on(name, i) frames(s, wait); local r = s.view.layout[name]; tap(s, i and r[i] or r) end
             on("gear"); on("toggles", 2); assert.is_true(s.view.prefs.shapes)
-            on("back"); on("levels"); on("chapters", 2); on("earlier"); assert.equal(1, s.view.dial.chapter)
+            on("back"); on("levels"); on("chapters", 2); on("chapters", 1); assert.equal(1, s.view.dial.chapter)
             on("rings", 2); assert.equal("turns", s.level.id); assert.is_nil(s.view.screen)
             on("tray", 1); assert.equal("MIRROR", s.view.armed)                     -- the new board is there to play
             frames(s, wait); local x, y = s.cam:cellCentre(2, 2); s:touchpressed(1, x, y); s:touchreleased(1, x, y); assert.is_not_nil(s.grid:get(2, 2))
@@ -140,7 +180,7 @@ describe("Menus: getting about", function()
         s:touchmoved(1, 300, 400); s:touchmoved(1, 195, 388); s:touchreleased(1, 195, 388)
         assert.equal("levels", s.view.screen); assert.equal(1, s.view.dial.chapter); assert.is_nil(s.view.dial.drag); assert.is_nil(s.view.pressed)
         -- Neither does one that was resting where Next comes up
-        tap(s, s.view.layout.go); local x, y = centre(s.view.layout.next)
+        tap(s, s.view.layout.middle); local x, y = centre(s.view.layout.next)
         s:touchpressed(2, x, y); solve(s); s:touchreleased(2, x, y); assert.equal("first", s.level.id)
         tap(s, s.view.layout.next); assert.equal("turns", s.level.id)
     end)
@@ -148,45 +188,56 @@ end)
 
 describe("Menus: levels", function()
 
-    it("rings open their level; one that is closed says what opens it", function()
+    it("rings open their level; one that is closed shows what is missing for it", function()
         local s = start({ open = "level:first", solved = first(1) }); tap(s, s.view.layout.levels)
         local L = s.view.layout
         tap(s, L.rings[5]); assert.equal("levels", s.view.screen); assert.equal("reject", sounds[#sounds])
-        assert.equal("Solve another level first.", table.concat(s.view.lock.text, " ")); frames(s, 60 * 4); assert.is_nil(s.view.lock)
+        assert.is_not_nil(s.view.lock); frames(s, 60 * 2); assert.is_nil(s.view.lock)
         tap(s, L.chapters[2]); assert.is_false(s.view.dial.open); assert.is_nil(s.view.dial.mini)
-        for _, r in ipairs({ L.rings[4], L.middle, L.go }) do
-            s.view.lock = nil; tap(s, r); assert.equal("Solve 8 in Paths.", table.concat(s.view.lock.text, " ")); assert.equal("levels", s.view.screen)
+        for _, r in ipairs({ L.rings[4], L.middle }) do
+            s.view.lock = nil; tap(s, r); assert.is_not_nil(s.view.lock); assert.equal("levels", s.view.screen)
         end
         tap(s, L.chapters[1]); assert.is_nil(s.view.lock)
         tap(s, L.rings[4]); assert.is_nil(s.view.screen); assert.equal(4, Levels.number(s.level))
     end)
 
-    it("what can't be used says no without giving under the finger, and why is said where it was asked", function()
-        local s = start({ open = "level:first", solved = "" }); s:_goto(nil)
+    it("what has nothing to do isn't there, so a finger finds nothing either", function()
+        local s = start({ open = "level:first", solved = "" }); s:_goto(nil); sounds = {}
         local L = s.view.layout
-        s:touchpressed(1, centre(L.reset)); assert.equal("off_reset", s.view.pressed); s:touchreleased(1, centre(L.reset))
-        assert.is_nil(s.view.modal); assert.equal("reject", sounds[#sounds])
+        s:touchpressed(1, centre(L.reset)); assert.is_nil(s.view.pressed); s:touchreleased(1, centre(L.reset))
+        assert.is_nil(s.view.modal); assert.equal(0, #sounds)
         solve(s); sounds = {}
-        s:touchpressed(1, centre(L.hint)); assert.equal("off_hint", s.view.pressed); s:touchreleased(1, centre(L.hint))
-        assert.equal(0, s.view.level.asked); assert.equal("reject", sounds[1])
-        s:_goto("levels"); tap(s, L.rings[7]); assert.equal("ring_7", s.view.lock.id)
-        tap(s, L.later); tap(s, L.go); assert.equal("go", s.view.lock.id); tap(s, L.middle); assert.equal("middle", s.view.lock.id)
+        s:touchpressed(1, centre(L.hint)); assert.is_nil(s.view.pressed); s:touchreleased(1, centre(L.hint))
+        assert.equal(0, s.view.level.asked); assert.equal(0, #sounds)
+        tap(s, L.reset); assert.equal("reset", s.view.modal.kind)              -- and now that one is
+    end)
+
+    it("before a reset there are two boards to choose from: as it is, and as it would be", function()
+        local function n(mini) local c = 0; for _ in pairs(mini.grid.cells) do c = c + 1 end return c end
+        local s = start({ open = "level:first", solved = "" }); s:_goto(nil)
+        local own = pieces(s)
+        s:_place(2, 2, "MIRROR", { orient = "NW" }); tap(s, s.view.layout.reset)
+        assert.equal(own + 1, n(s.view.modal.now)); assert.equal(own, n(s.view.modal.after))
+        tap(s, s.view.layout.ask[1]); assert.equal(own + 1, pieces(s))
+        tap(s, s.view.layout.reset); tap(s, s.view.layout.ask[2]); assert.equal(own, pieces(s))
+        s = start({ open = "mine", board = "1;3,3,ORB,NE;12,5,MIRROR,NW" }); s:_goto(nil); tap(s, s.view.layout.reset)
+        assert.equal(2, n(s.view.modal.now)); assert.equal(0, n(s.view.modal.after)); assert.equal(s.view.modal.now.w, s.view.modal.after.w)
+        tap(s, s.view.layout.ask[1]); assert.equal(2, pieces(s)); tap(s, s.view.layout.reset); tap(s, s.view.layout.ask[2]); assert.equal(0, pieces(s))
     end)
 
     it("eight of ten open the next chapter", function()
         for n, open in pairs({ [7] = false, [8] = true }) do
-            local s = start({ open = "level:first", solved = first(n) }); tap(s, s.view.layout.levels); tap(s, s.view.layout.later)
+            local s = start({ open = "level:first", solved = first(n) }); tap(s, s.view.layout.levels); tap(s, s.view.layout.chapters[2])
             assert.equal(open, s.view.dial.open); assert.equal(11, s.view.dial.pick)
-            tap(s, s.view.layout.go); assert.equal(open and 11 or 1, Levels.number(s.level))
+            tap(s, s.view.layout.middle); assert.equal(open and 11 or 1, Levels.number(s.level))
         end
     end)
 
-    it("chapters turn by arrow, by numeral and by a finger going across, and end at both ends", function()
+    it("chapters turn by their rings and by a finger going across, and end at both ends", function()
         local s = start({ open = "level:first", solved = first(25) }); tap(s, s.view.layout.levels)
         local L = s.view.layout
         local function at() return s.view.dial.chapter end
-        tap(s, L.earlier); assert.equal(1, at()); tap(s, L.later); assert.equal(2, at()); tap(s, L.chapters[5]); assert.equal(5, at())
-        tap(s, L.later); assert.equal(5, at())
+        tap(s, L.chapters[1]); assert.equal(1, at()); drag(s, 100, 640, 200, 640); assert.equal(1, at()); tap(s, L.chapters[5]); assert.equal(5, at())
         drag(s, 100, 388, 200, 392); assert.equal(4, at())                       -- starts on the middle, and doesn't open it
         drag(s, 200, 640, 120, 640); assert.equal(5, at()); drag(s, 300, 300, 200, 300); assert.equal(5, at())
         drag(s, 200, 300, 230, 300); assert.equal(5, at())                       -- too short: it goes back
@@ -211,7 +262,7 @@ describe("Menus: levels", function()
     it("the level on the table can always be gone back to, even in a chapter that is closed", function()
         local s = start({ open = "level:yours", solved = first(3) }); tap(s, s.view.layout.levels)
         assert.equal(5, s.view.dial.chapter); assert.is_true(s.view.dial.open)
-        tap(s, s.view.layout.go); assert.is_nil(s.view.screen); assert.equal("yours", s.level.id)
+        tap(s, s.view.layout.middle); assert.is_nil(s.view.screen); assert.equal("yours", s.level.id)
     end)
 end)
 

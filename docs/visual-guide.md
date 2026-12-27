@@ -46,17 +46,35 @@ understands why it works. (By Astra, the game's art director.)
 ## Interface
 - The interface is made of what is on the board: rings, corners, a mirror's slash, glass. No plates,
   no boxes, no lines around things. Nothing stands under the tray, the bar or a line of text.
-- A ring open on one side waits: a level to solve, Continue, the chapter that shows. A closed ring in
-  the light of a level's first target is solved. A small arrow points into the ring that is next.
+- Everything is one of four things, and looks and works the same wherever it is:
+  - **A ring.** Open on one side it waits: a level to solve, a chapter with something left in it. Closed,
+    in the light of its first target, a level is solved. A dot can't be reached yet.
+  - **The way on** is an arrow into a ring: back to the board, to the next level, to the one in a chapter
+    that is next. The number says which.
+  - **A door** is a small picture of the place it leads to: a board, or the circle of the levels. The title
+    has the board the player left, running. Before a reset there are two, the board as it is and as it
+    would be: a tap takes one of them.
+  - **A switch** is a small way of light. Off, its ring waits at the lamp and dots show where it can go. On,
+    it is on the other side and light runs into it. All beams on that screen do what the switches say:
+    without motion they lie still, with shapes on they carry them.
+- Color in the menus is only ever light from a board: the ring of a solved level, a board behind a door. The
+  light of a switch, and of a chapter that is all solved, is white: it belongs to no one level. The only
+  others are the three shapes, in the colors they stand for, and pink-red for what removes.
+- What can be seen isn't said as well: no heading over a screen, no count beside rings, no number under a
+  single piece. What has nothing to do right now isn't there.
+- What is closed shows what is missing for it: those rings light up. A closed chapter has as many rings
+  around its lock as it takes to open it.
+- Familiar signs stay where a new one would only slow people down: back, the gear, the bulb, the round
+  arrow, the can, the lock, the loudspeaker.
+- The tray never goes away. The place of a piece in the hand has corners: let go there, it is off the board.
 - Four corners: this is what your finger is on, or what the next tap is about. Something round gets
   a ring instead. They are there in the frame of the touch.
-- Glass asks. It is the only thing that covers the board, which goes dark and runs on. The answers are
-  always at the same height, no on the left. Next to the glass is no, and so is back.
+- Glass asks. It is the only thing that covers the board, which goes dark and runs on. No is on the
+  left. Next to the glass is no, and so is back.
 - Lines are 2 points, thin ones 1, rings in their light 3. Ivory-white is for what counts now, silver for
   what is there, mute for what is closed or used up, the darkest for what does nothing right now.
-- Newsreader for names and places (40, 21 to 26), italic for the way on (Play, Next). Space Grotesk for
-  what is read at a glance: numbers 14 to 17, hints 15, answers 18 bold. The name of a screen is in
-  capitals, 12 bold, spaced by 2. Nothing under 11.
+- Newsreader for the names of the game and its chapters (55 to 68, 40), italic for a word that starts
+  something (25). Space Grotesk for what is read at a glance: numbers 14 to 23, hints 15. Nothing under 11.
 - Touch targets are at least 44 points and never overlap. Icons are 24.
 - Every chapter has its own dark, in its levels only (Style.setChapter). It is never lighter than the
   usual one. Menus and the sandbox have the usual one.
@@ -64,7 +82,7 @@ understands why it works. (By Astra, the game's art director.)
   frame. Only a finger that was down before does nothing there.
 - Coming takes 0.12 s, going, a switch and another chapter 0.10 s, a button let go 0.08 s: 1-(1-t)^3 both
   ways, so most of it is in the first frames. A new board is simply there. Reduce motion: a fade of 0.08 s.
-- What can't be used right now doesn't answer the finger, it only says no. The reason is at the finger.
+- What is there but closed only says no, and shows why. It doesn't give under the finger.
 
 ## References: take the qualities, not the looks
 - LYNE: the board explains itself; almost nothing competes with the path.
@@ -87,4 +105,4 @@ understands why it works. (By Astra, the game's art director.)
 - Add decoration merely to fill a quiet moment.
 - Reward a correct move before the board itself establishes it.
 - Add several effects at once. Tune one, on the phone, first. New ones are multiplied by
-  prefs.effects, which a tap on the build number in Settings changes, to compare.
+  prefs.effects, which a script can set, to compare.

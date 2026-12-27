@@ -40,22 +40,19 @@ local function menus(L)
     local w, h, cx = math.min(L.sw, MENU_W), L.sh, L.sw / 2
     local left, right = cx - w / 2, cx + w / 2
     L.back, L.gear = around(left + 32, 30, 48, 48, "back"), around(right - 32, 30, 48, 48, "settings")
-    L.build = around(right - 65, 30, 116, 48, "build")
 
-    -- The title: the name, a machine, and under it the way on
+    -- The title: the name, the board the player left, and under it the way back to it between two doors
     L.name = { x = cx, y = h * 0.145 }
-    L.titleMachine = around(cx, h * 0.497, w - 48, h * 0.35, "machine")
-    L.start = { x = cx, y = h * 0.773, r = 29 }
-    local low = h - 38
-    L.resume = rect(cx - 82, L.start.y - 38, 164, math.min(108, low - 28 - L.start.y + 38), "resume")
-    L.levels, L.sandbox = around(left + w * 0.27, low, w * 0.45, 56, "levels"), around(left + w * 0.73, low, w * 0.45, 56, "sandbox")
+    L.door = around(cx, h * 0.515, w - 64, h * 0.38, "door")
+    local low, aside = h * 0.86, w * 0.32
+    L.resume = around(cx, low, 84, 84, "resume")
+    L.levels, L.other = around(cx - aside, low, 88, 88, "levels"), around(cx + aside, low, 70, 70, "other")
 
     -- One chapter: its ten levels in a circle around the board of one of them
-    local r = math.min(w * 0.374, h * 0.21)
-    local y, per = h * 0.507, Levels.PER_CHAPTER
+    local r = math.min(w * 0.374, h * 0.24)
+    local y, per = h * 0.50, Levels.PER_CHAPTER
     L.dial = { x = cx, y = y, r = r }
-    L.chapterName = { x = cx, y = h * 0.174 }
-    L.earlier, L.later = around(left + 40, h * 0.174, 52, 56, "earlier"), around(right - 40, h * 0.174, 52, 56, "later")
+    L.chapterName = { x = cx, y = h * 0.145 }
     L.rings, L.chapters = {}, {}
     for i = 1, per do
         local a = -math.pi / 2 + 2 * math.pi * (i - 1) / per
@@ -64,22 +61,25 @@ local function menus(L)
     end
     local middle = math.min(144, 2 * (r * 0.809 - 26))
     L.middle = around(cx, y, middle, middle, "middle")
-    L.go = around(cx, h * 0.806, 160, 50, "go")
-    for i = 1, #Levels.CHAPTERS do L.chapters[i] = around(cx + (i - 3) * 56, h - 42, 52, 52, "chapter_" .. i) end
+    for i = 1, #Levels.CHAPTERS do L.chapters[i] = around(cx + (i - 3) * 48, h * 0.86, 48, 56, "chapter_" .. i) end
 
+    -- A little below the middle, where a thumb is
     local ids = toggles()
-    local n, step = #ids, math.min(96, h * 0.111)
-    L.settingsMachine = around(cx, h * 0.35, w - 76, h * 0.33, "machine")
+    local n, step = #ids, math.min(88, h * 0.115)
     L.toggles = {}
-    for i, id in ipairs(ids) do L.toggles[i] = around(cx, h - 14 - (n - i + 0.5) * step, w - 36, step, id) end
+    for i, id in ipairs(ids) do L.toggles[i] = around(cx, h * 0.54 + (i - (n + 1) / 2) * step, 264, step, id) end
 end
 
--- The glass that asks: two answers, or for the card about flashing rings one, always at the same height
+-- The glass that asks. Before a reset it holds two boards to choose from: as it is, and as it would be.
+-- For rings that flash one that shows how, and a word to start
 local function modals(L)
-    local w, y, cx = math.min(350, L.sw - 40), math.floor(L.sh * 0.66 + 0.5), L.sw / 2
-    local function panel(h) return rect(cx - w / 2, y + 46 - h, w, h, "panel") end
-    L.ask = { panel = panel(160), around(cx - w / 4, y, w / 2 - 24, 56, "cancel"), around(cx + w / 4, y, w / 2 - 24, 56, "reset_yes") }
-    L.card = { panel = panel(248), around(cx, y, w - 40, 56, "card_close") }
+    local w, bottom, cx = math.min(350, L.sw - 40), math.floor(L.sh * 0.72 + 0.5), L.sw / 2
+    local function panel(h) return rect(cx - w / 2, bottom - h, w, h, "panel") end
+    local half, tall = (w - 60) / 2, 164
+    L.ask = { panel = panel(tall + 48) }
+    local y = L.ask.panel.y + 24 + tall / 2
+    L.ask[1], L.ask[2] = around(cx - half / 2 - 7, y, half, tall, "cancel"), around(cx + half / 2 + 7, y, half, tall, "reset_yes")
+    L.card = { panel = panel(180), around(cx, bottom - 42, 132, 56, "card_close") }
     L.cardBoard = rect(cx - w / 2 + 26, L.card.panel.y + 26, w - 52, 76, "cardBoard")
 end
 
@@ -114,9 +114,9 @@ function Layout.compute(sw, sh, gridW, gridH, types)
         r.type = t
         L.tray[i] = r
     end
-    -- Solved: how far the chapter is, and the way on
+    -- Solved: the way on, and before it the ten rings of a chapter that is finished
     if types then
-        L.next = rect(sw - L.margin - 148, L.strip.y + 4, 128, 44, "next")
+        L.next = rect(sw - L.margin - 92, L.strip.y + 4, 76, 44, "next")
         L.progress = rect(L.margin + 30, L.strip.y + 4, L.next.x - L.margin - 42, 44, "progress")
     end
 

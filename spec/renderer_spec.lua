@@ -1884,23 +1884,27 @@ describe("Overlays", function()
         view.prefs = { sound = true, shapes = false, calm = false, textScale = 1, effects = 1 }
         view.solved = { first = true }
         Renderer.enter(view); drawChecked(view)
-        assert(hasText("S") and hasText("X") and not hasText("Levels") and not hasText("Continue"))      -- SANDBOX, letter by letter
+        assert.equal(0, #log.texts)                              -- nothing to read around one's own board
         local function settle() for _ = 1, 20 do drawChecked(view) end end
-        view.screen = "title"; settle()
-        assert(hasText("Chromatic") and hasText("Flow") and hasText("Continue") and hasText("Levels") and hasText("Sandbox"))
-        view.screen, view.dial = "levels", dialOf(1, true); settle()
-        assert(hasText("Paths") and hasText("1  /  10") and hasText("Play  1") and hasText("III") and not hasText("Continue"))
-        for _, id in ipairs({ "ring_1", "ring_4", "ring_9", "middle", "go" }) do
-            view.lock = { text = { "Solve another", "level first." }, t = 3, id = id }; drawChecked(view); assert(hasText("Solve another") and hasText("level first."), id)
+        -- The words a screen shows. Numbers and icons aren't any
+        local function words()
+            local out, icon = {}, {}
+            for _, s in pairs(Style.ICON) do icon[s] = true end
+            for _, s in ipairs(log.texts) do if s:find("%a%a") and not icon[s] then out[#out + 1] = s end end
+            return table.concat(out, " ")
         end
+        view.screen, view.door, view.other = "title", Mini.ofLevel(Levels.LIST[26]), Mini.ofBoard(""); settle()
+        assert.equal("Chromatic Flow", words())
+        view.door, view.other = Mini.ofBoard("1;3,3,ORB,NE"), Mini.ofLevel(Levels.LIST[2]); settle(); assert.equal("Chromatic Flow", words())
+        for _, id in ipairs({ "resume", "door", "levels", "other", "settings" }) do view.pressed = id; drawChecked(view) end; view.pressed = nil
+        view.screen, view.dial = "levels", dialOf(1, true); settle()
+        assert.equal("Paths", words()); assert(hasText("1") and hasText("4") and not hasText("/"))
+        view.lock = { t = 1 }; drawChecked(view); assert.equal("Paths", words())
+        view.dial = dialOf(2, false, 1); drawChecked(view); assert.equal("Mixing", words()); assert(not hasText("/"))
         view.lock = nil
-        view.dial = dialOf(2, false, 1); drawChecked(view); assert(hasText("Mixing") and hasText("Paths") and hasText("1  /  8") and not hasText("Play"))
         view.dial.drag = 30; settle(); view.dial.drag = nil; settle()
-        view.screen = "settings"; settle()
-        assert(hasText("Sound") and hasText("Shapes on beams") and hasText("Reduce motion") and hasText("Build") and not hasText("Effects"))
-        view.prefs.effects = 0.55; drawChecked(view); assert(hasText("Effects 55%"))
-        view.screen = nil; drawChecked(view); assert(not hasText("Reduce motion") and hasText("X"))      -- never two headings at once
-        view.screen = "settings"; drawChecked(view); assert(hasText("Reduce motion") and not hasText("X")); view.screen = nil; settle()
+        view.screen = "settings"; settle(); assert.equal(0, #log.texts)
+        view.screen = nil; drawChecked(view); view.screen = "settings"; drawChecked(view); view.screen = nil; settle()
         view.layout = Layout.compute(844, 370, 16, 20); drawChecked(view)
         assert(hasText("Turn your phone"))
         Renderer.enter(newView())
@@ -1929,24 +1933,27 @@ describe("Overlays", function()
     it("the glass asks what it is about, and is gone when it is answered", function()
         local view = newView(); view.prefs, view.solved = { effects = 1 }, {}
         Renderer.enter(view)
-        for kind, words in pairs({ clear = { "Clear this board?", "Cancel", "Clear" }, reset = { "Reset this level?", "Cancel", "Reset" } }) do
-            view.modal = { kind = kind }
-            drawChecked(view); for _, w in ipairs(words) do assert(hasText(w), w) end
-            view.pressed = "reset_yes"; drawChecked(view); view.pressed = nil
+        local paint, painted = Mini.paint, 0
+        Mini.paint = function(mini) painted = painted + 1; return paint(mini) end
+        for _, kind in ipairs({ "clear", "reset" }) do
+            view.modal = { kind = kind, now = Mini.ofBoard("1;3,3,ORB,NE"), after = Mini.ofBoard("1;3,3,ORB,NE", true) }
+            painted = 0; drawChecked(view); assert.equal(2, painted); assert(not hasText("Cancel") and not hasText("?"))
+            for _, id in ipairs({ "cancel", "reset_yes" }) do view.pressed = id; drawChecked(view) end; view.pressed = nil
             view.modal = nil; for _ = 1, 8 do drawChecked(view) end
-            assert(not hasText("Cancel"))
+            painted = 0; drawChecked(view); assert.equal(0, painted)
         end
+        Mini.paint = paint
         local grid = Grid.new(); Levels.lay(Levels.FLASHES, grid)
         local demo = Mini.new(grid, Solver.compile(grid:toLayout()).beams, Goals.new(grid.holes)); demo.clip = true
         for _, calm in ipairs({ false, true }) do
             view.prefs.calm, view.modal = calm, { kind = "flashes", demo = demo }
             for _ = 1, 12 do drawChecked(view) end
-            assert(hasText("Each flash fills one part.") and hasText("Changes restart the count.") and hasText("Play"))
+            assert(hasText("Play") and not hasText("."))
         end
         view.modal = nil; Renderer.enter(newView())
     end)
 
-    it("a solved level shows how far the chapter is and the way on, beside a tray that stays", function()
+    it("a solved level shows the way on, beside a tray that stays", function()
         local function won(n, done, extra)
             local view = newView()
             local level = Levels.LIST[n]
@@ -1959,28 +1966,82 @@ describe("Overlays", function()
             for k, v in pairs(extra or {}) do view.won[k] = v end
             drawChecked(view); return view
         end
-        local view = won(26, 25); assert(hasText("6 / 10") and hasText("Next") and hasText("27") and hasText("7"))
-        view.note = { text = "Let it run.", t = view.time }; drawChecked(view); assert(hasText("Let it run.") and not hasText("Next"))
-        won(10, 9, { chapter = 1 }); assert(hasText("Next") and hasText("11") and not hasText("10 / 10"))
-        won(50, 49); assert(hasText("50 / 50") and hasText("Levels") and not hasText("Next"))
-        won(3, 0); assert(hasText("Next") and hasText("4"))
-        won(20, 12); assert(hasText("Levels") and not hasText("Next"))
+        local view = won(26, 25); assert(hasText("27") and hasText("7") and not hasText("Next") and not hasText("/"))
+        view.note = { text = "Let it run.", t = view.time }; drawChecked(view); assert(hasText("Let it run.") and not hasText("27"))
+        won(10, 9, { chapter = 1 }); assert(hasText("11") and not hasText("/"))
+        -- Nothing next: the circle of the levels instead, ten rings, that light up if the chapter was just finished
+        local W, real, doors = require "game.widgets", nil, 0
+        real = W.levels; W.levels = function(...) doors = doors + 1; return real(...) end
+        won(50, 49, { chapter = 5 }); assert.equal(1, doors); assert(not hasText("/") and not hasText("51"))
+        won(3, 0); assert.equal(1, doors); assert(hasText("4"))
+        won(20, 12); assert.equal(2, doors)
+        W.levels = real
     end)
 
-    it("the bead of a switch goes over in 0.10 s, and not when the settings come up", function()
+    it("the tray stays while a piece is in the hand, and says how many only where that can't be seen", function()
+        local view = newView(); view.prefs, view.solved, view.goals = { effects = 1 }, {}, Goals.new({})
+        view.level = { def = Levels.LIST[2], number = 2, fixed = {}, left = { MIRROR = 3, ORB = 1, PRISM = 0 }, shown = {}, asked = 0 }
+        view.layout = Layout.compute(390, 766, 7, 9, { "MIRROR", "ORB", "PRISM" })
+        local real, seen = Pieces.draw, nil
+        Pieces.draw = function(kind) seen[#seen + 1] = kind end
+        local function look() seen = {}; drawChecked(view); return table.concat(seen, " ") end
+        assert(look():find("MIRROR ORB PRISM")); assert(hasText("3"))
+        for _, s in ipairs(log.texts) do assert(s ~= "1" and s ~= "0", "a number that says what can be seen") end
+        view.drag = { type = "PRISM", config = CONFIGS.PRISM, from = { x = 1, y = 1 }, x = 200, y = 700, overTrash = true }
+        assert(look():find("MIRROR ORB PRISM"))
+        Pieces.draw = real
+    end)
+
+    -- What is drawn of a switch: where its ring is, 0 at the lamp to 1, whether light runs into it, and how
+    -- many arcs are thick, because a ring that is lit is filled up: that can be seen without any color
+    local function switches(view, dt)
+        local out, realBeam, realPaint = {}, Style.beam, Mini.paint
+        Style.beam = function(cx, cy, dx, _, t0, t1, cs, _, _, moved) if t0 < -0.5 then out.beam = { from = cx + t0 * cs, moved = moved ~= nil, y = cy } end end
+        Mini.paint = function(mini)
+            local r = view.layout.toggles[#out + 1]
+            local x0, x1 = r.x + r.w - 112, r.x + r.w - 36
+            assert(approx(mini.cam.y + 17, r.y + r.h / 2))
+            out[#out + 1] = { at = (mini.cam.x + 17 - x0) / (x1 - x0), lit = Goals.state(mini.grid.holes[1], mini.beams) == "lit", beam = out.beam and approx(out.beam.y, r.y + r.h / 2) or false, moved = out.beam and out.beam.moved }
+            out.beam = nil
+        end
+        record(); Renderer.update(view, dt or 1 / 60); Renderer.draw(view)
+        Style.beam, Mini.paint = realBeam, realPaint
+        return out
+    end
+
+    it("a switch is on when its ring has gone over and light runs into it, and off when it waits at the lamp", function()
+        local real = love.system
+        love.system = { hasHaptics = function() return true end, playHaptic = function() end }
+        local view = newView(); view.prefs, view.screen = { effects = 1, sound = true, haptics = true, shapes = false, calm = false }, "settings"
+        Renderer.enter(view)
+        local ok, err = pcall(function()
+            assert.equal(4, #view.layout.toggles)
+            local function check(...)
+                local s = switches(view)
+                for i, on in ipairs({ ... }) do
+                    assert(approx(s[i].at, on and 1 or 0), "ring " .. i .. " is at " .. s[i].at)
+                    assert.equal(on, s[i].lit); assert.equal(on, s[i].beam)
+                end
+                return s
+            end
+            assert.is_true(check(true, true, false, true)[1].moved)             -- the last one is motion: on is not reduced
+            view.prefs.calm = true; assert.is_false(check(true, true, false, false)[1].moved)         -- every beam lies still
+            view.prefs.sound = false; check(false, true, false, false)              -- at once
+            view.prefs.shapes = true; assert.is_false(check(false, true, true, false)[2].moved)
+        end)
+        love.system = real; Renderer.enter(newView()); assert(ok, err)
+    end)
+
+    it("its ring goes over in 0.10 s, both ways, and not when the settings come up", function()
         local view = newView(); view.prefs, view.screen = { sound = true, effects = 1 }, "settings"
         Renderer.enter(view)
-        local L = view.layout
-        local x, y = L.toggles[1].x + L.toggles[1].w - 37, L.toggles[1].y + L.toggles[1].h / 2
-        local function bead()
-            local at
-            record(); love.graphics.circle = function(mode, cx, cy, r) if mode == "fill" and r == 10 and math.abs(cy - y) < 1 then at = cx - x end end
-            Renderer.update(view, 1 / 60); Renderer.draw(view); return at
-        end
-        assert.equal(16, bead()); view.prefs.sound = false
-        local first = bead(); assert(first < 10 and first > -16, "at " .. first)
-        for _ = 1, 5 do bead() end; assert(approx(bead(), -16, 0.01))
-        view.prefs.calm, view.prefs.sound = true, true; assert.equal(16, bead())
+        assert(approx(switches(view)[1].at, 1)); view.prefs.sound = false
+        local first = switches(view)[1]; assert(first.at < 0.7 and first.at > 0, "at " .. first.at); assert.is_false(first.lit)
+        for _ = 1, 5 do switches(view) end; assert(approx(switches(view)[1].at, 0))
+        view.prefs.sound = true
+        first = switches(view)[1]; assert(first.at > 0.3 and first.at < 1, "at " .. first.at); assert.is_true(first.lit)
+        for _ = 1, 5 do switches(view) end; assert(approx(switches(view)[1].at, 1))
+        view.prefs.calm, view.prefs.sound = true, false; assert(approx(switches(view)[1].at, 0))
         Renderer.enter(newView())
     end)
 
@@ -2524,9 +2585,9 @@ describe("Layout", function()
             local w, h = size[1], size[2]
             local L = Layout.compute(w, h, 16, 20)
             local screen, groups = { x = 0, y = 0, w = w, h = h }, { L.tray, { L.home, L.reset } }
-            groups[#groups + 1] = { L.resume, L.levels, L.sandbox, L.gear }
-            groups[#groups + 1] = { L.back, L.build, unpack(L.toggles) }
-            local dial = { L.back, L.gear, L.earlier, L.later, L.middle, L.go, unpack(L.rings) }
+            groups[#groups + 1] = { L.resume, L.levels, L.other, L.gear, L.door }
+            groups[#groups + 1] = { L.back, unpack(L.toggles) }
+            local dial = { L.back, L.middle, unpack(L.rings) }
             for _, r in ipairs(L.chapters) do dial[#dial + 1] = r end
             groups[#groups + 1] = dial
             assert.equal(10, #L.rings); assert.equal(5, #L.chapters); assert.equal(3, #L.toggles)

@@ -1,8 +1,11 @@
--- A small board outside the game's own: the machine on the title, the board in the middle of a
--- chapter, the one on the card about flashing rings. It is drawn like the real one. Its light
--- flows, but its glass stands still: whoever wants it to run steps the machine.
+-- A small board outside the game's own. It is drawn like the real one, and it is always a door: a tap
+-- on it leads to what it shows. The title has the board the player left, the levels the one that is
+-- next, the glass before a reset both boards to choose from.
+--
+-- Its light flows, but its glass stands still, unless somebody calls Mini.run.
 
 local Board  = require "game.board"
+local Goals  = require "game.goals"
 local Grid   = require "game.grid"
 local Levels = require "game.level_book"
 local Solver = require "game.solver"
@@ -14,38 +17,73 @@ Mini.paint = nil        -- set by renderer.lua: draws one that knows its place
 -- goals: what its rings have counted so far, if they have
 function Mini.new(grid, beams, goals)
     return { grid = grid, beams = beams, goals = goals, anims = {}, time = 0, cam = { x = 0, y = 0, cs = 1 },
-        x = 1, y = 1, w = grid.gridW, h = grid.gridH }
+        w = grid.gridW, h = grid.gridH }
 end
 
-local function light(grid) return Solver.compile(grid:toLayout()) end
+-- One with a machine of its own
+local function running(grid)
+    local machine = Solver.compile(grid:toLayout())
+    local mini = Mini.new(grid, machine.beams, Goals.new(grid.holes))
+    mini.machine, mini.owed = machine, 0
+    return mini
+end
 
 -- A level as the player left it. saved: its board, if there is one
 function Mini.ofLevel(level, saved)
     local grid = Grid.new()
     Levels.lay(level, grid)
     Levels.fill(level, grid, saved)
-    return Mini.new(grid, light(grid).beams)
+    -- Rings in an order change their color as they count: these are its own
+    for i, ring in ipairs(grid.holes) do
+        if i == 1 then grid.holes = {} end
+        local own = {}
+        for k, v in pairs(ring) do own[k] = v end
+        grid.holes[i] = own
+    end
+    return running(grid)
 end
 
--- A machine by itself: only as much of the board as it takes
-function Mini.ofMachine(text)
-    local grid = Grid.new()
-    Board.decode(text, grid)
-    local mini = Mini.new(grid, light(grid).beams)
-    local x0, y0, x1, y1 = math.huge, math.huge, 0, 0
-    for key in pairs(grid.cells) do
+-- The player's own board: only the part of it that is in use, and a square around that. text: as it is
+-- saved. bare: the same part of it, but empty
+local LEAST_W, LEAST_H = 7, 7
+function Mini.ofBoard(text, bare)
+    local all, x0, y0, x1, y1 = Grid.new(), math.huge, math.huge, -math.huge, -math.huge
+    Board.decode(text, all)
+    for key in pairs(all.cells) do
         local x, y = key:match("(%d+),(%d+)")
+        x, y = tonumber(x), tonumber(y)
         x0, y0, x1, y1 = math.min(x0, x), math.min(y0, y), math.max(x1, x), math.max(y1, y)
     end
-    mini.x, mini.y, mini.w, mini.h = x0, y0, x1 - x0 + 1, y1 - y0 + 1
+    if x1 < x0 then x0, y0, x1, y1 = 1, 1, 1, 1 end
+    local grid = Grid.new()
+    grid.gridW, grid.gridH = math.max(LEAST_W, x1 - x0 + 3), math.max(LEAST_H, y1 - y0 + 3)
+    local dx = math.floor((grid.gridW - (x1 - x0 + 1)) / 2) - x0 + 1
+    local dy = math.floor((grid.gridH - (y1 - y0 + 1)) / 2) - y0 + 1
+    for key, cell in pairs(bare and {} or all.cells) do
+        local x, y = key:match("(%d+),(%d+)")
+        grid:place(x + dx, y + dy, cell)
+    end
+    local mini = running(grid)
+    mini.clip = true
     return mini
+end
+
+-- Lets it run, in steps like the real one
+local STEP = 1 / 30
+function Mini.run(mini, dt)
+    mini.time, mini.owed = mini.time + dt, mini.owed + dt
+    while mini.owed >= STEP - 1e-9 do
+        mini.machine:step(STEP)
+        mini.goals:update(mini.beams, STEP)
+        mini.owed = mini.owed - STEP
+    end
 end
 
 -- In the middle of a rectangle, as large as fits
 function Mini.draw(mini, prefs, r)
     local cam, cs = mini.cam, math.min(r.w / mini.w, r.h / mini.h)
     cam.cs = cs
-    cam.x, cam.y = r.x + r.w / 2 - (mini.x - 1 + mini.w / 2) * cs, r.y + r.h / 2 - (mini.y - 1 + mini.h / 2) * cs
+    cam.x, cam.y = r.x + r.w / 2 - mini.w / 2 * cs, r.y + r.h / 2 - mini.h / 2 * cs
     mini.prefs = prefs
     if Mini.paint then Mini.paint(mini) end
 end

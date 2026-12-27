@@ -1,6 +1,8 @@
 -- The one way the game asks something: a cut piece of glass over the board, which goes dark but
--- runs on. view.modal says what it is about: { kind = "reset" | "clear" | "flashes" }, and for the
--- last one demo, a small board. layout.lua knows where the answers are, scene.lua what they do.
+-- runs on. It asks with small boards, not with a sentence. view.modal says what it is about:
+-- { kind = "reset" | "clear", now, after }, the board as it is and as it would be: a tap on one of them
+-- takes it. Or { kind = "flashes", demo }, a board that shows how a ring counts flashes.
+-- layout.lua knows where the answers are, scene.lua what they do.
 
 local Glass  = require "game.glass"
 local Layout = require "game.layout"
@@ -44,26 +46,21 @@ local function pane(p)
     return panes[key]
 end
 
-local ASKS = {
-    reset = { "Reset this level?", "reset", "Reset" },
-    clear = { "Clear this board?", "delete", "Clear" },
-}
-
-local function drawAnswers(kind, L, cx)
-    local ask, no, yes = ASKS[kind], L.ask[1], L.ask[2]
-    local y = no.y + no.h / 2
-    Style.color(Style.glyph)
-    Style.textC(ask[1], cx, L.ask.panel.y + 44, Style.fitSize(ask[1], 26, L.ask.panel.w - 48, "book"), "book")
-    W.slash(cx, y, 7, Style.mute)
-    local x = no.x + no.w / 2
-    W.touched(no.id, x, y, 40, 21)
-    Style.color(Style.glyph)
-    Style.textC("Cancel", x, y, 18, "bold")
-    x = yes.x + yes.w / 2
-    W.touched(yes.id, x - 1, y, 54, 21)
+-- Which one do you want? The board as it is, or as it would be, with the sign of the button that asked
+local ICON, FOOT = { reset = "reset", clear = "delete" }, 34
+local place = { x = 0, y = 0, w = 0, h = 0 }
+local function drawChoice(view, mini, r)
+    place.x, place.y, place.w, place.h = r.x, r.y, r.w, r.h - FOOT
+    mini.time = view.time or 0
+    Mini.draw(mini, view.prefs, place)
+    W.around(mini, r.id)
+end
+local function drawAnswers(view, modal, L)
+    local no, yes = L.ask[1], L.ask[2]
+    drawChoice(view, modal.now, no)
+    drawChoice(view, modal.after, yes)
     Style.color(Style.danger)
-    Style.icon(ask[2], x - 36, y, 20)
-    Style.textC(ask[3], x + 13, y, 18, "bold")
+    Style.icon(ICON[modal.kind], yes.x + yes.w / 2, yes.y + yes.h - 12, 24)
 end
 
 -- Rings in parts count flashes. With reduced motion, three rings side by side show the same thing
@@ -82,14 +79,9 @@ local function drawCard(view, demo, L, cx)
             if i < 3 then W.chevron(x + 40, ry, 1, Style.silver) end
         end
     else Mini.draw(demo, view.prefs, b) end
+    W.touched(play.id, cx, y, 40, 21)
     Style.color(Style.glyph)
-    Style.textC("Each flash fills one part.", cx, y - 87, 20, "book")
-    Style.color(Style.silver)
-    Style.textC("Changes restart the count.", cx, y - 62, 16)
-    W.touched(play.id, cx + 5, y, 44, 21)
-    Style.color(Style.glyph)
-    Style.textC("Play", cx - 8, y, 18, "bold")
-    W.chevron(cx + 25, y, 1)
+    Style.textC("Play", cx, y, 25, "italic")
 end
 
 function Modal.draw(view)
@@ -104,11 +96,7 @@ function Modal.draw(view)
         Glass.drawBody(pane(p), UNIT, TINT)
         Glass.drawShine(pane(p), UNIT, nil, 0.34)
         love.graphics.pop()
-        local y = answers[1].y - 6
-        Style.color(Style.mute)
-        love.graphics.setLineWidth(1)
-        love.graphics.line(p.x + 24, y, p.x + p.w - 24, y)
-        if shown.kind == "flashes" then drawCard(view, shown.demo, L, cx) else drawAnswers(shown.kind, L, cx) end
+        if shown.kind == "flashes" then drawCard(view, shown.demo, L, cx) else drawAnswers(view, shown, L) end
     end)
 end
 

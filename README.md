@@ -10,8 +10,7 @@ Made with [LÖVE](https://love2d.org) for the iPhone, in portrait. It runs on a 
 
 - **iPhone:** clone this repository with Working Copy and open it with the LÖVE app, as before
   with love2d-iphone. What was played there comes along the first time, if it is on the same phone
-  under its old name. Settings, behind the gear on the title, shows
-  the build number at the top right.
+  under its old name. TestFlight shows the build number of the app; the game itself doesn't.
 - **Windows:** double-click `play.bat`. Every level is open there. A click is a finger, the wheel
   zooms, Escape goes back, Delete removes the selected piece.
 

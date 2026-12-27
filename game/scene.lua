@@ -68,7 +68,7 @@ local EDGE_RAMP        = 0.3
 local CATCH_SPEED      = 60     -- touching a board gliding faster than this only stops it
 
 local ANIM_TIME        = 0.6
-local LOCK_TIME        = 3      -- how long the line about what opens a level stays
+local LOCK_TIME        = 1.2    -- how long the rings that are missing for a level stay bright
 local SWIPE_EDGE       = 16     -- a finger that lands this near to the left edge and
 local SWIPE_DIST       = 40     -- moves this far to the right goes back
 local SWIPE_STRAY      = 10
@@ -105,6 +105,15 @@ local PREF_KEYS = { sound = "sound", shapes = "shapes", calm = "reduce_motion", 
 -- The player's own board; what is open: "level:" and an id, or "mine", which is that board;
 -- the levels that are solved; whether the card about flashing rings was seen; the controls used so far
 local BOARD_KEY, OPEN_KEY, DONE_KEY, SEEN_KEY, KNOWN_KEY = "board", "open", "solved", "seen", "known"
+
+-- Every level keeps the player's changes under its own name, so opening one never touches the
+-- player's own board
+local function levelKey(level) return BOARD_KEY .. "_level_" .. level.id end
+-- A small board of a level, as the player left it
+local function asLeft(level)
+    local saved = Save.get(levelKey(level))
+    return Mini.ofLevel(level, type(saved) == "string" and saved ~= "" and saved or nil)
+end
 
 -- Lists of names are kept as "a,b,c"
 local function loadSet(key)
@@ -207,7 +216,8 @@ function CF:load(screen)
         anims = {},
         screen = screen,         -- "title" | "levels" | "settings", or nil while playing
         dial = self.view and self.view.dial,     -- the chapter on the levels screen, see CF:_dial
-        modal = nil,             -- the glass that asks: { kind, demo }, see modal.lua
+        door = nil, other = nil, -- the small boards on the title, see CF:_doors
+        modal = nil,             -- the glass that asks, see modal.lua
         canReset = false,
         prefs = loadPrefs(),
         goals = self.goals,      -- follows the rings of a level
@@ -221,6 +231,7 @@ function CF:load(screen)
     Sounds.board()
     Sounds.setVolume(soundOn and 1 or 0)
     if self.level then self:_beginLevel() end
+    if screen == "title" then self:_doors() end
 end
 
 -- The player has used a control, so coach.lua needn't explain it any more
@@ -278,10 +289,28 @@ end
 
 -- Something that has to be answered first. The board runs on under it. It can be answered at once: the
 -- tap that asked is over, so it can't answer as well.
+-- demo: for the one about flashes. The others show the board as it is, and as it would be
 function CF:_ask(kind, demo)
     play("button")
-    self.view.modal = { kind = kind, demo = demo }
+    local modal = { kind = kind, demo = demo }
+    if not demo then
+        local text = Board.encode(self.grid)
+        if self.level then
+            modal.now, modal.after = Mini.new(self.grid, self.view.beams, self.goals), Mini.ofLevel(self.level)
+            modal.now.clip, modal.after.clip = true, true
+        else modal.now, modal.after = Mini.ofBoard(text), Mini.ofBoard(text, true) end
+    end
+    self.view.modal = modal
     self.view.armed, self.view.note = nil, nil
+end
+
+-- What the title shows: the board on the table, which goes on running there while the real one waits as
+-- it was left; and another one to go to: the player's own, or from there the level that is next
+function CF:_doors()
+    local view, text = self.view, Board.encode(self.grid)
+    view.door = self.level and Mini.ofLevel(self.level, text) or Mini.ofBoard(text)
+    view.door.time = view.time
+    view.other = self.level and Mini.ofBoard(Save.get(BOARD_KEY)) or asLeft(Levels.current(self.solved))
 end
 
 function CF:_answer(id)
@@ -424,9 +453,6 @@ function CF:onResize(w, h)
     self.cam:resize(self.view.layout)
 end
 
--- Every level keeps the player's changes under its own name, so opening one never touches the
--- player's own board
-local function levelKey(level) return BOARD_KEY .. "_level_" .. level.id end
 function CF:_boardKey() return self.level and levelKey(self.level) or BOARD_KEY end
 
 -- A level nobody has changed isn't saved, so it starts fresh every time
@@ -471,6 +497,7 @@ function CF:_goto(screen)
         view.dial = self:_dial(Levels.chapterOf(Levels.number(self.level or Levels.current(self.solved))))
     end
     view.screen = screen
+    if screen == "title" then self:_doors() end
     if not screen then self:_introduce() end
 end
 
@@ -501,11 +528,7 @@ function CF:_dial(chapter, turned)
         if self.solverDirty then self:_simulate(0) end
         dial.mini = Mini.new(self.grid, self.view.beams, self.goals)
         dial.mini.time = self.view.time
-    elseif dial.open then
-        local level = Levels.LIST[dial.pick]
-        local saved = Save.get(levelKey(level))
-        dial.mini = Mini.ofLevel(level, type(saved) == "string" and saved ~= "" and saved or nil)
-    end
+    elseif dial.open then dial.mini = asLeft(Levels.LIST[dial.pick]) end
     return dial
 end
 
@@ -670,17 +693,15 @@ local function screenButtons(L, screen)
     L.buttons = L.buttons or {}
     local all = L.buttons[screen]
     if all then return all end
-    if screen == "title" then all = { L.resume, L.levels, L.sandbox, L.gear }
-    elseif screen == "settings" then all = { L.back, L.build, unpack(L.toggles) }
+    if screen == "title" then all = { L.resume, L.levels, L.other, L.gear, L.door }
+    elseif screen == "settings" then all = { L.back, unpack(L.toggles) }
     else
-        all = { L.back, L.gear, L.earlier, L.later, L.middle, L.go, unpack(L.rings) }
+        all = { L.back, L.middle, unpack(L.rings) }
         for _, r in ipairs(L.chapters) do all[#all + 1] = r end
     end
     L.buttons[screen] = all
     return all
 end
--- A button that can't do anything now: it says no, and doesn't give under the finger
-local function off(r) return { x = r.x, y = r.y, w = r.w, h = r.h, id = "off_" .. r.id } end
 local function rectAt(rects, x, y)
     for _, r in ipairs(rects) do
         if Layout.hit(r, x, y) then return r end
@@ -751,7 +772,7 @@ function CF:hit(x, y)
         return "board"
     elseif y < L.play.y then
         local r = rectAt({ L.home, L.reset, L.hint }, x, y)
-        if r == L.reset and not self:_canReset() or r and r == L.hint and view.won then r = off(r) end
+        if r == L.reset and not self:_canReset() or r and r == L.hint and view.won then return nil end      -- it isn't there
         if r then return "button", r end
     else
         local on = Layout.nextOf(view)
@@ -1589,8 +1610,8 @@ function CF:_rotate(x, y, way)
     play("rotate")
 end
 
--- Opens a level, or says what would, right where it was asked: at the button with this id
-function CF:_level(n, id)
+-- Opens a level, or shows what would: the rings that are still missing light up for a moment
+function CF:_level(n)
     local view, what = self.view, "level:" .. Levels.LIST[n].id
     if self:_isOn(what) or Levels.isOpen(n, self.solved) then
         play("enter")
@@ -1598,9 +1619,7 @@ function CF:_level(n, id)
         return
     end
     play("reject")
-    local chapter = Levels.chapterOf(n)
-    view.lock = { t = LOCK_TIME, id = id, text = Levels.chapterOpen(chapter, self.solved) and { "Solve another", "level first." }
-        or { "Solve " .. Levels.ENOUGH, "in " .. Levels.CHAPTERS[chapter - 1] .. "." } }
+    view.lock = { t = LOCK_TIME }
 end
 
 function CF:_button(id)
@@ -1608,27 +1627,25 @@ function CF:_button(id)
     local pref, ring, chapter = id:match("^toggle_(%a+)$"), id:match("^ring_(%d+)$"), id:match("^chapter_(%d+)$")
     if pref then
         self:_togglePref(pref)
-        play(view.prefs[pref] and "on" or "off")
+        play(view.prefs[pref] == (pref ~= "calm") and "on" or "off")        -- the switch is for motion
     elseif id == "home" or id == "back" then self:_back()
-    elseif id == "resume" then
+    elseif id == "resume" or id == "door" then
         play("enter")
         self:_goto(nil)
     elseif id == "levels" or id == "settings" then
         play("enter")
         self:_goto(id)
-    elseif id == "sandbox" then
+    elseif id == "other" then
         play("enter")
-        if self:_isOn("mine") then self:_goto(nil) else self:_open("mine") end
-    elseif ring then self:_level((view.dial.chapter - 1) * Levels.PER_CHAPTER + tonumber(ring), id)
-    elseif id == "middle" or id == "go" then self:_level(view.dial.pick, id)
+        self:_open(self.level and "mine" or "level:" .. Levels.current(self.solved).id)
+    elseif ring then self:_level((view.dial.chapter - 1) * Levels.PER_CHAPTER + tonumber(ring))
+    elseif id == "middle" then self:_level(view.dial.pick)
     elseif chapter then self:_turnTo(tonumber(chapter))
-    elseif id == "earlier" or id == "later" then self:_turnTo(view.dial.chapter + (id == "later" and 1 or -1))
     elseif id == "next" then
         play("enter")
         local level = Levels.after(Levels.number(self.level), self.solved)
         if level then self:_open("level:" .. level.id) else self:_goto("levels") end
     elseif id == "hint" then self:_hint()
-    elseif id:find("^off_") then play("reject")
     elseif id:find("^none_") then
         play("reject")
         local cells, kind = {}, id:match("^none_(.+)$")
@@ -1637,11 +1654,6 @@ function CF:_button(id)
         end
         -- Once the level is solved the way on is where the words would be
         self:_note(not view.won and "Move one already on the board." or nil, nil, cells)
-    elseif id == "build" then           -- to compare: with the new effects, without, and half
-        play("button")
-        view.prefs.effects = ({ [1] = 0, [0] = 0.55 })[view.prefs.effects] or 1
-        view.showEffects = true
-        Save.set("effects", view.prefs.effects)
     elseif id == "reset" then
         self:_ask(self.level and "reset" or "clear")
     elseif id == "cancel" or id == "reset_yes" or id == "card_close" then self:_answer(id)
@@ -1725,6 +1737,10 @@ function CF:update(dt)
     self:_updateAnims(step)
 
     if not frozen then self:_simulate(math.min(dt, MAX_SIM_STEP)) end
+    if view.screen == "title" and not view.layout.turned then
+        Mini.run(view.door, step)
+        view.other.time = view.other.time + step
+    end
     if view.modal and view.modal.demo and not view.layout.turned then self:_updateCard(view.modal.demo, step) end
     if view.lock then
         view.lock.t = view.lock.t - dt

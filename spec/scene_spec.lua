@@ -1043,21 +1043,12 @@ describe("Chromatic: pausing", function()
         assert.equal(1, settings.sound)
     end)
 
-    it("tapping the build number goes through the strengths of the effects", function()
-        local s = playing()
-        go(s, s.view.layout.home); go(s, s.view.layout.gear)
-        for _, strength in ipairs({ 0, 0.55, 1 }) do
-            go(s, s.view.layout.build)
-            assert.equal(strength, s.view.prefs.effects); assert.equal(strength, settings.effects)
-        end
-    end)
-
     it("clearing the board asks first, on a glass of its own that waits for an answer", function()
         local s = playing(); frames(s, 1)
         local L = s.view.layout
         local cancel, yes = L.ask[1], L.ask[2]
         go(s, L.reset); assert.equal("clear", s.view.modal.kind)
-        tap(s, cancel.x + cancel.w + 12, L.ask.panel.y + 20); assert.is_not_nil(s.view.modal)     -- the glass itself is no answer
+        tap(s, L.ask.panel.x + 8, L.ask.panel.y + 8); assert.is_not_nil(s.view.modal)     -- the glass itself is no answer
         tap(s, centre(cancel)); assert.is_nil(s.view.modal); assert.equal("back", sounds[#sounds])
         go(s, L.reset); tapCell(s, 9, 2); assert.is_nil(s.view.modal); assert.is_nil(s.view.selected)      -- anywhere else is a no, and only that
         go(s, L.reset); tap(s, centre(L.tray[2])); assert.is_nil(s.view.modal); assert.is_nil(s.view.armed)

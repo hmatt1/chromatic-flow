@@ -158,14 +158,13 @@ end
 function S.menus(P)
     local s = P.scene()
     P.knowsAll(); solved(P, 25)
-    P.Save.set("open", "level:" .. P.Levels.LIST[26].id); s:start(); P.wait(2)
-    P.check(P.view().screen == "title", "coming back shows the title")
-    s:_place(6, 5, "PRISM", s.view.configs.PRISM); P.shot(50)
+    P.open("level:" .. P.Levels.LIST[26].id); s:_place(6, 5, "PRISM", s.view.configs.PRISM); s:start(); P.wait(2)
+    P.check(P.view().screen == "title", "coming back shows the title"); P.shot(50)
     P.press("levels"); P.check(P.view().screen == "levels", "to the levels"); P.shot()
-    P.press("gear"); P.press("toggles", 2); P.shot(); P.press("toggles", 2)
-    P.press("build"); P.check(P.view().prefs.effects == 0, "effects off"); P.press("build"); P.press("build")
-    P.press("back"); P.check(P.view().screen == "levels", "from the settings back to the levels")
     P.press("back"); P.check(P.view().screen == "title", "from there back to the title")
+    P.press("gear"); P.shot(); P.press("toggles", 2); P.shot(); P.press("toggles", 3); P.shot(); P.press("toggles", 1); P.press("toggles", 2); P.shot()
+    P.press("toggles", 1); P.press("toggles", 3)
+    P.press("back"); P.check(P.view().screen == "title", "from the settings back to the title")
     P.press("resume"); P.check(not P.view().screen and s.grid:get(6, 5) ~= nil, "Continue"); P.shot(50)
     P.press("reset"); P.shot()
     P.press("ask", 1); P.check(not P.view().modal and s.grid:get(6, 5) ~= nil, "Cancel")
@@ -176,24 +175,45 @@ function S.menus(P)
     solved(P, 38); P.open("level:" .. P.Levels.LIST[40].id); solve(P)
     solved(P, 49); P.open("level:" .. P.Levels.LIST[50].id); solve(P)
     P.press("next"); P.check(P.view().screen == "levels", "after the last one, the levels")
-    P.press("back"); P.press("sandbox"); P.check(not P.view().screen and not P.view().level, "Sandbox is the free board")
+    P.press("back"); P.shot(); P.press("other"); P.check(not P.view().screen and not P.view().level, "Sandbox is the free board")
     require("game.board").decode("1;10,10,PRISM,WNES;10,13,WALL,glass;10,7,WALL,glass;13,10,WALL,glass;"
         .. "4,10,SOURCE,RE;6,10,ORB,E;6,12,SOURCE,BN;6,8,SOURCE,GS", s.grid)
     s:_edited(); P.shot(60); P.press("reset"); P.shot()
-    P.press("ask", 2); P.check(next(s.grid.cells) == nil, "Clear")
+    P.press("ask", 1); P.press("home"); P.shot(); P.press("door"); P.check(not P.view().screen and next(s.grid.cells) ~= nil, "a tap on the small board")
+    P.press("reset"); P.press("ask", 2); P.check(next(s.grid.cells) == nil, "Clear")
     P.Save.set("seen", ""); P.open("level:" .. P.Levels.LIST[42].id); P.shot(98)
     P.Save.set("reduce_motion", 1); P.open("level:" .. P.Levels.LIST[42].id); P.shot(98); P.Save.set("reduce_motion", 0)
     P.press("card", 1); P.check(not P.view().modal, "Play")
 
-    P.knowsAll(); solved(P, 25); P.open("level:" .. P.Levels.LIST[26].id); P.wait(20); P.press("home")
-    P.press("rings", 9); P.shot(5)
-    P.press("chapters", 4); P.press("middle"); P.shot(5); P.press("earlier"); P.press("earlier"); P.shot()
+    -- Back at once: this level was left solved, and would count again
+    P.knowsAll(); solved(P, 25); P.open("level:" .. P.Levels.LIST[26].id); P.press("home")
+    P.press("rings", 9); P.shot(5); P.check(P.view().screen == "levels" and P.view().lock ~= nil, "a closed level says no")
+    P.press("chapters", 4); P.press("middle"); P.shot(5); P.press("chapters", 3); P.press("chapters", 2); P.shot()
     local x, y = P.button("middle")
     P.down(x, y); P.move(x, y, x + 90, y, 9); P.shot(1); P.up(x + 90, y); P.wait(3); P.shot(1); P.wait(20)
     P.check(P.view().dial.chapter == 1, "a finger turns to another chapter"); P.shot()
     for i, n in ipairs({ 1, 15, 26, 40, 50 }) do
         solved(P, 48); P.open("level:" .. P.Levels.LIST[n].id); P.shot(55)
     end
+
+    -- A piece on its way off the board, and before anything has been solved in the last level: the tray stays
+    P.open("level:" .. P.Levels.LIST[26].id)
+    local x0, y0 = P.cell(6, 5)
+    local y1 = P.view().layout.dock.y + 62
+    if not s.grid:get(6, 5) then s:_place(6, 5, "PRISM", s.view.configs.PRISM) end
+    P.down(x0, y0); P.wait(2); P.move(x0, y0, x0, y0 + 90); P.shot(5); P.move(x0, y0 + 90, x0, y1); P.shot(10)
+    P.up(x0, y1); P.wait(20); P.check(not s.grid:get(6, 5), "a piece goes back to the tray")
+
+    -- As on an iPhone, which has something to feel: four switches, and a finger on one of them
+    local real = love.system
+    love.system = setmetatable({ hasHaptics = function() return true end, playHaptic = function() end, prepareHaptics = function() end,
+        stopHaptics = function() end, newHaptic = function() return { play = function() end } end }, { __index = real })
+    s:onResize(P.view().layout.sw, P.view().layout.sh)
+    s:_goto("title"); P.press("gear"); P.shot()
+    P.check(#P.view().layout.toggles == 4, "four switches")
+    x, y = P.button("toggles", 2)
+    P.down(x, y); P.shot(3); P.up(x, y); P.wait(3); P.shot(1); P.wait(20); P.check(not P.view().prefs.haptics, "Vibration is off"); P.press("toggles", 2)
+    love.system = real
 end
 
 -- The two levels that remember

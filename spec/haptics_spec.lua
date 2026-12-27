@@ -77,7 +77,7 @@ describe("Haptics", function()
                 ids = {}
                 for _, r in ipairs(L.toggles) do
                     ids[#ids + 1] = r.id
-                    assert(r.h >= 44 and r.y >= L.settingsMachine.y + L.settingsMachine.h - 1 and r.y + r.h <= size[2], r.id .. " at width " .. size[1])
+                    assert(r.h >= 44 and r.y >= L.back.y + L.back.h and r.y + r.h <= size[2], r.id .. " at width " .. size[1])
                 end
             end
             return table.concat(ids, " ")

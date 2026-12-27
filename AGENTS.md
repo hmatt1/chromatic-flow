@@ -1,8 +1,8 @@
 # Notes for agents
 
 - Before a commit that will be pushed: `scripts/stamp.sh`, then `git add version.lua` with the
-  rest. Settings then shows the number of that commit, so the owner can see on the phone which
-  build it is. Tell them the number.
+  rest. The iPhone app gets the number of that commit, and TestFlight shows it, so the owner can see
+  which build it is. The game itself doesn't show it. Tell them the number.
 - Run `lua spec/run_tests.lua` and look at the game with `tools/play.ps1 <script>` before saying
   something works. `-Small` is an iPhone SE.
 - The rules of the design, from the owner: this game is minimal, so every detail matters. Players
