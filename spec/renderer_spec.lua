@@ -1612,14 +1612,19 @@ describe("Renderer.draw states", function()
         end
     end)
 
-    it("the square of a hint is brightest as it comes and settles in 0.10 s, and just stands there with reduced motion", function()
+    it("the square of a hint is wider and brighter as it comes and closes in within 0.16 s, and just stands there with reduced motion", function()
         for _, calm in ipairs({ false, true }) do
             local view = newView(); view.prefs = { calm = calm }
             local function dashes(t)
                 view.level = { fixed = {}, goal = { x = 3, y = 3, type = "ORB", config = CONFIGS.ORB, spot = true, t = t and view.time - t } }
-                record(); Renderer.drawHints(view); return log.colors[#log.colors][4]
+                local line, left = love.graphics.line, math.huge
+                love.graphics.line = function(x, ...) if type(x) == "number" then left = math.min(left, x) end; return line(x, ...) end
+                record(); Renderer.drawHints(view); love.graphics.line = line
+                return log.colors[#log.colors][4], left
             end
-            assert(approx(dashes(0), calm and 0.78 or 0.95, 1e-6)); assert(approx(dashes(0.1), 0.78, 1e-6)); assert(approx(dashes(nil), 0.78, 1e-6))
+            local _, first = dashes(0); local _, last = dashes(0.16)
+            assert(approx(last - first, calm and 0 or 0.16 * view.cam.cs, 1e-6), last - first)
+            assert(approx(dashes(0), calm and 0.78 or 0.95, 1e-6)); assert(approx(dashes(0.16), 0.78, 1e-6)); assert(approx(dashes(nil), 0.78, 1e-6))
             assert((dashes(0.03) > 0.79) == not calm)
         end
     end)
