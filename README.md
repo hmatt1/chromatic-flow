@@ -12,6 +12,8 @@ Made with [LÖVE](https://love2d.org) for the iPhone, in portrait. It runs on a 
   11.5 and can't run it. TestFlight shows the build number; the game itself doesn't.
 - **Linux:** the file under [Releases](https://github.com/hmatt1/chromatic-flow/releases): make it executable and start it.
   `gh workflow run linux.yml -f release=true` makes a new one.
+- **In a browser:** https://hmatt1.github.io/chromatic-flow/, on a phone or a computer. On a phone, "Add to Home Screen"
+  gives it the whole screen. It is the same game on the same LÖVE 12, see `tools/web/` below.
 - **Windows:** double-click `play.bat`. Every level is open there. A click is a finger, the wheel
   zooms, Escape goes back, Delete removes the selected piece.
 
@@ -40,6 +42,7 @@ Windows.
 | `tools/build-love.ps1` | Builds LÖVE 12 |
 | `tools/play.ps1` | Plays the real game by script and puts pictures of it on a sheet |
 | `tools/ios/`, `.github/workflows/ios.yml` | The iPhone app: LÖVE 12 with the game inside. `gh workflow run ios.yml` tries it in the simulator, with `-f upload=true` it goes to TestFlight |
+| `tools/web/`, `.github/workflows/pages.yml` | The web page: LÖVE 12 built for browsers, with the game. `python tools/web/build.py page` makes it, `gh workflow run pages.yml` publishes it |
 | `tools/lab/` | For making levels: finds every solution of a board, checks brightness |
 | `spec/boards.lua` | Machines the tests run |
 | `spec/own_ways.lua` | For each level with spare pieces, an answer that isn't ours; the tests play them |

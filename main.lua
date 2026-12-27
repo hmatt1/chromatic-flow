@@ -12,7 +12,7 @@ function love.load(args)
     for _, a in ipairs(args or {}) do if a == "--all" then Levels.allOpen = true end end      -- play.bat, for trying things
     if love.system.getOS() == "iOS" or love.system.getOS() == "Android" then
         love.window.setMode(0, 0, { resizable = true, usedpiscale = true, borderless = true, stencil = false })
-    else                               -- a window as large as a phone, if the screen has room for that
+    elseif love.system.getOS() ~= "Web" then          -- a window as large as a phone, if the screen has room for that
         local w, h = love.graphics.getDimensions()
         local _, most = love.window.getDesktopDimensions()
         if h > most - 90 then love.window.setMode(w, math.max(568, most - 90), { resizable = true, usedpiscale = true, stencil = false }) end

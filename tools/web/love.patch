@@ -1,0 +1,255 @@
+diff --git a/src/common/config.h b/src/common/config.h
+index e52e220..8134818 100644
+--- a/src/common/config.h
++++ b/src/common/config.h
+@@ -38,6 +38,12 @@
+ // Needed for ENet
+ #	define HAS_SOCKLEN_T 1
+ #endif
++#if defined(__EMSCRIPTEN__)
++// A browser. What it has of an operating system looks like a small Linux.
++#	define LOVE_EMSCRIPTEN 1
++#	define LOVE_LINUX 1
++#	define LOVE_NO_MODPLUG 1
++#endif
+ #if defined(__APPLE__)
+ #	include <TargetConditionals.h>
+ #	if TARGET_OS_IPHONE
+@@ -123,7 +129,7 @@
+ #	define LOVE_LEGENDARY_APP_ARGV_HACK
+ #endif
+ 
+-#if defined(LOVE_WINDOWS) || defined(LOVE_LINUX) || defined(LOVE_ANDROID)
++#if (defined(LOVE_WINDOWS) || defined(LOVE_LINUX) || defined(LOVE_ANDROID)) && !defined(LOVE_EMSCRIPTEN)
+ #	define LOVE_GRAPHICS_VULKAN
+ #endif
+ 
+@@ -169,6 +175,15 @@
+ #	define LOVE_ENABLE_LUASOCKET
+ #	define LOVE_ENABLE_LUA53
+ #	define LOVE_ENABLE_LUAHTTPS
++
++#	ifdef LOVE_EMSCRIPTEN // Either not possible there, or only weight for the download.
++#		undef LOVE_ENABLE_JOYSTICK
++#		undef LOVE_ENABLE_PHYSICS
++#		undef LOVE_ENABLE_VIDEO
++#		undef LOVE_ENABLE_ENET
++#		undef LOVE_ENABLE_LUASOCKET
++#		undef LOVE_ENABLE_LUAHTTPS
++#	endif
+ #endif
+ 
+ // Check we have a sane configuration
+diff --git a/src/common/delay.cpp b/src/common/delay.cpp
+index 92a8630..e20fc52 100644
+--- a/src/common/delay.cpp
++++ b/src/common/delay.cpp
+@@ -27,6 +27,11 @@ namespace love
+ 
+ void sleep(double ms)
+ {
++#ifdef __EMSCRIPTEN__
++	// A page can't wait, it could only keep the browser busy. It is called again for the next frame.
++	return;
++#endif
++
+ 	// We don't need to initialize the SDL timer subsystem for SDL_Delay to
+ 	// function - and doing so causes SDL to create a worker thread.
+ 	SDL_DelayNS(SDL_NS_PER_MS * ms);
+diff --git a/src/love.cpp b/src/love.cpp
+index 8db471f..b0bebcf 100644
+--- a/src/love.cpp
++++ b/src/love.cpp
+@@ -50,6 +50,32 @@ extern "C" {
+ #include "common/ios.h"
+ #endif
+ 
++#ifdef LOVE_EMSCRIPTEN
++#include <emscripten.h>
++
++// The browser calls this for every frame. The page does too as it is hidden, since that may be the
++// last thing the game gets to do.
++static lua_State *webState = nullptr;
++static int webStackpos = 0;
++
++extern "C" EMSCRIPTEN_KEEPALIVE void love_frame()
++{
++	if (webState == nullptr)
++		return;
++
++	int nres;
++	if (love::luax_resume(webState, 0, &nres) == LUA_YIELD)
++		lua_pop(webState, lua_gettop(webState) - webStackpos);
++	else
++	{
++		// Never on purpose: the game couldn't start, or its error handler couldn't go on.
++		webState = nullptr;
++		emscripten_cancel_main_loop();
++		EM_ASM({ if (Module.ended) Module.ended(); });
++	}
++}
++#endif
++
+ #ifdef LOVE_WINDOWS
+ extern "C"
+ {
+@@ -260,6 +286,14 @@ static DoneAction runlove(int argc, char **argv, int &retval, love::Variant &res
+ 	// Turn the returned boot function into a coroutine and call it until done.
+ 	lua_newthread(L);
+ 	lua_pushvalue(L, -2);
++#ifdef LOVE_EMSCRIPTEN
++	// Nothing is closed: main returns, and the frames go on.
++	webState = L;
++	webStackpos = lua_gettop(L);
++	emscripten_set_main_loop(love_frame, 0, 0);
++	return DONE_QUIT;
++#endif
++
+ 	int stackpos = lua_gettop(L);
+ 	int nres;
+ 	while (love::luax_resume(L, 0, &nres) == LUA_YIELD)
+diff --git a/src/modules/audio/openal/Audio.cpp b/src/modules/audio/openal/Audio.cpp
+index b549707..f1de27e 100644
+--- a/src/modules/audio/openal/Audio.cpp
++++ b/src/modules/audio/openal/Audio.cpp
+@@ -30,6 +30,12 @@
+ #include "common/ios.h"
+ #endif
+ 
++#ifdef LOVE_EMSCRIPTEN
++#include <emscripten/eventloop.h>
++#define ALC_APIENTRY
++#undef ALC_SOFT_HRTF // Its alext.h has the constants, but not the functions.
++#endif
++
+ namespace love
+ {
+ namespace audio
+@@ -201,8 +207,12 @@ Audio::Audio()
+ 	}
+ 
+ 	poolThread = new PoolThread(pool);
++#ifdef LOVE_EMSCRIPTEN
++	emscripten_set_interval([](void *pool) { ((Pool *) pool)->update(); }, 15, pool); // There are no threads.
++#else
+ 	poolThread->start();
+-	
++#endif
++
+ #ifdef LOVE_IOS
+ 	love::ios::initAudioSessionInterruptionHandler();
+ #endif
+diff --git a/src/modules/graphics/opengl/OpenGL.cpp b/src/modules/graphics/opengl/OpenGL.cpp
+index 30b415d..26ca07c 100644
+--- a/src/modules/graphics/opengl/OpenGL.cpp
++++ b/src/modules/graphics/opengl/OpenGL.cpp
+@@ -165,6 +165,10 @@ bool OpenGL::initContext()
+ 
+ 	bugs = {};
+ 
++#ifdef LOVE_EMSCRIPTEN
++	bugs.brokenSRGB = true; // WebGL has no GL_FRAMEBUFFER_SRGB that could be turned on or off.
++#endif
++
+ 	if (GLAD_VERSION_3_2)
+ 	{
+ 		GLint profileMask = 0;
+@@ -2024,7 +2028,9 @@ uint32 OpenGL::getPixelFormatUsageFlags(PixelFormat pixelformat)
+ 		break;
+ 
+ 	case PIXELFORMAT_LA8_UNORM:
++#ifndef LOVE_EMSCRIPTEN // It would need a swizzle, which WebGL doesn't have. Fonts use RGBA8 then.
+ 		flags |= commonsample;
++#endif
+ 		break;
+ 
+ 	case PIXELFORMAT_RGBA4_UNORM:
+diff --git a/src/modules/graphics/opengl/StreamBuffer.cpp b/src/modules/graphics/opengl/StreamBuffer.cpp
+index 5101a91..e994f66 100644
+--- a/src/modules/graphics/opengl/StreamBuffer.cpp
++++ b/src/modules/graphics/opengl/StreamBuffer.cpp
+@@ -546,8 +546,12 @@ love::graphics::StreamBuffer *CreateStreamBuffer(BufferUsage mode, size_t size)
+ 
+ 		return new StreamBufferSubDataOrphan(mode, size);
+ 	}
++#ifdef LOVE_EMSCRIPTEN // WebGL takes nothing from client memory.
++	return new StreamBufferSubDataOrphan(mode, size);
++#else
+ 	else
+ 		return new StreamBufferClientMemory(mode, size);
++#endif
+ }
+ 
+ } // opengl
+diff --git a/src/modules/love/love.cpp b/src/modules/love/love.cpp
+index fa62f4f..1b56e07 100644
+--- a/src/modules/love/love.cpp
++++ b/src/modules/love/love.cpp
+@@ -84,7 +84,11 @@
+ #endif
+ 
+ // Scripts.
++#ifdef LOVE_EMSCRIPTEN // There always is one, and this is large.
++namespace love { static const unsigned char nogame_lua[] = {' '}; }
++#else
+ #include "scripts/nogame.lua.h"
++#endif
+ 
+ // Put the Lua code directly into a raw string literal.
+ static const char arg_lua[] =
+diff --git a/src/modules/system/System.cpp b/src/modules/system/System.cpp
+index 35809e8..94e2155 100644
+--- a/src/modules/system/System.cpp
++++ b/src/modules/system/System.cpp
+@@ -50,6 +50,8 @@ const char *System::getOS()
+ 	return "Windows";
+ #elif defined(LOVE_ANDROID)
+ 	return "Android";
++#elif defined(LOVE_EMSCRIPTEN)
++	return "Web";
+ #elif defined(LOVE_LINUX)
+ 	return "Linux";
+ #else
+diff --git a/src/modules/window/sdl/Window.cpp b/src/modules/window/sdl/Window.cpp
+index c4baae6..1cb899b 100644
+--- a/src/modules/window/sdl/Window.cpp
++++ b/src/modules/window/sdl/Window.cpp
+@@ -61,6 +61,10 @@
+ #define APIENTRY
+ #endif
+ 
++#ifdef LOVE_EMSCRIPTEN
++#include <emscripten.h>
++#endif
++
+ namespace love
+ {
+ namespace window
+@@ -252,6 +256,11 @@ std::vector<Window::ContextAttribs> Window::getContextAttribsList() const
+ 	const char *preferGL3hint = SDL_GetHint("LOVE_GRAPHICS_USE_GL3");
+ 	bool preferGL3 = (preferGL3hint != nullptr && preferGL3hint[0] != '0');
+ 
++#ifdef LOVE_EMSCRIPTEN
++	// WebGL 2 is OpenGL ES 3.0. If a window for 3.2 came first and failed, the canvas would lose its size.
++	preferGL3 = true;
++#endif
++
+ 	std::vector<ContextAttribs> glcontexts =
+ 	{
+ 		{4, 3, false, debug},
+@@ -1024,6 +1033,15 @@ void Window::getPosition(int &x, int &y, int &displayindex)
+ 
+ Rect Window::getSafeArea() const
+ {
++#ifdef LOVE_EMSCRIPTEN
++	// SDL doesn't know. The page does: Module.safeArea = () => [left, top, right, bottom], in its pixels.
++	int inset[4] = {};
++	EM_ASM({ if (Module.safeArea) HEAP32.set(Module.safeArea(), $0 >> 2); }, inset);
++	double winw, winh;
++	fromPixels(pixelWidth, pixelHeight, winw, winh);
++	return {inset[0], inset[1], (int) winw - inset[0] - inset[2], (int) winh - inset[1] - inset[3]};
++#endif
++
+ 	SDL_Rect sdlrect = {};
+ 	if (window != nullptr && SDL_GetWindowSafeArea(window, &sdlrect))
+ 	{

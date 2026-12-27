@@ -179,11 +179,11 @@ function Style.font(size, name)
 end
 
 Style.ICON = {
-    delete  = "\xee\xa1\xb2",
-    reset   = "\xee\x81\x82",
-    settings = "\xee\xa2\xb8",
-    hint    = "\xee\x83\xb0",
-    lock    = "\xee\xa2\x97",
+    delete  = "\238\161\178",
+    reset   = "\238\129\130",
+    settings = "\238\162\184",
+    hint    = "\238\131\176",
+    lock    = "\238\162\151",
 }
 
 -- base: font size to draw from, scaled to size. Pass it for icons whose size
