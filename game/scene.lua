@@ -395,7 +395,9 @@ function CF:_doors()
     end
     view.door = self.level and Mini.ofLevel(self.level, text, self.goals) or asLeft(self.puzzle)
     view.door.time = view.time
-    view.other = (open or not self.level) and Mini.ofBoard(self.level and Save.get(BOARD_KEY) or text) or nil
+    local own = text
+    if self.level then own = Save.get(BOARD_KEY) or "" end          -- nothing has been built there yet
+    view.other = (open or not self.level) and Mini.ofBoard(own) or nil
 end
 
 function CF:_answer(id)

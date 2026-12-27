@@ -259,6 +259,12 @@ describe("Menus: getting about", function()
         CF.crashed(nil); assert.equal("1 menu", settings.crashed)
     end)
 
+    it("the door to a board nobody has built on yet shows an empty one, not the puzzle", function()
+        local s = start({ open = "level:turns", solved = first(12) }); s:_goto(nil); s:_place(2, 2, "MIRROR", { orient = "NW" }); s:_goto("title")
+        assert.is_nil(next(s.view.other.grid.cells)); assert.is_not_nil(next(s.view.door.grid.cells))
+        s:_open("mine"); s:_place(5, 5, "MIRROR", { orient = "NW" }); s:_open("level:turns"); s:_goto("title"); local key, cell = next(s.view.other.grid.cells); assert.equal("MIRROR", cell.type); assert.is_nil(next(s.view.other.grid.cells, key))
+    end)
+
     it("whatever is asked for while a machine runs, in every level and at any moment, nothing goes wrong", function()
         for _, level in ipairs(Levels.LIST) do
             local s = start({ open = "level:" .. level.id, solved = first(50) }); s:_goto(nil)
