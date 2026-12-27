@@ -114,21 +114,6 @@ describe("Save", function()
         disk({}); Save.set("sound", 0); Save.flush()
         disk(files, { steps = 0 }); assert(Save.flush())
     end)
-
-    it("forgets the boards of the examples there used to be, and nothing else", function()
-        disk()
-        local names = { "board", "board_split", "board_level_split", "board_level_first", "solved" }
-        for _, name in ipairs(names) do Save.set(name, name) end
-        Save.flush(); Save.forget("^board_%a+$"); Save.update(1)
-        disk(files); assert.is_nil(Save.get("board_split"))
-        for i, name in ipairs(names) do if i ~= 2 then assert.equal(name, Save.get(name)) end end
-    end)
-
-    it("takes over what was played in the old app", function()
-        local old = Save.fromOldApp('{"theme":"dark","cf_solved":"first,turns","cf_sound":0,"sfxVolume":1.0,"cf_board_level_first":"1;4,6,MIRROR,NW"}')
-        assert.same({ solved = "first,turns", sound = 0, board_level_first = "1;4,6,MIRROR,NW" }, old)
-        assert.is_nil(Save.fromOldApp('{"theme":"dark"}'))
-    end)
 end)
 
 love.filesystem, os.rename = before, rename

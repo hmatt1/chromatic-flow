@@ -231,18 +231,6 @@ function Style.textC(str, cx, cy, size, face) text(str, cx, cy, size, face, 0.5)
 function Style.textL(str, x, cy, size, face) text(str, x, cy, size, face, 0) end
 function Style.textR(str, x, cy, size, face) text(str, x, cy, size, face, 1) end
 
--- The name of a place: small wide capitals, centred
-function Style.caps(str, cx, cy)
-    local f, space = Style.font(12, "bold"), 2
-    if not f then return end
-    local x = cx - (f:getWidth(str) + (#str - 1) * space) / 2
-    for i = 1, #str do
-        local c = str:sub(i, i)
-        text(c, x, cy, 12, "bold", 0)
-        x = x + f:getWidth(c) + space
-    end
-end
-
 -- Soft falloff textures. A stretched gradient is far cheaper than stacking
 -- translucent rectangles, and doesn't show bands.
 -- They are all in one picture, or LÖVE would start a new draw call whenever they take turns.

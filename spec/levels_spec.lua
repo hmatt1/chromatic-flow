@@ -389,15 +389,6 @@ describe("Playing levels", function()
         assert.is_nil(s.view.level.picture)
     end)
 
-    it("saves of older versions keep their credit and what was learned", function()
-        local s = new_scene("level:leftover")
-        assert.equal("common", s.level.id)
-        settings.solved, settings.known = "first,leftover", "place_MIRROR,turn_MIRROR"
-        s = load()
-        assert.is_true(s.solved.common); assert.is_nil(s.solved.leftover)
-        assert.is_true(s.known.place and s.known.turn and s.known.select)
-    end)
-
     it("the question goes once the player tries something, and pieces in the way are pointed out", function()
         local s = new_scene("level:detour"); frames(s, 0.1)
         tap(s, centre(s.view.layout.hint)); assert.is_not_nil(s.view.level.text)

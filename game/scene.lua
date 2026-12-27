@@ -153,7 +153,6 @@ end
 -- The game starts. Somebody new is in the first level at once. Whoever comes back sees the title,
 -- one tap from their board.
 function CF:start()
-    Save.forget("^board_%a+$")          -- there used to be examples, each with a board of its own
     local open = Save.get(OPEN_KEY)
     local back = type(open) == "string" and open ~= "" or next(loadSet(DONE_KEY)) or next(loadSet(KNOWN_KEY))
     self:load(back and "title" or nil)
@@ -164,16 +163,8 @@ function CF:load(screen)
     local sw, sh = Screen.w, Screen.h
     self.solved, self.known = loadSet(DONE_KEY), loadSet(KNOWN_KEY)
     local open = Save.get(OPEN_KEY)
-    -- Lessons that used to be kept for every piece by itself
-    for _, t in ipairs(Layout.TRAY_TYPES) do
-        if self.known["place_" .. t] then self.known.place = true end
-        if self.known["turn_" .. t] then self.known.turn, self.known.select = true, true end
-    end
-    -- Level 19 used to be another one. Whoever solved that keeps the credit
-    if self.solved.leftover then self.solved.leftover, self.solved.common = nil, true end
-    if open == "level:leftover" then open = "level:common" end
     if type(open) ~= "string" or open == "" then open = "level:" .. Levels.LIST[1].id end        -- someone new
-    -- Something that isn't there any more, such as an example: on to where they are in the levels
+    -- Something that isn't there: on to where they are in the levels
     if open ~= "mine" and not Levels.get(open:match("^level:(.+)$")) then open = "level:" .. Levels.current(self.solved).id end
     Save.set(OPEN_KEY, open)
     self.level = Levels.get(open:match("^level:(.+)$"))

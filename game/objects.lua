@@ -1,5 +1,3 @@
--- FILE: ~/love2d-iphone/game/objects.lua
-
 local Objects = {}
 
 local Dir = {

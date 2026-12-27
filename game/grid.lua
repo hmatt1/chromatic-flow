@@ -1,5 +1,3 @@
--- FILE: ~/love2d-iphone/game/grid.lua
-
 local Grid = {}
 Grid.__index = Grid
 

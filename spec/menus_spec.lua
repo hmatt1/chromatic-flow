@@ -12,7 +12,7 @@ local Save   = require "game.save"
 local Screen = require "game.screen"
 local Sounds = require "game.sounds"
 
-local real = { get = Save.get, set = Save.set, flush = Save.flush, forget = Save.forget, play = Sounds.play }
+local real = { get = Save.get, set = Save.set, flush = Save.flush, play = Sounds.play }
 local settings, sounds
 
 -- The game as it starts with this save
@@ -22,7 +22,6 @@ local function start(save)
     Screen.w, Screen.h = 390, 766
     Save.get, Save.flush = function(k) return settings[k] end, function() end
     Save.set = function(k, v) settings[k] = v end
-    Save.forget = function(pattern) for k in pairs(settings) do if k:find(pattern) then settings[k] = nil end end end
     Sounds.play = function(n) assert(Sounds.EVENTS[n], "no such sound: " .. tostring(n)); sounds[#sounds + 1] = n end
     local s = setmetatable({}, { __index = CF })
     s:start()
@@ -72,15 +71,14 @@ describe("Menus: starting", function()
         tap(s, s.view.layout.resume); assert.equal("flashes", s.view.modal.kind)
     end)
 
-    it("an old save with an example open lands on the player's level, and loses nothing else", function()
-        for _, id in ipairs({ "rhythm", "split", "strong", "level:notthereanymore" }) do
+    it("a save with something open that isn't there lands on the player's level, and loses nothing", function()
+        for _, id in ipairs({ "rhythm", "level:notthere" }) do
             local save = { open = id, solved = first(13), sound = 0, board = "1;3,3,ORB,NE;5,5,MIRROR,NW",
-                board_rhythm = "1;5,8,SOURCE,RE", board_strong = "1;5,8,SOURCE,RE", board_level_turns = "1;4,2,MIRROR,NE;4,6,MIRROR,NW" }
+                board_level_turns = "1;4,2,MIRROR,NE;4,6,MIRROR,NW" }
             local s = start(save)
             assert.equal("title", s.view.screen); assert.equal(14, Levels.number(s.level)); assert.equal("level:" .. s.level.id, settings.open)
             assert.equal(first(13), (function() local ids = {}; for i = 1, 13 do assert.is_true(s.solved[Levels.LIST[i].id]); ids[i] = Levels.LIST[i].id end return table.concat(ids, ",") end)())
             assert.equal(first(13), settings.solved); assert.equal(0, settings.sound)
-            assert.is_nil(settings.board_rhythm); assert.is_nil(settings.board_strong)
             assert.equal("1;4,2,MIRROR,NE;4,6,MIRROR,NW", settings.board_level_turns)
             tap(s, s.view.layout.other); assert.equal(2, pieces(s)); assert.equal("1;3,3,ORB,NE;5,5,MIRROR,NW", settings.board)
         end
@@ -305,5 +303,5 @@ describe("Menus: solved, and on", function()
     end)
 end)
 
-Save.get, Save.set, Save.flush, Save.forget, Sounds.play = real.get, real.set, real.flush, real.forget, real.play
+Save.get, Save.set, Save.flush, Sounds.play = real.get, real.set, real.flush, real.play
 package.loaded["game.renderer"], package.loaded["game.scene"] = saved.renderer, saved.scene

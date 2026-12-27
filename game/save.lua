@@ -42,28 +42,6 @@ local function decode(text, damaged)
 end
 Save.encode, Save.decode = encode, decode
 
--- Chromatic Flow began inside another app, love2d-iphone, which kept all its settings in one
--- JSON file. If that one is on this device, what was played there comes along, once.
-local OLD_APP = { "love2d-iphone", "love2d-iphone-fresh" }
-
-function Save.fromOldApp(json)
-    local out = {}
-    for name, value in json:gmatch('"cf_([%w_]+)"%s*:%s*"([^"]*)"') do out[name] = value end
-    for name, value in json:gmatch('"cf_([%w_]+)"%s*:%s*(%-?[%d%.]+)') do out[name] = tonumber(value) end
-    return next(out) and out or nil
-end
-
-local function findOldApp()
-    for _, name in ipairs(OLD_APP) do
-        local ok, file = pcall(io.open, love.filesystem.getSaveDirectory() .. "/../" .. name .. "/settings.json", "rb")
-        if ok and file then
-            local found = Save.fromOldApp(file:read("*a") or "")
-            file:close()
-            if found then return found end
-        end
-    end
-end
-
 -- The newest file that is complete and has something in it. If there is none, whatever can be
 -- saved from the one with the most in it.
 local function find()
@@ -83,7 +61,7 @@ end
 
 function Save.load()
     values, written = find()
-    values = values or findOldApp() or {}
+    values = values or {}
     waiting, loaded = nil, true
 end
 
@@ -93,13 +71,6 @@ function Save.set(name, value)
     if values[name] == value then return end
     values[name] = value
     waiting = WAIT
-end
-
--- Drops everything whose name matches a pattern
-function Save.forget(pattern)
-    for name in pairs(values) do
-        if name:find(pattern) then values[name], waiting = nil, WAIT end
-    end
 end
 
 function Save.update(dt)
