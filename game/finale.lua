@@ -1,6 +1,6 @@
 -- What happens when a level is solved: the board plays itself. Light runs once more from every Light through
 -- all the player has built, and whatever it passes answers. This is the score of that, one list for the eye,
--- the ear and the hand. No drawing here, see encore.lua.
+-- the ear and the hand. No drawing here, see finale_view.lua.
 --
 -- Every way is a whole number of squares long and light goes at one speed, so where the pieces stand is the
 -- rhythm, and the colors are the melody. Another answer to the same level is another piece of music.

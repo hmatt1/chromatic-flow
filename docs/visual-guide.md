@@ -25,8 +25,9 @@ understands why it works. (By Astra, the game's art director.)
   across from them and none on its beam, red first. There they stay while the piece is turned. At the edge of
   the screen everything moves inwards, nothing is cut off. Under an arrow or a color no other piece takes the tap.
 - A beam is one solid color. No white streaks or white impact flashes.
-- Two beams that run into each other head-on stop there and spray out to the sides, each in its
-  own color. They never overlap. The brighter one pushes the other back.
+- Two beams that run into each other head-on open like trumpets and are pressed flat against each other, each in its
+  own color. Drops of light fly off when a wave arrives there, none in between. They never overlap or mix, for by the
+  rules nothing mixes there. The brighter one pushes the other back.
 - An effect takes its color from the light that caused it.
 - Light never just ends: where nothing takes it in, it spreads along the outside, on every piece and on a ring.
 - A Block is glass that keeps light: it glows in the color of all that lands on it. Steel is a secret of the sandbox.
@@ -49,11 +50,17 @@ understands why it works. (By Astra, the game's art director.)
 - Ease out for contact: 1-(1-t)^3. Smoothstep for a soft change. Fade light with (1-t)^2.
 - Springs only for physical pieces, and the dial of the levels. What belongs to the level stands still.
 - One answer to each event: a flash fills its part of a ring, and the whole ring stays quiet.
-- A finished chapter is one moment for eye, ear and hand: its ten rings are lit all at once, with the chord and the
-  strong tap that go with it, 0.56 s after the last ring. The way on is there from the start.
+- **A solved level plays what the player has built** (finale.lua, finale_view.lua). Light runs once more from every Light,
+  what it passes answers, the rings keep it until the last one has its own. Then all let go together, and it comes home
+  into the way on. Where the pieces stand is the rhythm, the colors are the melody: another answer is another piece of
+  music. 1.2 to 2.4 s, only out of the light that is there. Nobody waits for it: the way on works from the first frame.
+- A finished chapter adds its ten rings around the way on, the last level of all the rings of every chapter. Once.
 - Beam flow: 1.6 cells/s. Never restart it on an edit.
-- No two swells of a beam in a row are alike, in height, length or the space between them, and no
-  two Lights near each other swell in step. Never in groups: those look like flashes to count.
+- A beam is a ribbon: it swells gently and stays on its axis, and the glow around it has waves of its own on each side,
+  out of step, a quarter faster than the swells. They run up on one and leave it behind, so it is never a picture that is
+  pushed along. The average width stays what it is, since width means strength.
+- No two swells in a row are alike, and no two Lights near each other swell in step. Never in groups: those look like
+  flashes to count.
 - Motion explains direction, cause, material or progress. Otherwise stop.
 - Reduce motion removes embellishment, never information or the state of a machine. Beams are
   flat then, without pulses.
@@ -69,7 +76,9 @@ understands why it works. (By Astra, the game's art director.)
     reached yet is a small filled dot, never a ring.
   - **The way on** is an arrow into a ring: back to the board, to the next level, to the one in a chapter
     that is next. The number says which; without one it is the player's own board. A closed ring has no way in, so
-    there the arrow stops just outside.
+    there the arrow stops just outside. On a solved board this ring is a lens of glass, with the light of the level moving in it:
+    every color its rings wanted, and no other. It gives under the finger like a thing, and let go its light opens over
+    the screen into what comes next. What is left in the tray moves aside for it.
   - **A door** is a small picture of the place it leads to: a board, or the circle of the levels. The title
     always has the puzzle the player was at last, running, and under it, from left to right, the levels, the way back into
     that puzzle and the player's own board. They never change places, wherever one comes from; until it is earned the last
@@ -107,6 +116,8 @@ understands why it works. (By Astra, the game's art director.)
   what only says something, mute for what is closed or used up, the darkest for what does nothing right now.
 - Newsreader for the names of the game (48, and 23 for the line under it) and its chapters (40), never italic. Space Grotesk for what is read at a glance: numbers 14 to 23. Nothing under 11.
 - Touch targets are at least 44 points and never overlap. Icons are 24.
+- Around the puzzle of a level are two more squares on every side, for a way of one's own; only level 4 has none, where that
+  would lead around its idea. They are board like the rest.
 - Every chapter has its own dark, in its levels only (Style.setChapter). It is never lighter than the
   usual one. Menus and the sandbox have the usual one.
 - Nobody waits. A tap acts when the finger lifts, and the new screen takes the next one in its first

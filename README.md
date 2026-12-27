@@ -34,14 +34,17 @@ Windows.
 | `game/renderer.lua`, `pieces.lua`, `glass.lua`, `grip.lua`, `turn_arrow.lua`, `shaders.lua`, `particles.lua`, `style.lua` | Drawing the board |
 | `game/ui.lua`, `widgets.lua` | The bar and the tray around a board, hints, the way on |
 | `game/snippets.lua` | What is shown instead of said: small machines for hints, dots, a hand on the board |
-| `game/home.lua`, `miniature.lua` | The title, the levels, the settings, and the small boards on them |
+| `game/finale.lua`, `finale_view.lua` | A solved level plays what the player has built: the score of it, how it looks, and the way on |
+| `game/home.lua`, `dial.lua`, `miniature.lua` | The title, the levels, the settings, how the circle of levels turns, and the small boards |
+| `game/sandbox.lua`, `unveil.lua` | What of the player's own board is earned, and how it comes to the title |
 | `game/modal.lua` | The glass that asks before a reset |
-| `game/sounds.lua`, `synth.lua` | Sounds, made from tones and noise when the game starts |
+| `game/sounds.lua`, `synth.lua`, `haptics.lua` | Sounds, made from tones and noise when the game starts, and what is felt |
 | `game/save.lua`, `screen.lua` | Saving, and the part of the screen without a notch |
 | `spec/` | Tests: `lua spec/run_tests.lua` (or `luajit`), about a minute |
 | `tools/build-love.ps1` | Builds LÖVE 12 |
 | `tools/play.ps1` | Plays the real game by script and puts pictures of it on a sheet |
 | `tools/ios/`, `.github/workflows/ios.yml` | The iPhone app: LÖVE 12 with the game inside. `gh workflow run ios.yml` tries it in the simulator, with `-f upload=true` it goes to TestFlight |
+| `tools/linux/`, `.github/workflows/linux.yml` | The file for Linux, tried out on GitHub before it is released |
 | `tools/web/`, `.github/workflows/pages.yml` | The web page: LÖVE 12 built for browsers, with the game. `python tools/web/build.py page` makes it, `gh workflow run pages.yml` publishes it |
 | `tools/lab/` | For making levels: finds every solution of a board, checks brightness |
 | `spec/boards.lua` | Machines the tests run |
