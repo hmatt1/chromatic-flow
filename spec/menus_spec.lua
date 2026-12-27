@@ -331,7 +331,7 @@ end)
 describe("Menus: solved, and on", function()
 
     it("Next goes on in every case", function()
-        local function after(id, done) local s = start({ open = "level:" .. id, solved = done }); s:_goto(nil); solve(s); return s end
+        local function after(id, done) local s = start({ open = "level:" .. id, solved = done }); s:_goto(nil); solve(s); frames(s, 12); return s end
         local s = after("yourlight", first(25)); assert.is_nil(s.view.won.chapter)
         tap(s, s.view.layout.next); assert.equal(27, Levels.number(s.level)); assert.is_nil(s.view.won)
         s = after("tangle", first(9)); assert.equal(1, s.view.won.chapter)                 -- the last of its chapter
@@ -343,17 +343,19 @@ describe("Menus: solved, and on", function()
         tap(s, s.view.layout.next); assert.equal(2, Levels.number(s.level))
     end)
 
-    it("Next steps aside for a piece in hand or a tap on the tray, and what is solved stays solved", function()
+    it("Next waits while a piece is in the hand, the tray makes room for it, and what is solved stays solved", function()
         local s = start({ open = "level:wall", solved = first(4) }); s:_goto(nil); solve(s)
         local L = s.view.layout
         assert.is_not_nil(Layout.nextOf(s.view))
         local spare; for _, r in ipairs(L.tray) do if s:_left(r.type) > 0 then spare = r end end
-        tap(s, spare); assert.equal(spare.type, s.view.armed); assert.is_nil(Layout.nextOf(s.view))
-        tap(s, L.next); assert.equal("wall", s.level.id)
-        tap(s, spare); assert.is_not_nil(Layout.nextOf(s.view))
+        tap(s, spare); assert.equal(spare.type, s.view.armed)          -- it still lies where the way on comes up: whoever reaches for it gets it
+        tap(s, spare); assert.is_nil(s.view.armed); assert.equal("wall", s.level.id); frames(s, 12)
+        assert(spare.x + spare.w <= L.next.x, "the tray should have made room")
+        tap(s, spare); assert.equal(spare.type, s.view.armed); assert.is_not_nil(Layout.nextOf(s.view)); tap(s, spare)
         local x, y = centre(spare); s:touchpressed(1, x, y); s:touchmoved(1, x, y - 60); assert.is_not_nil(s.view.drag); assert.is_nil(Layout.nextOf(s.view))
         s:back(); assert.is_not_nil(Layout.nextOf(s.view))
-        s:_reset(); assert.is_nil(s.view.won); assert.is_nil(Layout.nextOf(s.view)); assert(settings.solved:find("wall"))
+        local home = spare.x; s:_reset(); assert.is_nil(s.view.won); assert.is_nil(Layout.nextOf(s.view)); assert(settings.solved:find("wall"))
+        frames(s, 12); assert(spare.x > home, "and come back")
     end)
 
     it("a level solved while the glass asks keeps its credit whatever the answer", function()

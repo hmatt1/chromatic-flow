@@ -273,8 +273,7 @@ describe("Playing levels", function()
         place(s, "MIRROR", 4, 6)
         assert.equal(0, s.view.level.left.MIRROR); assert.is_nil(s.view.armed)
         frames(s, 1); assert.is_not_nil(s.view.won); assert.equal("first", settings.solved)
-        assert.equal("solved", sounds[#sounds])
-        tap(s, centre(s.view.layout.next))
+        tap(s, centre(s.view.layout.next)); assert.equal("next", sounds[#sounds])
         assert.equal("turns", s.level.id); assert.is_nil(s.view.screen); assert.is_nil(s.view.won)
         -- Back to the first one: it is as it was left, and there is no fanfare again
         s:_open("level:first"); sounds = {}

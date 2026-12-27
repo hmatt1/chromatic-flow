@@ -18,6 +18,7 @@ local Haptics  = require "game.haptics"
 local Save     = require "game.save"
 local Screen   = require "game.screen"
 local Renderer = require "game.renderer"
+local Finale   = require "game.finale"
 
 local CF = {}
 
@@ -316,10 +317,31 @@ function CF:_win()
         self.solved[id] = true
         saveSet(DONE_KEY, self.solved)
     end
-    -- The last one that was missing in a chapter: its ten rings, see ui.lua
+    -- The last one that was missing in a chapter: its ten rings, see finale_view.lua
     if before < Levels.PER_CHAPTER and Levels.solvedIn(chapter, self.solved) == Levels.PER_CHAPTER then view.won.chapter = chapter end
-    if not again then play(view.won.chapter and "chapter" or "solved") end
+    if not again then
+        local r = view.layout.next
+        view.won.score = Finale.compose(self.grid, self.goals, { x = r.x + r.w / 2, y = r.y + r.h / 2 }, self.machine)
+        view.won.score.events[#view.won.score.events].chapter = view.won.chapter and true or nil
+        view.won.last = view.won.chapter and self.level == Levels.LIST[#Levels.LIST]
+        view.won.played = 0
+    end
     self:_flush()
+end
+
+-- The board plays itself, see finale.lua: whatever has come is heard and felt now. Nobody has to wait for the end of it
+local LATE = 0.2         -- after a phone call, say, nothing is made up for
+function CF:_perform()
+    local won = self.view.won
+    local score = won and won.score
+    while score and score.events[won.played + 1] and self.view.time >= won.t + score.events[won.played + 1].t do
+        won.played = won.played + 1
+        local e = score.events[won.played]
+        if self.view.time - won.t - e.t < LATE then
+            if soundOn then Sounds.perform(e) end
+            Haptics.perform(e)
+        end
+    end
 end
 
 -- Hints -------------------------------------------------------------------------
@@ -482,6 +504,7 @@ function CF:_goto(screen)
     self.cam:stop()
     view.lock, view.armed = nil, nil
     self:_endEffects()
+    if view.won and view.won.score then view.won.score, view.won.quiet = nil, true end       -- it is over, and its light is home
     if not view.screen then self:_flush() end
     if screen == "settings" then self.parent = view.screen end
     if screen == "levels" and view.screen ~= "settings" then
@@ -779,9 +802,12 @@ function CF:hit(x, y)
         return "button", { x = 0, y = L.strip.y, w = L.sw, h = L.sh - L.strip.y, id = "snippet" }
     else
         local on = Layout.nextOf(view)
-        if on and Layout.hit(on, x, y) then return "button", on end
+        on = on and Layout.hit(on, x, y) and on or nil
+        -- As long as the tray is only just making room, whoever reaches for a piece they see there gets it
+        if on and L.aside == 1 then return "button", on end
         local r = rectAt(L.tray, x, y)
-        if r and self:_left(r.type) > 0 then return "tray", r end
+        if r and self:_left(r.type) > 0 and (not on or Layout.hit(r, x, y)) then return "tray", r end
+        if on then return "button", on end
     end
     return nil
 end
@@ -857,6 +883,7 @@ function CF:press(kind, data)
         view.pressed, view.pressedCell = "cell", data
     elseif kind ~= "board" then
         view.pressed = data.id
+        if data.id == "next" then play("next_down") end
     end
     self.caughtGlide = false
     if kind == "piece" or kind == "board" then
@@ -1651,8 +1678,9 @@ function CF:_button(id)
     elseif chapter then self:_turnTo(tonumber(chapter))
     elseif id == "next" then
         local level = Levels.after(Levels.number(self.level), self.solved)
+        if Renderer.open then Renderer.open(view) end
         if level then self:_open("level:" .. level.id) else self:_goto("levels") end
-        play("enter")
+        play("next")
     elseif id == "hint" then self:_hint()
     elseif id == "reset" then
         self:_ask(self.level and "reset" or "clear")
@@ -1736,7 +1764,11 @@ function CF:update(dt)
     self:_updateTurn(step)
     self:_updateAnims(step)
 
-    if not frozen then self:_simulate(math.min(dt, MAX_SIM_STEP)) end
+    if not frozen then
+        self:_simulate(math.min(dt, MAX_SIM_STEP))
+        self:_perform()
+        Layout.makeRoom(view, step)
+    end
     if view.screen == "title" and not view.layout.turned then
         Mini.run(view.door, step)
         if view.other then Mini.run(view.other, step) end

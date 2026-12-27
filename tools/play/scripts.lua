@@ -417,6 +417,56 @@ function S.finish(P)
     end
 end
 
+-- A level is solved, 12 pictures each from the first light until all of it is home. $env:ONLY = "1,45" for some levels,
+-- $env:CALM = 1 for reduced motion, $env:ANSWER = 2 for another answer than ours, $env:LAST = 1: it was the last of its chapter,
+-- $env:TIMES = "0.5,1.3" for other moments, in shares of its length
+function S.finale(P)
+    P.knowsAll(); P.Save.set("reduce_motion", os.getenv("CALM") and 1 or 0)
+    love.math.setRandomSeed(1)
+    local Answers, s = require "game.answers", P.scene()
+    for n in (os.getenv("ONLY") or "1,12,21,26,36,45,47,50"):gmatch("%d+") do
+        n = tonumber(n)
+        local level, ids = P.Levels.LIST[n], {}
+        for i = 1, os.getenv("LAST") and math.max(n, n % 10 == 0 and n or n - n % 10 + 10) or n - 1 do if i ~= n then ids[#ids + 1] = P.Levels.LIST[i].id end end
+        P.Save.set("solved", table.concat(ids, ",")); P.Save.set("board_level_" .. level.id, ""); P.open("level:" .. level.id)
+        if level.steps then
+            for _, p in ipairs(P.Levels.read(level).solution) do
+                P.wait(100); s:_place(p.x, p.y, p.type, {}); P.wait(400); s:_delete(p.x, p.y)
+            end
+        else
+            for _, p in ipairs(Answers.pieces(level, Answers.of(level)[tonumber(os.getenv("ANSWER") or 1)])) do s:_place(p.x, p.y, p.type, p.config) end
+        end
+        s.view.selected = nil
+        for _ = 1, 2400 do if s.view.won then break end P.wait() end
+        P.check(s.view.won ~= nil, "level " .. n)
+        local score, at, times = s.view.won.score, s.view.won.t, {}
+        if os.getenv("TIMES") then for t in os.getenv("TIMES"):gmatch("[%d.]+") do times[#times + 1] = tonumber(t) end
+        else times = { 0.03, 0.12, 0.23, 0.34, 0.45, 0.56, 0.70, 0.82, 0.92, 1.0, 1.12, 1.6 } end
+        local from, to
+        for _, share in ipairs(times) do
+            while s.view.time - at < share * score.length - 0.02 do P.wait() end
+            to = P.shot(0); from = from or to
+        end
+        print("strip", "finale_" .. n, from, to, 0, 0, love.graphics.getWidth(), love.graphics.getHeight())
+    end
+end
+-- The way on under a finger, frame by frame: pressed, slid off, pressed again, let go, and the next level
+function S.press(P)
+    P.knowsAll()
+    local s = P.scene()
+    for n in (os.getenv("ONLY") or "12,26"):gmatch("%d+") do
+        solved(P, tonumber(n) - 1); P.open("level:" .. P.Levels.LIST[tonumber(n)].id)
+        P.Levels.solve(s.level, s.grid); s:_edited()
+        for _ = 1, 1800 do if P.view().won then break end P.wait() end
+        P.wait(150); P.shot(0)
+        local x, y = P.button("next")
+        P.down(x, y); P.shot(0); P.shot(4); love.touchmoved(1, x, y - 160); P.shot(0); P.shot(2); P.up(x, y - 160); P.wait(20)
+        P.down(x, y); P.wait(5); P.up(x, y)
+        for _, frames in ipairs({ 0, 0, 0, 0, 1, 2, 8 }) do P.shot(frames) end
+        P.check(P.view().level.number == tonumber(n) + 1, "the next level")
+    end
+end
+
 -- The two levels that remember
 function S.memory(P)
     P.knowsAll()
