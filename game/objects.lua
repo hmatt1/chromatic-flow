@@ -81,12 +81,20 @@ Objects.SPEED = 2.5
 Objects.WASH = 0.60 * Objects.SPEED
 Objects.FILL = 6 * Objects.WASH
 Objects.LEAK = 0.02 * Objects.SPEED
+-- Stronger light than this changes glass no faster. No level gets there, but in the sandbox a small circle of very
+-- strong beams would flash more than three times a second, and that is dangerous for some people
+Objects.ENOUGH = 3
 -- A step of the glass: one for each picture, so nothing jumps
 Objects.STEP = 1 / 60
 
 -- glass: how full it is of each colour, 1 in all being full. r, g, b: side light.
 -- beam: brightness of the beam coming in. Exact for any dt while those stay the same.
 function Objects.fillGlass(glass, r, g, b, beam, dt)
+    local most = math.max(beam, r + g + b)
+    if most > Objects.ENOUGH then
+        local k = Objects.ENOUGH / most
+        r, g, b, beam = r * k, g * k, b * k, beam * k
+    end
     local out = Objects.WASH * beam + Objects.LEAK
     local keep = math.exp(-out * dt)
     local add = Objects.FILL * (1 - keep) / out

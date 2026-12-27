@@ -326,6 +326,21 @@ describe("Machines", function()
         assert(m.settled)
     end)
 
+    it("no circle flashes more than three times a second, however strong its light is", function()
+        local Goals, Grid, Levels = require "game.goals", require "game.grid", require "game.level_book"
+        for _, lamp in ipairs({ 1.5, 6, 12, 40 }) do
+            local g, level = Grid.new(), Levels.get("heartbeat"); Levels.lay(level, g); Levels.solve(level, g)
+            local m, step, was, n = Solver.compile(g:toLayout(), lamp), Objects.Rules.STEP, nil, 0
+            for k = 1, 12 / step do
+                m:step(step)
+                local b = Goals.beamAt(g.holes[1], m.beams); local on = b.r + b.g + b.b > 0.3
+                if k > 4 / step and on and was == false then n = n + 1 end
+                was = on
+            end
+            assert(n / 8 < 2, n / 8)
+        end
+    end)
+
     it("random boards stay within the limits and always settle", function()
         math.randomseed(11)
         local F, O, L = { "N", "E", "S", "W" }, { N = "S", S = "N", E = "W", W = "E" }, { N = "W", W = "S", S = "E", E = "N" }
