@@ -109,7 +109,7 @@ end
 function S.crowded(P)
     P.knowsAll()
     areas(P)
-    for _, id in ipairs({ "common", "orange", "takeout", "strongred", "round", "five", "onebeam", "yours" }) do
+    for _, id in ipairs({ "common", "orange", "takeout", "sum", "round", "five", "onebeam", "yours" }) do
         selectBusiest(solved(P, id)); P.shot(25)
     end
 end
@@ -448,7 +448,7 @@ end
 -- Only the way back from the rings, on the boards of $env:ONLY, as it runs out
 function S.ways(P)
     P.knowsAll(); P.Save.set("reduce_motion", os.getenv("CALM") and 1 or 0)
-    for id in (os.getenv("ONLY") or "turns,detour,sieve"):gmatch("%w+") do
+    for id in (os.getenv("ONLY") or "turns,sieve"):gmatch("%w+") do
         P.open("level:" .. id); local from = P.shot(60); 
         P.view().level.ways = require("game.snippets").ways(P.scene().level, P.scene().grid, P.view().time)
         local to

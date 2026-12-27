@@ -528,7 +528,7 @@ describe("Playing levels", function()
             assert.equal(level.spare ~= nil, own[level.id] ~= nil, level.id)
             local pieces = own[level.id] and Levels.pieces(own[level.id]) or {}
             local function wins(without)
-                local g = board(level)
+                local g = Grid.new(); Levels.lay(level, g)
                 for i, p in ipairs(pieces) do if i ~= without then assert(g:place(p.x, p.y, { type = p.type, config = p.config }), level.id) end end
                 for kind, left in pairs(Levels.left(level, g)) do assert(left >= 0, level.id .. " doesn't give that many " .. kind) end
                 return play(level, g, 40 / SPEED)
@@ -542,8 +542,7 @@ describe("Playing levels", function()
     it("can't be solved by what is left in a Boost", function()
         for _, try in ipairs({
             { "itself", "R", "3,5 +WS" }, { "itself", "R", "1,1 /  1,2 \\  6,2 @NES  6,5 +WN" },
-            { "tight", "B", "3,5 \\  3,4 +SW" }, { "tight", "B", "1,1 /  1,2 \\  3,2 +SW  3,5 \\" },
-            { "strongred", "R", "2,3 \\  7,3 /  5,4 +SW" }, { "strongred", "R", "2,3 \\  7,3 /  1,4 /  5,4 +SW" },
+            { "sum", "R", "2,4 @N  6,4 +WS" }, { "sum", "R", "2,4 +SW  6,4 @E" }, { "company", "R", "6,3 \\" }, { "company", "R", "4,1 /  7,1 /" },
             { "evenmore", "R", "2,6 +WN  3,6 +WN" }, { "evenmore", "R", "3,2 @E  6,2 \\  5,6 +WN  6,6 +WN" },
             { "twocolors", "G", "4,3 +SE  4,6 \\  4,7 \\  4,8 +NE" }, { "twocolors", "R", "7,2 \\  4,2 +SE  4,3 \\  4,7 +NW" },
         }) do
@@ -621,7 +620,7 @@ describe("Playing levels", function()
     end)
 
     it("placing quickly, tapping and dragging mixed, never uses more pieces than there are", function()
-        local s = new_scene("level:detour")
+        local s = new_scene("level:wall")
         local x, y = centre(s.view.layout.tray[1])
         for _, cx in ipairs({ 2, 3, 5, 6, 7 }) do tap(s, x, y); tapCell(s, cx, 2) end
         tap(s, x, y); tapCell(s, 4, 2)

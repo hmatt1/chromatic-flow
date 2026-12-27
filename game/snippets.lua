@@ -129,6 +129,12 @@ bolt = { acts = { "flip 4,2 +EN" }, map = [[
     *R<! .    .    +ES  .    .    R<
     .    .    .    .    .    .    .   ]] },
 
+-- An Orb adds up what comes in. Put a Boost there instead, and the little on its bolt makes much more of the beam
+more = { bright = 2, acts = { "move 5,2 7,3", "move 2,3 5,2" }, hold = 1.6, map = [[
+    B>   .    .    .    \    .    .    .
+    .    .    .    B>   @E   .    .    *B>!
+    .    +WN  .    .    .    .    .    .   ]] },
+
 -- Another color in the glass holds the beam back. Without it, the beam washes it clear
 wash = { acts = { "take 4,1" }, hold = 1.7, map = [[
     G>   .    .    \    .    .    .
@@ -187,15 +193,15 @@ for name, def in pairs(Snippets.LIST) do def.id = name end
 -- Which one belongs to which level. back: the way to its rings on the player's own board instead
 Snippets.OF = {
     first = "bend", turns = "back", sides = "swap", crossing = "cross", wall = "round",
-    shared = "swap", detour = "back", corner = "round", three = "swap", tangle = "swap",
+    shared = "swap", again = "swap", corner = "round", three = "swap", tangle = "swap",
     share = "share", mix = "mix", threeways = "share", white = "white", twice = "twice",
     keepout = "without", middle = "between", passon = "pass", common = "pass", crossroads = "swap",
     rainbow = "split", pair = "join", recipe = "twice", sieve = "back", order = "join",
     yourlight = "white", orange = "between", nogreen = "trade", twomix = "twice", takeout = "together",
     brighter = "boost", below = "bolt", wash = "wash", twocolors = "through", itself = "itself",
-    strongred = "bolt", cyan = "through", tight = "itself", evenmore = "row", letblue = "chain",
+    sum = "more", company = "opens", cyan = "through", evenmore = "row", letblue = "chain",
     memory = "memory", heartbeat = "circle", blink = "through", round = "opens", faster = "nearer",
-    five = "circle", loud = "boost", onebeam = "join", wake = "memory", yours = "circle",
+    five = "circle", toomany = "circle", onebeam = "join", wake = "memory", yours = "circle",
 }
 
 local function smooth(t)
