@@ -10,6 +10,8 @@ Made with [LÖVE](https://love2d.org) for the iPhone, in portrait. It runs on a 
 
 - **iPhone:** our own app, from TestFlight: see `tools/ios/` below. The LÖVE app of the App Store is
   11.5 and can't run it. TestFlight shows the build number; the game itself doesn't.
+- **Linux:** the file under [Releases](https://github.com/hmatt1/chromatic-flow/releases): make it executable and start it.
+  `gh workflow run linux.yml -f release=true` makes a new one.
 - **Windows:** double-click `play.bat`. Every level is open there. A click is a finger, the wheel
   zooms, Escape goes back, Delete removes the selected piece.
 
