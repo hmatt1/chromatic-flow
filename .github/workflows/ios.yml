@@ -78,6 +78,15 @@ jobs:
           for name in CERT CERT_PASSWORD PROFILE KEY_ID KEY; do
             [ -n "${!name}" ] || { echo "The secret for $name is missing: see tools/ios/setup-signing.py"; exit 1; }
           done
+          # A key of the team comes with an issuer; that of a person doesn't, and its file has another name
+          if [ -n "$ISSUER_ID" ]; then LOGIN=(--api-key "$KEY_ID" --api-issuer "$ISSUER_ID"); FILE=AuthKey
+          else LOGIN=(--api-key "$KEY_ID" --api-key-subject user); FILE=ApiKey; fi
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s\n' "$KEY" | tr -d '\r' > ~/.appstoreconnect/private_keys/"${FILE}_$KEY_ID.p8"
+          # Before anything slow: does the key work, and is there an app to upload to?
+          xcrun altool --list-apps "${LOGIN[@]}" > apps.txt 2>&1 || { cat apps.txt; exit 1; }
+          grep -q com.hmatt1.chromaticflow apps.txt || { echo "::error::The app isn't in App Store Connect yet: create it there with the bundle id com.hmatt1.chromaticflow"; exit 1; }
+
           # The Mac is thrown away afterwards, and with it this keychain
           KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"; PASSWORD=$(uuidgen)
           security create-keychain -p "$PASSWORD" "$KEYCHAIN"
@@ -92,13 +101,10 @@ jobs:
           for dir in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
             mkdir -p "$dir"; cp "$RUNNER_TEMP/app.mobileprovision" "$dir/$UUID.mobileprovision"
           done
-          mkdir -p ~/.appstoreconnect/private_keys
-          printf '%s\n' "$KEY" | tr -d '\r' > ~/.appstoreconnect/private_keys/AuthKey_"$KEY_ID".p8
 
           xcodebuild archive -project love/platform/xcode/love.xcodeproj -scheme love-ios -configuration Release \
             -destination 'generic/platform=iOS' -archivePath app.xcarchive > build.log 2>&1 \
             || { grep -E "error:|FAILED" build.log | head -40; tail -30 build.log; exit 1; }
           test -f app.xcarchive/Products/Applications/ChromaticFlow.app/game.love
           xcodebuild -exportArchive -archivePath app.xcarchive -exportOptionsPlist game/tools/ios/export.plist -exportPath export
-          # The key of a person has no issuer, that of a team does
-          xcrun altool --upload-app -t ios -f export/*.ipa --apiKey "$KEY_ID" ${ISSUER_ID:+--apiIssuer "$ISSUER_ID"}
+          xcrun altool --upload-app -t ios -f export/*.ipa "${LOGIN[@]}"
