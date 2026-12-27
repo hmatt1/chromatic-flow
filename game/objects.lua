@@ -75,9 +75,14 @@ end
 -- enough to keep the glass full. That leaves machines room for longer beams and for
 -- light tapped off along the way: at 4 times, a rhythm stopped with three bulbs on it.
 -- Much more would make a booster just on or off. Per second, for light of brightness 1.
-Objects.WASH = 0.60
+-- SPEED: glass is the only thing that takes time, so this alone says how fast everything happens. All that has to do
+-- with it is in real seconds and follows from here
+Objects.SPEED = 2.5
+Objects.WASH = 0.60 * Objects.SPEED
 Objects.FILL = 6 * Objects.WASH
-Objects.LEAK = 0.02
+Objects.LEAK = 0.02 * Objects.SPEED
+-- A step of the glass: one for each picture, so nothing jumps
+Objects.STEP = 1 / 60
 
 -- glass: how full it is of each colour, 1 in all being full. r, g, b: side light.
 -- beam: brightness of the beam coming in. Exact for any dt while those stay the same.

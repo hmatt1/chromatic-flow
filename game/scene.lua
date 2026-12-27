@@ -27,7 +27,7 @@ local CF = {}
 
 local MAX_STEP         = 1 / 20
 local MAX_SIM_STEP     = 0.25   -- so coming back from a phone call doesn't skip ahead
-local GLASS_STEP       = 1 / 30 -- glass changes in steps of this, so a machine runs the same on any phone
+local GLASS_STEP       = require("game.objects").Rules.STEP -- glass changes in steps of this, so a machine runs the same on any phone
 
 local PICK_RADIUS      = 22
 local BUTTON_SLOP      = 8
@@ -450,8 +450,8 @@ end
 
 -- Hints -------------------------------------------------------------------------
 
-local TURN_OVER = 2      -- seconds a Block has to lie there in a level with steps; both machines have turned over after 1.6
-local PATIENCE  = 40     -- a board that is right is solved by itself within 32 seconds. If not, something is odd: hints again
+local TURN_OVER = 0.9    -- seconds a Block has to lie there in a level with steps; both machines have turned over after 0.65
+local PATIENCE  = 16     -- a board that is right is solved by itself within 13 seconds. If not, something is odd: hints again
 
 -- One step for every tap: the idea, as a small machine of its own or as the way light has to come to the rings;
 -- in Bounce that way in any case; then the square that matters next; then the piece, and so on piece by piece.

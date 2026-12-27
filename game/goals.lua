@@ -11,13 +11,15 @@
 -- wants now. If it has flashes as well, the colors have to take turns by themselves: it starts
 -- over after every change, as rings with flashes do, and is lit by any of its colors.
 
+local Objects = require "game.objects"
+
 local Goals = {}
 Goals.__index = Goals
 
 Goals.MATCH  = 0.96     -- how close the color must be, as the cosine between the two
 Goals.FAINT  = 0.10     -- light weaker than this doesn't light a ring
 Goals.HOLD   = 0.35     -- seconds every ring must stay satisfied together: as long as one takes to accept light
-Goals.AHEAD  = 10       -- and its light has to last for as long as this, see stays() below
+Goals.AHEAD  = 10 / Objects.Rules.SPEED       -- and its light has to last for as long as this, see stays() below
 Goals.BRIGHT = 1.5      -- a ring that needs this much needs more than one Light gives
 
 local VISIBLE = 0.05
@@ -106,7 +108,7 @@ end
 -- seconds without anything filling it any more. That is no answer, and nobody should have to wait until
 -- it has faded. So the machine runs ahead, a part of the way in every step until HOLD is over, and the
 -- rings have to be lit all along. In all the boards we tried, the light of an answer stays for good, and
--- what is left in a glass is gone after 3.5 seconds at most. What a ring has counted stays counted.
+-- what is left in a glass is gone after 1.4 seconds at most. What a ring has counted stays counted.
 local function stays(self, machine, dt)
     if self.held == 0 then
         machine:remember()
@@ -128,7 +130,7 @@ end
 
 -- A ring whose colors take turns: which of them is there now, if it isn't the one it had. The glimpse of a mix on
 -- the way from one to the other isn't wrong, see state(). lit: is it the one it wants?
-local GLIMPSE = 0.7
+local GLIMPSE = 0.7 / Objects.Rules.SPEED
 function Goals:turn(ring, beams, lit)
     ring.passing = nil
     for i = 1, lit and 0 or #ring.order do

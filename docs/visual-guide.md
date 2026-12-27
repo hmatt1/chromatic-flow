@@ -11,7 +11,7 @@ understands why it works. (By Astra, the game's art director.)
 - Reuse meshes, textures and particles. Keep beams batched.
 - No full-screen effects or new render targets for small interactions.
 - Every shader needs a readable fallback.
-- The simulation is independent of drawing; glass advances at 30 Hz.
+- The simulation is independent of drawing; glass advances at 60 Hz.
 - Never change the rules, input timing or sound timing for an effect.
 
 ## Color and readability (values are in game/style.lua)

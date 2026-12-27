@@ -265,7 +265,7 @@ end
 
 -- ── Playing ──────────────────────────────────────────────────────────────────
 
-local STEP = 1 / 30
+local STEP = require("game.objects").Rules.STEP
 local AROUND = 6                                  -- empty squares around each, where light runs on
 local FIRST, HOLD, LAST = 1.0, 1.1, 0.5           -- seconds before the first act, after each, more after the last
 local FADE, FADE_CALM = 0.18, 0.08

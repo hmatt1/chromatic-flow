@@ -2,7 +2,7 @@
 local S = require "sim"
 local Levels = require "game.level_book"
 local Goals, Grid, Solver = require "game.goals", require "game.grid", require "game.solver"
-local DT = 1 / 30
+local DT = require("game.objects").Rules.STEP
 local function setup(level) local g = Grid.new(); Levels.lay(level, g); Levels.fill(level, g); return g end
 local function run(level, g, secs)
   local goals = Goals.new(g.holes); local m = Solver.compile(g:toLayout())

@@ -93,7 +93,7 @@ function Mini.ofBoard(text, bare)
 end
 
 -- Lets its machine run, in steps like the real one, if it has one. Mini.run lets its light flow as well
-local STEP = 1 / 30
+local STEP = require("game.objects").Rules.STEP
 function Mini.step(mini, dt)
     if not mini.machine or not mini.machine.changes then return end
     mini.owed = mini.owed + dt

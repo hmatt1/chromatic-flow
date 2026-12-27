@@ -590,7 +590,7 @@ Levels.LEVELS = {
   ]] },
 
 -- The circle isn't touched: it only keeps time for the beam on the right. Behind the second Boost that one is red for
--- 2.39 s and blue for 2.39, over and over. The change takes 0.4 s, 0.26 of it look purple, and it never goes dark
+-- 0.96 s and blue for 0.96, over and over. The change takes 0.17 s, 0.1 of it look purple, and it never goes dark
 -- (tools/lab/main.lua blink blink). Three things do that. The beam is always both colors, so there is light at every moment.
 -- Green joins blue on its way to the bolt: it lets nothing through itself, but pushes the old red out of the glass. And
 -- the lengths make both last as long: whoever moves something here has to measure again
@@ -628,7 +628,7 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .    .
   ]] },
 
-{ id = "faster", name = "Faster", flashes = 3, within = 9,
+{ id = "faster", name = "Faster", flashes = 3, within = 3.6,
   learn = "Stronger beams make a machine run faster.",
   start = "1;1,4,SOURCE,RE;7,1,SOURCE,GS;10,8,SOURCE,BW",
   map = [[

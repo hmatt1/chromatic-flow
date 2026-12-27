@@ -4,7 +4,7 @@
 -- of that it looks like a mix (the weaker color has over 30 %), and how bright it is at its darkest and brightest.
 local Levels = require "game.level_book"
 local Goals, Grid, Solver = require "game.goals", require "game.grid", require "game.solver"
-local STEP, BEFORE, FOR = 1 / 30, 10, 40
+local STEP, BEFORE, FOR = require("game.objects").Rules.STEP, 10, 40
 
 local B = {}
 

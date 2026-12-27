@@ -20,7 +20,7 @@ local Sounds = require "game.sounds"
 local Coach  = require "game.coach"
 local Dir    = require("game.objects").Dir
 
-local STEP = 1 / 30
+local STEP = require("game.objects").Rules.STEP
 
 local function board(level)
     local g = Grid.new()

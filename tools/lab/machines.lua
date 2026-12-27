@@ -24,7 +24,7 @@ local Goals, Grid, Solver = require "game.goals", require "game.grid", require "
 local S = require "sim"
 
 local M = {}
-local STEP, LIMIT = 1 / 30, 32
+local STEP, LIMIT = require("game.objects").Rules.STEP, 32
 local ACROSS = { 3, 4, 1, 2 }
 local LETTER = { MIRROR = "M", ORB = "O", BOOSTER = "B", PRISM = "P", WALL = "#", SOURCE = "L" }
 local TYPE = {}; for t, l in pairs(LETTER) do TYPE[l] = t end
