@@ -9,6 +9,7 @@
   play with symbols and color and should never feel they are reading. The board says what it
   wants; if something seems to need a sentence, first try to show it. Every level teaches one
   thing (`learn` in `levels.lua`), and players discover it.
+- `docs/pillars.md` is the measure for every idea: everything has a purpose, or it isn't there.
 - Read `docs/visual-guide.md` before changing how anything looks or moves. One effect at a time.
 - A Prism in a level always splits light; it is never a Mirror.
 - `docs/vision.md` holds the owner's ideas. They are ideas, not tasks.
