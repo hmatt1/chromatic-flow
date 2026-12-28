@@ -3298,6 +3298,37 @@ describe("Beams", function()
         assert.equal(320, count); assert.equal(320, different); assert.equal(5, #draws)
     end)
 
+    it("what the end of a level is drawn with is used once before, one thing in a picture, and nothing of it is seen", function()
+        local g, real, was = love.graphics, Shaders.get, package.loaded["game.finale_view"]
+        local saved, log, size, using = {}, {}, { 1 }, nil
+        for _, k in ipairs({ "push", "pop", "scale", "newMesh", "draw", "drawInstanced", "print", "setShader", "setBlendMode" }) do saved[k] = g[k] end
+        package.loaded["game.finale_view"] = nil
+        local View = require "game.finale_view"
+        g.push = function() size[#size + 1] = size[#size] end
+        g.pop = function() size[#size] = nil end
+        g.scale = function(k) size[#size] = size[#size] * k end
+        g.setBlendMode = function() end
+        g.newMesh = function() return { setVertexMap = function() end } end
+        local function drawn(name) assert.equal(0, size[#size], name .. " can be seen"); log[#log + 1] = name end
+        g.setShader = function(s) using = s end
+        g.draw = function() drawn(using.name) end; g.drawInstanced = g.draw
+        g.print = function(text) drawn(text) end
+        Shaders.get = function(name) return { name = name, send = function() end } end
+        local ok, err = pcall(function()
+            local view = newView(); view.won = nil
+            View.update(view, 1 / 60)
+            for i = 1, 20 do
+                View.drawRun(view)
+                assert(#log <= i, "two in one picture"); assert.equal(1, #size)
+            end
+            table.sort(log); assert.equal("opening ripple run stream well", table.concat(log, " ", #log - 4))
+            assert(#log <= 6, "only once")                     -- and the numbers, where there is a font
+        end)
+        for k, f in pairs(saved) do g[k] = f end
+        Shaders.get, package.loaded["game.finale_view"] = real, was
+        assert(ok, err)
+    end)
+
     it("that run into each other open out without the shader too", function()
         local real, shapes = Shaders.get, 0
         Shaders.get = function() return nil end
