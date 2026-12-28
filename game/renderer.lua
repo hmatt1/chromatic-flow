@@ -35,7 +35,6 @@ local HALO_TIME = 0.25
 local tookAt = setmetatable({}, { __mode = "k" })    -- when each last took in light for the player,
 local tookFor = setmetatable({}, { __mode = "k" })   -- and after which change of the board that was
 local celebrated = nil     -- the win whose rings have been told when to send out theirs
-local DROPS = 10                           -- off each of two beams that run into each other, for a swell as high as they get
 
 -- ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -215,7 +214,7 @@ local function collide(p, view, again)
         elseif k > 1 then note(parseKey(way[k - 1].aheadAgainst), at, -1, stop, at <= to, e) end
     end
     note(back, n, -1, stop, n <= to, e)
-    -- For the drops: where it is, which way the first one was going, and both lights
+    -- Where it is, which way the first one was going, and both lights
     local at = way[n]
     for k = 1, n do if way[k].stop <= (cells[way[k].ahead] and 1 or 0.5) then at = way[k]; break end end
     local dx, dy = Style.dir(at.d)
@@ -228,13 +227,7 @@ local function collide(p, view, again)
     e.strongTwo = Style.beamAlpha(other * math.exp(-FADING * (n - stop)))
 end
 
--- How much wider they are there than dt ago
-local function rising(at, flow, dt)
-    local before = flow - dt * FLOW_SPEED
-    return math.max(0, Style.swellAt(at - flow, flow) - Style.swellAt(at - before, before))
-end
-
--- For everything that asks where beams stop: before a board is drawn, and before its sparks are. The
+-- For everything that asks where beams stop: before a board is drawn, and before its motes are. The
 -- picture right after Renderer.update shows the same light, so what that has found still holds
 local known = nil                         -- the view that is so, until its picture
 local function findCollisions(view)
@@ -1025,14 +1018,6 @@ function Renderer.update(view, dt)
             litHoles[hole] = lit
         end
         opened = false
-    end
-    -- Where beams run into each other, a swell that arrives throws drops as it rises
-    local flow = (view.time or 0) * FLOW_SPEED
-    for i = 1, k > 0 and not (view.prefs and view.prefs.shapes) and view.contacts.n or 0 do
-        local e = view.contacts[i]
-        local x, y = e.x + e.dx * (e.push or 0), e.y + e.dy * (e.push or 0)
-        Particles.spray(x, y, e.dx, e.dy, e.one, DROPS * rising(e.oneAt, flow, dt), k * e.strongOne)
-        Particles.spray(x, y, -e.dx, -e.dy, e.two, DROPS * rising(e.twoAt, flow, dt), k * e.strongTwo)
     end
     -- Solved: every ring lights up once more, each when the light gets there
     FinaleView.update(view, dt)

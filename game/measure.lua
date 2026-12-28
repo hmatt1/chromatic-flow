@@ -312,16 +312,41 @@ end
 
 -- ── Three fingers ────────────────────────────────────────────────────────────
 
--- All three come down within a moment and stay where they are for a second. The game never hears
+-- All three come down within a moment, stay where they are and leave together, or stay for a second. The game never hears
 -- of the third, and forgets the first two. With one or two fingers, or a third that comes later, all is as ever
-local TOGETHER, HOLD, STRAY = 0.35, 1.0, 30
+local TOGETHER, TAP, HOLD, STRAY = 0.35, 0.6, 1.0, 30
+-- How a ring takes its light in when a level is solved: a new way, the sparks, or nothing more. On a solved board it plays again at once
+local COMPARED = { "new", "sparks", "none" }
+function Measure.compare(scene)
+    local FinaleView, Finale = require "game.finale_view", require "game.finale"
+    for i, way in ipairs(COMPARED) do if FinaleView.arrival == way then FinaleView.arrival = COMPARED[i % #COMPARED + 1]; break end end
+    Measure.said = love.timer.getTime()
+    local view = scene and scene.view
+    local r = view and view.won and not view.screen and view.layout.next
+    if not r then return end
+    local won = {}; for k, v in pairs(view.won) do won[k] = v end
+    won.score = Finale.compose(scene.grid, scene.goals, { x = r.x + r.w / 2, y = r.y + r.h / 2 }, scene.machine)
+    won.quiet, won.played, won.t = nil, 0, view.time
+    view.won = won
+end
+-- For a moment, at the top: three rings, and which of them it is
+local function say()
+    local t = Measure.said and love.timer.getTime() - Measure.said or 9
+    if t > 1.5 then return end
+    love.graphics.push("all"); love.graphics.origin(); love.graphics.setLineWidth(1.5)
+    love.graphics.setColor(1, 1, 1, math.min(1, (1.5 - t) / 0.4))
+    local x, y, now = love.graphics.getWidth() / 2, 58, require("game.finale_view").arrival
+    for i, way in ipairs(COMPARED) do love.graphics.circle(now == way and "fill" or "line", x + (i - 2) * 20, y, 5) end
+    love.graphics.pop()
+end
 
-function Measure.install()
+function Measure.install(scene)
     if not love.touch then return end
     local fingers, count, first, trio = {}, 0, 0, nil             -- trio: "maybe", since the third came down, or "over", until all have left
     local clock = love.timer.getTime
     local down, moved, up, cancelled, update = love.touchpressed, love.touchmoved, love.touchreleased, love.touchcancelled, love.update
-    local focus = love.focus
+    local draw, focus = love.draw, love.focus
+    function love.draw() draw(); say() end
     -- Whatever fingers there were are forgotten when something else takes over: some leave without a word
     function love.focus(on) if not on then fingers, count, trio = {}, 0, nil end; if focus then focus(on) end end
     function love.touchpressed(id, x, y, ...)
@@ -344,7 +369,10 @@ function Measure.install()
     local function gone(id)
         if not fingers[id] then return end
         fingers[id], count = nil, count - 1
-        if count == 0 then trio = nil end
+        if count == 0 then
+            if trio == "maybe" and clock() - first <= TAP then Measure.compare(scene) end
+            trio = nil
+        end
     end
     function love.touchreleased(id, x, y, ...)
         local ours = trio

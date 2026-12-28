@@ -22,7 +22,7 @@ function love.load(args)
     Save.load()
     scene = setmetatable({}, { __index = Scene })
     scene:start()
-    require("game.measure").install()          -- MEASURE: for this TestFlight build only, goes with game/measure.lua
+    require("game.measure").install(scene)          -- MEASURE: for this TestFlight build only, goes with game/measure.lua
 end
 
 function love.update(dt)

@@ -3305,19 +3305,6 @@ describe("Beams", function()
         end
     end)
 
-    it("that ran into each other leave no sparks where they no longer do", function()
-        local _, view = stretches("1;2,5,SOURCE,RE;6,5,SOURCE,GW")
-        local asked, real = 0, Particles.spray
-        Particles.spray = function() asked = asked + 1 end
-        Renderer.update(view, 0.016); local before = asked
-        view.prefs.calm = true; Renderer.update(view, 0.016); local calm = asked - before
-        view.prefs.calm = false
-        view.grid:remove(6, 5); solve(view, Solver.LAMP)
-        Renderer.update(view, 0.016)
-        Particles.spray = real
-        assert.equal(2, before); assert.equal(0, calm); assert.equal(2, asked)
-    end)
-
     it("where beams run into each other is worked out once for a frame, and again when anything is new", function()
         local _, view = stretches("1;2,5,SOURCE,RE;6,5,SOURCE,GW")
         local looked, real = 0, view.grid.getHole
