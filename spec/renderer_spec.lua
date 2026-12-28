@@ -2239,7 +2239,7 @@ describe("Feel: what is only there to feel good", function()
         view.grid:place(7, 5, { type = "SOURCE", config = CONFIGS.SOURCE }); solve(view, 2)
         local real = {}
         if won and not won.quiet then won.score = require("game.finale").compose(view.grid, nil, { x = 0, y = 0 }) end
-        for _, name in ipairs({ "ring", "spray" }) do
+        for _, name in ipairs({ "ring" }) do
             real[name] = Particles[name]
             Particles[name] = function(...) asked[#asked + 1] = { name, select(4, ...), view.time }; return real[name](...) end
         end

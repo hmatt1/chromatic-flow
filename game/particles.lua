@@ -35,19 +35,6 @@ function Particles.ring(x, y, c, n, how, strength)
     end
 end
 
--- Drops of light from where a beam, coming along (dx, dy), runs into another one: out to both sides
--- and a little back to where it came from. They slow down soon, hang there and go out. chance: of one in
--- this frame
-function Particles.spray(x, y, dx, dy, c, chance, strength)
-    if chance > 0 and rnd(0, 1) < chance then
-        local side, out = rnd(0, 1) < 0.5 and -1 or 1, rnd(1.2, 2.6)
-        local back, from = out * rnd(0.15, 0.55), rnd(0.14, 0.38)
-        spawn(x - dx * 0.06 - dy * side * from, y - dy * 0.06 + dx * side * from,
-            -dx * back - dy * side * out, -dy * back + dx * side * out,
-            rnd(0.50, 0.95), rnd(0.020, 0.045), c, 0.9 * (strength or 1), 6)
-    end
-end
-
 function Particles.update(dt)
     for i = 1, #pool do
         local p = pool[i]
