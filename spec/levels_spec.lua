@@ -115,6 +115,19 @@ describe("Levels", function()
         assert.equal("white", Levels.LIST[first].id)            -- three colors make it there, and nobody has seen it before
     end)
 
+    it("keep what the colors of Bounce promise: each is made by the player later, out of others", function()
+        for i = 1, 10 do
+            for color in (OTHERS[Levels.LIST[i].id] or ""):gmatch(".") do
+                local kept
+                for n = i + 1, #Levels.LIST do
+                    local map = Levels.LIST[n].map
+                    kept = kept or map:find("%*" .. color .. "[%^>v<]") and not map:find("[^%*%a]" .. color .. "[%^>v<]") and n > 10
+                end
+                assert(kept, "nobody ever makes the color of " .. Levels.LIST[i].id)
+            end
+        end
+    end)
+
     for _, level in ipairs(Levels.LIST) do
         it(level.name .. ": not solved yet, and the solution solves it", function()
             assert.is_nil(play(level, board(level), 30 / SPEED))
