@@ -57,8 +57,8 @@ local PATTERNS = {
     -- All light has come home: it lands, and comes to rest
     home    = rest(tap(0, 1.00, 0.35), 10, 400, 0.45, 0.10),
     -- The same, and the ten rings of a chapter around it, one after the other
-    chapter = curve({ tap(0, 1.00, 0.30), hum(10, 750, 0.55, 0.10), tap(100, 0.35, 0.60), tap(170, 0.38, 0.64), tap(240, 0.41, 0.68), tap(310, 0.46, 0.74), tap(380, 0.60, 0.80) },
-        10, { 0, 1 }, { 750, 0 }),
+    chapter = curve({ tap(0, 1.00, 0.30), hum(10, 750, 0.48, 0.10), tap(100, 0.35, 0.60), tap(170, 0.38, 0.64), tap(240, 0.41, 0.68), tap(310, 0.46, 0.74), tap(380, 0.60, 0.80) },
+        10, { 0, 1 }, { 390, 0.88 }, { 750, 0 }),          -- the curve is for the taps as well, and they have to rise
 }
 Haptics.PATTERNS = PATTERNS
 

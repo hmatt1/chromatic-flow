@@ -544,7 +544,7 @@ end
 
 -- Everything that is only arithmetic: which ways are lit, and how many motes each has. Works without a graphics card
 function Energy.plan(s, view, dt, meeting)
-    s.now = s.now + dt
+    s.now = s.now + math.max(dt, 0.001)          -- time always goes on: motes that were given out in this picture are told by it
     local fresh, edited = s.machine == nil, false
     if s.machine ~= view.machine then rebuild(s, view); edited = true end
     -- Smaller squares have room for fewer. If there is too much on the board, all have fewer
@@ -620,6 +620,8 @@ end
 -- Before the picture, once: on an iPhone the graphics card would have to put the screen away for it and fetch it again
 local clock = { 0, 0, 0, FRONT }
 function Energy.update(view, dt, meeting)
+    -- An app that is put away may not ask anything of the graphics card any more, or iOS ends it
+    if love.graphics.isActive and love.graphics.isActive() == false then return end
     if not alive(view) or not ready() then stage = nil; return end
     if not stage or stage.grid ~= view.grid then stage = newStage(view.grid) end
     local s = stage

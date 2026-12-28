@@ -185,6 +185,15 @@ describe("Energy", function()
         assert.equal(1024, accounted(stage))
     end)
 
+    it("asks nothing of the graphics card while the app is put away", function()
+        local g, asked = love.graphics, 0
+        local active, dispatch = g.isActive, g.dispatchThreadgroups
+        g.isActive = function() return false end; g.dispatchThreadgroups = function() asked = asked + 1 end
+        local view = solved(12); for _ = 1, 5 do Energy.update(view, DT) end
+        g.isActive, g.dispatchThreadgroups = active, dispatch
+        assert.equal(0, asked)
+    end)
+
     it("does nothing with reduced motion, or without a card that can", function()
         local view = solved(1)
         Energy.update(view, DT)

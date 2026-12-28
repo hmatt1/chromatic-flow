@@ -22,7 +22,7 @@ jobs:
       contents: read
     env:
       # Our fork: the LÖVE of tools/build-love.ps1 with haptics (docs/haptics.md there), and the libraries that belong to it
-      LOVE: 2d69e3ad3f56ab8626dd7afe76b1555929d63a7a
+      LOVE: 5fadb9a5233e6f8c4ab8df7376f262f98c72a671
       LIBRARIES: a5522634f1e581a1ebab73bf3ab4bd7a853b7a3e
       SIGN: ${{ inputs.upload && '1' || '0' }}
     steps:
@@ -58,10 +58,11 @@ jobs:
           xcrun simctl boot "$PHONE"; xcrun simctl bootstatus "$PHONE" -b > /dev/null
           xcrun simctl install "$PHONE" "$APP"
           mkdir pictures
-          xcrun simctl launch "$PHONE" com.hmatt1.chromaticflow
+          xcrun simctl launch --stdout="$PWD/pictures/said.txt" --stderr="$PWD/pictures/said.txt" "$PHONE" com.hmatt1.chromaticflow
           for i in 1 2 3 4 5 6 7 8 9; do sleep 2; xcrun simctl io "$PHONE" screenshot "pictures/$i.png"; done
           xcrun simctl spawn "$PHONE" launchctl list | grep chromaticflow || { echo "It isn't running any more"; find ~/Library/Logs/DiagnosticReports -name 'ChromaticFlow*' -exec head -60 {} \; ; exit 1; }
           xcrun simctl terminate "$PHONE" com.hmatt1.chromaticflow
+          cat pictures/said.txt || true          # what the game says, for example that a shader is missing
           xcrun simctl io "$PHONE" screenshot pictures/icon.png
       - uses: actions/upload-artifact@v4
         if: ${{ !inputs.upload && !cancelled() }}

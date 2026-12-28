@@ -30,7 +30,7 @@ end
 -- Once in every picture. shown: is all there, or does one screen still come over the other?
 function Ready.update(view, dt, shown)
     due = nil
-    if not lists[rank] then return end
+    if not lists[rank] or love.graphics.isActive and love.graphics.isActive() == false then return end          -- done, or put away: see energy.lua
     still = shown and quiet(view) and still + dt or 0
     if still < QUIET then return end
     at = at + 1

@@ -277,6 +277,7 @@ function Measure.open(finished)
     forget()
     task = coroutine.create(everything)
     function love.update(dt)
+        if not love.graphics.isActive() then last = nil; return end          -- put away: iOS allows no work for the card then
         local now = love.timer.getTime()
         if last then pictures[#pictures + 1] = (now - last) * 1000 end
         last = now
@@ -336,7 +337,9 @@ function Measure.install()
     local fingers, count, first, trio = {}, 0, 0, nil             -- trio: "maybe", since the third came down, or "over", until all have left
     local clock = love.timer.getTime
     local down, moved, up, cancelled, update = love.touchpressed, love.touchmoved, love.touchreleased, love.touchcancelled, love.update
-    local draw = love.draw
+    local draw, focus = love.draw, love.focus
+    -- Whatever fingers there were are forgotten when something else takes over: some leave without a word
+    function love.focus(on) if not on then fingers, count, trio = {}, 0, nil end; if focus then focus(on) end end
     function love.draw() draw(); say() end
     function love.touchpressed(id, x, y, ...)
         if fingers[id] then count = count - 1 end                 -- it had left without a word

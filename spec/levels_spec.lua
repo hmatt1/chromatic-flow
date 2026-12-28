@@ -733,6 +733,14 @@ describe("The coach", function()
         s:_move({ x = 1, y = 4 }, { x = 3, y = 4 }); assert.equal(NONE, now(s))
     end)
 
+    it("a chapter that was open stays open for whoever solved levels that are gone now", function()
+        local function set(ids) local t = {}; for id in ids:gmatch("%w+") do t[id] = true end; return t end
+        local boost = set("brighter below wash twocolors itself strongred cyan tight")
+        assert.equal(6, Levels.solvedIn(4, boost)); assert(Levels.chapterOpen(5, boost)); assert(Levels.isOpen(41, boost)); boost.tight = nil; assert(not Levels.chapterOpen(5, boost))
+        local bounce = set("first turns sides crossing wall shared detour corner"); assert(Levels.chapterOpen(2, bounce)); bounce.detour = nil; assert(not Levels.chapterOpen(2, bounce))
+        for _, id in ipairs({ "detour", "strongred", "tight", "loud", "stuck" }) do assert.is_nil(Levels.get(id)) end
+    end)
+
     it("keeps to the levels", function() assert.equal(NONE, now(new_scene("mine"))) end)
 end)
 
