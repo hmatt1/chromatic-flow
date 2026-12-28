@@ -154,7 +154,7 @@ function Levels.solvedIn(chapter, solved)
 end
 
 -- Levels that have made room for better ones, by the chapter they were in. Who has solved them has still earned what comes next
-local GONE = { detour = 1, three = 1, passon = 2, sieve = 3, twomix = 3, strongred = 4, tight = 4, cyan = 4, stuck = 5, loud = 5, memory = 5, wake = 5 }
+local GONE = { detour = 1, three = 1, threeways = 2, passon = 2, sieve = 3, twomix = 3, strongred = 4, tight = 4, cyan = 4, stuck = 5, loud = 5, memory = 5, wake = 5 }
 function Levels.goneIn(chapter, solved)
     local n = 0
     for id, was in pairs(GONE) do if was == chapter and solved[id] then n = n + 1 end end

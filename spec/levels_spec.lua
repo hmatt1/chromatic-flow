@@ -863,11 +863,8 @@ describe("The coach", function()
         s:_open("level:mix"); s:_learn("place_MIRROR"); place(s, "ORB", 4, 5); assert.equal("arrow_off", now(s).key)
     end)
 
-    it("only asks for what the level needs: three arrows need none removed", function()
-        local s = new_scene("level:threeways"); s:_learn("turn"); s:_learn("place_MIRROR")
-        s:_place(4, 5, "ORB", { outputs = { "N", "E" } }); s:_select(4, 5)
-        assert.equal("arrow_on", now(s).key)
-        s = new_scene("level:mix"); s:_learn("place_MIRROR"); s:_place(4, 5, "ORB", { outputs = { "N", "E" } }); s:_select(4, 5)
+    it("only asks for what the level needs: one arrow needs none opened, two next to each other on another side both", function()
+        local s = new_scene("level:mix"); s:_learn("place_MIRROR"); s:_place(4, 5, "ORB", { outputs = { "N", "E" } }); s:_select(4, 5)
         assert.equal("arrow_off", now(s).key)
         -- Two next to each other can't be had by turning it any more: both have to be known
         s = new_scene("level:twice"); s:_learn("place_MIRROR"); s:_place(4, 3, "ORB", { outputs = { "N", "E" } }); s:_select(4, 3)
@@ -910,7 +907,7 @@ describe("The coach", function()
         local boost = set("brighter below wash twocolors itself strongred cyan tight")
         assert.equal(5, Levels.solvedIn(4, boost)); assert(Levels.chapterOpen(5, boost)); assert(Levels.isOpen(41, boost)); boost.tight = nil; assert(not Levels.chapterOpen(5, boost))
         local bounce = set("first turns sides crossing wall shared detour corner"); assert(Levels.chapterOpen(2, bounce)); bounce.detour = nil; assert(not Levels.chapterOpen(2, bounce))
-        for _, id in ipairs({ "detour", "strongred", "tight", "cyan", "loud", "stuck", "memory", "wake" }) do assert.is_nil(Levels.get(id)) end
+        for _, id in ipairs({ "detour", "threeways", "strongred", "tight", "cyan", "loud", "stuck", "memory", "wake" }) do assert.is_nil(Levels.get(id)) end
         assert.equal(2, Levels.goneIn(3, { sieve = true, twomix = true, rainbow = true })); assert.equal(0, Levels.goneIn(1, { sieve = true }))
     end)
 

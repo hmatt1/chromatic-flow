@@ -678,7 +678,7 @@ describe("Menus: the sandbox", function()
             local L = s.view.layout; assert(math.abs(L.tray[1].x + L.tray[#tray].x + L.tray[#tray].w - L.sw) < 0.01, "the tray isn't in the middle")
         end
         assert.is_false(Sandbox.isOpen(set(11))); assert.is_false(Sandbox.isOpen({}))
-        assert.is_true(Sandbox.isOpen({ threeways = true }), "whoever left 12 out isn't left out")
+        assert.is_true(Sandbox.isOpen({ firstcome = true }), "whoever left 12 out isn't left out")
     end)
 
     it("remembers from where its board was seen, also after the app was closed, and on another screen", function()

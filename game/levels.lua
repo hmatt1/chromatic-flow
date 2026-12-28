@@ -193,16 +193,20 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "threeways", name = "Three ways", spare = { MIRROR = 2 },
-  learn = "The number of arrows is up to you.",
+-- The far ring is 12 squares away, and there is no shorter way: half of the light is enough there, a third fills it to 83 %, a
+-- quarter to 62. One Orb after the other along the beam leaves it that quarter
+{ id = "firstcome", name = "First come", spare = { MIRROR = 2 },
+  learn = "Who shares first gives more: half of a half isn't enough for the one that is far away.",
   map = [[
-    .    .    *R^  .    .    .    .
-    *R<  .    .    ?\   .    .    .
-    .    .    ?\   ?@NEW .   .    *R>
+    .    .    *G^  .    *G^  .    .
+    .    .    ?\   .    ?@NW .    .
+    G>   .    .    .    ?@NE .    ?\
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
-    .    .    .    R^   .    .    .
     .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    *Gv
   ]] },
 
 { id = "white", name = "White", spare = { MIRROR = 1, ORB = 1 },

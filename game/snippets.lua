@@ -107,6 +107,12 @@ pass = { acts = { "put 2,2" }, map = [[
     B>   ?@NE .    @S   .    .    .    .    R<
     .    .    .    *Mv  .    .    .    .    .   ]] },
 
+-- What is shared twice on its way is a quarter. With the second Orb on the other half, half of it goes there
+early = { bright = 0.16, acts = { "move 5,3 3,2" }, map = [[
+    .    .    *B^  .    .    .    .    .
+    .    .    .    .    *B>  .    .    .
+    B>   .    @NE  .    @NE  .    .    *B>!   ]] },
+
 -- Red gives half of itself to a ring of its own, and what is left makes another color of the mix
 half = { acts = { "tap 3,2 N @NE" }, map = [[
     .    .    *R^  .    .    .    .    .
@@ -234,7 +240,7 @@ for name, def in pairs(Snippets.LIST) do def.id = name end
 Snippets.OF = {
     first = "bend", turns = "back", sides = "swap", crossing = "cross", wall = "round",
     shared = "swap", again = "swap", corner = "round", either = "either", tangle = "swap",
-    share = "share", mix = "mix", threeways = "share", white = "white", twice = "twice",
+    share = "share", mix = "mix", firstcome = "early", white = "white", twice = "twice",
     keepout = "without", middle = "between", enough = "two", common = "pass", crossroads = "swap",
     rainbow = "split", pair = "join", recipe = "twice", behind = "behind", order = "join",
     yourlight = "white", orange = "between", nogreen = "trade", takeout = "together", everything = "half",
