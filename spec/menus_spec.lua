@@ -223,11 +223,11 @@ describe("Menus: getting about", function()
     end)
 
     it("a ring with an order keeps its color for the level, and has the one it is at on a small board", function()
-        local s = start({ open = "level:memory", solved = first(47) }); s:_goto(nil)
+        local s = start({ open = "level:blink", solved = first(44) }); s:_goto(nil)
         local own = Levels.read(s.level).rings[1].target
-        local p = Levels.read(s.level).solution[1]; frames(s, 60 * 4)
-        s:_place(p.x, p.y, p.type, {}); frames(s, 60 * 4); s:_delete(p.x, p.y); frames(s, 60 * 6)
-        local ring = s.goals.rings[1]; assert.equal(2, s.goals:count(ring)); assert.not_equal(own, ring.target)
+        Levels.solve(s.level, s.grid); s:_edited(); s.goals.hold = 1e9
+        local ring = s.goals.rings[1]; for _ = 1, 600 do if s.goals:count(ring) >= 1 and ring.target ~= own then break end frames(s, 1) end
+        assert.not_equal(own, ring.target)
         assert.equal(own, Levels.read(s.level).rings[1].target)
         s:_goto("levels"); local mini = s.view.dial.mini; assert.same(ring.target, mini.grid.holes[1].target)
     end)
@@ -268,7 +268,7 @@ describe("Menus: getting about", function()
     it("whatever is asked for while a machine runs, in every level and at any moment, nothing goes wrong", function()
         for _, level in ipairs(Levels.LIST) do
             local s = start({ open = "level:" .. level.id, solved = first(50) }); s:_goto(nil)
-            if not level.steps then Levels.solve(level, s.grid) end
+            Levels.solve(level, s.grid)
             s:_edited(); s.changed = true
             for _ = 1, 45 do
                 frames(s, 17)

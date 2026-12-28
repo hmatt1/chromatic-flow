@@ -54,7 +54,7 @@ function Answers.of(level)
     if lists[level] then return lists[level] end
     local list = { { ours = true, pieces = Levels.read(level).solution } }
     local text = Answers.write(level, list[1].pieces)
-    if not level.steps then text = text .. " " .. (require("game.answers_data")[level.id] or "") end
+    text = text .. " " .. (require("game.answers_data")[level.id] or "")
     for one in text:gmatch("%S+") do
         local a = #list == 1 and #list[1] == 0 and list[1] or {}
         for i = 1, #one do a[i] = number[one:byte(i)] end
@@ -76,6 +76,23 @@ function Answers.pieces(level, answer)
     return answer.pieces
 end
 
+-- What the known answers have of this type on a square, each once. If none has one there: what they have of it anywhere
+function Answers.at(level, x, y, type)
+    local here, all, seen, square = {}, {}, {}, (y - 1) * Levels.read(level).w + x
+    for _, a in ipairs(Answers.of(level)) do
+        for i = 1, #a, 2 do
+            local kind = a[i + 1]
+            if types[kind] == type then
+                all[kind] = true
+                if a[i] == square then here[kind] = true end
+            end
+        end
+    end
+    local out = {}
+    for kind in pairs(next(here) and here or all) do out[#out + 1] = Levels.pieces("1,1 " .. tokens[kind])[1] end
+    return out
+end
+
 local function sameSquare(p, q) return p and q and p.x == q.x and p.y == q.y end
 
 -- How far is a board from an answer? One for every piece that has to be set, put there or taken away. And
@@ -90,27 +107,29 @@ local function distance(answer, at, mine)
     return #answer / 2 + mine - 2 * right - turned, right + turned
 end
 
+-- Does light come to the piece on this square?
+local function reached(grid, x, y)
+    local beams = Solver.compile(grid:toLayout()).beams
+    for d, v in pairs({ N = { 0, -1 }, E = { 1, 0 }, S = { 0, 1 }, W = { -1, 0 } }) do
+        local b = beams[x - v[1] .. "," .. y - v[2] .. "," .. d]
+        if b and b.r + b.g + b.b > 0 then return true end
+    end
+    return false
+end
+
 -- See Levels.closest
-function Answers.closest(level, grid, last, goals)
-    local l, at, mine, extra = Levels.read(level), {}, 0, {}
+function Answers.closest(level, grid, last)
+    local l, at, mine, extra, block, own = Levels.read(level), {}, 0, {}, nil, nil
     for key, cell in pairs(grid.cells) do
-        if not l.fixed[key] then
+        if l.lift and cell.type == l.lift.type and not l.fixed[key] then block = key       -- it comes last, wherever it is
+        elseif not l.fixed[key] then
             local x, y = key:match("^(-?%d+),(-?%d+)$")
             x, y = tonumber(x), tonumber(y)
-            -- Beyond the map there is no part of any answer, see Levels.ROOM
-            if x >= 1 and y >= 1 and x <= l.w and y <= l.h then at[(y - 1) * l.w + x] = numbers[word(cell)] end
-            mine, extra[key] = mine + 1, true
+            -- Beyond the map there is no part of any answer, see Levels.ROOM. But one that light comes to is a way of the player's own
+            local out = x < 1 or y < 1 or x > l.w or y > l.h
+            if not out then at[(y - 1) * l.w + x] = numbers[word(cell)] end
+            if out and reached(grid, x, y) then own = true else mine, extra[key] = mine + 1, true end
         end
-    end
-
-    if level.steps then                -- a piece that does its work, and is taken off again
-        local p = goals and Levels.step(level, goals) or l.solution[1]
-        local key = p.x .. "," .. p.y
-        local near = { ours = true, pieces = { p }, extra = extra, steps = true }
-        if Levels.same(p, grid.cells[key]) then near.lift, extra[key] = p, nil
-        else near.next, near.there = p, grid.cells[key] end
-        near.from = near.next and Answers.spare(level, grid, near)
-        return near
     end
 
     -- Of two that are as close, the one that keeps more of what the player has; ours is the first, and stays if
@@ -124,7 +143,7 @@ function Answers.closest(level, grid, last, goals)
     -- A piece that takes several taps to set may look like another answer on the way
     if last and last.answer and last.answer ~= best and distance(last.answer, at, mine) <= least + 1 then best = last.answer end
 
-    local near = { answer = best, ours = best.ours or false, pieces = Answers.pieces(level, best), extra = extra }
+    local near = { answer = best, ours = best.ours or false, pieces = Answers.pieces(level, best), extra = extra, own = own }
     local open = {}
     for _, p in ipairs(near.pieces) do
         local key = p.x .. "," .. p.y
@@ -146,6 +165,11 @@ function Answers.closest(level, grid, last, goals)
             end
         end
         near.next = near.next or open[1]
+    end
+    near.all = open[1] == nil
+    if l.lift and near.all and not next(extra) then           -- now the Block does its work, and is taken off again
+        if block == l.lift.x .. "," .. l.lift.y then near.lift = l.lift
+        else near.next, extra[block or ""] = l.lift, block and true or nil end
     end
     if near.next then
         near.there = grid.cells[near.next.x .. "," .. near.next.y]

@@ -1,7 +1,7 @@
 -- luajit tools/lab/main.lua answers [most per level=2000] [only=id,id] [dry]
 -- Makes game/answers_data.lua: the answers hints can lead to. Run it again after a map, a tray or a rule of light
 -- has changed; the specs say so. only: for these levels, the others stay as they are in the file. All of them take
--- about three quarters of an hour, half of it for takeout. The same levels always give the same file.
+-- about two and a half hours: 3/4 for round, 1/2 each for onebeam, faster and takeout, 1/4 for blink. The same levels always give the same file.
 --
 -- Where they come from: back.lua finds all answers of a level that stands still. For machines it is the search in
 -- machines.lua, and where that would take too long, a walk from our answers to others.
@@ -13,7 +13,7 @@ local Answers = require "game.answers"
 local Rules = require("game.objects").Rules
 local STEP, LONGEST = Rules.STEP, 32 / Rules.SPEED
 local BOARDS = 400000000                     -- for one level, going back from the rings; takeout takes 300 million
-local BIG = { loud = 300, yours = 2000 }     -- machines nobody can search completely: how many tries
+local BIG = { yours = 2000 }                 -- machines nobody can search completely: how many tries
 
 local GLASS = { {}, { r = 1 }, { g = 1 }, { b = 1 }, { r = 0.5 }, { g = 0.5 }, { b = 0.5 } }
 
@@ -39,7 +39,17 @@ local function wins(level, g, glass)
     end
     return false
 end
+-- With a Block that has to be put there and taken off again: does it win after that, and only then?
+local function lifted(level, pieces)
+    local M, Lift, l = require "machines", require "lift", Levels.read(level)
+    local list = {}
+    for i, p in ipairs(pieces) do list[i] = { x = p.x, y = p.y, p = M.find(p) } end
+    for i = 1, #pieces do if Lift.run(l, M.toCells(level, list, i)) then return false end end
+    for i = 1, #GLASS do if not Lift.run(l, M.toCells(level, list), GLASS[i]) then return false end end
+    return true
+end
 local function good(level, pieces)
+    if Levels.read(level).lift then return lifted(level, pieces) end
     if not wins(level, board(level, pieces)) then return false end
     for i = 1, #pieces do if wins(level, board(level, pieces, i)) then return false end end
     local boosts = false
@@ -52,9 +62,17 @@ end
 local function find(level)
     local list, seen = {}, {}
     local function add(text) if not seen[text] then seen[text] = true; list[#list + 1] = text end end
-    if Levels.flashes(level) then
+    local l = Levels.read(level)
+    if Levels.flashes(level) or l.lift then
         local M = require "machines"
         local function found(pieces) add(M.write(pieces)); return true end
+        if l.lift then
+            local bag, Lift = M.bag(level), require "lift"
+            bag["#"] = nil
+            local info = M.search(level, bag, { nodes = 1e12, secs = 1e9, waste = 2, seed = 0, each = 1, boosts = 0,
+                run = function(cells) return (Lift.run(l, cells)) end }, found)
+            return list, info.complete
+        end
         if BIG[level.id] then
             local from = {}
             local own = require("spec.own_ways")[level.id]
@@ -118,7 +136,7 @@ return function(a)
                 lines[#lines + 1] = ("    %s = \"%s\","):format(level.id, kept[level.id])
                 total = total + select(2, kept[level.id]:gsub("%S+", ""))
             end
-        elseif not level.steps then
+        else
             local started = os.clock()
             local found, all = find(level)
             local ours, list, seen = Answers.write(level, Levels.read(level).solution), {}, {}

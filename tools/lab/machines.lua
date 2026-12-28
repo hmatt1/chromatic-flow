@@ -240,7 +240,7 @@ function M.search(level, bag, opt, found)
             list[i] = { x = (c - 1) % w + 1, y = math.floor((c - 1) / w) + 1, p = at[c] }
         end
         if opt.built then opt.built(list) end
-        local t = M.run(cells, l)
+        local t = (opt.run or M.run)(cells, l)              -- run: another way to try a board
         if t then found(list, t) end
         for i = 1, #order do
             local c = order[i]

@@ -31,7 +31,7 @@ end
 return setmetatable({ toSim = toSim }, { __call = function(_, a)
   if a[2] == "search" then
     for i, level in ipairs(Levels.LIST) do
-      local rh = level.steps; for _, r in ipairs(Levels.read(level).rings) do rh = rh or r.flashes end
+      local rh = Levels.read(level).lift; for _, r in ipairs(Levels.read(level).rings) do rh = rh or r.flashes end
       if (a[3] == level.id or a[3] == "all" and i % tonumber(a[5]) == tonumber(a[6])) and not rh then
         local b, bag, total = toSim(level)
         local counts, list, complete, nodes = S.search(b, bag, tonumber(a[4]), 3000)
@@ -43,12 +43,16 @@ return setmetatable({ toSim = toSim }, { __call = function(_, a)
     end
     return
   end
-  for i, level in ipairs(Levels.LIST) do if not level.steps then      -- those are in spec/levels_spec.lua
+  for i, level in ipairs(Levels.LIST) do
     local ok, err = pcall(function()
       local g = setup(level); local early = run(level, g, 40)
       g = setup(level)
       Levels.solve(level, g)
-      local t, goals, m = run(level, g, 120)
+      local lift, t, goals, m = Levels.read(level).lift, nil, nil, nil
+      if lift then                                           -- put there and taken off again
+        run(level, g, 3); g:place(lift.x, lift.y, { type = lift.type, config = {} }); run(level, g, 2); g:remove(lift.x, lift.y)
+      end
+      t, goals, m = run(level, g, 120)
       local info = {}
       for _, r in ipairs(g.holes) do
         local beam = Goals.beamAt(r, m.beams); local v = beam or { r = 0, g = 0, b = 0 }
@@ -59,5 +63,5 @@ return setmetatable({ toSim = toSim }, { __call = function(_, a)
       print(("%2d %-11s %s %s  %s"):format(i, level.id, early and "ALREADY SOLVED!" or "", t and ("solved %.1fs"):format(t) or "NOT SOLVED", table.concat(info, " | ")))
     end)
     if not ok then print(i, level.id, "ERR " .. tostring(err)) end
-  end end
+  end
 end })

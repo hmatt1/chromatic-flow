@@ -16,8 +16,8 @@ local FinaleView = require "game.finale_view"
 local UI = {}
 
 -- How long nobody has touched anything before a hand comes: for the very first move, which everything else
--- needs; with a piece of the tray picked; and for all other lessons
-local FIRST_DELAY, ARMED_DELAY, HAND_DELAY = 3, 1.5, 4.5
+-- needs; with a piece of the tray picked; for all other lessons; and where the control is what the level is about
+local FIRST_DELAY, ARMED_DELAY, HAND_DELAY, IDEA_DELAY = 3, 3, 4.5, 10
 local LOOK_AGAIN = 0.25                               -- seconds until the coach has another look, if nothing was changed
 local PIECE, FREE_PIECE = 44, 52                      -- size of a piece in the tray of a level, and in the sandbox
 
@@ -72,7 +72,7 @@ local function toShow(view)
     if l and l.show then return view.time >= l.show.at and l.show or nil end
     if view.armed then return pickedT > ARMED_DELAY and view.known and not view.known.place and ARMED or nil end
     if l and l.goal and not l.picture or not lesson or not lesson.hand then return nil end          -- a hint shows a square: that is what to look at
-    return lessonT > (lesson.first and FIRST_DELAY or HAND_DELAY) and lesson or nil
+    return lessonT > (lesson.first and FIRST_DELAY or lesson.idea and IDEA_DELAY or HAND_DELAY) and lesson or nil
 end
 
 local function still(view) return calm(view) or view.prefs and view.prefs.effects == 0 end

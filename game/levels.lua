@@ -291,7 +291,7 @@ Levels.LEVELS = {
     .    G^   .    .    .    R^   .
   ]] },
 { id = "crossroads", name = "Crossroads", spare = { MIRROR = 3 },
-  learn = "Mirrors carry mixes like anything else.",
+  learn = "One corner can serve a mix and a color.",
   map = [[
     .    .    .    *M^  .    .    .
     .    .    .    .    .    .    .
@@ -539,16 +539,18 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "cyan", name = "A mix on the bolt", bright = 1.2, spare = { MIRROR = 2 },
-  learn = "A mix on the bolt keeps every color that is in it.",
+-- Every way there leads through the Boost: without it even both red ones together leave the ring half empty
+{ id = "ember", name = "More of the red", bright = 2.2, spare = { MIRROR = 2 },
+  learn = "A Boost changes a mix as well: make one part of it stronger before they meet, and it is another color.",
   map = [[
-    .    .    R>   .    ?@S  .    .    B<
-    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .
-    .    Rv   .    .    .    .    .    .
-    G>   @E   .    .    ?+WN .    .    *M>!
-    .    B^   .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    Gv   .    .
+    .    .    .    .    .    .    .
+    R>   .    ?+WS .    ?@E  .    *O>!
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    R>   .    ?/   .    .    .    .
+    .    .    .    .    .    .    .
   ]] },
 
 { id = "letblue", name = "Let blue through", spare = { MIRROR = 2 },
@@ -562,15 +564,15 @@ Levels.LEVELS = {
     B>   .    +WN  .    .    *B>  .
   ]] },
 
-{ id = "evenmore", name = "Brighter still", bright = 2.45, spare = { MIRROR = 1 },
-  learn = "Boosts in a row add up.",
+{ id = "evenmore", name = "Brighter than white", bright = 0.8, spare = { MIRROR = 1 },
+  learn = "Boosts in a row: the first picks a color out of the light, and the next makes more of it than there was.",
   map = [[
-    .    .    Rv   .    .    .    .    .
+    .    .    Bv   .    .    .    .    .
     .    .    .    .    .    .    .    .
     .    .    ?@ES .    ?\   .    .    .
     .    .    .    .    .    .    .    .
     .    .    .    .    .    .    .    .
-    R>   .    ?+WN .    ?+WN .    *R>! .
+    W>   .    ?+WN .    ?+WN .    *B>! .
     .    .    .    .    .    .    .    .
     .    .    .    .    .    .    .    .
   ]] },
@@ -623,22 +625,19 @@ Levels.LEVELS = {
     .    .    .    .    .
   ]] },
 
--- What is there shows how it goes on, the player leads it back to where it begins. Not more of the Orbs: they stand too close for a finger
+-- A stair of five, and the way back. One stands there and shows how it goes on. Which one matters: with this one no Mirrors can leave
+-- two of them out, for three would beat as well. Only one ring: with five of them it took 7 seconds until all had flashed
 { id = "five", name = "Five in a circle", spare = { MIRROR = 2 }, flashes = 2,
   learn = "Five beat as well: it isn't about fewer, it is about odd.",
   map = [[
-    .    .    .    .    .    .    .
-    .    .    *R^~ Gv   .    .    .
-    R>   ?+WS @EN  +NW  .    .    .
-    .    .    *G<~ @SW  .    Rv   .
-    .    .    B>   +WN  @ES  +NW  .
-    .    .    .    .    *Bv~ @SE  *R>~
-    .    ?\   .    .    ?@WS ?+EN G<
-    .    .    .    .    *Gv~ .    .
-    .    .    .    .    .    .    .
+    .    .    *R^~ Gv   .    .
+    R>   ?+WS @EN  ?+NW Rv   .
+    .    .    B>   ?+WN +NW  .
+    .    ?\   .    .    ?+EN G<
+    .    .    .    .    .    .
   ]] },
 
--- The circle isn't touched: it only keeps time for the beam on the right. Behind the second Boost that one is red for
+-- The circle only keeps time for the beam on the right, once the player has closed it. Behind the second Boost that one is red for
 -- 0.96 s and blue for 0.96, over and over. The change takes 0.17 s, 0.1 of it look purple, and it never goes dark
 -- (tools/lab/main.lua blink blink). Three things do that. The beam is always both colors, so there is light at every moment.
 -- Green joins blue on its way to the bolt: it lets nothing through itself, but pushes the old red out of the glass. And
@@ -650,8 +649,8 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .    .
     .    .    .    .    .    .    .    .
     .    Rv   .    .    .    .    .    .
-    .    +NE  .    \    .    .    .    .
-    .    @ES  .    .    .    .    ?+SW .
+    .    ?+NE .    \    .    .    .    .
+    .    ?@ES .    .    .    .    ?+SW .
     B>   .    +WS  @NE  .    @E   ?+SW .
     G>   +WN  @NE  .    .    /    .    .
     .    .    .    .    .    .    .    .
@@ -672,7 +671,7 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .    .
     *Y<~ .    .    .    .    ?@SW ?+ES G<
     .    .    .    Bv   .    .    .    .
-    .    .    .    +NE  .    +EN  .    G<
+    .    .    .    +NE  .    ?+EN .    G<
     .    .    R>   +WN  .    .    ?/   .
     .    .    .    .    .    .    .    .
   ]] },
@@ -687,32 +686,37 @@ Levels.LEVELS = {
     .    .    .    .    Rv   .    .
     .    .    /    .    +NW  .    .
     .    .    @NE  ?@N  @SW  .    .
-    .    .    +SE  @NW  +EN  G<   .
+    .    .    ?+SE @NW  +EN  G<   .
     .    .    B^   .    .    .    .
   ]] },
 
-{ id = "memory", name = "It remembers", steps = { "G", "R" }, give = { WALL = 1 },
-  learn = "A board can remember, either way: the winner stays after you let go.",
+-- Red goes through the one and holds green back in the other. There is only one square where a Block can stop it, and green has to
+-- pass there on its way to the ring, which is right behind it: so the Block has to come off again, and by then green has to hold red back
+{ id = "winner", name = "It remembers", spare = { MIRROR = 2 },
+  learn = "Two that hold each other back remember: who has won stays, also when what helped it is gone.",
   map = [[
-    .    .    .    *RGR^ .   .    .
-    .    /    .    @N   .    \    .
-    .    .    .    .    Gv   .    .
-    R>   ?#   +WS  @ES  ?#   /    .
-    .    \    @WN  +ENR /    .    .
-    .    .    .    .    .    .    .
+    .    *G^  .    Gv   .
+    R>   -#   +WS  +NWR .
+    .    .    .    .    .
+    .    ?\   ?@NW ?/   .
+    .    .    .    .    .
   ]] },
 
-{ id = "wake", name = "Wake it up", steps = {},
-  learn = "A machine that remembers can switch another one on.",
+-- The same two below, and above them a circle of three that has only two of its lights. Green is the third: it gets there on the one
+-- square where the Block was. No free square on the way of any light into its
+-- Boost: with one there, another Boost makes a circle with the lower two, and nothing has to be remembered
+{ id = "awake", name = "Wake it up", spare = { MIRROR = 1 }, flashes = 2,
+  learn = "What remembers can switch something on.",
   map = [[
-    .    /    .    .    \    .    Gv   .
-    .    .    R>   +WSB @EN  .    +NW  .
-    .    .    .    .    .    .    .    .
-    .    .    .    \    @W   .    +EN  B<
-    B>   ?#   +WS  @ES  /    .    .    .
-    .    *Rv~ @N   +ENB G<   .    .    .
-    .    .    .    .    .    .    .    .
+    .    .    Bv   .
+    R>   +WS  +NW  .
+    .    .    @SE  *B>~
+    .    ?+SE ?/   Gv
+    R>   -#   +WS  +NWR
+    .    ?\   ?@NW ?/
+    .    .    .    .
   ]] },
+
 -- A circle only beats while it is short, a dozen squares or so all the way around. Lights further
 -- away hardly matter for that, so ours is as small as can be, and the room is around it.
 { id = "yours", name = "Your own rhythm", spare = { MIRROR = 2, ORB = 1 }, flashes = 2,

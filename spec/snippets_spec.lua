@@ -64,7 +64,7 @@ describe("Small machines", function()
         without = "wrong_color>lit", between = "idle lit>idle lit", pass = "idle lit>lit lit", split = "idle wrong_color idle>lit lit lit",
         join = "lit idle>lit lit", trade = "idle wrong_color>lit lit", together = "wrong_color>lit", boost = "faint>lit", more = "faint>lit", bolt = "faint>lit",
         wash = "idle>lit", through = "wrong_color>lit", itself = "faint>lit", row = "faint>lit", chain = "idle>lit",
-        opens = "idle>lit", behind = "idle lit>lit lit", either = "lit idle>lit lit", two = "wrong_color>lit", half = "idle wrong_color>lit lit", memory = "idle lit>lit idle", shorter = "faint>lit", circle = ">",
+        opens = "idle>lit", behind = "lit lit wrong_color idle>lit lit lit lit", either = "lit idle>lit lit", two = "wrong_color>lit", half = "idle wrong_color>lit lit", memory = "idle lit>lit idle", shorter = "faint>lit", tint = "wrong_color>lit", circle = ">", four = ">",
     }
     local function rings(p)
         local out = {}
@@ -87,12 +87,13 @@ describe("Small machines", function()
         while p.t < p.acts[2].t do p:update(1 / 60) end; assert.equal("lit idle", rings(p))
     end)
 
-    it("in the circle three beams take turns once it is closed, and not before", function()
-        local p = Snippets.new("circle")
+    it("in the circle three beams take turns once it is closed, and not before; four rest until one of them is gone", function()
+      for name, keys in pairs({ circle = { "5,2,W", "3,3,S", "4,4,E" }, four = { "3,1,E", "6,2,E", "6,3,W" } }) do
+        local p = Snippets.new(name)
         local changes, was = { before = 0, after = 0 }, {}
         while p.t < p.acts.length - 0.05 do
             p:update(1 / 60)
-            for i, key in ipairs({ "5,2,W", "3,3,S", "4,4,E" }) do
+            for i, key in ipairs(keys) do
                 local b = p.mini.beams[key]
                 local on = b.r + b.g + b.b > (was[i] and 0.2 or 0.5)
                 if was[i] ~= nil and on ~= was[i] then
@@ -103,7 +104,8 @@ describe("Small machines", function()
             end
         end
         assert.equal(0, changes.before)
-        for i = 1, 3 do assert((changes[i] or 0) >= 2, "beam " .. i .. " changes only " .. (changes[i] or 0) .. " times") end
+        for i = 1, 3 do assert((changes[i] or 0) >= 2, name .. ": beam " .. i .. " changes only " .. (changes[i] or 0) .. " times") end
+      end
     end)
 end)
 
@@ -118,21 +120,20 @@ describe("Hints", function()
             if Snippets.OF[level.id] ~= "back" and i <= 10 then hint(s); assert(l.ways and not l.snippet, level.id) end
             hint(s); assert(l.goal and l.goal.spot and not l.snippet and not l.ways, level.id)       -- where, and not what
             assert.is_nil(l.show); assert.is_nil(l.picture)
-            for _ = 1, level.steps and #solution(s) or 0 do          -- put there, and taken off again
-                if not l.goal then hint(s) end
-                hint(s); assert.is_nil(l.goal.spot)
-                local p = l.goal
-                put(s, p); assert.is_nil(l.goal); assert.equal("back", l.show.key)
-                frames(s, 1 / SPEED); assert.is_nil(s.view.hand)      -- there is the machine to look at
-                frames(s, 8 / SPEED); assert.is_nil(s.view.won); assert.is_not_nil(s.view.hand)
-                s:_delete(p.x, p.y); assert.is_nil(l.show); frames(s, 4 / SPEED)
-            end
-            for n = 1, level.steps and 0 or #solution(s) do
+            for n = 1, #solution(s) do
                 hint(s); assert.is_nil(l.goal.spot)
                 local p = l.goal
                 hint(s); assert.equal(p, l.goal)                      -- asking again shows nothing new until it is there
                 put(s, p); assert.is_nil(l.goal)
                 frames(s, 0.05)
+            end
+            if Levels.read(level).lift then          -- put there, and taken off again
+                hint(s); hint(s); assert.is_nil(l.goal.spot)
+                local p = l.goal; assert.equal("WALL", p.type); frames(s, 1)
+                put(s, p); assert.is_nil(l.goal); assert.equal("back", l.show.key)
+                frames(s, 1 / SPEED); assert.is_nil(s.view.hand)      -- there is the machine to look at
+                frames(s, 8 / SPEED); assert.is_nil(s.view.won); assert.is_not_nil(s.view.hand)
+                s:_delete(p.x, p.y); assert.is_nil(l.show)
             end
             for _ = 1, 35 do if not s.view.won then frames(s, 1) end end
             assert(s.view.won, level.id .. " isn't solved")
@@ -230,16 +231,68 @@ describe("Hints", function()
         for _ = 1, 50 do frames(s, 1); assert.is_true(s.view.canHint) end
     end)
 
-    it("in the levels where a Block is taken off again, only the last time counts", function()
-        local s = open("wake"); frames(s, 6 / SPEED)
-        local p = solution(s)[1]
-        put(s, p); frames(s, 1 / SPEED); s:_delete(p.x, p.y); assert.is_true(s:_canHint())          -- too soon
-        -- Taken off its square, but put down on another one, so the board isn't right
-        put(s, p); frames(s, 3 / SPEED); s:_move({ x = p.x, y = p.y }, { x = 1, y = 1 }); assert.is_true(s:_canHint()); s:_delete(1, 1); s:_reset(); frames(s, 6 / SPEED)
-        put(s, p); frames(s, 3 / SPEED); assert.is_true(s:_canHint()); s:_delete(p.x, p.y)
-        while not s.view.won do assert(not s:_canHint()); frames(s, 0.1) end
-        s = open("memory"); frames(s, 4 / SPEED); p = solution(s)[2]
-        put(s, p); frames(s, 3 / SPEED); s:_delete(p.x, p.y); assert.is_true(s:_canHint())          -- the first one comes first
+    it("where a Block is taken off again the bulb goes once it has done its work there, and not before", function()
+        for _, id in ipairs({ "winner", "awake" }) do
+            local s = open(id); local p = Levels.read(s.level).lift; frames(s, 1)
+            local function all() for _, q in ipairs(solution(s)) do put(s, q) end; frames(s, 1) end
+            put(s, p); frames(s, 1.2); s:_delete(p.x, p.y); assert.is_true(s:_canHint())                 -- the others aren't there yet
+            all(); assert.is_true(s:_canHint())
+            put(s, p); frames(s, 0.2); s:_delete(p.x, p.y); assert.is_true(s:_canHint()); frames(s, 1)       -- too soon
+            -- Taken off its square, but put down on another one, so the board isn't right
+            put(s, p); frames(s, 1.2); s:_move({ x = p.x, y = p.y }, { x = 1, y = 1 }); assert.is_true(s:_canHint())
+            s:_reset(); frames(s, 1); all()
+            put(s, p); frames(s, 1.2); assert.is_true(s:_canHint()); s:_delete(p.x, p.y)
+            while not s.view.won do assert(not s:_canHint()); frames(s, 0.1) end
+        end
+    end)
+
+    it("with a way of the player's own beyond the map there are only the idea and the ways to the rings, and nothing is carried away", function()
+        local s = open("wall"); local l = s.view.level
+        for _, p in ipairs(Levels.pieces("3,6 /  3,3 /  8,3 \\")) do put(s, p) end; frames(s, 0.1)
+        for n = 1, 6 do
+            hint(s); frames(s, 6)
+            assert((l.snippet ~= nil) == (n % 2 == 1) and (l.ways ~= nil) == (n % 2 == 0), n)
+            assert.is_nil(l.goal); assert.is_nil(l.show); assert.is_nil(l.picture); assert.is_nil(s.view.hand)
+        end
+        s:_delete(8, 3); hint(s); hint(s); assert.is_not_nil(l.goal)                    -- and without it as always
+        hint(s); put(s, { x = 8, y = 3, type = "MIRROR", config = { orient = "NE" } }); assert.is_nil(l.goal); assert.is_nil(l.show)
+    end)
+
+    -- A machine that ends as an answer does, turned, mirrored or stretched, gives it away. Alone the pieces say it: Lights and rings are always elsewhere
+    it("no small machine is an answer of its level turned round", function()
+        local Answers = require "game.answers"
+        local function shape(list)
+            local xs, ys, best = {}, {}, nil
+            for _, p in ipairs(list) do xs[p.x], ys[p.y] = true, true end
+            local function rank(set) local s, r = {}, {}; for k in pairs(set) do s[#s + 1] = k end; table.sort(s); for i, k in ipairs(s) do r[k] = i end return r, #s end
+            local rx, w = rank(xs); local ry, h = rank(ys)
+            for t = 0, 7 do
+                local parts = {}
+                for i, p in ipairs(list) do
+                    local x, y = rx[p.x], ry[p.y]
+                    if t % 2 == 1 then x = w + 1 - x end; if math.floor(t / 2) % 2 == 1 then y = h + 1 - y end; if t >= 4 then x, y = y, x end
+                    parts[i] = x .. "," .. y .. p.type
+                end
+                table.sort(parts); local s = table.concat(parts, " "); if not best or s < best then best = s end
+            end
+            return best
+        end
+        for _, level in ipairs(Levels.LIST) do
+            local name = Snippets.OF[level.id]
+            if name ~= "back" then
+                local p, mine = Snippets.new(name), {}
+                while p.t < p.acts.length - 0.05 do p:update(1 / 60) end
+                for key, cell in pairs(p.mini.grid.cells) do
+                    local x, y = key:match("(%d+),(%d+)")
+                    if cell.type ~= "SOURCE" then mine[#mine + 1] = { x = tonumber(x), y = tonumber(y), type = cell.type } end
+                end
+                local s = shape(mine)
+                for _, answer in ipairs(Answers.of(level)) do
+                    local pieces = Answers.pieces(level, answer)
+                    assert(#pieces < 2 or #pieces ~= #mine or shape(pieces) ~= s, level.id .. ": " .. name .. " is its answer")
+                end
+            end
+        end
     end)
 end)
 
@@ -268,7 +321,8 @@ describe("The hand on the board", function()
             local s = open(id, known)
             s:_place(x, y, kind, config); s:_select(x, y)
             local before = text(s)
-            assert.is_nil(wait(s, 4, control and "control" or "x"), lesson .. ": players find out themselves")
+            -- Where the control is what the level is about, there is more time to find it out
+            assert.is_nil(wait(s, id == "recipe" and 4 or 9.6, control and "control" or "x"), lesson .. ": players find out themselves")
             local hand = wait(s, 3, control and "control" or "x")
             assert(hand, lesson .. " is never shown")
             if control then assert(hand.control:find(control), hand.control) else assert(hand.x == x and hand.y == y) end
@@ -287,11 +341,11 @@ describe("The hand on the board", function()
         touch(); frames(s, 0.5); assert.is_nil(s.view.hand)
     end)
 
-    it("with a piece of the tray picked it comes after 1.5 s", function()
+    it("with a piece of the tray picked it comes after 3 s", function()
         local s, comes = open("turns", "nothing"), nil
         local show = Snippets.show; Snippets.show = function(view, what) comes = what.key; return show(view, what) end
-        tap(s, centre(s.view.layout.tray[1])); frames(s, 1.4); assert.equal("MIRROR", s.view.armed); assert.is_nil(comes)
-        s:touchpressed(1, 200, 2); frames(s, 0.1); s:touchreleased(1, 200, 2); frames(s, 1.4); assert.is_nil(comes)
+        tap(s, centre(s.view.layout.tray[1])); frames(s, 2.9); assert.equal("MIRROR", s.view.armed); assert.is_nil(comes)
+        s:touchpressed(1, 200, 2); frames(s, 0.1); s:touchreleased(1, 200, 2); frames(s, 2.9); assert.is_nil(comes)
         frames(s, 0.2); assert.equal("armed", comes); Snippets.show = show
         tap(s, s.cam:cellCentre(2, 4)); frames(s, 0.1); assert.is_true(s.known.place)
         s = open("turns", settings.known); assert.is_nil(wait(s, 8, "out"))
@@ -318,8 +372,32 @@ describe("The hand on the board", function()
     it("with reduced motion it rests where it belongs", function()
         local s = open("below", ALL:gsub("flip,", ""), true)
         s:_place(4, 1, "BOOSTER", { passFace = "W", feedFace = "N", exitFace = "E" }); s:_select(4, 1)
-        frames(s, 5)
+        frames(s, 10.5)
         for _ = 1, 200 do s:update(1 / 60); assert.equal("bolt", s.view.hand and s.view.hand.control) end
+    end)
+end)
+
+describe("A hand that shows how, and never what", function()
+    it("presses nothing that would lead to an answer, as long as there is something else to press", function()
+        for _, calm in ipairs({ false, true }) do
+            for _, try in ipairs({
+                { "share", "ORB", 4, 5, { outputs = { "N", "E" } }, "arrow_on", "arrow_off", { out_W = true } },
+                { "share", "ORB", 4, 5, { outputs = { "N", "E" } }, "arrow_off", nil, { out_N = true } },
+                { "yourlight", "SOURCE", 4, 8, { color = "R", dir = "N" }, "color", nil, { color_G = true } },
+            }) do
+                local id, kind, x, y, config, lesson, also, allowed = unpack(try)
+                local known = ("," .. ALL .. ","):gsub("," .. lesson .. ",", ","):gsub("arrow_on,", (lesson == "arrow_on" or also) and "" or "%0")
+                if also then known = known:gsub(also .. ",", "%0") end
+                local s, n = open(id, known, calm), 0
+                s:_place(x, y, kind, config); s:_select(x, y)
+                for _ = 1, 60 * 30 do
+                    s:update(1 / 60)
+                    local c = s.view.hand and s.view.hand.control
+                    if c then n = n + 1; assert(allowed[c], id .. ": presses " .. c) end
+                end
+                assert(n > 0, id .. " " .. lesson .. " is never shown")
+            end
+        end
     end)
 end)
 

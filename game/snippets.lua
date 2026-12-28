@@ -7,7 +7,7 @@
 --
 -- The maps are written like those of the levels, see level_book.lua. A piece with a ? is one that
 -- the finger brings. acts, one after the other:
---   put x,y          brings the ? piece of that square
+--   put x,y [piece]  brings the ? piece of that square, or this one where another one has been
 --   take x,y         carries a piece away
 --   move x,y x,y     from one square to another
 --   tap x,y F piece  touches the side F of a piece, which then is like this
@@ -23,6 +23,7 @@ local Solver = require "game.solver"
 local Goals  = require "game.goals"
 local Style  = require "game.style"
 local Layout = require "game.layout"
+local Dir    = require("game.objects").Dir
 
 local Snippets = {}
 
@@ -119,12 +120,11 @@ split = { acts = { "put 4,2" }, map = [[
     *G<  .    .    ?%E  .    .    .    @W   G<
     .    .    .    *Rv  .    .    .    B^   .   ]] },
 
--- It sends its colors the same way round every time: where the light comes back from the other side, red goes the other way
-behind = { acts = { "take 5,3", "put 5,2" }, map = [[
-    .    .    .    .    *R^  .    .    .
-    .    /    .    .    ?%W  .    *G>  .
-    .    \    .    .    %E   .    .    Y<
-    .    .    .    .    .    .    .    .   ]] },
+-- It sends its colors the same way round every time: red goes up here and down there, for the light comes from the other side
+behind = { acts = { "put 7,2" }, map = [[
+    .    .    *R^  .    .    .    .    .    .
+    Y>   .    %W   *G>  .    *G<  ?%E  .    Y<
+    .    .    .    .    .    .    *Rv  .    .   ]] },
 
 -- What comes out of it has to go in first: two join in one beam and part again
 join = { acts = { "put 3,3" }, map = [[
@@ -179,16 +179,22 @@ opens = { acts = { "put 6,1" }, hold = 1.3, map = [[
     B>   .    .    +WNR .    .    .    *B>   ]] },
 
 -- A part of the beam goes ahead and makes the rest stronger
-itself = { bright = 0.7, acts = { "put 3,3" }, hold = 1.3, map = [[
-    .    .    .    .    .    .    .    .
-    *G<! .    +ES  .    .    @SW  .    G<
-    .    .    ?\   .    .    /    .    .   ]] },
+itself = { bright = 0.7, acts = { "put 3,2" }, hold = 1.3, map = [[
+    .    .    .    .    *G^! .    .
+    .    .    ?/   .    +SW  .    .
+    G>   .    @NE  .    /    .    .   ]] },
 
 -- Stronger, and stronger again
 row = { bright = 3, acts = { "put 5,2" }, warm = 0.5, map = [[
     .    .    .    .    .    .    .    .
-    B>   .    +WS  .    ?+WS .    .    *B>!
-    .    .    B^   .    B^   .    .    .   ]] },
+    G>   .    +WS  .    ?+WS .    .    *G>!
+    .    .    G^   .    G^   .    .    .   ]] },
+
+-- One of the two gets stronger, and what they make together is another color
+tint = { acts = { "put 3,3" }, hold = 1.3, map = [[
+    .    .    .    .    Rv   .    .    .
+    B>   .    +WS  .    @E   .    .    *V>
+    .    .    ?B^  .    .    .    .    .   ]] },
 
 -- What holds the beam back is held back itself
 chain = { acts = { "put 3,2" }, hold = 1.9, map = [[
@@ -198,7 +204,7 @@ chain = { acts = { "put 3,2" }, hold = 1.9, map = [[
 
 -- It takes only a moment to turn it over, and it stays that way
 memory = { acts = { "put 6,2", "take 6,2" }, hold = 1.4, map = [[
-    R>   .    +WSG .    @ES  .    *R>
+    B>   .    +WSG .    @ES  .    *B>
     *G<  .    @NW  .    +EN  ?#   G<   ]] },
 
 -- Each one holds the next one back, all the way round: they take turns. Three glasses are the least that
@@ -209,6 +215,12 @@ circle = { acts = { "put 6,4" }, warm = 2, hold = 3, map = [[
     .    .    +NE  .    .    +ES  .    B<
     .    .    .    .    .    .    .    .
     G>   .    +WN  .    .    ?/   .    .   ]] },
+
+-- Four in a circle hold each other still, and with one of them gone they beat. The light goes round where it was
+four = { acts = { "take 7,2", "put 7,2 \\" }, warm = 2, hold = 1.4, map = [[
+    B>   +WS  .    .    \    .    Bv   .
+    .    .    .    R>   +WN  .    +NW  .
+    .    \    .    .    .    .    +EN  G<   ]] },
 
 -- The shorter the way, the more light arrives
 shorter = { bright = 0.5, acts = { "put 4,1", "put 4,2" }, map = [[
@@ -227,9 +239,9 @@ Snippets.OF = {
     rainbow = "split", pair = "join", recipe = "twice", behind = "behind", order = "join",
     yourlight = "white", orange = "between", nogreen = "trade", takeout = "together", everything = "half",
     brighter = "boost", below = "bolt", wash = "wash", twocolors = "through", itself = "itself",
-    sum = "more", company = "opens", cyan = "through", evenmore = "row", letblue = "chain",
-    memory = "memory", heartbeat = "circle", blink = "through", round = "opens", faster = "shorter",
-    five = "circle", toomany = "circle", onebeam = "join", wake = "memory", yours = "circle",
+    sum = "more", company = "opens", ember = "tint", evenmore = "row", letblue = "chain",
+    winner = "memory", heartbeat = "circle", blink = "through", round = "opens", faster = "shorter",
+    five = "circle", toomany = "four", onebeam = "join", awake = "memory", yours = "circle",
 }
 
 local function smooth(t)
@@ -317,6 +329,7 @@ local function acts(def)
         local act = { kind = kind, x = tonumber(x), y = tonumber(y), t = t }
         if kind == "put" then
             for _, p in ipairs(Levels.read(def).solution) do if p.x == act.x and p.y == act.y then act.piece = p end end
+            if rest ~= "" then act.piece = piece(rest) end
         elseif kind == "move" then
             local x2, y2 = rest:match("^(%d+),(%d+)$")
             act.x2, act.y2 = tonumber(x2), tonumber(y2)
@@ -577,6 +590,7 @@ local TIMES, PAUSE = 3, 6                                        -- so often, an
 Snippets.LESS = 0.42                                             -- how much smaller a piece is over the bin
 local LIFT = 40                                                  -- how far above the finger a piece in hand floats
 
+local harmless
 local function sorted(set)
     local out = {}
     for key, on in pairs(set or {}) do if on then out[#out + 1] = key end end
@@ -608,6 +622,47 @@ local function freeSquares(view)
     return out
 end
 
+-- What a piece is like once this control was used
+local function after(cell, id)
+    local c, to, side = cell.config, {}, id:match("^out_(%u)$")
+    for k, v in pairs(c) do to[k] = v end
+    if side then
+        to.outputs = {}
+        for _, f in ipairs({ "N", "E", "S", "W" }) do
+            local on = f == side
+            for _, o in ipairs(c.outputs) do if o == f then on = not on end end
+            if on then to.outputs[#to.outputs + 1] = f end
+        end
+    elseif id:match("^color_") then to.color = id:sub(-1)
+    elseif id:match("^turn_") then
+        local turn = id == "turn_cw" and Dir.rotateRight or Dir.rotateLeft
+        for _, k in ipairs({ "dir", "inputFace", "passFace", "feedFace", "exitFace" }) do if c[k] then to[k] = turn(c[k]) end end
+    end
+    return { type = cell.type, config = to }
+end
+-- Does it bring the piece closer to one of the known answers? An Orb by this side, a Light by its color, others by being right
+local function helps(piece, p, id)
+    local side = id:match("^out_(%u)$")
+    if side then
+        local a, b = false, false
+        for _, f in ipairs(piece.config.outputs) do a = a or f == side end
+        for _, f in ipairs(p.config.outputs) do b = b or f == side end
+        return a == b
+    end
+    return id:match("^color_") and piece.config.color == p.config.color or Levels.same(piece, p)
+end
+-- A hand shows how, and never what: without the controls that would lead to an answer, as long as another one is left
+function harmless(view, s, cell, list)
+    if not (view.level and s and cell) or #list < 2 then return list end
+    local there, out = require("game.answers").at(view.level.def, s.x, s.y, cell.type), {}
+    for _, t in ipairs(list) do
+        local to, bad = after(cell, t.control), false
+        for _, p in ipairs(there) do bad = bad or helps(to, p, t.control) end
+        if not bad then out[#out + 1] = t end
+    end
+    return out[1] and out or list
+end
+
 -- What a hand does with these: which controls, pieces or squares, by turns
 local function targets(view, name, what)
     local out = {}
@@ -615,13 +670,16 @@ local function targets(view, name, what)
         local free = freeSquares(view)
         for i = 1, math.min(3, #free) do out[i] = free[(i * 7 + 4) % #free + 1] end
     elseif name == "place" then out[1] = { type = what.key:match("^place_(.+)$") }
-    elseif name == "turn" then out[1], out[2] = { control = "turn_cw" }, { control = "turn_ccw" }
+    elseif name == "turn" then
+        local s = view.selected
+        out = harmless(view, s, s and view.grid:get(s.x, s.y), { { control = "turn_cw" }, { control = "turn_ccw" } })
     elseif what.buttons then
         local s = view.selected
         local cell = s and view.grid:get(s.x, s.y)
         for _, id in ipairs(sorted(what.buttons)) do
             if not (cell and cell.type == "SOURCE" and id == "color_" .. cell.config.color) then out[#out + 1] = { control = id } end
         end
+        out = harmless(view, s, cell, out)
     else
         for _, key in ipairs(sorted(what.cells)) do
             local x, y = key:match("^(-?%d+),(-?%d+)$")

@@ -5,7 +5,7 @@ local function lit(level, g) local m = Solver.compile(g:toLayout()); for _ = 1, 
   for _, r in ipairs(g.holes) do if Goals.state(r, m.beams) ~= "lit" then return false, m end end return true, m end
 return function(a)
   for i, level in ipairs(Levels.LIST) do
-    local l = Levels.read(level); local flash = level.steps; for _, r in ipairs(l.rings) do flash = flash or r.flashes end
+    local l = Levels.read(level); local flash = l.lift; for _, r in ipairs(l.rings) do flash = flash or r.flashes end
     if not flash then
       local g = Grid.new(); Levels.lay(level, g); Levels.solve(level, g); local ok, m = lit(level, g)
       local out = {}
