@@ -2293,6 +2293,14 @@ describe("Accessibility", function()
         Style.setChapter(nil); assert(Style.bg == bg and Style.board == board and Style.grid == grid)
     end)
 
+    it("the number of a level is in the middle of its ring, open or closed", function()
+        local W, real, at = require "game.widgets", Style.textC, {}
+        Style.textC = function(str, x, y) at[#at + 1] = str .. " " .. x .. " " .. y end
+        W.way("resume", 100, 200, 27, 12); W.way("resume", 100, 200, 27, 12, Style.white)
+        Style.textC = real
+        assert.same({ "12 100 200", "12 100 200" }, at)
+    end)
+
     it("each colour of light has its own shape, on lights, prisms and targets", function()
         local calls
         local real = Style.symbol

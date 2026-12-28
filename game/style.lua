@@ -155,8 +155,8 @@ for ch, c in pairs(require("game.objects").LIGHTS) do Style[ch] = Style[ch] or S
 
 -- The faces: "text" and "bold" for whatever has to be read at a glance, "book" for names. drop: how far down a face sits, as a share of its size, to look centred.
 local FACES = {
-    text   = { file = "assets/SpaceGrotesk-Medium.ttf", drop = -0.035 },
-    bold   = { file = "assets/SpaceGrotesk-Bold.ttf", drop = -0.035 },
+    text   = { file = "assets/SpaceGrotesk-Medium.ttf", drop = 0.002 },
+    bold   = { file = "assets/SpaceGrotesk-Bold.ttf", drop = 0.002 },
     book   = { file = "assets/Newsreader-Regular.ttf", drop = 0.09 },
     icons  = { file = "assets/MaterialIcons-Regular.ttf", drop = 0 },
 }
@@ -204,7 +204,8 @@ end
 local function text(str, x, cy, size, face, at)
     local f, drop = Style.font(size, face)
     if not f then return end
-    love.graphics.print(str, math.floor(x - f:getWidth(str) * at + 0.5), math.floor(cy - f:getHeight() / 2 + drop + 0.5))
+    local k = love.graphics.getDPIScale and love.graphics.getDPIScale() or 1          -- to a pixel of the screen: a point is three of them, and that can be seen
+    love.graphics.print(str, math.floor((x - f:getWidth(str) * at) * k + 0.5) / k, math.floor((cy - f:getHeight() / 2 + drop) * k + 0.5) / k)
 end
 function Style.textC(str, cx, cy, size, face) text(str, cx, cy, size, face, 0.5) end
 function Style.textL(str, x, cy, size, face) text(str, x, cy, size, face, 0) end

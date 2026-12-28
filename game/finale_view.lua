@@ -750,9 +750,9 @@ function FinaleView.drawWay(view)
         Style.arrow(-R * 0.62, 0, 1, 0, R * 0.52, R * 0.27)
         local n, size = tostring(Levels.number(on)), NUMBER
         Style.color(Style.bg, 0.55 * fill)
-        for i = 0, 3 do Style.textC(n, R * 0.10 + (i % 2 * 4 - 2), i < 2 and -2 or 2, size, "bold") end
+        for i = 0, 3 do Style.textC(n, (i % 2 * 4 - 2), i < 2 and -2 or 2, size, "bold") end
         Style.color(Style.glyph)
-        Style.textC(n, R * 0.10, 0, size, "bold")
+        Style.textC(n, 0, 0, size, "bold")
     else W.arc(0, 0, R, Style.glyph, 2) end
     love.graphics.pop()
     Style.unfade(previous)

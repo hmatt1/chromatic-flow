@@ -113,7 +113,7 @@ function W.way(id, x, y, r, number, light, k)
     Style.color(Style.glyph)
     local tip = x - (light and r + ASIDE or r * 0.66) - r * 0.6 * (1 - k)
     Style.arrow(tip, y, 1, 0, r * 0.56 * k, r * 0.30 * k)
-    if number then Style.textC(tostring(number), x + (light and 0 or r * 0.08), y, math.floor(r * 0.86 + 0.5), "bold") end
+    if number then Style.textC(tostring(number), x, y, math.floor(r * 0.86 + 0.5), "bold") end
 end
 
 -- The door to the levels: the circle they are in, as it looks there. lit: how much of their light
