@@ -1600,6 +1600,18 @@ describe("Chromatic controls: camera", function()
         tap(s, 195, 388); frames(s, 5); tap(s, 195, 388); frames(s, 40); near(48, s.cam.cs)
     end)
 
+    it("less motion is on from the start if the phone asks for it, until somebody chooses in the game", function()
+        local system = love.system
+        local ok, err = pcall(function()
+            local s = new_scene(); assert.is_false(s.view.prefs.calm)                                    -- a phone that doesn't say
+            love.system = { prefersReducedMotion = function() return true end }; assert.is_true(new_scene().view.prefs.calm)
+            s = new_scene(); settings.reduce_motion = 0; s:load(); assert.is_false(s.view.prefs.calm)
+            love.system = { prefersReducedMotion = function() return false end }; assert.is_false(new_scene().view.prefs.calm)
+            s = new_scene(); settings.reduce_motion = 1; s:load(); assert.is_true(s.view.prefs.calm)
+        end)
+        love.system = system; assert(ok, err)
+    end)
+
     it("with reduced motion a double tap doesn't travel, it is there", function()
         local s = new_scene(); s.view.prefs.calm = true
         tap(s, 195, 388); frames(s, 5); tap(s, 195, 388); frames(s, 1)

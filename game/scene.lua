@@ -157,11 +157,19 @@ local function saveSet(key, set)
     Save.set(key, table.concat(names, ","))
 end
 
+-- Whoever has asked the phone for less motion has it from the first picture. A choice made in the game counts for more
+local function calmly()
+    local chosen, system = Save.get(PREF_KEYS.calm), love.system
+    if chosen ~= nil then return chosen == 1 end
+    local ok, less = pcall(function() return system.prefersReducedMotion() end)
+    return ok and less == true
+end
+
 local function loadPrefs()
     local prefs = {
         sound  = Save.get(PREF_KEYS.sound) ~= 0,
         shapes = Save.get(PREF_KEYS.shapes) == 1,
-        calm   = Save.get(PREF_KEYS.calm) == 1,
+        calm   = calmly(),
         haptics = Save.get(PREF_KEYS.haptics) ~= 0,
         effects = tonumber(Save.get("effects")) or 1,          -- strength of what is only there to feel good
     }

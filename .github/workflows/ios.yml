@@ -22,7 +22,7 @@ jobs:
       contents: read
     env:
       # Our fork: the LÖVE of tools/build-love.ps1 with haptics (docs/haptics.md there), and the libraries that belong to it
-      LOVE: 5fadb9a5233e6f8c4ab8df7376f262f98c72a671
+      LOVE: 6c40d78105e2bc683b4026b16b18ee6081bf9dc1
       LIBRARIES: a5522634f1e581a1ebab73bf3ab4bd7a853b7a3e
       SIGN: ${{ inputs.upload && '1' || '0' }}
     steps:

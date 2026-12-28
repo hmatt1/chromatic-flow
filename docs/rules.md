@@ -90,10 +90,10 @@ that only somebody who looks notices, so those come first in every check.
 ## 8. For everybody
 | | Rule | From | Held by |
 |---|---|---|---|
-| E1 | With reduced motion everything stands still that is only motion, and nothing is missing to solve a level. | · | test |
+| E1 | Whoever has asked the phone for less motion has it here too. With reduced motion everything stands still that is only motion, and nothing is missing to solve a level. | · | test |
 | E2 | With Shapes, color is never the only sign. | · | test, except rings with several colors: being fixed |
 | E3 | Nothing flashes more than three times a second. | · | test in levels; a very full sandbox: limited by the rules of glass |
-| E4 | Switched off is off: sound, haptics. The game gives way to calls and to other music. | · | test, on a phone: eye |
+| E4 | Switched off is off: sound, haptics. The phone on silent is silent. The game gives way to calls and to other music. | · | test, on a phone: eye |
 | E5 | 60 pictures a second on the phone, and it is there at once when it is opened. | ★ | only a phone can tell |
 | E6 | Nothing is ever lost, whatever happens to the app. | · | test |
 

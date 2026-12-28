@@ -19,7 +19,7 @@ jobs:
     permissions:
       contents: write              # for the release
     env:
-      LOVE: 5fadb9a5233e6f8c4ab8df7376f262f98c72a671          # as in ios.yml
+      LOVE: 6c40d78105e2bc683b4026b16b18ee6081bf9dc1          # as in ios.yml
       SOURCE: 801b4c0f736b1605d6e46ac82b42827a1b35bc18        # LÖVE's own recipe for an AppImage
     steps:
       - uses: actions/checkout@v4
