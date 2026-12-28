@@ -9,6 +9,7 @@ understands why it works. (By Astra, the game's art director.)
 - Measure the board in cells, the interface in points, time in seconds.
 - Check the smallest phone and a crowded machine, not just level 1.
 - Reuse meshes, textures and particles. Keep beams batched.
+- What is new to the graphics card or takes a while to make is made before it is needed: see game/ready.lua.
 - No full-screen effects or new render targets for small interactions.
 - Every shader needs a readable fallback.
 - The simulation is independent of drawing; glass advances at 60 Hz.

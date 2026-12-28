@@ -33,6 +33,7 @@ Windows.
 | `game/coach.lua` | Knows what players have done already, and what a hand should show them next |
 | `game/layout.lua`, `camera.lua`, `gestures.lua` | Where everything is on the screen, and what a finger means |
 | `game/renderer.lua`, `pieces.lua`, `glass.lua`, `grip.lua`, `turn_arrow.lua`, `shaders.lua`, `particles.lua`, `style.lua` | Drawing the board |
+| `game/ready.lua`, `ready_list.lua` | What is made or used once before it is needed, one small thing in a picture, so that nothing stumbles |
 | `game/ui.lua`, `widgets.lua` | The bar and the tray around a board, hints, the way on |
 | `game/snippets.lua` | What is shown instead of said: small machines for hints, dots, a hand on the board |
 | `game/finale.lua`, `finale_view.lua` | A solved level plays what the player has built: the score of it, how it looks, and the way on |

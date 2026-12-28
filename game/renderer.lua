@@ -17,6 +17,8 @@ local Modal     = require "game.modal"
 local Snippets  = require "game.snippets"
 local W         = require "game.widgets"
 local FinaleView = require "game.finale_view"
+local Ready     = require "game.ready"
+require "game.ready_list"
 
 local Renderer = {}
 
@@ -934,6 +936,7 @@ function Renderer.update(view, dt)
     UI.update(view, dt)
     Grip.update(view, dt)
     Home.update(view, dt)
+    Ready.update(view, dt, Home.amount() == (view.screen and 1 or 0))
     if view.screen or view.layout.turned then return end
     Particles.update(dt)
     findCollisions(view)
@@ -1124,6 +1127,7 @@ function Renderer.draw(view)
     end
     FinaleView.drawOpening(view)
     love.graphics.pop()
+    Ready.draw()
 end
 
 return Renderer
