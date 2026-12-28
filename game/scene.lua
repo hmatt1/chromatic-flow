@@ -1795,12 +1795,10 @@ function CF:_move(from, to)
     self.grid:place(to.x, to.y, cell)
     self:_edited(to.x, to.y, from.x, from.y)
     self:_newWay(to.x, to.y, before)
-    if self.level and self.level.start then self:_learn("move_start") end
     if sameCell(self.view.selected, from.x, from.y) then self:_select(to.x, to.y) end
 end
 
 function CF:_delete(x, y)
-    if self.level and self.level.start then self:_learn("move_start") end
     self.grid:remove(x, y)
     self:_edited(x, y)
     self.view.anims[x .. "," .. y] = nil

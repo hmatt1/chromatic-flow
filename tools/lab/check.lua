@@ -47,7 +47,6 @@ return setmetatable({ toSim = toSim }, { __call = function(_, a)
     local ok, err = pcall(function()
       local g = setup(level); local early = run(level, g, 40)
       g = setup(level)
-      if level.start then g.cells = {}; Levels.lay(level, g) end
       Levels.solve(level, g)
       local t, goals, m = run(level, g, 120)
       local info = {}

@@ -590,35 +590,37 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .    .
   ]] },
 
-{ id = "faster", name = "Faster", flashes = 3, within = 3.6,
-  learn = "Stronger beams make a machine run faster.",
-  start = "1;1,4,SOURCE,RE;7,1,SOURCE,GS;10,8,SOURCE,BW",
+-- It beats as it comes, but too slowly, and the ring forgets. Two Lights stand beside their Boosts and shine away from them: every
+-- cut makes the way shorter, the light stronger and the beat faster, 3.3 s, about 2.7 with one, 2.0 with both. One isn't enough.
+-- With other lengths a cut can bring the machine to rest: whoever moves something here has to try them all
+{ id = "faster", name = "Faster", spare = { MIRROR = 2 }, flashes = 2, within = 2.5,
+  learn = "The shorter the way of a beam, the stronger it is, and the faster it makes a machine.",
   map = [[
+    .    .    .    .    .    .    /    \    .    .
     .    .    .    .    .    .    .    .    .    .
     .    .    .    .    .    .    .    .    .    .
-    .    .    .    .    *R^~ .    ?Gv  .    .    .
-    .    .    ?R>  +WS  @EN  .    +NW  .    .    .
+    .    .    .    .    *R^~ .    ?/   ?\   .    .
+    R>   .    .    +WS  @EN  .    +NW  G^   .    .
     .    .    .    .    .    .    .    .    .    .
     .    .    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .    .    .
-    .    .    .    \    .    .    +EN  ?B<  .    .
-    .    .    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .    .    .
+    .    .    .    \    .    .    +EN  ?\   .    \
+    .    .    .    .    .    .    B>   ?/   .    /
     .    .    .    .    .    .    .    .    .    .
   ]] },
 
--- All four Boosts are the player's. Either of the two red ones can go; a complete search finds these two answers and no others
+-- Four beams cross in four squares, and there are four Boosts. Whichever way round, they come to rest, and only two answers beat:
+-- three Boosts, with the Mirror in the place of one of the red ones. Two flashes: of 212630 random games one was won by four on their
+-- way to rest, and that isn't worth 1.4 s of waiting for everybody
 { id = "toomany", name = "One too many", spare = { BOOSTER = 1 }, flashes = 2,
   learn = "Four that hold each other back come to rest. One less, and they beat.",
-  start = "1;3,3,BOOSTER,WES;5,3,BOOSTER,NSW;5,5,BOOSTER,EWN;3,5,BOOSTER,SNE",
   map = [[
-    .    .    .    .    .    .    .
-    .    .    .    .    Gv   .    .
-    .    R>   ?+WS .    ?+NW .    .
-    .    .    .    *G<~ @SW  .    .
-    .    .    ?+SE .    ?/   R<   .
-    .    .    B^   .    .    .    .
-    .    .    .    .    .    .    .
+    .    .    .    .    .
+    .    .    .    Gv   .
+    R>   ?+WS .    ?+NW .
+    .    .    *G<~ @SW  .
+    .    ?+SE .    ?/   R<
+    .    B^   .    .    .
+    .    .    .    .    .
   ]] },
 
 -- What is there shows how it goes on, the player leads it back to where it begins. Not more of the Orbs: they stand too close for a finger
