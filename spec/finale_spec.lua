@@ -179,6 +179,106 @@ describe("Finale: the score", function()
     end)
 end)
 
+-- Draw just the rings of a real score. Record what reaches the card without allocating for each frame.
+local function arrival(level, check)
+    local Shaders, Style, Particles = require "game.shaders", require "game.style", require "game.particles"
+    local graphics, get, glow, ring = love.graphics, Shaders.get, Style.glowDot, Particles.ring
+    local old, ready = package.loaded["game.finale_view"], package.loaded["game.ready"]
+    package.loaded["game.finale_view"], package.loaded["game.ready"] = nil, nil
+    local g = board(Levels.get(level))
+    local score = Finale.compose(g, nil, HOME)
+    local answers = {}
+    for _, a in ipairs(score.answers) do if a.kind == "ring" then answers[#answers + 1] = a end end
+    score.answers = answers
+    local view = { grid = g, won = { t = 0, score = score }, cam = { x = 0, y = 0, cs = 48 }, layout = {}, prefs = {} }
+    local seen, shader = { sparks = 0 }, {}
+    function shader:send(name, v)
+        if name == "glint" and seen.draws == 0 then seen.round, seen.strength, seen.pull, seen.tail = unpack(v) end
+    end
+    local function skip() end
+    local mesh = { setVertexMap = skip }
+    love.graphics = {
+        newMesh = function() return mesh end, setBlendMode = skip, setShader = skip,
+        setColor = function(r, g, b) seen.r, seen.g, seen.b = r, g, b end,
+        draw = function(_, x, y, angle) seen.draws, seen.angle = seen.draws + 1, angle end,
+    }
+    Shaders.get = function(name) assert.equal("gather", name); return shader end
+    Style.glowDot = function(_, _, radius) seen.radius = radius end
+    Particles.ring = function() seen.sparks = seen.sparks + 1 end
+    local ok, problem = pcall(function()
+        local View = require "game.finale_view"
+        local function frame(age)
+            seen.draws, view.time = 0, answers[1].t + age
+            View.update(view, 1 / 60)
+            View.drawAnswers(view)
+            return seen
+        end
+        check(frame, view, answers[1], View)
+    end)
+    love.graphics, Shaders.get, Style.glowDot, Particles.ring = graphics, get, glow, ring
+    package.loaded["game.finale_view"], package.loaded["game.ready"] = old, ready
+    if not ok then error(problem, 0) end
+end
+
+describe("Finale: the light on the rim", function()
+    it("comes from the beam's side, in its color, with a longer reflection in stronger light", function()
+        arrival("first", function(frame, view, a)
+            local s = frame(0.08)
+            assert(s.r > s.b)
+            local angle, tail, power = s.angle, s.tail, s.strength
+            a.from, a.color, a.strength = "E", { 0, 0, 1 }, a.strength / 2
+            frame(0.08)
+            assert(s.b > s.r); assert.not_equal(angle, s.angle); assert(s.tail < tail and s.strength < power)
+        end)
+    end)
+
+    it("runs for a quarter second even on the last ring, once in each picture, then goes in and ends", function()
+        arrival("first", function(frame, view, a, View)
+            assert.equal("new", View.arrival); assert.equal(0, frame(-0.01).draws)
+            local previous = 0
+            for i = 0, 15 do
+                local s = frame(i / 60)
+                assert.equal(1, s.draws); assert(s.round > previous); previous = s.round
+            end
+            assert(frame(0.28).pull > 0); assert.equal(0, frame(0.35).draws); assert.equal(0, frame(0.4).sparks)
+            View.arrival = "none"; assert.equal(0, frame(0.08).draws)
+            View.arrival = "sparks"; assert.equal(0, frame(0.08).draws)
+        end)
+    end)
+
+    it("the first waits with its light together, and all are gone when the light is home", function()
+        arrival("yours", function(frame, view, a)
+            local s = frame(0.27)
+            local there = s.round
+            frame(0.33); assert.equal(there, s.round); assert.equal(0, s.pull)
+            assert.equal(0, frame(view.won.score.length - a.t).draws)
+        end)
+    end)
+
+    it("with reduced motion only brightness changes", function()
+        arrival("first", function(frame, view)
+            view.prefs.calm = true
+            local s = frame(0.01)
+            local function shape() return { s.angle, s.radius, s.round, s.pull, s.tail } end
+            local first = shape()
+            assert.equal(1, s.draws); assert.equal(1, frame(0.17).draws); assert.same(first, shape())
+            assert.equal(0, frame(0.4).draws); assert.equal(0, s.sparks)
+        end)
+    end)
+
+    it("draws four rings without making garbage", function()
+        arrival("yourlight", function(frame)
+            assert.equal(4, frame(0.14).draws)
+            collectgarbage(); collectgarbage("stop")
+            local before = collectgarbage("count")
+            for i = 1, 200 do frame(0.14 + i % 6 / 60) end
+            local made = collectgarbage("count") - before
+            collectgarbage("restart")
+            assert(made < 1, made .. " KB")
+        end)
+    end)
+end)
+
 local real = { get = Save.get, set = Save.set, flush = Save.flush, play = Sounds.play, perform = Sounds.perform, feel = Haptics.perform }
 local settings, sounds, heard, felt
 
@@ -292,7 +392,7 @@ describe("Finale: playing it", function()
     end)
 
     it("the way on opens over the dark of the chapter that is left, whatever comes next", function()
-        local graphics, Style = love.graphics, require "game.style"
+        local graphics, Style, old = love.graphics, require "game.style", package.loaded["game.finale_view"]
         package.loaded["game.finale_view"] = nil
         local drawn, color
         love.graphics = setmetatable({ setColor = function(r, g, b) color = { r, g, b } end, circle = function() drawn = color end, rectangle = function() drawn = color end },
@@ -309,7 +409,7 @@ describe("Finale: playing it", function()
                 end
             end
         end)
-        love.graphics, package.loaded["game.finale_view"] = graphics, nil
+        love.graphics, package.loaded["game.finale_view"] = graphics, old
         Style.setChapter(nil)
         if not ok then error(problem, 0) end
     end)

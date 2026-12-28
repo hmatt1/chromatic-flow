@@ -2249,8 +2249,17 @@ describe("Feel: what is only there to feel good", function()
         return asked, view
     end
 
+    local function withSparks(fn)
+        local view = require "game.finale_view"
+        local previous = view.arrival
+        view.arrival = "sparks"
+        local ok, problem = pcall(fn)
+        view.arrival = previous
+        if not ok then error(problem, 0) end
+    end
+
     it("a ring throws no sparks until the level is solved, whatever it wants", function()
-        modes(function(prefs, k)
+        withSparks(function() modes(function(prefs, k)
             for _, ring in ipairs({ {}, { flashes = 3 } }) do
                 assert.equal(0, #sparks(prefs, ring, 2))
                 local won = {}
@@ -2258,13 +2267,15 @@ describe("Feel: what is only there to feel good", function()
                 assert.equal(k > 0 and 1 or 0, #asked)
                 if k > 0 then assert.equal("ring", asked[1][1]); assert(math.abs(asked[1][3] - won.t - won.score.rings[1].t) < 0.04, "when its light is there") end
             end
-        end)
+        end) end)
     end)
 
     it("solved: every ring throws them once, unless it was solved before", function()
-        for _, quiet in ipairs({ false, true }) do modes(function(prefs, k)
-            assert.equal((quiet or k == 0) and 0 or 1, #sparks(prefs, nil, 3, { quiet = quiet }))
-        end) end
+        withSparks(function()
+            for _, quiet in ipairs({ false, true }) do modes(function(prefs, k)
+                assert.equal((quiet or k == 0) and 0 or 1, #sparks(prefs, nil, 3, { quiet = quiet }))
+            end) end
+        end)
     end)
 
     it("sparks leave a circle evenly, and end with the next change", function()

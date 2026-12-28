@@ -15,7 +15,7 @@ local Levels    = require "game.level_book"
 local W         = require "game.widgets"
 local Ready     = require "game.ready"
 
-local FinaleView = {}
+local FinaleView = { arrival = "new" }
 
 -- ── Shaders ──────────────────────────────────────────────────────────────────
 
@@ -117,6 +117,43 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
     vec3 light = sum / max(max(sum.r, sum.g), max(sum.b, 0.0001));
     float a = min(1.0, wave * power.x * (0.10 + 0.90 * etched));
     return vec4(light * a, a);
+}
+#endif
+]])
+
+-- The incoming light catches both lips of the opening, runs around the glass and draws together inside it.
+-- Turned with the beam, so the opening is always on the left. One cell, edge to edge.
+Shaders.add("gather", [[
+varying LOVE_HIGHP_OR_MEDIUMP vec2 at;
+
+#ifdef VERTEX
+vec4 position(mat4 transform_projection, vec4 vertex_position)
+{
+    at = vertex_position.xy * 0.5;
+    return transform_projection * vertex_position;
+}
+#endif
+
+#ifdef PIXEL
+uniform vec4 glint;                     // how far round, strength, how far in, length of the reflection
+uniform float rim;                       // inside, or just outside when there are shapes to see
+
+vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
+{
+    float u = atan(abs(at.y) + 0.001, -at.x) / 3.141593;       // opening to far side, either way
+    float r = length(at), behind = glint.x - u;
+    float d = r - rim * (1.0 - glint.z);
+    float w = 0.052 + 0.051 * glint.y;
+    float tip = exp(-behind * behind / (w * w * 2.0));
+    float width = (0.28 + 0.52 * tip) * w;
+    float core = exp(-d * d / (width * width));
+    float trail = smoothstep(-w * 1.75, 0.0, behind) * (1.0 - smoothstep(0.03, glint.w, behind));
+    float light = core + (0.30 + 0.68 * tip) * exp(-d * d * 75.0);
+    float a = trail * smoothstep(0.09, 0.15, u);
+    if (rim > 0.4) a *= smoothstep(0.44, 0.455, r);
+    if (rim < 0.28) a *= 1.0 - smoothstep(0.29, 0.315, r);     // don't recolor the other beats
+    a *= 1.0 - smoothstep(0.470, 0.50, r);
+    return vec4(mix(color.rgb, vec3(1.0), (0.26 + 0.56 * tip) * core), a * min(1.0, light) * color.a);
 }
 #endif
 ]])
@@ -387,7 +424,9 @@ function FinaleView.update(view, dt)
     while score.rings[sparked + 1] and since(view) >= score.rings[sparked + 1].t do
         sparked = sparked + 1
         local r = score.rings[sparked]
-        if since(view) - r.t < 0.2 then Particles.ring(r.x - 0.5, r.y - 0.5, Style.light(r.color[1], r.color[2], r.color[3]), 14, SPARKS, effects(view)) end
+        if FinaleView.arrival == "sparks" and since(view) - r.t < 0.2 then
+            Particles.ring(r.x - 0.5, r.y - 0.5, Style.light(r.color[1], r.color[2], r.color[3]), 14, SPARKS, effects(view))
+        end
     end
 end
 
@@ -399,6 +438,7 @@ local FIRST = {
         brighter(); love.graphics.drawInstanced(square, 1)
     end },
     { "ripple", function() brighter(); love.graphics.draw(square) end },
+    { "gather", function() love.graphics.draw(disc) end },
     { "stream", function() brighter(); love.graphics.draw(strip) end },
     { "well", function() love.graphics.draw(disc) end },
     { "opening", function() love.graphics.draw(square) end },
@@ -518,6 +558,32 @@ end
 
 local BLOOM = { light = 1.0, mirror = 0.85, orb = 1.1, mix = 1.7, prism = 1.0, boost = 1.25, block = 0.8, cross = 0.55 }
 
+local TURN = { E = 0, N = -math.pi / 2, W = math.pi, S = math.pi / 2 }
+local GLINT = { 0, 0, 0, 0 }
+local ROUND = 0.26
+local function gather(view, a, x, y, cs, c, age, t, still, k)
+    -- The first rings wait with the reflections together. On the last the stream is already leaving
+    -- as they meet: draw them into the middle where its tail starts, not out after it.
+    local pull = still and 0 or smooth(math.min(age - ROUND + 0.04, t - score.leave - 0.09) / 0.09)
+    local fade = still and smooth((t - score.leave) / 0.18) or pull * pull
+    if fade >= 1 then return end
+    local shader = disc and Shaders.get("gather")
+    if not shader then return end          -- the pool alone
+    local u = math.min(1, age / ROUND)
+    GLINT[1], GLINT[2] = still and 0.80 or 0.16 + 0.84 * (u + 0.50 * u * (1 - u)), a.strength
+    GLINT[3] = pull
+    -- Each ring has just one way in. Give a stronger beam a longer wake, shorter with many ways home.
+    GLINT[4] = 0.16 + 0.30 * a.strength + 0.11 / #score.rings
+    shader:send("glint", GLINT)
+    shader:send("rim", view.prefs and view.prefs.shapes and 0.46 or a.hole.order and 0.27 or 0.294)
+    love.graphics.setShader(shader)
+    love.graphics.setBlendMode("alpha")
+    Style.color(c, k * (1 - fade))
+    love.graphics.draw(disc, x, y, TURN[a.from], cs * 0.5, cs * 0.5)
+    love.graphics.setShader()
+    love.graphics.setBlendMode("add")
+end
+
 -- What the light passes answers in its own way. Over the pieces
 function FinaleView.drawAnswers(view)
     if not won or won ~= view.won or not score then return end
@@ -536,7 +602,12 @@ function FinaleView.drawAnswers(view)
             local open = 1 - math.exp(-9 * age)
             if a.kind == "ring" then
                 -- Full to the brim, until all have theirs
-                Style.glowDot(x, y, cs * (0.7 + 0.5 * open), c, 0.75 * now + 0.35 * k * (1 - smooth((t - score.leave) / 0.18)))
+                local new = FinaleView.arrival == "new"
+                if new and still then open = 1 end
+                local pool = 0.75 * now + 0.35 * k * (1 - smooth((t - score.leave) / 0.18))
+                -- Leave the inside edge of the glass visible even in white light.
+                Style.glowDot(x, y, cs * (0.7 + 0.5 * open), c, new and 0.58 * pool or pool)
+                if new then gather(view, a, x, y, cs, c, age, t, still, k) end
             else
                 if a.node then Pieces.flare(a.node.type, a.node.cell.config, x, y, cs, c, math.min(1, now)) end
                 if not still and age < 0.8 then
