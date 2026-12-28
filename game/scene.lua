@@ -18,6 +18,7 @@ local Snippets = require "game.snippets"
 local Objects  = require "game.objects"
 local Sounds   = require "game.sounds"
 local Haptics  = require "game.haptics"
+local Power    = require "game.power"
 local Save     = require "game.save"
 local Screen   = require "game.screen"
 local Renderer = require "game.renderer"
@@ -1747,7 +1748,9 @@ end
 
 -- What only lingers to feel good never outlives the next change, or the board
 function CF:_endEffects()
-    self.view.flick, self.view.gone, self.view.mixes, self.view.refused, self.view.give = nil, nil, nil, nil, nil
+    local view = self.view
+    view.flick, view.gone, view.mixes, view.powers, view.refused, view.give = nil, nil, nil, nil, nil, nil
+    Sounds.charge(nil)
     if Renderer.endEffects then Renderer.endEffects(self.view) end
 end
 
@@ -2019,6 +2022,7 @@ function CF:_simulate(dt)
         view.beams, self.solverDirty = self.machine.beams, false
         if view.flick then self:_aimFlick() end
         if self.byPlayer and old and not view.prefs.calm then self:_findMixes(old) end
+        view.powers = self.byPlayer and Power.begin(old, self.machine, view.time) or nil
         self.byPlayer = false
     end
     self.owed = self.owed + dt
@@ -2030,6 +2034,31 @@ function CF:_simulate(dt)
         -- What comes of turning a piece is heard once it is let go of. One that is only held changes nothing
         if not setting and Sounds.observe(self.grid, self.goals, self.touched and not won and not view.won) then Haptics.play("ring") end
         if won then self:_win() end
+    end
+    if view.powers and not view.powers.quiet then self:_feelPower() end
+end
+
+-- What the player has just done to a Boost is heard and felt while the glass changes, and when it is there. Only once it is let
+-- go of, and not over what a solved board plays
+function CF:_feelPower()
+    local view, powers = self.view, self.view.powers
+    local e = powers.lead
+    if view.won then                                 -- strength that is on its way already may arrive
+        Sounds.charge(nil)
+        if e.felt and not e.done then Haptics.stop() end
+        powers.quiet = true
+        return
+    end
+    Power.follow(powers, self.grid, view.time)
+    if not (view.turn or view.adjust) and not e.done then
+        if not e.over then
+            if soundOn then Sounds.charge(e.kind, e.node.cell.glass, e.p) end
+            if not e.felt then e.felt = true; Haptics.charge(e.kind, e.long - (view.time - powers.t)) end
+        else
+            e.done = true
+            Sounds.charge(nil)
+            if e.kind ~= "none" then play(e.kind, Sounds.held(e.node.cell.glass)) end
+        end
     end
 end
 

@@ -228,6 +228,14 @@ for name, notes in pairs(HELD) do
     cues["full_" .. name], cues["empty_" .. name] = full, empty
 end
 
+-- A Boost at work, while its glass changes: see Sounds.charge, which bends them and makes them louder. What joins the
+-- beam is a string that is wound up; what holds it back leans on it, low and dull, and then lies there
+cues.charge = silk {
+    tone(R, 9, 1240, .13, 0, 900), tone(2*R, 30, 1100, .075, 0, 760), tone(4*R, 120, 900, .022, 40, 500), rub(1180, 6, 40, 460, .10, 31, 0, 2400, 420),
+}
+cues.press = silk { tone(R/2, 12, 1200, .16, 0, 760), tone(R, 16, 420, .045, 0, 120), rub(330, 1.6, 14, 420, .19, 44, 0, 190, 380) }
+cues.held = silk { tone(R/2, 3, 190, .16), tone(R, 2, 58, .05), rub(300, 1.3, 2, 88, .24, 71) }
+
 Sounds.TAKES = { mirror = 3, glass = 3, steel = 3, touch = 3, pawl = 4, mirror_up = 2, glass_up = 2, steel_up = 2 }
 
 -- event = cue (false: by material), pitch, volume, seconds before it may sound again,
@@ -258,8 +266,10 @@ local EVENTS = {
     off      = { "off",       1.00, .46, .065, 3 },
     hint     = { "hint",      1.00, .59, .400, 4 },
     step     = { "touch",     1.00, .32, .100, 2, true },       -- the next hint
-    full     = { "full",      1.00, .47, 1.20 / SPEED, 1 },
-    empty    = { "empty",     1.00, .42, 4.00 / SPEED, 1 },
+    full     = { "full",      1.00, .40, .200, 1 },
+    strong   = { "full",      1.00, .78, .200, 3 },          -- the same, and it goes out with the beam
+    held     = { "held",      1.00, .62, .200, 3 },
+    empty    = { "empty",     1.00, .42, .200, 1 },
     next_down = { "next_down", 1.00, .69, .065, 4 },
     next     = { "next",      1.00, .76, .065, 5 },
     unlock   = { "unlock",    1.00, .78, 1.50, 5 },
@@ -304,7 +314,11 @@ function Sounds.init()
     return true
 end
 
-local function over(p) if p.copy then p.source:release() end end
+-- spent: nobody may touch its source any more, it may be gone or somebody else's
+local function over(p)
+    p.spent = true
+    if p.copy then p.source:release() end
+end
 local function tidy(list)
     for i = #list, 1, -1 do
         if not list[i].source:isPlaying() then over(table.remove(list, i)) end
@@ -312,6 +326,7 @@ local function tidy(list)
 end
 
 function Sounds.stop()
+    Sounds.charge(nil)
     for _, list in ipairs({ playing, ending }) do
         for i = #list, 1, -1 do
             list[i].source:stop()
@@ -327,8 +342,22 @@ function Sounds.setVolume(v)
     for _, p in ipairs(playing) do p.source:setVolume(p.gain * volume) end
 end
 
+-- What the player has just started in a Boost, for as long as the glass changes: one voice. kind: see power.lua; glass: what is
+-- in it; p: how far it is, 0 to 1. nil: over, and it dies away at once. It is on its note when the glass is there
+local charging = nil
+local CHARGE = { strong = { "charge", 0.70, 0.12, 0.62 }, full = { "charge", 0.80, 0.06, 0.26 }, held = { "press", 1.26, 0.55, 0.30 } }     -- cue, pitch it comes from, volume from and to
+local function dieAway()
+    local p = charging
+    if not p or not p.leaving then return end
+    if p.spent then charging = nil; return end
+    p.gain = p.gain * 0.55
+    if p.gain < 0.02 then p.gain, charging = 0, nil end
+    p.source:setVolume(p.gain * volume)
+end
+
 function Sounds.update(dt)
     clock = clock + dt
+    dieAway()
     tidy(playing)
     for i = #ending, 1, -1 do
         local p = ending[i]
@@ -355,6 +384,7 @@ local function fire(group, key, cue, pitch, gain, gap, importance)
     if count >= MAX_AT_ONCE[group] then
         if group == "note" or not least then return false end
         local old = table.remove(playing, least)
+        old.spent = true
         old.source:setVolume(0)
         ending[#ending + 1] = old
         sum = sum - old.gain
@@ -383,15 +413,16 @@ local function fire(group, key, cue, pitch, gain, gap, importance)
     return true
 end
 
--- kind and config: the piece; for "color", kind is the color, and for "full" and
--- "empty" the colors in the glass, as in "RB".
+-- kind and config: the piece; for "color", kind is the color, and for "full", "strong", "held" and "empty" the colors in
+-- the glass, as in "RB".
 function Sounds.play(event, kind, config)
     local e = EVENTS[event]
     if not e then return false end
     if event == "snap" and (clock - math.max(last.pickup or -100, last.lift or -100) < 0.10 or clock - (last.drop or -100) < 0.09) then return false end
     local cue, pitch, gain = e[1] or material(kind, config), e[2], e[3]
     if event == "color" then pitch = NOTE[kind] or 1
-    elseif event == "full" or event == "empty" then cue = cue .. "_" .. (HELD[kind] and kind or "R")
+    elseif cue == "full" or cue == "empty" then cue = cue .. "_" .. (HELD[kind] and kind or "R")
+    elseif event == "held" then pitch = NOTE[(kind or "R"):sub(1, 1)] or 1
     elseif cue == "light" then
         pitch, gain = (NOTE[config and config.color] or 1) * (event == "snap" and 2 or 1), gain * 0.85
     elseif e[6] then pitch = pitch * BEND[turn % #BEND + 1] end
@@ -402,6 +433,30 @@ function Sounds.play(event, kind, config)
     end
     local key = (event == "open" or event == "close") and "orb" or event
     return fire(REWARD[event] and "reward" or "hand", key, cue, pitch, gain, e[4], e[5])
+end
+
+function Sounds.charge(kind, glass, p)
+    local c = kind and CHARGE[kind]
+    if not c then
+        if charging then charging.leaving = true end
+        return
+    end
+    local gain = c[3] + (c[4] - c[3]) * p
+    if charging and (charging.leaving or charging.kind ~= kind) then
+        charging.gain = 0
+        if not charging.spent then charging.source:setVolume(0) end
+        charging = nil
+    end
+    if charging and charging.spent then return end          -- it has rung out, or something else took its place: not again
+    local top = glass.r >= glass.g and glass.r >= glass.b and "R" or glass.g >= glass.b and "G" or "B"
+    if not charging then
+        if not fire("reward", "charge", c[1], NOTE[top] * c[2], gain, 0.05, 1) then return end
+        charging = playing[#playing]
+        charging.kind = kind
+    end
+    charging.gain = gain
+    charging.source:setPitch(NOTE[top] * c[2] ^ (1 - p))
+    charging.source:setVolume(gain * volume)
 end
 
 -- One event of the board's score, on the frame the light gets there. A chord
@@ -435,8 +490,6 @@ local JOIN = 0.30                               -- how loud rings that are lit a
 local FLASH = 0.42                              -- how loud a flash is, compared to a ring lighting up
 
 local wasLit, flashes = {}, {}                  -- wasLit: by which target, since a ring with an order has several
-local wasFull = setmetatable({}, { __mode = "k" })       -- by the glass of a booster, which moves with it: of which colors, or false
-local toldFull, toldEmpty = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
 local first, edited = true, false
 local steady, brief = { 0, 0, 0 }, { 0, 0, 0 }
 
@@ -451,42 +504,39 @@ end
 
 local function sing(chord, limit, gap)
     local sum = chord[1] ^ 2 + chord[2] ^ 2 + chord[3] ^ 2
-    if sum == 0 then return false end
+    if sum == 0 then return end
     local k = math.min(1, limit / math.sqrt(sum))        -- more rings sound richer, not louder
     for i = 1, 3 do
         if chord[i] > 0 then fire("note", "note" .. i, "bloom", RATIO[i], chord[i] * k, gap, 3) end
         chord[i] = 0
     end
-    return true
 end
 
 -- Another board is open, or this one was reset: what is lit now is not news. What still sounds
 -- may ring out, like the chord of a level that was solved.
 function Sounds.board()
+    Sounds.charge(nil)
     last, wasLit, flashes = {}, {}, {}
-    wasFull = setmetatable({}, { __mode = "k" })
-    toldFull, toldEmpty = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
     first, edited = true, false
 end
 
 -- After every change by the player: a rhythm may be heard from the start again
 function Sounds.edited()
     flashes, edited = {}, true
-    toldFull, toldEmpty = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
 end
 
 -- The colors that glass is full of, as in "RB". One there is little of doesn't count, as on the glass itself
 local BITS = { "R", "G", "RG", "B", "RB", "GB", "RGB" }
-local function held(g)
+function Sounds.held(g)
     local top = math.max(g.r, g.g, g.b) * 0.3
     return BITS[(g.r > top and 1 or 0) + (g.g > top and 2 or 0) + (g.b > top and 4 or 0)]
 end
 
 -- After every step of the machine. goals: of a level, or nil. hear: false to only keep up.
 -- Returns whether a ring has just lit up to stay.
-function Sounds.observe(grid, goals, hear)
+function Sounds.observe(_, goals, hear)
     hear = hear and not first
-    local sang, news = false, false
+    local news = false
     if goals then
         for _, ring in ipairs(goals.rings) do
             local on = goals.on[ring] == true
@@ -507,23 +557,8 @@ function Sounds.observe(grid, goals, hear)
                 if not ring.flashes and wasLit[ring] then add(steady, ring.target, 0.80 * JOIN) end
             end
         end
-        sang = sing(steady, 0.90, 0.22)
-        sang = sing(brief, 0.42, 0.30) or sang
-    end
-    for _, cell in pairs(grid.cells) do
-        local g = cell.type == "BOOSTER" and cell.glass
-        if g then
-            local was, much = wasFull[g], g.r + g.g + g.b
-            local full = (much >= 0.98 or (was or false) and much >= 0.72) and held(g)
-            wasFull[g] = full
-            if hear and full and was == false and not toldFull[g] then
-                toldFull[g] = true
-                if not sang then Sounds.play("full", full) end
-            elseif hear and was and not full and not toldEmpty[g] then
-                toldEmpty[g] = true
-                if not sang then Sounds.play("empty", was) end
-            end
-        end
+        sing(steady, 0.90, 0.22)
+        sing(brief, 0.42, 0.30)
     end
     first, edited = false, false
     return news

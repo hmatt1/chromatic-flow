@@ -27,6 +27,7 @@ Windows.
 | `main.lua`, `conf.lua` | Starts the game and passes events on |
 | `game/scene.lua` | Everything a player does: touches, editing, hints, moving between screens |
 | `game/solver.lua`, `objects.lua`, `grid.lua` | How light behaves. No drawing, no input |
+| `game/power.lua` | What a Boost does to its beam, and which of it the player has just brought about: for the eye, the ear and the hand |
 | `game/goals.lua` | What the rings want |
 | `game/levels.lua`, `level_book.lua` | The 50 levels as maps, and how they are read and unlocked |
 | `game/coach.lua` | Knows what players have done already, and what a hand should show them next |

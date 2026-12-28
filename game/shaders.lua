@@ -6,42 +6,55 @@ local Shaders = {}
 
 local CODE = {}
 
--- Light pouring into the glass of a booster from under its cap. Drawn on a glass mesh, in
--- cells. up points to the bolt the light comes from; level is how full it is, 0 to 1. The
--- light spreads in a round front from under the bolt.
+-- The light a Boost holds, and what it does to the beam. Drawn on a glass mesh, in cells. up points to the bolt, along
+-- the way the beam goes; level is how full it is, 0 to 1, and it fills in a round front from under the bolt.
+-- work: how much of it joins the beam, 0 to 1, how much of the beam it holds back, how far that has run, and 1; or 0 for
+-- the color as it is, only as far as the glass is full.
+-- What joins runs down from the bolt, bends and goes out with the beam: the ways of water round a corner. All other
+-- light in the glass is darker then, so that both can be seen. What holds back stands still, bright and full
 CODE.fill = [[
 varying vec2 at;
+varying float edge;
 
 #ifdef VERTEX
 vec4 position(mat4 transform_projection, vec4 vertex_position)
 {
     at = vertex_position.xy;
+    edge = smoothstep(0.27, 0.62, VertexColor.r);        // glass is lighter there, see bodyShade in glass.lua
+    VaryingColor = vec4(ConstantColor.rgb, ConstantColor.a * VertexColor.a);
     return transform_projection * vertex_position;
 }
 #endif
 
 #ifdef PIXEL
 uniform vec2 up;
+uniform vec2 along;
 uniform float level;
+uniform LOVE_HIGHP_OR_MEDIUMP vec4 work;
 
 vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
 {
-    float along = dot(at, up);
-    float across = dot(at, vec2(-up.y, up.x));
-    float d = length(vec2(0.95 * across, max(0.0, 0.212 - along)));
+    float v = dot(at, up), u = dot(at, along);
+    float d = length(vec2(0.95 * u, max(0.0, 0.212 - v)));
     float front = 0.575 * level;
     float fill = 1.0 - smoothstep(front - 0.026, front + 0.026, d);
-    // A little brighter just behind the front, until the glass is full. Squared by hand:
-    // pow() of a negative number is undefined, and phones do take that literally.
-    float z = (d - front + 0.03) / 0.04;
-    float surface = exp(-z * z) * (1.0 - smoothstep(0.78, 1.0, level));
-    color.rgb *= 1.0 + 0.34 * surface;
+    if (work.w > 0.5)
+    {
+        float join = work.x, hold = work.y;
+        vec2 q = vec2(u + 0.105, max(0.0, v + 0.005));
+        float way = q.x * q.y / 0.046;                       // 0 to 1 across the stream: the same all along it
+        float stream = smoothstep(-0.02, 0.22, way) * (1.0 - smoothstep(0.72, 1.12, way)) * step(0.0, q.x);
+        float gone = 0.5 * (q.x * q.x - q.y * q.y);          // and how far along it
+        float run = 0.5 + 0.5 * sin(44.0 * gone - work.z + 2.0 * way);
+        vec2 plain = mix(mix(vec2(0.52, 0.40), vec2(0.24, 0.46), join), vec2(0.60, 0.36), hold);
+        float lit = max(plain.x + plain.y * edge, join * stream * (0.52 + 0.34 * run));
+        color.rgb *= lit;
+    }
     color.a *= fill;
     return color;
 }
 #endif
 ]]
-
 -- Heat in the groove of a steel wall. Texture coordinates run across the groove, -1 to 1.
 -- Each spot is x, y and strength of light landing nearby, in cells; tints are their colours.
 CODE.heat = [[
@@ -145,9 +158,9 @@ vec4 position(mat4 transform_projection, vec4 vertex_position)
     // At a piece the light around a beam comes up out of the glass, and goes down into it
     wave.zw *= max(1.0 - step(0.0, size.x), smoothstep(0.0, 0.45, path.x)) * (1.0 - smoothstep(to.w - 0.40, to.w, path.x));
     meeting = moving * waves(power.w - power.z, from.w);
-    // As in Style.beamWidth and Style.beamAlpha. Powers are costly, so not for every pixel.
+    // As in Style.beamWidth and Style.beamAlpha. A power is costly, so not for every pixel.
     vec2 I = max(power.xy, vec2(0.0));
-    strength = vec4(0.07 * pow(I, vec2(0.60)), 1.12 * pow(I, vec2(0.55)));
+    strength = vec4(0.095 * I, 1.12 * pow(I, vec2(0.55)));
     vertex_position.xy = place.xy + place.zw * path.x + vec2(-place.w, place.z) * path.y;
     return transform_projection * vertex_position;
 }
@@ -157,15 +170,25 @@ vec4 position(mat4 transform_projection, vec4 vertex_position)
 vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
 {
     float t = path.x;
+#ifdef WORK
+    // What a Boost strengthens gets wider where the light from its bolt joins. What it holds back is pressed flat
+    // against the color in the glass, as against another beam, and what is left of it goes on from there
+    float hold = destination.w, left = -0.02 - 0.5 * path.y * path.y - t;
+    float k = mix(smoothstep(-0.13, 0.13, t), 1.0 - smoothstep(-0.03, 0.0, left), hold);
+#else
     float k = smoothstep(-0.22, 0.22, t);           // from what comes in to what goes out
-    vec2 fade = exp(vec2(-0.0900, -0.0825) * t);    // light fades by exp(-0.15 t); 0.60 and 0.55 of that
-    float width = 0.08 + mix(strength.x, strength.y, k) * fade.x;
+#endif
+    vec2 fade = exp(vec2(-0.1500, -0.0825) * t);    // light fades by exp(-0.15 t), and how solid it is by 0.55 of that
+    float width = 0.065 + mix(strength.x, strength.y, k) * fade.x;
     vec2 solid = min(vec2(1.0), strength.zw * fade.y);
     float side = step(0.0, path.y);                 // each edge has waves of its own
     vec2 swell = mix(wave.xz, wave.yw, side);
-    float radius = 0.5 * width * (1.0 + mix(1.0, 0.45, smoothstep(0.15, 0.32, width)) * swell.x);
+    float radius = 0.5 * width * (1.0 + mix(0.72, 0.38, smoothstep(0.15, 0.32, width)) * swell.x);
 
     float y = abs(path.y);
+#ifdef WORK
+    radius += hold * (0.075 + 0.50 * width) * exp(-max(left, 0.0) / 0.038) * (1.0 - k);
+#endif
     float edge = y - radius;
 #if MANY > 1
     float before = 1.0;           // the glow ends softly where the other beam starts
@@ -198,6 +221,7 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
 -- nothing runs into it there, and glass has a glow of its own
 Shaders.MANY = 64
 CODE.beam_one = "#define MANY 1\n" .. CODE.beam
+CODE.beam_boost = "#define WORK\n" .. CODE.beam_one           -- inside a Boost
 CODE.beam = "#define MANY " .. Shaders.MANY .. "\n" .. CODE.beam
 
 -- One that belongs to somebody else, see finale_view.lua. Compiled with all the others

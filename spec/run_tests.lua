@@ -114,6 +114,7 @@ local spec_files = _G.SPEC_FILE and { _G.SPEC_FILE } or {
     "spec/sounds_spec.lua",
     "spec/haptics_spec.lua",
     "spec/finale_spec.lua",
+    "spec/power_spec.lua",
     "spec/renderer_spec.lua",
 }
 

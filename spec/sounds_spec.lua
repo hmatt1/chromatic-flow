@@ -16,7 +16,7 @@ local Screen = require "game.screen"
 
 -- Sources that only take notes
 local heard, sounding, settings, copies = {}, 0, {}, 0          -- copies: of sources, not released yet
-local LENGTH = { bloom = 0.6, rim = 0.36, home = 1.41, homeBass = 1.41, hall = 2.2, hallBass = 2.2, unlock = 1.77 }
+local LENGTH = { bloom = 0.6, rim = 0.36, home = 1.41, homeBass = 1.41, hall = 2.2, hallBass = 2.2, unlock = 1.77, charge = 1.3, press = 1.3 }
 local now, names = 0, {}
 local leaving = false
 local MOST = 0
@@ -169,6 +169,57 @@ describe("Sounds", function()
         assert.equal(1, count("full_R"))
     end)
 
+    it("a Boost at work is one voice that rises to its note with the glass; held back it is a dull one that sinks", function()
+        for color, want in pairs({ G = { "charge", "full_G", 1.25 }, B = { "press", "held", 1.5 } }) do
+            local s = scene("mine")
+            put(s, 2, 5, "SOURCE", { color = "G", dir = "E" }); put(s, 7, 5, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" }); run(s, 1); heard = {}
+            put(s, 1, 1, "MIRROR", { orient = "NW" }); run(s, 0.2); assert.equal(0, #heard)          -- nothing to do with it
+            put(s, 7, 3, "ORB", { outputs = { "S" } }); put(s, 7, 1, "ORB", { outputs = { "S" } }); put(s, 3, 1, "SOURCE", { color = color, dir = "E" })
+            local pitch, volume, steps = nil, nil, 0
+            for _ = 1, 120 do
+                run(s, 1 / 60 + 1e-9)
+                local h = heard[1]
+                if h and #heard == 1 then
+                    assert.equal(want[1], h.name)
+                    local up = want[1] == "charge" and 1 or -1
+                    if pitch then assert((h.source.pitch - pitch) * up >= 0 and (h.source.volume - volume) * up >= 0, "with the glass"); steps = steps + 1 end
+                    pitch, volume = h.source.pitch, h.source.volume
+                end
+            end
+            assert(steps >= 3 and math.abs(pitch - want[3]) < 0.12, color .. ": " .. steps .. " steps to " .. pitch)
+            assert.equal(2, #heard); assert.equal(want[2], heard[2].name); assert.equal(0, heard[1].source.volume)          -- and it is over
+            run(s, 20); assert.equal(2, #heard)
+        end
+    end)
+
+    it("what a machine does to its Boosts can't be heard, and a board that is solved has its own music", function()
+        local s = scene("level:five"); s._win = function() end; solve(s); run(s, 2.5); heard = {}
+        run(s, 20); for _, h in ipairs(heard) do assert.equal("bloom", h.name) end
+        s = scene("level:brighter"); run(s, 0.2); solve(s); run(s, 0.05); assert.equal("charge", heard[#heard].name)
+        local voice = heard[#heard].source
+        for _ = 1, 60 do if s.view.won then break end run(s, 1 / 60 + 1e-9) end
+        assert(s.view.won); assert.equal(1, count("full_R")); assert.equal(0, voice.volume); run(s, 3); assert.equal(1, count("charge")); assert.equal(1, count("full_R"))
+        -- Won before the glass is full: not a sound of it any more
+        s = scene("level:itself"); run(s, 0.2); solve(s); run(s, 0.3); voice = heard[#heard].source; assert.equal("charge", heard[#heard].name)
+        s.view.won = { t = s.view.time, quiet = true }; run(s, 2); assert.equal(0, voice.volume); assert.equal(0, count("full_R") + count("full_B"))
+    end)
+
+    it("a voice that is gone is never touched again: rung out, replaced, put away or left alone", function()
+        for _, what in ipairs({ "hint", "ends", "stop", "leave", "open" }) do
+            local s = scene("mine"); run(s, 0.2)
+            local glass = { r = 1, g = 0, b = 0 }
+            Sounds.charge("strong", glass, 0.1); local voice = heard[#heard].source
+            if what == "hint" then Sounds.play("hint") elseif what == "ends" then now = now + 3; Sounds.update(1 / 60)
+            elseif what == "stop" then Sounds.stop() elseif what == "leave" then s:_goto("title") else s:_open("mine") end
+            local real = voice.setVolume
+            voice.setVolume = function(_, v) assert(v == 0 or what == "leave" or what == "open", what .. ": touched") end
+            local n = #heard
+            if what == "hint" or what == "ends" then Sounds.charge("strong", glass, 0.5); assert.equal(n, #heard) end          -- nor begun again
+            Sounds.charge(nil); for _ = 1, 20 do now = now + 1 / 60; Sounds.update(1 / 60) end
+            voice.setVolume = real; Sounds.charge("strong", glass, 0.5); assert.equal(n + 1, #heard); Sounds.charge(nil); run(s, 0.3)
+        end
+    end)
+
     it("and in the color it holds, as it does when that runs out", function()
         for colors, name in pairs({ R = "R", G = "G", B = "B", RB = "RB", GB = "GB", RGB = "RGB" }) do
             local s = scene("mine"); run(s, 0.2)
@@ -281,7 +332,7 @@ describe("Sounds", function()
 
     it("every take of every cue begins and ends in silence, is as loud as it should be, and hand cues are short", function()
         for name, spec in pairs(Sounds.SPECS) do
-            local long = name == "unlock" or name:match("^home") or name:match("^hall")
+            local long = name == "unlock" or name:match("^home") or name:match("^hall") or name == "charge" or name == "press"          -- those two are let go of early
             for take = 1, Sounds.TAKES[name] or 1 do
                 local x, top = samples(spec, take), 0
                 for i = 1, x.n do top = math.max(top, math.abs(x[i])) end       -- not a number would fail, too
@@ -438,7 +489,7 @@ describe("Sounds", function()
         local s = scene("level:heartbeat"); run(s, 0.2); solve(s); run(s, 0.5); heard = {}
         s._win = function() end                          -- nobody looks up, it just runs on
         run(s, 20); assert(#notes() >= 6)
-        for _, h in ipairs(heard) do assert(h.name == "bloom" or h.name:match("^full_") or h.name:match("^empty_"), h.name) end
+        for _, h in ipairs(heard) do assert(h.name == "bloom" or h.name:match("^full_") or h.name:match("^empty_") or h.name == "held", h.name) end
     end)
 
     it("glass that runs out says so once", function()
