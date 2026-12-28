@@ -10,7 +10,7 @@ if "," in variants[-1]:
     part = [int(float(n) * 3) for n in variants.pop().split(",")]
 scale = float(scale)
 font = ImageFont.truetype(str(Path(__file__).resolve().parents[2] / "assets" / "SpaceGrotesk-Medium.ttf"), 14)
-NAMES = {"today-1": "today", "cheap-1": "her study, no compute"}
+NAMES = {"off": "today", "on": "with the light"}
 pictures = []
 for v in variants:
     p = Image.open(Path(folder) / f"{scene}-{v}.png").convert("RGB")

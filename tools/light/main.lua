@@ -1,13 +1,10 @@
--- Would compute shaders make the board one lit place, and is it worth it? A small program around the real game: its
--- boards, its solver, its drawing, and light.lua on top. From the root of the repo:
---   lovec tools/light shots <folder> [scene,scene]     every scene as it is today, near in three strengths, far
---   lovec tools/light film <folder> beat|drag1|drag12 [look]
---   lovec tools/light check <folder>                   measures pictures against m/light.md, see check.lua
---   lovec tools/light bench <folder>                   what it costs, see bench.lua
---   lovec tools/light measure [quick]                  the measuring screen for the iPhone, see measure.lua
---   lovec tools/light hold                             tries out the way into it, with pretended fingers
---   lovec tools/light watch [scene] [method]           to look at it; 1 today, 2 near, 3 glow, 4 room, 5 far, up and down for the strength
--- $env:LIGHT_RENDERER = "vulkan" for another backend, $env:TEXELS = 8 for another size of the map
+-- The real game with and without the light in the room (game/light.lua): pictures, films and what it costs. From the root
+-- of the repo, with the LÖVE of tools/build-love.ps1; $env:PLAY_W and PLAY_H = 375, 667 for a small phone:
+--   lovec tools/light shots <folder> [scene,scene]    each as <scene>-off.png and <scene>-on.png, three pixels a point; then sheet.py
+--   lovec tools/light film <folder> beat|drag1|drag12|win [on|off]     60 pictures a second, needs ffmpeg; then flicker.py
+--   lovec tools/light bench                           milliseconds of the graphics card and of Lua
+--   lovec tools/light measure <folder> [seconds]      the measuring screen of the TestFlight build, and a picture of its page
+-- Scenes: the number of a level, solved and running; title, sandbox, sandbox-far, select, hold, reset, clear, shapes, calm, hint
 
 if love.setDeprecationOutput then love.setDeprecationOutput(false) end
 io.stdout:setvbuf("no")
@@ -19,11 +16,8 @@ love.window.setMode = function() return true end
 love.window.hasFocus = function() return true end
 
 local Screen, Save, Scene = require "game.screen", require "game.save", require "game.scene"
-local Levels, Board, Shaders = require "game.level_book", require "game.board", require "game.shaders"
-local Light = require "light"
-Light.TEXELS = tonumber(os.getenv("TEXELS") or Light.TEXELS)
-
-local L = { Light = Light, W = 390, H = 844 }
+local Levels, Board, Light = require "game.level_book", require "game.board", require "game.light"
+local W, H = tonumber(os.getenv("PLAY_W") or 390), tonumber(os.getenv("PLAY_H") or 844)
 local scene
 
 -- ── The boards ───────────────────────────────────────────────────────────────
@@ -31,256 +25,237 @@ local scene
 -- Three lights that chase each other, and around them glass, steel and mirrors with no light of their own
 local MINE = "1;10,10,BOOSTER,NSW;10,11,ORB,SE;10,12,BOOSTER,EWN;10,9,SOURCE,RS;11,11,WALL,glass;11,12,SOURCE,GW;5,8,SOURCE,RE;"
     .. "6,12,MIRROR,NE;6,8,BOOSTER,WES;7,10,SOURCE,BE;7,7,WALL,glass;7,8,ORB,EN;7,9,WALL,glass;8,10,BOOSTER,WEN;8,7,SOURCE,GS;8,8,BOOSTER,NSW;"
-    .. "8,9,ORB,SW;9,10,ORB,ES;9,11,WALL,glass;9,12,ORB,WS;9,13,WALL,glass;"
-    .. "5,14,SOURCE,RE;7,14,ORB,E;7,16,SOURCE,BN;10,14,PRISM,WNES;5,10,WALL,steel;10,7,WALL,steel;11,7,WALL,steel;5,16,ORB,NE;9,16,MIRROR,NW;"
-    .. "11,15,ORB,none;5,6,PRISM,WNES;11,9,MIRROR,NE;8,15,WALL,steel"
+    .. "8,9,ORB,SW;9,10,ORB,ES;9,11,WALL,glass;9,12,ORB,WS;9,13,WALL,glass;5,14,SOURCE,RE;7,14,ORB,E;7,16,SOURCE,BN;10,14,PRISM,WNES;"
+    .. "5,10,WALL,steel;10,7,WALL,steel;11,7,WALL,steel;5,16,ORB,NE;9,16,MIRROR,NW;11,15,ORB,none;5,6,PRISM,WNES;11,9,MIRROR,NE;8,15,WALL,steel"
 
-local function open(what) Save.set("open", what); scene:load() end
 local function frames(n) for _ = 1, n do scene:update(1 / 60) end end
-function L.solved(n)
+local function open(what) Save.set("open", what); scene:load() end
+local function solved(n)
     local level = Levels.LIST[n]
-    open("level:" .. level.id)
-    frames(2)
+    open("level:" .. level.id); frames(2)
     Levels.solve(level, scene.grid); scene:_edited(); frames(150)
-    scene.view.won, scene.goals.solved = nil, true
-    scene.view.selected = nil
+    scene.view.won, scene.goals.solved, scene.view.selected = nil, true, nil
 end
+local function touch(what, x, y) scene["touch" .. what](scene, 1, x, y) end
+local function middle(r) return r.x + r.w / 2, r.y + r.h / 2 end
+local function tap(x, y) touch("pressed", x, y); frames(3); touch("released", x, y); frames(6) end
 
-L.SCENES = { "12", "21", "30", "45", "title", "sandbox" }           -- or the number of any other level
-function L.go(name)
-    Save.set("known", "place,select,mirror,ring,turn,flip,fill,color,arrow_on,arrow_off,across,run,move_start,place_MIRROR,place_ORB,place_BOOSTER,place_PRISM,place_SOURCE,place_WALL")
-    Save.set("board", "")
-    if tonumber(name) then return L.solved(tonumber(name)) end
-    local done = {}
-    for i = 1, 44 do done[i] = Levels.LIST[i].id end
-    Save.set("solved", table.concat(done, ","))
-    Save.set("unveiled", "SOURCE,MIRROR,ORB,WALL,PRISM,BOOSTER")
-    Save.set("board", MINE)
-    if name == "sandbox" then
-        Save.set("camera", "")
-        open("mine")
-        frames(5)
-        scene.grid:clear()
-        Board.decode(MINE, scene.grid)
-        scene:_edited()
-        scene.cam.cs = 48; scene.cam.x, scene.cam.y = -186, -178
-        frames(150)
-    else                               -- the title, with level 45 running behind its door
-        L.solved(45)
-        scene:_goto("title")
-        frames(150)
-    end
+local SCENES = {}
+function SCENES.mine(cs, x, y)
+    Save.set("board", MINE); Save.set("camera", "")
+    open("mine"); frames(5)
+    scene.grid:clear(); Board.decode(MINE, scene.grid); scene:_edited()
+    if cs then scene.cam.cs, scene.cam.x, scene.cam.y = cs, x, y end
+    frames(150); scene.view.selected = nil
 end
--- A board of one's own, seen so large and from there. As text, the way board.lua saves one
-function L.board(text, cs, x, y)
-    Save.set("board", ""); Save.set("camera", "")
-    open("mine")
+function SCENES.sandbox() SCENES.mine(48, -186, -178) end
+-- As much light as there can be
+function SCENES.full()
+    SCENES.mine()
     scene.grid:clear()
-    Board.decode(text, scene.grid)
-    scene:_edited()
-    frames(2)
-    scene.view.selected = nil
-    scene.cam.cs, scene.cam.x, scene.cam.y = cs, x, y
+    local t = {}
+    for y = 1, scene.grid.gridH do
+        t[#t + 1] = ("1,%d,SOURCE,%sE"):format(y, ("RGB"):sub(y % 3 + 1, y % 3 + 1))
+        if y % 2 == 0 then t[#t + 1] = ("%d,%d,WALL,glass"):format(scene.grid.gridW, y) end
+    end
+    for x = 3, scene.grid.gridW - 1, 3 do t[#t + 1] = ("%d,%d,ORB,E"):format(x, x) end
+    Board.decode("1;" .. table.concat(t, ";"), scene.grid); scene:_edited()
+    scene.cam:zoomAt(W / 2, H / 2, 1, 0.01); frames(60)
 end
-function L.view() return scene.view end
-function L.step() frames(1) end
+SCENES["sandbox-far"] = function() SCENES.mine(); scene.cam:zoomAt(W / 2, H / 2, 1, 0.01); frames(30) end
+function SCENES.title() Save.set("board", MINE); solved(45); scene:_goto("title"); frames(150) end
+function SCENES.select() solved(44); scene:_select(4, 5); frames(30) end
+function SCENES.hold() solved(12); local x, y = scene.cam:cellCentre(4, 6); local r = scene.view.layout.tray[1]; local x0, y0 = middle(r)
+    touch("pressed", x0, y0); for i = 1, 20 do touch("moved", x0 + (x - x0) * i / 20, y0 + (y + 44 - y0) * i / 20); frames(1) end; frames(20) end
+function SCENES.reset() solved(44); tap(middle(scene.view.layout.reset)); frames(40) end
+function SCENES.clear() SCENES.sandbox(); tap(middle(scene.view.layout.reset)); frames(40) end
+function SCENES.shapes() Save.set("shapes", 1); solved(30) end
+function SCENES.calm() Save.set("reduce_motion", 1); solved(44) end
+function SCENES.hint() open("level:" .. Levels.LIST[12].id); frames(30); for _ = 1, 3 do tap(middle(scene.view.layout.hint)); frames(200) end end
+local function go(name)
+    for _, key in ipairs({ "shapes", "reduce_motion" }) do Save.set(key, 0) end
+    Save.set("known", "place,select,mirror,ring,turn,flip,fill,color,arrow_on,arrow_off,across,run,move_start,place_MIRROR,place_ORB,place_BOOSTER,place_PRISM,place_SOURCE,place_WALL")
+    local done = {}
+    for i = 1, 43 do done[i] = Levels.LIST[i].id end
+    Save.set("solved", table.concat(done, ",")); Save.set("unveiled", "SOURCE,MIRROR,ORB,WALL,PRISM,BOOSTER"); Save.set("board", "")
+    if tonumber(name) then solved(tonumber(name)) else assert(SCENES[name], name)() end
+end
 
 -- ── Into a picture ───────────────────────────────────────────────────────────
 
-local pictures = {}
--- scale: pixels per point, as LÖVE has it on a phone
-function L.canvas(scale)
-    pictures[scale] = pictures[scale] or love.graphics.newCanvas(L.W, L.H, { dpiscale = scale, format = "rgba8" })
+local pictures, ratio = {}, love.graphics.getDPIScale
+local function canvas(scale)
+    pictures[scale] = pictures[scale] or love.graphics.newCanvas(W, H, { dpiscale = scale, format = "rgba8" })
     return pictures[scale]
 end
-local ratio = love.graphics.getDPIScale
-function L.paint(scale)
+-- The light needs some pictures: one map for each, and its strength comes slowly
+local function paint(scale)
     love.graphics.getDPIScale = function() return scale end
-    love.graphics.push("all")
-    love.graphics.reset()
-    love.graphics.setCanvas(L.canvas(scale))
+    love.graphics.push("all"); love.graphics.reset()
+    love.graphics.setCanvas(canvas(scale))
     love.graphics.translate(Screen.left, Screen.top)
     scene:draw()
     love.graphics.pop()
     love.graphics.getDPIScale = ratio
 end
-function L.save(scale, path)
-    local f = assert(io.open(path, "wb"))
-    f:write(love.graphics.readbackTexture(L.canvas(scale)):encode("png"):getString())
-    f:close()
-end
-
--- $env:ONLY = "today-1,glow-1,": only these looks
-local function shots(folder, only)
-    local wanted = os.getenv("ONLY")
-    local names = L.SCENES
-    if only then
-        names = {}
-        for name in only:gmatch("[^,]+") do names[#names + 1] = name end
-    end
-    for _, name in ipairs(names) do
-        do
-            Light.use("today")
-            L.go(name)
-            -- In Astra's worktree with $env:MOMENTS = 5 "today" is her study without compute
-            local cheap = os.getenv("MOMENTS") and { { "today", "cheap", 1 } }
-            for _, v in ipairs(cheap or { { "today", "today", 1 }, { "near", "near", 0.5 }, { "near", "near", 1 }, { "near", "near", 2 },
-                { "near_f", "near_f", 1 },
-                { "room", "room", 0.5 }, { "room", "room", 1 }, { "room", "room", 2 }, { "room_f", "room_f", 1 }, { "far", "far", 1 }, { "far_f", "far_f", 1 },
-                { "glow", "glow", 0.6 }, { "glow", "glow", 1 } }) do
-                if not wanted or wanted:find(v[2] .. "-" .. v[3] .. ",", 1, true) then
-                Light.use(v[1]); Light.strength = v[3]
-                L.paint(3)
-                L.save(3, ("%s/%s-%s-%s.png"):format(folder, name, v[2], v[3]))
-                end
-            end
-            Light.strength = 1
-            print("scene " .. name .. " " .. Light.updates)
+local function shots(folder, names)
+    for name in (names or "1,12,21,30,44,47,title,sandbox,sandbox-far,select,hold,reset,clear,shapes,calm,hint"):gmatch("[^,]+") do
+        Light.on = false
+        go(name)
+        paint(3)
+        local before = love.graphics.readbackTexture(canvas(3))
+        Light.on = true
+        paint(3)
+        -- The same moment, but as if the light had been there all the time
+        local time = scene.view.time
+        for i = 1, 8 do paint(3) end
+        if Light.settle then Light.settle(); paint(3) end
+        scene.view.time = time
+        for state, image in pairs({ off = before, on = love.graphics.readbackTexture(canvas(3)) }) do
+            local f = assert(io.open(("%s/%s-%s.png"):format(folder, name, state), "wb"))
+            f:write(image:encode("png"):getString()); f:close()
         end
+        print("scene " .. name)
     end
 end
 
--- ── Films ───────────────────────────────────────────────────────────────────
+-- ── Films ────────────────────────────────────────────────────────────────────
 
--- 60 pictures a second at two pixels a point, straight into ffmpeg; and how much the board flickers, see flicker.py
 local FILMS = {}
-function L.touch(what, x, y) scene["touch" .. what](scene, 1, x, y) end
--- frame() is called for each picture; go(fn, n) films n of them, fn(t) first with t from 0 to 1
-FILMS.beat = function(go) L.go("44"); go(nil, 480) end
-local function drag(level, kind, points)
-    return function(go)
-        local def = Levels.LIST[level]
-        Save.set("known", "place,select,mirror,ring,turn,flip,fill,color,arrow_on,arrow_off,across,run,move_start,place_MIRROR,place_ORB")
-        open("level:" .. def.id); frames(30)
-        if level == 12 then Levels.solve(def, scene.grid); scene:_edited(); frames(60); scene.view.won, scene.goals.solved, scene.view.selected = nil, true, nil end
-        local x, y
-        go(nil, 30)
-        for _, r in ipairs(scene.view.layout.tray) do if r.type == kind then x, y = r.x + r.w / 2, r.y + r.h / 2 end end
-        L.touch("pressed", x, y)
+FILMS.beat = function(film) go("44"); film(nil, 480) end
+local function drag(level, solve, points)
+    return function(film)
+        go("1")
+        if solve then solved(level) else open("level:" .. Levels.LIST[level].id); frames(30) end
+        film(nil, 30)
+        local x, y = middle(scene.view.layout.tray[1])
+        touch("pressed", x, y)
         for _, p in ipairs(points) do
             local x1, y1 = scene.cam:cellCentre(p[1], p[2])
-            y1 = y1 + 44
             local x0, y0 = x, y
-            go(function(t) t = t * t * (3 - 2 * t); x, y = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t; L.touch("moved", x, y) end, p[3])
-            go(nil, p[4] or 6)
+            film(function(t) t = t * t * (3 - 2 * t); x, y = x0 + (x1 - x0) * t, y0 + (y1 + 44 - y0) * t; touch("moved", x, y) end, p[3])
+            film(nil, 6)
             if p.drop then
-                L.touch("released", x, y); go(nil, 45)
+                touch("released", x, y); film(nil, 45)
                 scene.view.won, scene.goals.solved = nil, true
-                if p.again then L.touch("pressed", x, y - 44); y = y - 44 end
+                if p.again then y = y - 44; touch("pressed", x, y) end
             end
         end
-        go(nil, 60)
+        film(nil, 60)
     end
 end
-FILMS.drag1 = drag(1, "MIRROR", { { 2, 4, 40 }, { 2, 6, 30, drop = true, again = true }, { 4, 6, 45, drop = true, again = true }, { 3, 6, 30, drop = true, again = true }, { 4, 6, 30, drop = true } })
-FILMS.drag12 = drag(12, "MIRROR", { { 2, 6, 40, drop = true, again = true }, { 4, 4, 45, drop = true, again = true }, { 5, 6, 45, drop = true, again = true }, { 5, 8, 30, drop = true } })
-local function film(folder, name, look)
-    local scale = 2
-    Light.use("today")
-    local size = L.canvas(scale)
+FILMS.drag1 = drag(1, false, { { 2, 4, 40 }, { 2, 6, 30, drop = true, again = true }, { 4, 6, 45, drop = true, again = true }, { 3, 6, 30, drop = true, again = true }, { 4, 6, 30, drop = true } })
+FILMS.drag12 = drag(12, true, { { 2, 6, 40, drop = true, again = true }, { 4, 4, 45, drop = true, again = true }, { 5, 6, 45, drop = true, again = true }, { 5, 8, 30, drop = true } })
+FILMS.win = function(film)
+    go("1"); open("level:" .. Levels.LIST[21].id); frames(30); film(nil, 20)
+    Levels.solve(Levels.LIST[21], scene.grid); scene:_edited(); film(nil, 260)
+end
+local function film(folder, name, state)
+    local scale, count = 2, 0
+    Light.on = state ~= "off"
     local pipe = assert(io.popen(('ffmpeg -y -loglevel error -f rawvideo -pix_fmt rgba -s %dx%d -r 60 -i - -c:v libx264 -crf 14 -pix_fmt yuv420p "%s/%s-%s.mp4"')
-        :format(size:getPixelWidth(), size:getPixelHeight(), folder, name, look), "wb"))
-    local made, count, first = Light.updates, 0, true
+        :format(canvas(scale):getPixelWidth(), canvas(scale):getPixelHeight(), folder, name, state or "on"), "wb"))
     FILMS[name](function(fn, n)
         for i = 1, n do
             if fn then fn(i / n) end
-            Light.use(look)
-            frames(1)
-            L.paint(scale)
-            pipe:write(love.graphics.readbackTexture(L.canvas(scale)):getString())
-            count = count + 1
+            frames(1); paint(scale); count = count + 1
+            pipe:write(love.graphics.readbackTexture(canvas(scale)):getString())
         end
     end)
     pipe:close()
-    print(("film %s-%s: %d pictures, a new map for %.0f %%"):format(name, look, count, (Light.updates - made) / count * 100))
+    print(("film %s-%s: %d pictures"):format(name, state or "on", count))
 end
+
+-- ── What it costs ────────────────────────────────────────────────────────────
+
+local function bench()
+    local dot = love.graphics.newCanvas(1, 1, { dpiscale = 1 })
+    local function wait() love.graphics.push("all"); love.graphics.reset(); love.graphics.setCanvas(dot); love.graphics.clear(0, 0, 0); love.graphics.pop(); love.graphics.readbackTexture(dot) end
+    -- LÖVE hands everything over when something is read back (Vulkan), so the wait for the answer is the time of the card
+    local function card(fn, times)
+        local all = {}
+        for r = 1, 25 do
+            local t = { 0, 0 }
+            for k = 1, 2 do
+                wait()
+                if k == 2 then for _ = 1, times do fn() end end
+                love.graphics.flushBatch()
+                local from = love.timer.getTime()
+                wait(); t[k] = love.timer.getTime() - from
+            end
+            all[r] = (t[2] - t[1]) * 1000 / times
+        end
+        table.sort(all)
+        return all[13]
+    end
+    local function lua(fn, times)
+        local all = {}
+        for r = 1, 9 do
+            collectgarbage(); collectgarbage("stop")
+            local kb, from = collectgarbage("count"), love.timer.getTime()
+            for _ = 1, times do fn() end
+            all[r] = { (love.timer.getTime() - from) * 1000 / times, (collectgarbage("count") - kb) / times }
+            collectgarbage("restart"); wait()
+        end
+        table.sort(all, function(a, b) return a[1] < b[1] end)
+        return all[5][1], all[5][2]
+    end
+    local step = 0
+    local function map() step = step + 1; scene.view.time = scene.view.time + 0.03; Light.again(); Light.prepare(scene.view) end
+    local function rest() Light.prepare(scene.view) end
+    if jit then jit.off() end
+    print("scene        texels lights colors |  card, ms: new map  picture off  on  | Lua, ms (KB of garbage): new map  at rest | maps in 10 s")
+    for _, name in ipairs({ "12", "21", "30", "44", "47", "sandbox", "full" }) do
+        Light.on = true
+        go(name); paint(1)
+        local s = Light.state()
+        local a = card(map, 40)
+        Light.on = false; local off = card(function() paint(1179 / 390) end, 8)
+        Light.on = true; local on = card(function() paint(1179 / 390) end, 8)
+        local new, kb1 = lua(map, 60)
+        local still, kb2 = lua(rest, 300)
+        local before = Light.made
+        for _ = 1, 600 do frames(1); paint(1) end
+        print(("%-12s %4d %6d %6d  | %16.4f %12.4f %8.4f | %14.4f (%.2f) %8.4f (%.2f) | %d of 600"):format(name, s[1], s[2], s[3], a, off, on, new, kb1, still, kb2, Light.made - before))
+    end
+end
+
+love.update, love.draw = function() end, function() end
 
 -- ── Start ────────────────────────────────────────────────────────────────────
 
-local watching
-local load = love.load
+local load, stay = love.load, false
+local function measure(folder, seconds)
+    local Measure = require "game.measure"
+    Measure.LONG, stay = tonumber(seconds) or Measure.LONG, true
+    if seconds then Measure.EVERY = 2 end
+    Measure.open(function(text)
+        print(text)
+        local draw = love.draw
+        function love.draw()
+            love.graphics.captureScreenshot(function(image)
+                local f = assert(io.open(folder .. "/measure.png", "wb")); f:write(image:encode("png"):getString()); f:close()
+                love.event.quit(0)
+            end)
+            draw()
+            love.draw = draw
+        end
+    end)
+end
 function love.load(args)
-    args = args or {}
     for _, file in ipairs({ "save.txt", "save-before.txt" }) do love.filesystem.remove(file) end
     local first = Scene.load
     Scene.load = function(self, ...) scene = self; return first(self, ...) end
-    Screen.update = function() Screen.left, Screen.top, Screen.w, Screen.h = 0, 44, L.W, L.H - 44 - 34 end
+    Screen.update = function() local top = H > 800 and 44 or 20; Screen.left, Screen.top, Screen.w, Screen.h = 0, top, W, H - top - (H > 800 and 34 or 0) end
     love.audio.setVolume(0)
+    local from = love.timer.getTime()
     load({})
-    Light.install()
-    print(love.graphics.getRendererInfo())
-    local what = args[1] or "watch"
-    if what == "shots" then shots(args[2], args[3]); love.event.quit(0)
-    elseif what == "film" then film(args[2], args[3], args[4] or "glow"); love.event.quit(0)
-    elseif what == "check" then require("check")(L, args[2]); love.event.quit(0)
-    elseif what == "bench" then require("bench")(L, args[2]); love.event.quit(0)
-    elseif what == "hold" then
-        local Measure, fingers, n, ended = require "measure", {}, 0, 0
-        Measure.FRAMES, Measure.LONG, Measure.EVERY = 12, 1.5, 0.5
-        L.go("45")
-        watching = "45"
-        love.touch.getTouches = function() return fingers end
-        local cancelled = love.touchcancelled
-        love.touchcancelled = function(id) ended = ended + 1; cancelled(id) end
-        Measure.install()
-        local before, update, was = love.filesystem.read("save.txt"), love.update, nil
-        local function three() for i = 1, 3 do fingers[i] = i; love.touchpressed(i, 40 * i, 500) end end
-        local function none() for id = 1, 3 do table.remove(fingers, 1); if love.touchreleased then love.touchreleased(id, 0, 0) end end end
-        local run = coroutine.wrap(function()
-            local function pause(t) local e = love.timer.getTime() + t; while love.timer.getTime() < e do coroutine.yield() end end
-            for _, look in ipairs({ "glow", "room", "far", "off" }) do
-                three(); pause(0.2); none(); pause(0.1)
-                print(((Light.on and Light.look or "off") == look and "ok    " or "WRONG ") .. "a tap with three fingers: " .. look)
-            end
-            print((ended == 8 and "ok    " or "WRONG ") .. "the game lets go of the fingers")
-            ended = 0; was = love.draw
-            three(); pause(1.3); none()
-            print((love.draw ~= was and "ok    " or "WRONG ") .. "holding them opens the screen")
-            pause(20)
-            love.mousepressed(9, 9, 1, false); print((love.system.getClipboardText():find("Level 45") and "ok    " or "WRONG ") .. "the first tap copies it")
-            love.mousepressed(9, 9, 1, false); pause(0.2)
-            print((love.draw == was and not Light.on and "ok    " or "WRONG ") .. "the second one leads back into the game, as it was")
-            print((love.filesystem.read("save.txt") == before and "ok    " or "WRONG ") .. "the save is the same")
-            love.event.quit(0)
-        end)
-        local pump = love.event.pump
-        love.event.pump = function(...) pump(...); run() end      -- goes on whoever has the callbacks
-    elseif what == "measure" then
-        local Measure = require "measure"
-        if args[2] == "quick" then Measure.FRAMES, Measure.LONG, Measure.EVERY = 30, 12, 2 end
-        L.go("45")
-        watching = "45"
-        Measure.open(args[3] and function(page)          -- a folder: the page as a picture, and out
-            local text = page.broken or Measure.text(page)
-            local f = assert(io.open(args[3] .. "/measure-screen.txt", "w")); f:write(text, "\n"); f:close()
-            local n, draw = 0, love.draw
-            love.draw = function()
-                draw(); n = n + 1
-                if n == 3 then love.graphics.captureScreenshot(function(image)
-                    local p = assert(io.open(args[3] .. "/measure-screen.png", "wb")); p:write(image:encode("png"):getString()); p:close()
-                    love.event.quit(0)
-                end) end
-            end
-        end)
-    else watching = args[2] or "45"; L.go(watching); Light.use(args[3] or "near") end
-end
-
-function love.update(dt)
-    if watching then scene:update(math.min(dt, 1 / 20)) end
-end
-function love.draw()
-    if not watching then return end
-    love.graphics.translate(Screen.left, Screen.top)
-    scene:draw()
-end
-function love.keypressed(key)
-    local m = ({ ["1"] = "today", ["2"] = "near", ["3"] = "glow", ["4"] = "room", ["5"] = "far" })[key]
-    if m then Light.use(m)
-    elseif key == "up" then Light.strength = Light.strength * 1.25
-    elseif key == "down" then Light.strength = Light.strength / 1.25
-    elseif key == "escape" then love.event.quit(0) end
+    print(("started in %.0f ms, light %s"):format((love.timer.getTime() - from) * 1000, tostring(Light.ready())))
+    if args[1] == "shots" then shots(args[2], args[3]) elseif args[1] == "film" then film(args[2], args[3], args[4])
+    elseif args[1] == "measure" then return measure(args[2], args[3]) else bench() end
+    love.event.quit(0)
 end
 function love.errorhandler(message)
-    print("LIGHT ERROR " .. tostring(message) .. "\n" .. debug.traceback())
+    print("ERROR " .. tostring(message) .. "\n" .. debug.traceback())
     return function() return 1 end
 end

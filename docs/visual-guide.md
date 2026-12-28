@@ -40,6 +40,33 @@ understands why it works. (By Astra, the game's art director.)
   putting a piece back.
 - Red is a triangle, green a square, blue a circle, for whoever turns on Shapes.
 
+## The light in the room (game/light.lua)
+Beams and lit glass shine on the board around them, and what has no light of its own catches some on the edge that faces it.
+So the board is a place, and a piece stands in it. It is the quietest thing there is: if you look at it instead of
+the beams, it is too strong.
+
+- **Only light that is there.** From beams as far as they go, glass and rings that are lit. Never from arrows, wanted colors, hints,
+  a selection, sparks or a glow that runs along a beam. It changes in the same picture as the light.
+- **Every spot has one color or none.** The nearest light wins, and where two are as near it is dark: colors mix in an Orb and
+  nowhere else. The light rises slowly out of that dark, or it would be a line, a ray or a diamond.
+- More light of one color reaches further, it isn't brighter: a full sandbox doesn't become fog. Black stays black
+  where no light is near.
+- It lies under the beams and never changes them, a ring or a control. Lit glass keeps its own color. Steel, Mirrors and glass throw
+  a soft shadow that is gone after three squares.
+- What steps back around a selected piece does so with its edges. The light on the board doesn't.
+- Strength: 0.85 at rest and for all the player does, 0.60 while a machine changes by itself, 1.5 s from one to the
+  other. While a solved level plays it goes down to 0.40 in 0.2 s and comes back with the last ring in 0.45 s.
+- What a machine does it follows a little later (0.16 s to come, 0.34 s to go), or a board that beats would flash. With reduced motion
+  it doesn't, everything else is the same.
+- Half a square beside a strong beam it is about 50 of 255, 28 at one square, 9 at one and a half, nothing after five. Squares smaller than 26 points lose
+  the light on edges, at 20 it is gone. Around the running puzzle of the title it ends sooner and softly, without a border.
+- Not in the small boards of the dial and the hints, nor in the tray: nobody would see more than a haze.
+- Of Astra's limits these hold: only actual light, one hue in each spot and dark between two, under everything that counts,
+  no light into the interface, the same with reduced motion, no border on the title. Two don't, because the light that goes further was chosen:
+  she ends it after 1.35 squares and has at most 16 of 255 beyond 0.4.
+- Cost: a map of 6 texels for each square (4 on a large board), made only when light changes, at most every second picture for a
+  machine, and never two in one picture. A phone that can't do it has the board without it.
+
 ## Motion
 - Light changes immediately. The response to that change may linger.
 - The answer to a finger is there in the next frame. What happens often is done in 0.10 s, only

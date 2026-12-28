@@ -937,6 +937,14 @@ function Pieces.draw(objType, config, cx, cy, size, opts)
     love.graphics.pop()
 end
 
+-- The glass a piece is made of, see glass.lua: for the light on its edges
+function Pieces.glassOf(objType, config)
+    if objType == "ORB" then return orb(config)
+    elseif objType == "BOOSTER" then return tube(config.passFace, config.feedFace, config.exitFace)
+    elseif objType == "PRISM" then return domes[config.inputFace]
+    elseif objType == "WALL" then return pane end
+end
+
 -- A piece that light runs through once more, when a level is solved: all of its glass lights up in the color of
 -- it, over what is there. k: how much, 0 to 1. The caller has set the blend mode to add
 function Pieces.flare(objType, config, cx, cy, s, c, k)
