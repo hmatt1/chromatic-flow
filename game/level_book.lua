@@ -156,11 +156,14 @@ end
 
 -- Levels that have made room for better ones, by the chapter they were in. Who has solved them has still earned what comes next
 local GONE = { detour = 1, three = 1, passon = 2, sieve = 3, twomix = 3, strongred = 4, tight = 4, stuck = 5, loud = 5 }
+function Levels.goneIn(chapter, solved)
+    local n = 0
+    for id, was in pairs(GONE) do if was == chapter and solved[id] then n = n + 1 end end
+    return n
+end
 function Levels.chapterOpen(chapter, solved)
     if Levels.allOpen or chapter == 1 then return true end
-    local count = Levels.solvedIn(chapter - 1, solved)
-    for id, was in pairs(GONE) do if was == chapter - 1 and solved[id] then count = count + 1 end end
-    if count >= ENOUGH then return true end
+    if Levels.solvedIn(chapter - 1, solved) + Levels.goneIn(chapter - 1, solved) >= ENOUGH then return true end
     -- Never close one that somebody has been in
     for later = chapter, #Levels.CHAPTERS do
         if Levels.solvedIn(later, solved) > 0 then return true end

@@ -119,6 +119,13 @@ split = { acts = { "put 4,2" }, map = [[
     *G<  .    .    ?%E  .    .    .    @W   G<
     .    .    .    *Rv  .    .    .    B^   .   ]] },
 
+-- It sends its colors the same way round every time: where the light comes back from the other side, red goes the other way
+behind = { acts = { "take 5,3", "put 5,2" }, map = [[
+    .    .    .    .    *R^  .    .    .
+    .    /    .    .    ?%W  .    *G>  .
+    .    \    .    .    %E   .    .    Y<
+    .    .    .    .    .    .    .    .   ]] },
+
 -- What comes out of it has to go in first: two join in one beam and part again
 join = { acts = { "put 3,3" }, map = [[
     .    .    .    .    .    .    .    .
@@ -216,7 +223,7 @@ Snippets.OF = {
     shared = "swap", again = "swap", corner = "round", either = "either", tangle = "swap",
     share = "share", mix = "mix", threeways = "share", white = "white", twice = "twice",
     keepout = "without", middle = "between", enough = "two", common = "pass", crossroads = "swap",
-    rainbow = "split", pair = "join", recipe = "twice", behind = "split", order = "join",
+    rainbow = "split", pair = "join", recipe = "twice", behind = "behind", order = "join",
     yourlight = "white", orange = "between", nogreen = "trade", takeout = "together", everything = "half",
     brighter = "boost", below = "bolt", wash = "wash", twocolors = "through", itself = "itself",
     sum = "more", company = "opens", cyan = "through", evenmore = "row", letblue = "chain",

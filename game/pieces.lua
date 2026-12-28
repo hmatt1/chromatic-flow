@@ -346,20 +346,29 @@ local function emitter(face)
     return emitters[face]
 end
 
--- With shapes on, glass full of color carries the shapes of what is in it
-local function stamp(x, y, s, c)
-    local top, n = math.max(c.r, c.g, c.b) * 0.3, 0
-    for _, ch in ipairs({ "R", "G", "B" }) do if c[ch:lower()] > top then n = n + 1 end end
-    local i, size = 0, s * (n > 1 and 0.062 or 0.085)
+-- With shapes on, glass full of color carries the shapes of what is in it, as its beam does: two of the one there is clearly
+-- more of, or orange would pass for yellow. (dx, dy): where triangles point, up without it
+local NEED = {}
+local function stamp(x, y, s, c, dx, dy)
+    local top, kinds, least = math.max(c.r, c.g, c.b), 0, math.huge
     for _, ch in ipairs({ "R", "G", "B" }) do
-        if c[ch:lower()] > top then
-            i = i + 1
-            local at = x + (i - (n + 1) / 2) * s * 0.17
-            Style.color(Style.bg, 0.75)
-            Style.symbol(ch, at, y, size * 1.35)
-            Style.color(Style.white)
-            Style.symbol(ch, at, y, size)
+        local v = c[ch:lower()]
+        if v > top * 0.3 then kinds, least = kinds + 1, math.min(least, v) end
+    end
+    local n = 0
+    for _, ch in ipairs({ "R", "G", "B" }) do
+        local v = c[ch:lower()]
+        if v > top * 0.3 then
+            for _ = 1, kinds == 2 and v > 1.5 * least and 2 or 1 do n = n + 1; NEED[n] = ch end
         end
+    end
+    local size = s * (n > 1 and 0.062 or 0.085)
+    for i = 1, n do
+        local at = x + (i - (n + 1) / 2) * s * 0.17
+        Style.color(Style.bg, 0.75)
+        Style.symbol(NEED[i], at, y, size * 1.35, "fill", dx, dy)
+        Style.color(Style.white)
+        Style.symbol(NEED[i], at, y, size, "fill", dx, dy)
     end
 end
 
@@ -377,7 +386,7 @@ function DRAW.SOURCE(config, s, o)
     Style.glowSpot(dx * s * 0.24, dy * s * 0.24, s * 0.26, c, 0.45)
     if Pieces.shapes and #ch == 1 and not ("RGB"):find(ch, 1, true) then
         local all = Objects.LIGHTS[ch]
-        stamp(-dx * s * 0.10, -dy * s * 0.10, s, { r = all[1], g = all[2], b = all[3] })
+        stamp(-dx * s * 0.10, -dy * s * 0.10, s, { r = all[1], g = all[2], b = all[3] }, dx, dy)
     elseif Pieces.shapes then
         Style.color(c)
         Style.symbol(ch, -dx * s * 0.13, -dy * s * 0.13, s * 0.155, "fill", dx, dy)

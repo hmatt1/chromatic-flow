@@ -768,6 +768,7 @@ describe("The coach", function()
         assert.equal(6, Levels.solvedIn(4, boost)); assert(Levels.chapterOpen(5, boost)); assert(Levels.isOpen(41, boost)); boost.tight = nil; assert(not Levels.chapterOpen(5, boost))
         local bounce = set("first turns sides crossing wall shared detour corner"); assert(Levels.chapterOpen(2, bounce)); bounce.detour = nil; assert(not Levels.chapterOpen(2, bounce))
         for _, id in ipairs({ "detour", "strongred", "tight", "loud", "stuck" }) do assert.is_nil(Levels.get(id)) end
+        assert.equal(2, Levels.goneIn(3, { sieve = true, twomix = true, rainbow = true })); assert.equal(0, Levels.goneIn(1, { sieve = true }))
     end)
 
     it("keeps to the levels", function() assert.equal(NONE, now(new_scene("mine"))) end)

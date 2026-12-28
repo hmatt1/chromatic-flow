@@ -1,6 +1,6 @@
 # Chromatic Flow
 
-A game about playing with color. Beams of red, green and blue run across a board; mirrors turn
+A game about playing with color. Beams of colored light run across a board; mirrors turn
 them, orbs mix and share them, prisms take mixes apart, and boosts let one beam change another,
 until small machines blink, remember and keep going by themselves. 50 levels, and a sandbox.
 

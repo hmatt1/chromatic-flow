@@ -237,7 +237,7 @@ function S.promise(P)
     P.knowsAll(); P.open("level:brighter"); P.shot(30)
     local x, y = P.button("tray", 1)
     P.down(x, y); P.wait(2); P.move(x, y, x, y - 90); P.shot(5)
-    local x1, y1 = P.cell(4, 4)
+    local x1, y1 = P.cell(4, 10)
     P.move(x, y - 90, x1, y1 + 44); P.shot(8); P.up(x1, y1 + 44); P.shot(60)
     P.open("level:below"); P.place("BOOSTER", 4, 2); P.scene().grid:get(4, 2).glass.g = 1
     x, y = P.cell(4, 2); P.down(x, y); P.wait(2); P.move(x, y, x, y + 120); P.shot(5); P.up(x, y + 120)

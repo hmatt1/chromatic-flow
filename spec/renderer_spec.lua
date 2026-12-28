@@ -2306,6 +2306,14 @@ describe("Accessibility", function()
             Pieces.draw("SOURCE", { color = ch, dir = "E" }, 0, 0, 56)
             assert(calls[ch], "light " .. ch)
         end
+        -- A mix has what its beam and its ring have. Every shape is drawn twice, first with a dark edge
+        for color, want in pairs({ Y = "GR", O = "GRR", V = "BBR", W = "BGR", M = "BR", C = "BG" }) do
+            local before, got, n = Style.symbol, {}, 0
+            Style.symbol = function(ch) n = n + 1; if n % 2 == 0 then got[#got + 1] = ch end end
+            Pieces.draw("SOURCE", { color = color, dir = "N" }, 0, 0, 56)
+            Style.symbol = before
+            table.sort(got); assert.equal(want, table.concat(got))
+        end
         local view = newView()
         view.grid:place(5, 5, { type = "PRISM", config = CONFIGS.PRISM })
         calls = {}; Renderer.draw(view)

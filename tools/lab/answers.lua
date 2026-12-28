@@ -1,7 +1,7 @@
 -- luajit tools/lab/main.lua answers [most per level=2000] [only=id,id] [dry]
 -- Makes game/answers_data.lua: the answers hints can lead to. Run it again after a map, a tray or a rule of light
 -- has changed; the specs say so. only: for these levels, the others stay as they are in the file. All of them take
--- about three quarters of an hour, half of it for 30. The same levels always give the same file.
+-- about three quarters of an hour, half of it for takeout. The same levels always give the same file.
 --
 -- Where they come from: back.lua finds all answers of a level that stands still. For machines it is the search in
 -- machines.lua, and where that would take too long, a walk from our answers to others. In a level that starts with
@@ -13,7 +13,7 @@ local Levels, Goals, Grid, Solver = require "game.level_book", require "game.goa
 local Answers = require "game.answers"
 local Rules = require("game.objects").Rules
 local STEP, LONGEST = Rules.STEP, 32 / Rules.SPEED
-local BOARDS = 400000000                     -- for one level, going back from the rings; 30 takes 300 million
+local BOARDS = 400000000                     -- for one level, going back from the rings; takeout takes 300 million
 local BIG = { loud = 300, yours = 2000 }     -- machines nobody can search completely: how many tries
 
 local GLASS = { {}, { r = 1 }, { g = 1 }, { b = 1 }, { r = 0.5 }, { g = 0.5 }, { b = 0.5 } }

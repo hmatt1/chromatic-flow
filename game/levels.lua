@@ -376,7 +376,7 @@ Levels.LEVELS = {
 
 
 { id = "yourlight", name = "Your own Light", spare = { MIRROR = 2 },
-  learn = "Sources can be placed too, in any color and direction.",
+  learn = "A Light can be placed too: its color is up to the player.",
   map = [[
     .    .    .    .    .    .    .    .
     .    .    .    *W^  .    .    .    .

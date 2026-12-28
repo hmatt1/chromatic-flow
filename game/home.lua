@@ -192,14 +192,17 @@ local function drawClosed(view, d)
     Style.color(Style.mute)
     Style.icon("lock", c.x, c.y, 32)
     local first, r = (d.chapter - 2) * Levels.PER_CHAPTER, c.r * 0.40
+    local function has(color)
+        if n >= Levels.ENOUGH then return end
+        local a = -math.pi / 2 + 2 * math.pi * n / Levels.ENOUGH
+        W.ring(c.x + r * math.cos(a), c.y + r * math.sin(a), 8, color)
+        n = n + 1
+    end
     for i = first + 1, first + Levels.PER_CHAPTER do
         local level = Levels.LIST[i]
-        if view.solved[level.id] and n < Levels.ENOUGH then
-            local a = -math.pi / 2 + 2 * math.pi * n / Levels.ENOUGH
-            W.ring(c.x + r * math.cos(a), c.y + r * math.sin(a), 8, W.lightOf(level))
-            n = n + 1
-        end
+        if view.solved[level.id] then has(W.lightOf(level)) end
     end
+    for _ = 1, Levels.goneIn(d.chapter - 1, view.solved) do has(Style.white) end          -- solved, and not in the game any more
     for i = n, Levels.ENOUGH - 1 do
         local a = -math.pi / 2 + 2 * math.pi * i / Levels.ENOUGH
         local x, y = c.x + r * math.cos(a), c.y + r * math.sin(a)
