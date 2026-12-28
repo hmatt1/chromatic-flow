@@ -340,7 +340,8 @@ function CF:_placeCamera()
     local cam, p = self.cam, self.cam.play
     local x, y, cs = tostring(Save.get(CAMERA_KEY) or ""):match("^(-?[%d.]+),(-?[%d.]+),([%d.]+)$")
     x, y, cs = tonumber(x), tonumber(y), tonumber(cs)
-    if x and y and cs then return cam:place(x, y, cs) end
+    -- 0 is from a build whose board was 16 by 20: all of that could be seen
+    if x and y and cs then return cam:place(x, y, cs > 0 and cs or cam.homeCs) end
     local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
     for key in pairs(self.grid.cells) do
         local gx, gy = key:match("^(-?%d+),(-?%d+)$")
@@ -603,7 +604,10 @@ end
 
 -- Another app takes over: a call, a notification. This is the last chance to save.
 function CF:focus(focused)
-    if focused then return end
+    if focused then
+        if self.view and self.view.prefs then self.view.prefs.calm = calmly() end          -- it may have been changed in the phone's settings meanwhile
+        return
+    end
     self:_letGo()
     Sounds.stop()
     Haptics.stop()
@@ -2149,7 +2153,7 @@ function CF:_feelPower()
     if not (view.turn or view.adjust) and not e.done then
         if not e.over then
             if soundOn then Sounds.charge(e.kind, e.node.cell.glass, e.p) end
-            if not e.felt then e.felt = true; Haptics.charge(e.kind, e.long - (view.time - powers.t)) end
+            if e.felt == nil then e.felt = Haptics.charge(e.kind, e.long - (view.time - powers.t)) end
         else
             e.done = true
             Sounds.charge(nil)

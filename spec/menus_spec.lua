@@ -695,9 +695,22 @@ describe("Menus: the sandbox", function()
         s = start(settings); s:_goto(nil); x, y = s.cam:view(); s:onResize(430, 850); x2, y2, cs2 = s.cam:view(); near(48, cs2); near(x, x2, 0.6); near(y, y2, 1.5)
         s:onResize(1024, 1366); s:focus(false); assert(s.cam.cs >= s.cam.minCs and s.cam.cs <= s.cam.maxCs)
         -- All of it stays all of it
-        settings.camera = nil; s:onResize(390, 766); s.cam:zoomAt(195, 300, 1, 0.01); frames(s, 5); s:focus(false); assert(settings.camera:find(",0.00$"), settings.camera)
-        s = start(settings); assert.equal(s.cam.minCs, s.cam.cs); s:onResize(375, 667); assert.equal(s.cam.minCs, s.cam.cs)
+        settings.camera = nil; s:onResize(390, 766); s.cam:zoomAt(195, 300, 1, 0.01); frames(s, 5); s:focus(false); assert(settings.camera:find(",12.19$"), settings.camera)
+        s = start(settings); near(s.cam.minCs, s.cam.cs, 0.01); s:onResize(375, 667); assert.equal(s.cam.minCs, s.cam.cs)
         for _, bad in ipairs({ "", "x", "1,2", "nan,1,2", "9999,-50,500" }) do settings.camera = bad; s = start(settings); assert(s.cam.cs >= s.cam.minCs and s.cam.cs <= s.cam.maxCs); local lo, hi = s.cam:boundsX(s.cam.cs); assert(s.cam.x >= lo - 0.01 and s.cam.x <= hi + 0.01) end
+    end)
+
+    it("what is built far out is in its small picture as well, on the title and before a reset", function()
+        local Mini = require "game.miniature"
+        local text = "1;-5,-5,MIRROR,NE;22,26,ORB,E;5,5,MIRROR,NW"
+        local n = 0; for _ in pairs(Mini.ofBoard(text).grid.cells) do n = n + 1 end; assert.equal(3, n)
+        local s = start({ open = "mine", solved = first(12), board = "1;-6,-6,MIRROR,NE;-5,-6,MIRROR,NW" }); n = 0
+        s:_goto("title"); for _ in pairs(s.view.other.grid.cells) do n = n + 1 end; assert.equal(2, n)
+    end)
+
+    it("a board left with all of it in sight, when it was 16 by 20, is seen from as near as then", function()
+        local s = start({ open = "mine", solved = first(12), board = "1;5,5,MIRROR,NE", camera = "8.00,10.00,0.00" }); s:_goto(nil)
+        assert.equal(s.cam.homeCs, s.cam.cs)
     end)
 
     it("is seen from near enough to begin with, in the middle of what is there", function()

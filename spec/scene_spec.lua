@@ -1608,6 +1608,7 @@ describe("Chromatic controls: camera", function()
             s = new_scene(); settings.reduce_motion = 0; s:load(); assert.is_false(s.view.prefs.calm)
             love.system = { prefersReducedMotion = function() return false end }; assert.is_false(new_scene().view.prefs.calm)
             s = new_scene(); settings.reduce_motion = 1; s:load(); assert.is_true(s.view.prefs.calm)
+            s = new_scene(); s:focus(false); love.system = { prefersReducedMotion = function() return true end }; s:focus(true); assert.is_true(s.view.prefs.calm)          -- changed meanwhile
         end)
         love.system = system; assert(ok, err)
     end)

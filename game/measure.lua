@@ -1,7 +1,7 @@
 -- ONLY FOR A TESTFLIGHT BUILD, never for players: what do the light of the room and the particles cost on a real iPhone?
 -- To take it out: delete this file and the line marked MEASURE in main.lua.
 --
--- Three fingers, tapped together, to compare while playing: first the particles go, then the light of the room as well, then both are back.
+-- Three fingers, tapped together, to compare while playing: beams of threads alone, with gentle swells, with waves around them.
 -- Three fingers, held for a second: the measuring screen. It needs no hands for four and a half minutes: three boards that run,
 -- each as the game was, with the light, with the particles and with both, then three minutes of both. A tap copies
 -- the page as text, another one leads back into the game, where it was. It never writes to the save.
@@ -44,7 +44,7 @@ local W, H, view, state, page, progress, task, copied, small
 
 local function newView(which)
     local grid, fixed, cells, x0 = Grid.new(), nil, 8.2, 3.9
-    if which == "own" then Board.decode(MINE, grid)
+    if which == "own" then grid.room = require("game.sandbox").ROOM; Board.decode(MINE, grid)
     else
         Levels.lay(Levels.LIST[which], grid)
         Levels.solve(Levels.LIST[which], grid)
@@ -52,7 +52,7 @@ local function newView(which)
     end
     local machine, cs = Solver.compile(grid:toLayout()), W / cells
     return { grid = grid, beams = machine.beams, machine = machine, goals = Goals.new(grid.holes), anims = {}, time = 0, fixed = fixed,
-        prefs = {}, owed = 0, cam = { cs = cs, x = -x0 * cs, y = which == "own" and -5 * cs or H / 2 - grid.gridH / 2 * cs } }
+        prefs = {}, owed = 0, cam = { play = { x = 0, y = 0, w = W, h = H }, cs = cs, x = -x0 * cs, y = which == "own" and -5 * cs or H / 2 - grid.gridH / 2 * cs } }
 end
 
 local STEP = require("game.objects").Rules.STEP

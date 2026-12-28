@@ -456,9 +456,9 @@ local function followBeats(view)
     if not goals or not goals.on then return end
     for _, ring in ipairs(view.grid:getHoles()) do
         local b = ring.flashes and (beats[ring] or { heart = 0, clock = 0 })
-        if b and (b.goals ~= goals or b.clock ~= goals.clock) then
+        if b and (b.goals ~= goals or b.edits ~= view.edits or b.clock ~= goals.clock) then
             beats[ring] = b
-            if b.goals ~= goals or goals.clock < b.clock then b.goals, b.dark, b.target, b.age, b.clock = goals, false, nil, nil, 0 end          -- a change on the board
+            if b.goals ~= goals or b.edits ~= view.edits or goals.clock < b.clock then b.edits = view.edits; b.goals, b.dark, b.target, b.age, b.clock = goals, false, nil, nil, 0 end          -- a change on the board
             local dt, on = goals.clock - b.clock, goals.on[ring]
             b.clock = goals.clock
             if on then

@@ -100,12 +100,12 @@ function Camera:boundsY(cs)
 end
 
 -- Where it looks, or is about to: the point in the middle, in cells from the corner, and the size of a cell, 0 if
--- the whole board is in sight
+-- the whole board is in sight. On a place it is always the size
 function Camera:view()
     local a, p = self.anim, self.play
     local x, y, cs = self.x, self.y, self.cs
     if a then x, y, cs = a.x1, a.y1, a.cs1 end
-    return (p.x + p.w / 2 - x) / cs, (p.y + p.h / 2 - y) / cs, cs > self.minCs * 1.02 and cs or 0
+    return (p.x + p.w / 2 - x) / cs, (p.y + p.h / 2 - y) / cs, (cs > self.minCs * 1.02 or self:isPlace()) and cs or 0
 end
 
 -- The other way round, as far as the screen and the edges of the board allow
@@ -123,6 +123,7 @@ function Camera:resize(layout)
     local hx, hy = self:home()
     local fitted = abs(self.cs / self.homeCs - 1) <= 0.02 and max(abs(self.x - hx), abs(self.y - hy)) < self.cs / 4
     local wx, wy, cs = self:view()
+    if cs <= self.minCs * 1.02 then cs = 0 end                -- all of it stays all of it
     self:setLayout(layout)
     if fitted then self:fit() else self:place(wx, wy, cs) end
 end

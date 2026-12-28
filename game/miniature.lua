@@ -72,6 +72,7 @@ end
 local LEAST_W, LEAST_H = 7, 7
 function Mini.ofBoard(text, bare)
     local all, x0, y0, x1, y1 = Grid.new(), math.huge, math.huge, -math.huge, -math.huge
+    all.room = 999                       -- wherever on it something stands
     Board.decode(text, all)
     for key in pairs(all.cells) do
         local x, y = key:match("(-?%d+),(-?%d+)")

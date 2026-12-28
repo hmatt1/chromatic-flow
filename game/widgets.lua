@@ -364,6 +364,7 @@ function W.switch(x0, x1, y, on, k, prefs, time)
         if near > x0 then Style.glowLine(x0, y, near, y, LANE * 1.22, light, 0.30, "in") end
         Style.glowDot(x0, y, LANE * 0.5, light, 0.45)
         love.graphics.setBlendMode("alpha")
+        Style.flows(1, 0)                         -- no motes here
         Style.beginBeams(flow, still)
         Style.beam(x, y, 1, 0, (x0 - x) / LANE, -0.36, LANE, GLOW * 3, light, not (still or prefs.shapes) and Style.flowAt(flow, LIT["1,1,E"]) or nil, 0)
         Style.endBeams()

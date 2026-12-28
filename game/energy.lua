@@ -205,7 +205,7 @@ void computemain()
         }
         else
         {
-            if (own.x > end) own.x -= end - lo;
+            if (own.x > end) own.x = lo + mod(own.x - lo, max(0.001, end - lo));          // that stretch may be shorter than a step
             own.y = clamp(own.y + (wanted ? dt / 0.10 : -dt / 0.25), 0.0, 1.0);
             place = vec4(at(w, min(own.x, len), n), at(w, w.r[1].y < 0.5 || w.r[1].y > 8.5 || w.r[1].y == 5.0 ? max(own.x - long_, 0.0) : own.x - long_, n));
             // Threads are lighter and darker in turn, and what the player has just brought is a little lighter as it comes
@@ -708,6 +708,7 @@ local function clear(s)
     for _, w in ipairs(s.near) do if w.lit then free(s, w.lit) end end
     for i = #s.going, 1, -1 do free(s, table.remove(s.going, i)) end
     s.ways, s.near, s.machine, s.window, s.at, s.changed = {}, {}, nil, { none = true }, nil, true
+    s.most = 0                                   -- nothing is told any more about ways that are gone
 end
 
 -- Everything that is only arithmetic: which ways are lit, and how many motes each has. Works without a graphics card
