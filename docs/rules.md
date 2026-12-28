@@ -9,15 +9,15 @@ that only somebody who looks notices, so those come first in every check.
 ## 1. Light: the same everywhere
 | | Rule | From | Held by |
 |---|---|---|---|
-| L1 | Color is light and means something. What isn't light has no color. Two exceptions, both warnings: amber says "not here", pink-red "this is lost for good". | ★ | eye |
+| L1 | Color is light and means something. What isn't light has no color, unless it says which light is meant (a ring that waits, a point of a Prism, a color to choose). Two exceptions, both warnings: amber says "not here", pink-red "this is lost for good". | ★ | eye |
 | L2 | Light is instant. Only glass takes time, and only glass remembers. | ★ | test |
 | L3 | Colors mix in an Orb and nowhere else. Beams cross without touching. Where two run into each other, both end. | · | test; what the glow around them does: eye |
-| L4 | A beam is one solid color, at most a little paler. White only for white light. | ★ | test |
+| L4 | A beam is one solid color, at most a little paler. White only for white light. At the front of the light that runs when a level is solved it is paler. | ★ | test on the board |
 | L5 | Width means strength, and nothing else changes it. | ★ | test, where a beam has motes |
 | L6 | Light never just ends: something takes it in, stops it, or it spreads along the outside. | ★ | test |
 | L7 | Light fades on its way: the nearer, the stronger. | · | test |
 | L8 | Every Light is equally strong, whatever its color. | · | test |
-| L9 | An effect takes its color from the light that caused it, and is only where light is. | · | test for light in the room and motes; the rest eye |
+| L9 | An effect takes its color from the light that caused it, and is only where light is. The soft edge around a piece in the hand is no light: it only lifts it off the board. | · | test for light in the room and motes; the rest eye |
 | L10 | The same rules hold in small boards, hints, the title and the menus. | ★ | test |
 
 ## 2. Pieces
@@ -32,16 +32,20 @@ that only somebody who looks notices, so those come first in every check.
 ## 3. Levels
 | | Rule | From | Held by |
 |---|---|---|---|
-| V1 | Every level teaches one thing that no other level teaches. If it has none, it isn't there. | ★ | eye (audits) |
+| V1 | Every level teaches one thing that no other level teaches. If it has none, it isn't there. The last one of a chapter is the exception: see V10. | ★ | eye (audits) |
 | V2 | The board says what it wants. Nothing explains a level before it is played. | ★ | test that nothing is asked; if it can be read: eye, players |
 | V3 | What is on the board belongs to the board. All that is the player's is in the tray. | ★ | test |
 | V4 | An answer of one's own counts. There is room for it, except where a piece or an idea is met for the first time. | ★ | test; one answer only: 1, 3, 21, 31, 33, 45, 48, 49 |
 | V5 | The player builds a real part of it: not one last piece in a finished machine. | ★ | eye |
 | V6 | No way around the idea. Every piece of our answer is needed. | · | search in tools/lab, test |
 | V7 | A color that is on the board before it can be made is a promise that a later level keeps. | · | test |
-| V8 | A level is won when its rings have what they want, at once. Nothing makes players wait. | ★ | test |
+| V8 | A level is won when its rings have what they want, at once. Nothing makes players wait but the beat of their own machine, and that is counted no more often than it takes to see it. | ★ | test |
 | V9 | Three unsolved levels are open, a chapter opens with 8 of 10: being stuck is fine, being locked out isn't. | ★ | test |
 | V10 | The last level of a chapter is its high point and brings its ideas together. | · | eye |
+| V11 | A level brings at most one new piece. | · | test |
+| V12 | Help never shows the answer unless it is asked for more: first the idea on another board, then where light has to come in, then piece by piece. | ★ | test |
+| V13 | A solved level stays solved, and every board stays as it was left. | · | test |
+| V14 | A change on the board starts beats over; what a ring has already got in an order it keeps. | · | test |
 
 ## 4. The hand
 | | Rule | From | Held by |
@@ -51,10 +55,11 @@ that only somebody who looks notices, so those come first in every check.
 | H3 | The answer to a finger is there in the next picture. | ★ | test |
 | H4 | What shows under a piece in hand is what happens if it is let go of. | ★ | test |
 | H5 | Controls are at the piece itself, always the same way, never somewhere else. | ★ | test |
-| H6 | A tap does one thing for each piece: Mirror flips, Boost sends its bolt across, Orb opens a side. Turning has its arrows. | ★ | test |
+| H6 | A tap does one thing for each piece: Mirror flips, Boost sends its bolt across, Orb opens a side, Prism and Light turn. Whatever a piece can do besides has its own mark. | ★ | test |
 | H7 | Dragging a piece to the tray takes it off. The tray is a bin only then. | ★ | test |
 | H8 | Nothing is lost by accident. Only a reset asks, for only that can't be taken back. | ★ | test |
-| H9 | What is closed or fixed doesn't give under the finger. It says no, and shows why. | · | eye |
+| H9 | What is new in the hand is set as the last one of its kind was, and a piece that has just been put down is selected. | · | test |
+| H10 | What is closed or fixed doesn't give under the finger. It says no, and shows why. | · | eye |
 
 ## 5. Answers: eye, ear and hand
 | | Rule | From | Held by |
@@ -65,21 +70,23 @@ that only somebody who looks notices, so those come first in every check.
 | A4 | The end of a level is the strongest moment, and nothing before it is as strong. | ★ | test for haptics; eye |
 | A5 | It is made of what the player has built: another answer, another piece of music. | ★ | test |
 | A6 | Nobody waits for an effect. The next touch always works. | ★ | test |
-| A7 | Nothing moves or hums just because it is there. Only light moves. | ★ | test for boards; menus: eye |
-| A8 | A piece sounds and feels like what it is made of. | · | test |
+| A7 | Nothing makes the board darker to celebrate. The light in the room steps back a little for the light that runs. | · | test |
+| A8 | Nothing moves or hums just because it is there. Only light moves. | ★ | test for boards; menus: eye |
+| A9 | A piece sounds and feels like what it is made of. | · | test |
 
 ## 6. Screens and words
 | | Rule | From | Held by |
 |---|---|---|---|
 | S1 | Players never feel they are reading. Words: the names of the game and its chapters, "Sandbox". Everything else is shown. | ★ | test |
-| S2 | White can be tapped. Gray only says something. | ★ | test |
-| S3 | An open ring waits, a closed ring is solved, a dot is closed. Everywhere. | · | test |
-| S4 | Nothing changes its place. | ★ | test on the title; eye |
+| S2 | White can be tapped. Gray only says something. A dot for a closed chapter can be tapped too: it shows what is missing. | ★ | test |
+| S3 | In the bar and the menus an open ring waits, a closed ring is solved, a dot is closed. On the board every ring keeps its opening: that is where light goes in. | · | test |
+| S4 | Nothing changes its place. Only the tray moves aside for the way on, and never under a finger. | ★ | test on the title; eye |
 | S5 | What has nothing to do right now isn't there. | · | test |
 | S6 | The title shows the puzzle the player is at, never the sandbox. | ★ | test |
 | S7 | Everything that is centered is in the middle: numbers, icons, boards. | ★ | test for the numbers in rings; eye |
 | S8 | Things that do the same look the same. | ★ | eye |
-| S9 | The interface is made of what is on the board: rings, corners, glass, light. | · | eye |
+| S9 | Back goes one step up: from a level to the levels, from the sandbox and the levels to the title. | · | test |
+| S10 | The interface is made of what is on the board: rings, corners, glass, light. | · | eye |
 
 ## 7. The sandbox
 | | Rule | From | Held by |
