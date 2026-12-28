@@ -764,7 +764,10 @@ end
 -- can be touched under it
 function FinaleView.open(view)
     local r = view.layout.next
-    opening = { x = r.x + r.w / 2, y = r.y + r.h / 2, t = 0 }
+    -- Outside of its ring is still the level that is left, in the dark of its chapter
+    Style.setChapter(view.level and Levels.chapterOf(view.level.number))
+    opening = { x = r.x + r.w / 2, y = r.y + r.h / 2, t = 0, dark = Style.bg }
+    Style.setChapter(nil)
     press, speed = 0, 0
 end
 
@@ -773,7 +776,7 @@ function FinaleView.drawOpening(view)
     local L, bleed = view.layout, Style.BLEED
     local x, y, w, h = -bleed, -bleed, L.sw + 2 * bleed, L.sh + 2 * bleed
     if calm(view) then
-        Style.color(Style.bg, 1 - opening.t / 0.08)
+        Style.color(opening.dark, 1 - opening.t / 0.08)
         return love.graphics.rectangle("fill", x, y, w, h)
     end
     local k = 1 - (1 - math.min(1, opening.t / OPEN)) ^ 3
@@ -784,7 +787,7 @@ function FinaleView.drawOpening(view)
         BOARD[1], BOARD[2], BOARD[3], BOARD[4] = x, y, w, h
         shader:send("screen", BOARD)
         shader:send("front", FRONT)
-        shader:send("dark", Style.bg)
+        shader:send("dark", opening.dark)
         for i = 1, 5 do spots[i][3] = i <= #lights and weights[i] or 0 end
         shader:send("spots", unpack(spots))
         shader:send("tints", unpack(tints))
@@ -793,7 +796,7 @@ function FinaleView.drawOpening(view)
         love.graphics.draw(square)
         love.graphics.setShader()
     else
-        Style.color(Style.bg)
+        Style.color(opening.dark)
         love.graphics.setLineWidth(far * 2)
         love.graphics.circle("line", opening.x, opening.y, radius + far, 64)
     end

@@ -29,7 +29,7 @@ understands why it works. (By Astra, the game's art director.)
   board before it can be made (yellow, violet, orange) is a promise that a later level keeps. The player's own Light has red, green and blue.
 - A beam is one solid color. No white streaks or white impact flashes.
 - Two beams that run into each other head-on open like trumpets and are pressed flat against each other, each in its
-  own color, and its motes are flung aside. They never overlap or mix, for by the
+  own color, and its motes are flung aside. They never overlap or mix, nor do their glows, for by the
   rules nothing mixes there. The brighter one pushes the other back.
 - An effect takes its color from the light that caused it.
 - Light never just ends: where nothing takes it in, it spreads along the outside, on every piece and on a ring.
@@ -39,8 +39,9 @@ understands why it works. (By Astra, the game's art director.)
 - A Block is glass that keeps light: it glows in the color of all that lands on it. Steel is a secret of the sandbox.
 - Nothing on a board breathes. Only light moves.
 - Keep every color connected to its origin, including inside glass.
-- A beam already glows. An effect next to one has to be wider than that glow (about 1.1 cells)
-  or nobody sees it: compare pictures with and without it.
+- A beam already glows: its own edge, about 0.7 cells wide, and beyond that the light of the room. An effect next to one has
+  to be clearly more than that or nobody sees it: compare pictures with and without it. Where there is no light of the room (small
+  boards) the glow is 1.1 to 1.8 cells wide instead.
 - Width means strength, in proportion: what a beam is wider than the faintest one is its light. Never fake strength to
   celebrate a move.
 - **A Boost.** Power and beam can be followed with the eye: light goes through the cap, bends in the glass and leaves with the
@@ -112,8 +113,9 @@ the beams, it is too strong.
 - **A beam is made of motes** (game/energy.lua), so fine that one sees threads that flow and never a dot: lighter and darker shades of
   its own color, more of them the stronger it is, at the speed of the waves. In glass they show what a piece does: they wind around each
   other in an Orb, part in a Prism, go from the bolt into the beam in a Boost, pile up where they are held back, wind into a
-  ring. The light itself still changes at once. What was on its way when the player took its way flies on and is gone in 0.45 s:
-  that is the only thing that remembers. Strength 1; more looks like hair. Nothing in them may look like a flash to count.
+  ring. The light itself still changes at once. What was on its way when the player took its way comes apart like a wisp, thinner from the
+  first picture on, and the last of it is gone after 0.45 s: that is the only thing that remembers. It never looks like a beam, and where
+  there is light of another color now nothing of the old one stays. On a full board all beams have fewer motes, evenly. Strength 1; more looks like hair. Nothing in them may look like a flash to count.
   None with reduced motion or Shapes, and none on small boards but the title's running puzzle.
 - No two swells in a row are alike, and no two Lights near each other swell in step. Never in groups: those look like
   flashes to count.

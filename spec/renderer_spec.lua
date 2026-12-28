@@ -2067,6 +2067,39 @@ describe("Feel: what is only there to feel good", function()
         assert(look({ r = 0, g = 0.5, b = 0 }, "E", { passing = true }).ends > 0.2, "only passing")
     end)
 
+    it("where the light of the room is on, the glow of a beam is only its own edge, and what runs into another one stays on its side", function()
+        local Light, wide = require "game.light", {}
+        local shows, line, dot = Light.shows, Style.glowLine, Style.glowDot
+        for _, on in ipairs({ false, true }) do
+            local view, w = newView(), { most = 0, over = 0 }
+            view.grid.holes = {}
+            view.grid:place(3, 9, { type = "SOURCE", config = { color = "R", dir = "E" } }); view.grid:place(10, 9, { type = "SOURCE", config = { color = "G", dir = "W" } })
+            solve(view, 2); record()
+            local met = view.cam.x + 6 * view.cam.cs
+            Light.shows = function() return on end
+            Style.glowLine = function(x1, _, x2, _, width) w.most = math.max(w.most, width / view.cam.cs) end
+            Style.glowDot = function(x, _, r, c) if c == Style.light(1, 0, 0) then w.over = math.max(w.over, (x + r - met) / view.cam.cs) end end
+            Renderer.drawBeams(view)
+            Light.shows, Style.glowLine, Style.glowDot = shows, line, dot
+            wide[on] = w
+        end
+        assert(wide[false].most > 1.1 and wide[true].most < 0.9 and wide[true].most > 0.5, wide[false].most .. " and " .. wide[true].most)
+        assert(wide[false].over > 0.5 and wide[true].over < 0.3, wide[false].over .. " and " .. wide[true].over)
+    end)
+
+    it("with shapes on, every part of a ring with an order shows the shape of its own color", function()
+        local view, real, seen = newView(), Style.symbol, {}
+        view.grid.holes[1].order = { { r = 1, g = 0, b = 0 }, { r = 0, g = 0, b = 1 }, { r = 1, g = 0, b = 0 }, { r = 0, g = 1, b = 0 } }
+        view.prefs = { shapes = true }
+        local ring = view.grid.holes[1]
+        local cx, cy, rad = view.cam.x + (ring.x - 0.5) * view.cam.cs, view.cam.y + (ring.y - 0.5) * view.cam.cs, 0.38 * view.cam.cs
+        Style.symbol = function(ch, x, y) if approx(math.sqrt((x - cx) ^ 2 + (y - cy) ^ 2), rad, 0.01) then seen[#seen + 1] = ch end end
+        record(); Renderer.drawHoles(view)
+        assert.equal("RRBBRRGG", table.concat(seen))                      -- each with its dark edge
+        view.prefs.shapes, seen = false, {}; Renderer.drawHoles(view); Style.symbol = real
+        assert.equal(0, #seen)
+    end)
+
     it("nothing on a board breathes: only beams move", function()
         local view = newView()
         for _, p in ipairs({ { 7, 5, "SOURCE" }, { 3, 9, "SOURCE" }, { 5, 9, "BOOSTER" }, { 5, 7, "SOURCE", { color = "G", dir = "S" } }, { 8, 9, "PRISM" },

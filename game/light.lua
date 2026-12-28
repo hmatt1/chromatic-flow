@@ -28,9 +28,11 @@ local SETTLE, STILL = 1.5, 1.2            -- and how long nothing must have chan
 -- Light changes at once with whatever the player does. What a machine does it follows a little later, or a board that beats
 -- would flash: seconds until two thirds of it can be seen
 local COME, GO, PAUSE = 0.16, 0.34, 1 / 45        -- and it needs no new map sooner than this
-local MOST, THINGS, HUES = 320, 128, 16   -- lights, pieces, and colors times how bright they are
+local MOST, THINGS, HUES = 2048, 2048, 16 -- lights and pieces, more than fit on any board; and colors times how bright they are
+local BLOCK, CROWD = 4, 200               -- squares, across and down: with more lights than this, a spot only looks at the blocks near it
 local MANY = 90                           -- with more lights than this, two squares of a beam are one
-local WIDE, HIGH = 176, 192               -- the largest map
+local WIDE, HIGH = 176, 192               -- the largest map, with two texels for a square at least
+local BLOCKS = WIDE / 2 / BLOCK * HIGH / 2 / BLOCK
 local FINE, COARSE, LARGE = 6, 4, 260     -- texels for each square, and on a board with more squares than this
 local PAD, AROUND, SHORT = 1, 3, 2.1      -- squares around a board that are in the map; and around a small one without a ground,
                                           -- where light ends sooner, or it would show how large that is
@@ -41,11 +43,15 @@ local MAP = [[
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(rgba16f) uniform writeonly highp image2D map;
 // Two for each light: from and to; how bright, which color, 1 for a round one that has only a middle, and how much of it is
-// there while it comes or goes. For each piece its middle, kind (1 glass, 2 a mirror, 3 a Block, 4 steel), 1 for "/" or -1
+// there while it comes or goes. For each piece its middle, kind (1 glass, 2 a mirror, 3 a Block, 4 steel), 1 for "/" or -1.
+// Both are sorted by blocks of squares, or all in one on a board with few. For each block: its first light, how many, its first
+// piece, how many
 readonly buffer Lights { vec4 lights[]; };
 readonly buffer Things { vec4 things[]; };
+readonly buffer Blocks { vec4 blocks[]; };
 uniform vec4 hues[HUES];
-uniform ivec4 counts;                   // lights, pieces, colors, and texels for each square
+uniform ivec4 counts;                   // blocks across and down, colors, and texels for each square
+uniform float wide;                     // a block, in squares
 
 // How much of the light from s gets to p. Shadows are soft at the sides, and fill up again further behind
 float past(vec2 p, vec2 s)
@@ -53,29 +59,35 @@ float past(vec2 p, vec2 s)
     vec2 ray = s - p;
     float len = max(length(ray), 0.001), left = 1.0;
     ray /= len;
-    for (int i = 0; i < counts.y; i++)
+    // Only what is near enough to the ray to be in its way
+    ivec2 from = max(ivec2(floor((min(p, s) - 0.9) / wide)), ivec2(0)), to = min(ivec2(floor((max(p, s) + 0.9) / wide)), counts.xy - 1);
+    for (int y = from.y; y <= to.y; y++) for (int x = from.x; x <= to.x; x++)
     {
-        vec4 thing = things[i];
-        vec2 c = thing.xy - p;
-        float along = dot(c, ray), aside = abs(ray.x * c.y - ray.y * c.x), blocks, lost;
-        if (aside > 0.75 || along < -0.5 || along > len + 0.5) continue;
-        if (thing.z == 2.0)                             // a mirror: does the ray cross its line?
+        vec4 block = blocks[y * counts.x + x];
+        for (int i = int(block.z), last = i + int(block.w); i < last; i++)
         {
-            vec2 n = vec2(0.7071 * thing.w, 0.7071);
-            float a = dot(-c, n), b = dot(ray * len - c, n);
-            if (a * b >= 0.0) continue;
-            along = len * a / (a - b);
-            blocks = 1.0 - smoothstep(0.30, 0.55, length(ray * along - c));
-            lost = 0.80;
+            vec4 thing = things[i];
+            vec2 c = thing.xy - p;
+            float along = dot(c, ray), aside = abs(ray.x * c.y - ray.y * c.x), blocks, lost;
+            if (aside > 0.75 || along < -0.5 || along > len + 0.5) continue;
+            if (thing.z == 2.0)                             // a mirror: does the ray cross its line?
+            {
+                vec2 n = vec2(0.7071 * thing.w, 0.7071);
+                float a = dot(-c, n), b = dot(ray * len - c, n);
+                if (a * b >= 0.0) continue;
+                along = len * a / (a - b);
+                blocks = 1.0 - smoothstep(0.30, 0.55, length(ray * along - c));
+                lost = 0.80;
+            }
+            else
+            {
+                float r = thing.z == 1.0 ? 0.32 : 0.39, soft = 0.10 + 0.10 * max(0.0, along - r);
+                blocks = (1.0 - smoothstep(r - soft, r + soft, aside)) * smoothstep(0.0, 0.14, along) * smoothstep(0.0, 0.14, len - along);
+                along -= r;
+                lost = thing.z == 4.0 ? 0.95 : thing.z == 3.0 ? 0.55 : 0.35;
+            }
+            left *= 1.0 - lost * blocks * (1.0 - smoothstep(1.2, 3.2, along));
         }
-        else
-        {
-            float r = thing.z == 1.0 ? 0.32 : 0.39, wide = 0.10 + 0.10 * max(0.0, along - r);
-            blocks = (1.0 - smoothstep(r - wide, r + wide, aside)) * smoothstep(0.0, 0.14, along) * smoothstep(0.0, 0.14, len - along);
-            along -= r;
-            lost = thing.z == 4.0 ? 0.95 : thing.z == 3.0 ? 0.55 : 0.35;
-        }
-        left *= 1.0 - lost * blocks * (1.0 - smoothstep(1.2, 3.2, along));
     }
     return left;
 }
@@ -87,26 +99,31 @@ void computemain()
     vec2 p = (vec2(gl_GlobalInvocationID.xy) + 0.5) / float(counts.w);
     float near[HUES], shine[HUES], claim[HUES];
     for (int k = 0; k < counts.z; k++) { near[k] = 0.0; shine[k] = 0.0; claim[k] = 0.0; }
-    for (int i = 0; i < counts.x; i++)
+    ivec2 from = max(ivec2(floor((p - 5.6) / wide)), ivec2(0)), to = min(ivec2(floor((p + 5.6) / wide)), counts.xy - 1);
+    for (int y = from.y; y <= to.y; y++) for (int x = from.x; x <= to.x; x++)
     {
-        vec4 ends = lights[2 * i], how = lights[2 * i + 1];
-        vec2 middle = 0.5 * (ends.xy + ends.zw), off = p - ends.xy;
-        float far = distance(p, middle), e;
-        if (far > 5.6) continue;
-        // No light is a point or a thread: half a square of softness, so there are no corners where colors meet
-        if (how.z > 0.5) { float s = sqrt(far * far + 0.20); e = 1.5708 / (s * s * s); }
-        else
+        vec4 block = blocks[y * counts.x + x];
+        for (int i = int(block.x), last = i + int(block.y); i < last; i++)
         {
-            vec2 dir = ends.zw - ends.xy;
-            float len = length(dir), t = dot(off, dir) / len, s2 = max(0.0, dot(off, off) - t * t) + 0.25, s = sqrt(s2), u = len - t;
-            e = (u / (u * u + s2) + t / (t * t + s2)) / (2.0 * s2) + (atan(u, s) + atan(t, s)) / (2.0 * s2 * s);
+            vec4 ends = lights[2 * i], how = lights[2 * i + 1];
+            vec2 middle = 0.5 * (ends.xy + ends.zw), off = p - ends.xy;
+            float far = distance(p, middle), e;
+            if (far > 5.6) continue;
+            // No light is a point or a thread: half a square of softness, so there are no corners where colors meet
+            if (how.z > 0.5) { float s = sqrt(far * far + 0.20); e = 1.5708 / (s * s * s); }
+            else
+            {
+                vec2 dir = ends.zw - ends.xy;
+                float len = length(dir), t = dot(off, dir) / len, s2 = max(0.0, dot(off, off) - t * t) + 0.25, s = sqrt(s2), u = len - t;
+                e = (u / (u * u + s2) + t / (t * t + s2)) / (2.0 * s2) + (atan(u, s) + atan(t, s)) / (2.0 * s2 * s);
+            }
+            int k = int(how.y);
+            e *= sqrt(how.x);
+            // Faint light lights the board less than its share, or a faint beam would drown in what it gives itself. Shadows are of the
+            // middle of each stretch, so a whole beam throws soft ones, and nobody sees them far away
+            float q = e * how.x * min(1.0, sqrt(how.x)) * (far < 3.8 ? past(p, middle) : 1.0);
+            near[k] += e; shine[k] += q; claim[k] += q * how.w * how.w * how.w;
         }
-        int k = int(how.y);
-        e *= sqrt(how.x);
-        // Faint light lights the board less than its share, or a faint beam would drown in what it gives itself. Shadows are of the
-        // middle of each stretch, so a whole beam throws soft ones, and nobody sees them far away
-        float q = e * how.x * min(1.0, sqrt(how.x)) * (far < 3.8 ? past(p, middle) : 1.0);
-        near[k] += e; shine[k] += q; claim[k] += q * how.w * how.w * how.w;
     }
     float most = 0.0, other = 0.0;
     int one = 0;
@@ -197,6 +214,7 @@ varying LOVE_HIGHP_OR_MEDIUMP vec3 light;
 #ifdef VERTEX
 uniform sampler2D map;
 uniform LOVE_HIGHP_OR_MEDIUMP vec3 piece;       // its middle, and how much of the light it catches. As a color that couldn't be more than 1
+uniform vec2 cap;                               // the side on which steel lies over this edge, as on a Boost, or 0, 0
 
 vec4 position(mat4 transform_projection, vec4 vertex_position)
 {
@@ -205,7 +223,7 @@ vec4 position(mat4 transform_projection, vec4 vertex_position)
     vec2 at = piece.xy + vertex_position.xy + 0.10 * way;
     vec4 here = textureLod(map, spot(at), 0.0);
     float facing = clamp((textureLod(map, spot(at - 0.2 * way), 0.0).a - textureLod(map, spot(at + 0.2 * way), 0.0).a) / 0.36, 0.0, 1.0);
-    light = room(here) * facing * facing * smoothstep(0.0, 0.15, VertexColor.a) * piece.z;
+    light = room(here) * facing * facing * smoothstep(0.0, 0.15, VertexColor.a) * piece.z * (1.0 - smoothstep(0.12, 0.17, dot(vertex_position.xy, cap)));
     light /= 1.0 + 1.2 * max(light.r, max(light.g, light.b));
     return transform_projection * vertex_position;
 }
@@ -377,25 +395,28 @@ local edges = {}                          -- of steel and mirrors, see outlines
 
 local function newMap()
     local m = { lights = {}, neutral = {}, pass = 0, hues = {}, counts = { 0, 0, 0, 0 }, place = { 0, 0, 0, 1 }, size = { WIDE, HIGH },
-        board = { 0, 0, 0, 0 }, rect = { 0, 0, 0, 0 }, strength = REST }
+        board = { 0, 0, 0, 0 }, rect = { 0, 0, 0, 0 }, strength = REST, list = {}, inBlock = {}, pieces = {}, piecesIn = {}, flown = {}, sent = 0, wide = BLOCK }
     for i = 1, HUES do m.hues[i] = { 0, 0, 0, 0 } end
     m.canvas = love.graphics.newCanvas(WIDE, HIGH, { format = "rgba16f", dpiscale = 1, computewrite = true })
     m.canvas:setFilter("linear", "linear")
-    m.lightData, m.thingData = love.data.newByteData(MOST * 32), love.data.newByteData(THINGS * 16)
+    m.lightData, m.blockData, m.thingData = love.data.newByteData(MOST * 32), love.data.newByteData(BLOCKS * 16), love.data.newByteData(THINGS * 16)
     m.lightBuffer = love.graphics.newBuffer("floatvec4", MOST * 2, { shaderstorage = true })
+    m.blockBuffer = love.graphics.newBuffer("floatvec4", BLOCKS, { shaderstorage = true })
     m.thingBuffer = love.graphics.newBuffer("floatvec4", THINGS, { shaderstorage = true })
     return m
 end
 
--- Edges that aren't glass, in squares: a band along points { x, y, and where it faces there }
-local function band(pts, width)
+-- Edges that aren't glass, in squares: a band along each list of points { x, y, and where it faces there }
+local function band(lists, width)
     local v, map = {}, {}
-    for i, p in ipairs(pts) do
-        for _, row in ipairs({ { -width, 0 }, { -width / 2, 1 }, { width / 2, 1 }, { width, 0 } }) do
-            v[#v + 1] = { p[1] + p[3] * row[1], p[2] + p[4] * row[1], p[3], p[4], 1, 1, 1, row[2] }
-        end
-        for q = i > 1 and #v - 7 or 0, i > 1 and #v - 5 or -1 do
-            for _, k in ipairs({ q, q + 1, q + 4, q + 1, q + 5, q + 4 }) do map[#map + 1] = k end
+    for _, pts in ipairs(lists) do
+        for i, p in ipairs(pts) do
+            for _, row in ipairs({ { -width, 0 }, { -width / 2, 1 }, { width / 2, 1 }, { width, 0 } }) do
+                v[#v + 1] = { p[1] + p[3] * row[1], p[2] + p[4] * row[1], p[3], p[4], 1, 1, 1, row[2] }
+            end
+            for q = i > 1 and #v - 7 or 0, i > 1 and #v - 5 or -1 do
+                for _, k in ipairs({ q, q + 1, q + 4, q + 1, q + 5, q + 4 }) do map[#map + 1] = k end
+            end
         end
     end
     local mesh = love.graphics.newMesh(v, "triangles", "static")
@@ -410,7 +431,7 @@ local function outlines()
         local len = math.sqrt(nx * nx + ny * ny)
         box[i + 1] = { r * x, r * y, nx / len, ny / len }
     end
-    edges.steel = band(box, 0.022)
+    edges.steel = band({ box }, 0.022)
     for _, k in ipairs({ 1, -1 }) do      -- a mirror has two sides
         for side = -1, 1, 2 do
             local nx, ny, pts = k * side * 0.7071, side * 0.7071, {}
@@ -418,9 +439,46 @@ local function outlines()
                 local t = -0.34 + 0.68 * i / 6
                 pts[i + 1] = { t + nx * 0.055, -t * k + ny * 0.055, nx, ny }
             end
-            edges[k * 2 + side] = band(pts, 0.022)
+            edges[k * 2 + side] = band({ pts }, 0.022)
         end
     end
+end
+
+-- Steel that stands side by side is one wall, and only its outside has an edge. joins: which of the eight squares around hold
+-- some, with the bits of Pieces' plates: 1 N, 2 E, 4 S, 8 W, 16 NE, 32 SE, 64 SW, 128 NW. nil if it is steel all around
+local AROUND_IT = { { 0, -1 }, { 1, 0 }, { 0, 1 }, { -1, 0 }, { 1, -1 }, { 1, 1 }, { -1, 1 }, { -1, -1 } }
+local walls = {}
+local function wall(joins)
+    if joins == 0 then return edges.steel end
+    if walls[joins] == nil then
+        local function has(bit) return math.floor(joins / bit) % 2 == 1 end
+        local lists, OUT, BEND = {}, 0.365, 0.095
+        for k = 0, 3 do                   -- each side with the corner after it, going round clockwise
+            local function strip(...)
+                local list = { ... }
+                for _, p in ipairs(list) do
+                    for _ = 1, k do p[1], p[2], p[3], p[4] = -p[2], p[1], -p[4], p[3] end
+                end
+                lists[#lists + 1] = list
+            end
+            local here, after, before = has(2 ^ k), has(2 ^ ((k + 1) % 4)), has(2 ^ ((k + 3) % 4))
+            if not here then
+                local pts = {}
+                local from, to = before and -0.5 or BEND - OUT, after and 0.5 or OUT - BEND
+                for i = 0, 4 do pts[i + 1] = { from + (to - from) * i / 4, -OUT, 0, -1 } end
+                for i = 1, after and 0 or 8 do
+                    local a = math.pi / 2 * (i / 8 - 1)
+                    pts[#pts + 1] = { OUT - BEND + BEND * math.cos(a), BEND - OUT + BEND * math.sin(a), math.cos(a), math.sin(a) }
+                end
+                strip(unpack(pts))
+            elseif after and not has(16 * 2 ^ k) then
+                strip({ OUT, -0.5, 1, 0 }, { OUT, -OUT, 1, 0 })
+                strip({ OUT, -OUT, 0, -1 }, { 0.5, -OUT, 0, -1 })
+            end
+        end
+        walls[joins] = #lists > 0 and band(lists, 0.022)
+    end
+    return walls[joins] or nil
 end
 
 local mapper, onBoard, onEdge             -- the shaders
@@ -461,11 +519,18 @@ end
 
 local function dispatch(m, across, down)
     mapper:send("Lights", m.lightBuffer)
+    mapper:send("Blocks", m.blockBuffer)
     mapper:send("Things", m.thingBuffer)
     mapper:send("hues", unpack(m.hues))
     mapper:send("counts", m.counts)
+    mapper:send("wide", m.wide)
     mapper:send("map", m.canvas)
     love.graphics.dispatchThreadgroups(mapper, across, down, 1)
+end
+
+-- Which block of squares something is in
+local function blockOf(x, y, wide, across, down)
+    return math.max(0, math.min(down - 1, math.floor(y / wide))) * across + math.max(0, math.min(across - 1, math.floor(x / wide))) + 1
 end
 
 -- The numbers for the shader
@@ -477,8 +542,11 @@ local function send(m, view)
     local fine = math.floor(math.min(w * h > LARGE and COARSE or FINE, WIDE / w, HIGH / h))
     if fine < 2 then return false end                                -- far larger than any board there is
     m.place[1], m.place[2], m.place[3], m.place[4] = pad, pad, fine, m.small and SHORT or 1
-    local n, hues, things, all = 0, 0, 0, 0
+    local n, things, hues, all, list, inBlock, pieces, piecesIn = 0, 0, 0, 0, m.list, m.inBlock, m.pieces, m.piecesIn
     for _ in pairs(m.lights) do all = all + 1 end
+    local wide = all > CROWD and BLOCK or math.max(w, h)
+    local across, down = math.ceil(w / wide), math.ceil(h / wide)
+    for i = 1, across * down do inBlock[i], piecesIn[i] = 0, 0 end
     for _, s in pairs(m.lights) do
         local bx, by, p = s.bx, s.by, all > MANY and s.whole
         if p then
@@ -487,33 +555,60 @@ local function send(m, view)
             if joined(s, other) then if first then bx, by = other.bx, other.by else bx = nil end end
         end
         if bx and s.now > 0.004 and n < MOST then
-            -- Lights of one color that are about as bright share a place, see the shader
+            -- Lights of one color that are about as bright share a place, see the shader. If there is none left, the color counts
             local level, best, near = s.now > 0.55 and 3 or s.now > 0.25 and 2 or s.now > 0.1 and 1 or 0, nil, 0.12
             for i = 1, hues do
                 local hue = m.hues[i]
                 local d = far(hue, s.color)
-                if hue[4] == level and d < near or hues == HUES and not best then best, near = i, d end
+                if hue[4] == level and d < near then best, near = i, d end
             end
-            if not best then
+            if not best and hues == HUES then
+                near = math.huge
+                for i = 1, hues do
+                    local d = far(m.hues[i], s.color) + 0.01 * math.abs(m.hues[i][4] - level)
+                    if d < near then best, near = i, d end
+                end
+            elseif not best then
                 hues = hues + 1
                 best = hues
                 local hue = m.hues[best]
                 hue[1], hue[2], hue[3], hue[4] = s.color[1], s.color[2], s.color[3], level
             end
-            m.lightData:setFloat(n * 32, s.ax + pad, s.ay + pad, bx + pad, by + pad, s.now, best - 1, s.round, math.min(1, s.now / math.max(0.01, s.full)))
             n = n + 1
+            s.toX, s.toY, s.hue, s.block = bx, by, best, blockOf((s.ax + bx) / 2 + pad, (s.ay + by) / 2 + pad, wide, across, down)
+            list[n], inBlock[s.block] = s, inBlock[s.block] + 1
         end
     end
-    for key, cell in pairs(grid.cells) do
+    for key in pairs(grid.cells) do
         if things < THINGS then
-            local p, slash = place(key), (cell.config.orient == "NW" or cell.config.orient == "SE") and 1 or -1
-            m.thingData:setFloat(things * 16, p.x - 0.5 + pad, p.y - 0.5 + pad, steel(cell) and 4 or KIND[cell.type] or 1, slash)
+            local p = place(key)
+            local block = blockOf(p.x - 0.5 + pad, p.y - 0.5 + pad, wide, across, down)
             things = things + 1
+            pieces[things], piecesIn[block] = key, piecesIn[block] + 1
         end
     end
-    m.counts[1], m.counts[2], m.counts[3], m.counts[4] = n, things, hues, fine
-    m.lightBuffer:setArrayData(m.lightData)
-    m.thingBuffer:setArrayData(m.thingData)
+    local light, thing = 0, 0
+    for i = 1, across * down do                                      -- from here on inBlock is where the next one goes
+        m.blockData:setFloat((i - 1) * 16, light, inBlock[i], thing, piecesIn[i])
+        light, inBlock[i] = light + inBlock[i], light
+        thing, piecesIn[i] = thing + piecesIn[i], thing
+    end
+    for i = 1, n do
+        local s = list[i]
+        m.lightData:setFloat(inBlock[s.block] * 32, s.ax + pad, s.ay + pad, s.toX + pad, s.toY + pad, s.now, s.hue - 1, s.round, math.min(1, s.now / math.max(0.01, s.full)))
+        inBlock[s.block], list[i] = inBlock[s.block] + 1, nil
+    end
+    for i = 1, things do
+        local key = pieces[i]
+        local cell, p = grid.cells[key], place(key)
+        local block, slash = blockOf(p.x - 0.5 + pad, p.y - 0.5 + pad, wide, across, down), (cell.config.orient == "NW" or cell.config.orient == "SE") and 1 or -1
+        m.thingData:setFloat(piecesIn[block] * 16, p.x - 0.5 + pad, p.y - 0.5 + pad, steel(cell) and 4 or KIND[cell.type] or 1, slash)
+        piecesIn[block], pieces[i] = piecesIn[block] + 1, nil
+    end
+    m.counts[1], m.counts[2], m.counts[3], m.counts[4], m.wide, m.sent = across, down, hues, fine, wide, n
+    if n > 0 then m.lightBuffer:setArrayData(m.lightData, 1, 1, n * 2) end
+    m.blockBuffer:setArrayData(m.blockData, 1, 1, across * down)
+    if things > 0 then m.thingBuffer:setArrayData(m.thingData, 1, 1, things) end
     dispatch(m, math.ceil(w * fine / 8), math.ceil(h * fine / 8))
     return true
 end
@@ -543,6 +638,7 @@ local function prepare(name, view, small, may)
         for key in pairs(m.lights) do m.lights[key] = nil end
         m.grid, m.beams, m.last, m.made, m.time, m.waits, m.hand = view.grid, nil, 0, false, view.time or 0, false, false
         m.seen, m.age, m.still, m.young, m.strength = nil, 0, STILL, true, REST
+        for key in pairs(m.flown) do m.flown[key] = nil end
     end
     m.view, m.small = view, small
     local now = view.time or 0
@@ -569,6 +665,9 @@ local function mapOf(view)
     if not Light.on or not able then return end
     for _, m in pairs(maps) do if m.view == view and m.grid == view.grid and m.made then return m end end
 end
+
+-- Is there light on this board? Then what is around a beam is lit from here
+function Light.shows(view) return mapOf(view) ~= nil end
 
 -- On a board that is seen from far away edges go first
 local function detail(view)
@@ -608,31 +707,71 @@ end
 
 -- How much of the light around it an edge catches
 local GLASS, MIRROR, STEEL = 18, 18, 16
-local PIECE = { 0, 0, 0 }
+local PIECE, CAP, NONE = { 0, 0, 0 }, { 0, 0 }, { 0, 0 }
 local function edge(shader, mesh, p, a)
     PIECE[1], PIECE[2], PIECE[3] = p.x - 0.5, p.y - 0.5, a
     shader:send("piece", PIECE)
     love.graphics.draw(mesh, PIECE[1], PIECE[2])
 end
 
+-- Is a piece on its way, turning, giving, or in the hand? Then its edges aren't where the map has them
+local function moves(view, key, p)
+    local from, a = view.drag and view.drag.from, not (view.prefs and view.prefs.calm) and view.anims and view.anims[key]
+    return from and from.x == p.x and from.y == p.y or view.turn and view.turn.x == p.x and view.turn.y == p.y
+        or a and (math.abs(a.dx or 0) >= 0.02 or math.abs(a.dy or 0) >= 0.02 or math.abs(a.angle or 0) >= 0.03 or math.abs((a.scale or 1) - 1) >= 0.03)
+end
+-- Once it lies still its edges catch the light again, softly
+local CATCH = 0.10
+local function caught(m, view, key, p)
+    local now, last = view.time or 0, nil
+    if moves(view, key, p) then m.flown[key] = now; return 0 end
+    last = m.flown[key]
+    local k = last and (now - last) / CATCH or 1
+    if k < 0 or k >= 1 then m.flown[key] = nil; return 1 end
+    return k * k * (3 - 2 * k)
+end
+
+local function joinsOf(view, p)
+    if not p.around then
+        p.around = {}
+        for i, d in ipairs(AROUND_IT) do p.around[i] = (p.x + d[1]) .. "," .. (p.y + d[2]) end
+    end
+    local joins = 0
+    for i, key in ipairs(p.around) do
+        local cell = view.grid.cells[key]
+        if cell and steel(cell) and not moves(view, key, place(key)) then joins = joins + 2 ^ (i - 1) end
+    end
+    return joins
+end
+
 -- On the edges of all pieces without light of their own, over them. What steps back around a selected piece does so with its
 -- edges, and what is moving or in the hand has none
 function Light.edges(view)
-    local m, seen = mapOf(view), detail(view)
+    local m, seen, cam = mapOf(view), detail(view), view.cam
     if not m or seen <= 0 or #m.neutral == 0 then return end
-    local shader, from = begin(m, view.cam, onEdge), view.drag and view.drag.from
+    local shader, r, capped = begin(m, cam, onEdge), cam.play, false
+    shader:send("cap", NONE)
     for _, key in ipairs(m.neutral) do
         local cell, p = view.grid.cells[key], place(key)
-        local a = m.shown * seen * Grip.dim(view, p.x, p.y) * Style.faded()
-        if not cell or view.anims and view.anims[key] or from and from.x == p.x and from.y == p.y
-            or view.turn and view.turn.x == p.x and view.turn.y == p.y then            -- nothing
+        local x, y = cam.x + (p.x - 0.5) * cam.cs, cam.y + (p.y - 0.5) * cam.cs
+        local there = cell and not (r and (x < r.x - cam.cs or x > r.x + r.w + cam.cs or y < r.y - cam.cs or y > r.y + r.h + cam.cs))
+        local a = there and caught(m, view, key, p) or 0
+        a = a > 0 and a * m.shown * seen * Grip.dim(view, p.x, p.y) * Style.faded() or 0
+        local boost = a > 0 and cell.type == "BOOSTER"                                    -- its steel lies over the glass
+        if boost then CAP[1], CAP[2] = Style.dir(cell.config.feedFace); shader:send("cap", CAP)
+        elseif capped then shader:send("cap", NONE) end
+        capped = boost
+        if a <= 0 then                                                                    -- nothing
         elseif cell.type == "MIRROR" then
             local k = (cell.config.orient == "NW" or cell.config.orient == "SE") and 2 or -2
             edge(shader, edges[k - 1], p, MIRROR * a)
             edge(shader, edges[k + 1], p, MIRROR * a)
-        else
-            local glass = not steel(cell) and cell.type ~= "SOURCE" and Pieces.shape(cell.type, cell.config)          -- a Light has its own
-            if glass and glass.rim then edge(shader, glass.rim, p, GLASS * a) elseif steel(cell) then edge(shader, edges.steel, p, STEEL * a) end
+        elseif steel(cell) then
+            local outside = wall(joinsOf(view, p))
+            if outside then edge(shader, outside, p, STEEL * a) end
+        elseif cell.type ~= "SOURCE" then                                                 -- a Light has its own
+            local glass = Pieces.shape(cell.type, cell.config)
+            if glass and glass.rim then edge(shader, glass.rim, p, GLASS * a) end
         end
     end
     love.graphics.pop()
@@ -653,7 +792,7 @@ local function use()
     love.graphics.draw(square)
     love.graphics.pop()
     shader = begin(m, NOWHERE, onEdge)
-    shader:send("piece", PIECE)
+    shader:send("piece", PIECE); shader:send("cap", NONE)
     love.graphics.draw(edges.steel)
     local glass = Pieces.shape("WALL")
     if glass and glass.rim then love.graphics.draw(glass.rim) end
@@ -677,7 +816,7 @@ end
 -- ── For whoever measures (tools/light, measure.lua) ──────────────────────────
 
 -- How fine the map of the board is, how many lights and colors are in it, and how strong it is now
-function Light.state() local m = maps.board; return m and m.made and { m.counts[4], m.counts[1], m.counts[3], m.shown } or nil end
+function Light.state() local m = maps.board; return m and m.made and { m.counts[4], m.sent, m.counts[3], m.shown } or nil end
 -- A new map for the next picture, though nothing has changed
 function Light.again() for _, m in pairs(maps) do m.waits = true end end
 -- As strong as it is after a while

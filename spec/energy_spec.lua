@@ -34,6 +34,37 @@ local function motes(stage)
     for _, w in ipairs(stage.ways) do n = n + (w.lit and w.lit.count or 0) end
     return n
 end
+-- A sandbox with n pieces: rows of small machines, the same every time
+local function crowd(n)
+    local grid, count, seed = Grid.new(), 0, 7
+    grid.room = 8
+    local function some(k) seed = seed * 16807 % 2147483647; return seed % k + 1 end
+    local function put(x, y, kind, config) if count < n and grid:place(x, y, { type = kind, config = config }) then count = count + 1 end end
+    local OTHERS = { { "MIRROR", { orient = "NW" } }, { "ORB", { outputs = { "E", "S" } } }, { "WALL", {} }, { "PRISM", { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" } } }
+    for from = 0, 1 do
+        for y = from - 6, 27, 2 do
+            for x = -6, 21, 4 do
+                local other = OTHERS[some(#OTHERS)]
+                put(x, y, "SOURCE", { color = ("RGB"):sub(some(3)):sub(1, 1), dir = "E" }); put(x + 2, y, other[1], other[2])
+            end
+        end
+    end
+    assert.equal(n, count)
+    return viewOf(grid)
+end
+-- How many ways are lit, and how many of those have no motes, or too few
+local function lacking(stage)
+    local lit, none, few = 0, 0, 0
+    for _, w in ipairs(stage.ways) do
+        if w.lit then
+            lit = lit + 1
+            if w.lit.count < 1 or #w.lit.groups == 0 then none = none + 1 end
+            if #w.lit.groups * 32 < w.lit.count then few = few + 1 end
+        end
+    end
+    return lit, none, few
+end
+
 -- Every group is given to one way, or to one that is going, or to nobody
 local function accounted(stage)
     local seen, n = {}, #stage.freeGroups
@@ -183,6 +214,104 @@ describe("Energy", function()
         run(stage, view, 90)
         assert.is_true(motes(stage) > 1000 and motes(stage) <= 1024 * 32)
         assert.equal(1024, accounted(stage))
+    end)
+
+    it("on a full sandbox all ways thin out evenly, and none has to do without", function()
+        for _, n in ipairs({ 180, 400 }) do
+            for _, cs in ipairs({ 24, 54, 80 }) do
+                local view = crowd(n); view.cam.cs = cs
+                local stage = Energy.newStage(view.grid)
+                run(stage, view, 180)
+                local lit, none, few = lacking(stage)
+                assert.is_true(lit > n); assert.equal(0, none); assert.equal(0, few); assert.equal(1024, accounted(stage))
+                for _, w in ipairs(stage.ways) do                          -- the same share for each, but for less than one mote
+                    if w.lit then assert(math.abs(w.lit.count - w.lit.asks * stage.share) <= 1, n .. " at " .. cs .. ": " .. w.key) end
+                end
+            end
+        end
+    end)
+
+    it("what the player builds on a full board has its motes in the same picture, and a board that gets emptier has more for all", function()
+        local view = crowd(400); view.cam.cs = 80
+        local stage = Energy.newStage(view.grid); run(stage, view, 60)
+        local share = stage.share
+        for i = 1, 12 do                                                   -- one change after the other, faster than what goes is gone
+            view.grid:place(-7, i * 2 - 7, { type = "SOURCE", config = { color = "G", dir = "N" } })
+            view.machine = Solver.compile(view.grid:toLayout()); view.beams = view.machine.beams
+            run(stage, view)
+            local _, none, few = lacking(stage)
+            assert.equal(0, none); assert.equal(0, few); assert.equal(1024, accounted(stage))
+        end
+        local n = 0
+        for key in pairs(view.grid.cells) do n = n + 1; if n % 3 > 0 then view.grid.cells[key] = nil end end
+        view.machine = Solver.compile(view.grid:toLayout()); view.beams = view.machine.beams
+        run(stage, view, 60)
+        assert.is_true(stage.share > 1.5 * share); assert.equal(0, (select(2, lacking(stage))))
+    end)
+
+    it("begins on a board without light, too", function()
+        local grid = Grid.new()
+        local view = viewOf(grid)
+        local stage = Energy.newStage(grid); run(stage, view, 5)
+        grid:place(3, 3, { type = "SOURCE", config = { color = "R", dir = "E" } })
+        view.machine = Solver.compile(grid:toLayout()); view.beams = view.machine.beams
+        run(stage, view)
+        assert.is_true(motes(stage) > 100)
+    end)
+
+    it("light of another color is a new beam, and what is left of the old one is gone at once; only what is taken away lingers", function()
+        local view = solved(12)
+        local stage = Energy.newStage(view.grid); run(stage, view, 60)
+        local lamp
+        for key, cell in pairs(view.grid.cells) do if cell.type == "SOURCE" and cell.config.color == "G" then lamp = key end end
+        view.grid.cells[lamp] = nil
+        view.machine = Solver.compile(view.grid:toLayout()); view.beams = view.machine.beams
+        run(stage, view)
+        local quick, slow = 0, 0
+        for _, lit in ipairs(stage.going) do if lit.long <= 0.1 then quick = quick + 1 else slow = slow + 1 end end
+        assert.is_true(quick > 0 and slow > 0)
+        for _, w in ipairs(stage.ways) do if w.lit then assert.equal(w.kind == K.WELL and 0 or w.lit.news, math.max(0, w.lit.news)) end end
+    end)
+
+    it("only light that the player has brought is lighter as it comes: not a board that opens, nor what a machine does", function()
+        local view = solved(44)
+        local stage = Energy.newStage(view.grid); run(stage, view)
+        for _, w in ipairs(stage.ways) do if w.lit then assert.equal(-1, w.lit.news) end end
+        for _ = 1, 300 do
+            view.machine:step(DT); run(stage, view)
+            for _, w in ipairs(stage.ways) do if w.lit then assert.is_true(w.lit.news <= 0) end end
+        end
+        view.grid.room = 2
+        assert.is_true(view.grid:place(0, view.grid.gridH, { type = "SOURCE", config = { color = "B", dir = "N" } }))
+        view.machine = Solver.compile(view.grid:toLayout()); view.beams = view.machine.beams
+        run(stage, view)
+        assert.equal(1, find(stage, K.BEAM, "0," .. view.grid.gridH .. ",N").lit.news)
+    end)
+
+    it("a board that goes keeps its motes until the menu is there, and has them still when the player comes back", function()
+        local graphics, data, loaded = love.graphics, love.data, package.loaded["game.energy"]
+        local thing, dispatched = nil, 0
+        thing = setmetatable({}, { __index = function() return function() return thing end end })
+        local function make() return thing end
+        love.graphics = setmetatable({ getSupported = function() return { glsl4 = true } end, newComputeShader = make, newShader = make, newBuffer = make, newMesh = make,
+            dispatchThreadgroups = function() dispatched = dispatched + 1 end }, { __index = function() return function() end end })
+        love.graphics.isActive = function() return true end
+        love.data = { newByteData = make }
+        package.loaded["game.energy"] = nil
+        local ok, problem = pcall(function()
+            local Own = require "game.energy"
+            local view, door, next_ = solved(21), solved(21), solved(1)
+            for _ = 1, 5 do Own.update(view, DT) end
+            local stage = Own.stage()
+            for _ = 1, 5 do Own.update(door, DT) end
+            assert.is_true(Own.shows(view)); assert.is_true(Own.shows(door)); assert.is_true(Own.stage() ~= stage)
+            Own.update(view, DT)
+            assert.equal(stage, Own.stage()); assert.equal(11, dispatched)
+            Own.update(next_, DT); assert.is_false(Own.shows(door)); assert.is_true(Own.shows(view))
+            view.prefs = { calm = true }; Own.update(view, DT); assert.is_nil(Own.stage()); assert.is_false(Own.shows(next_))
+        end)
+        love.graphics, love.data, package.loaded["game.energy"] = graphics, data, loaded
+        if not ok then error(problem, 0) end
     end)
 
     it("asks nothing of the graphics card while the app is put away", function()

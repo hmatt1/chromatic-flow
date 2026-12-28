@@ -191,6 +191,110 @@ describe("The light in the room", function()
         assert(near(last, 0.85, 0.001))
     end) end)
 
+    it("has every light and every piece on a full sandbox, each once and in its own block, and the same on a small board", function() with(true, function(Light)
+        for _, big in ipairs({ true, false }) do
+            local view = big and board("1") or level(44)
+            if big then
+                view.grid.room = 8
+                local seed = 7
+                for y = -7, 28 do
+                    for x = -7, 23, 4 do
+                        seed = seed * 16807 % 2147483647
+                        view.grid:place(x, y, { type = "SOURCE", config = { color = ("RGB"):sub(seed % 3 + 1, seed % 3 + 1), dir = "E" } })
+                        view.grid:place(x + 2, y, { type = seed % 2 == 0 and "WALL" or "ORB", config = seed % 2 == 0 and {} or { outputs = { "E" } } })
+                    end
+                end
+                view.machine = Solver.compile(view.grid:toLayout()); view.beams = view.machine.beams
+            end
+            -- What goes to the card, by where it is written
+            local written, make = {}, love.data.newByteData
+            love.data.newByteData = function(size)
+                local d = {}
+                written[#written + 1] = d
+                return { setFloat = function(_, at, ...) d[at / 16] = { ... } end, size = size }
+            end
+            package.loaded["game.light"] = nil
+            local Own = require "game.light"
+            Own.prepare(view)
+            love.data.newByteData = make
+            local lights_, blocks, things = written[1], written[2], written[3]          -- those of the first map, the board's
+            local pieces, n, m = 0, Own.state()[2], 0
+            for _ in pairs(view.grid.cells) do pieces = pieces + 1 end
+            for _ in pairs(things) do m = m + 1 end
+            assert.equal(pieces, m); if big then assert(pieces > 500 and n > 500, pieces .. " pieces, " .. n .. " lights") end
+            local light, thing, i = 0, 0, 0
+            while blocks[i] do
+                local b = blocks[i]
+                assert.equal(light, b[1]); assert.equal(thing, b[3])                       -- one after the other, without a gap
+                for k = thing, thing + b[4] - 1 do assert(things[k], "a piece is missing") end
+                light, thing, i = light + b[2], thing + b[4], i + 1
+            end
+            assert.equal(n, light); assert.equal(pieces, thing)
+            for k = 0, n - 1 do assert(lights_[2 * k], "a light is missing") end
+            assert(big and i > 50 or i == 1, i .. " blocks")
+            assert(#written >= 3)
+        end
+    end) end)
+
+    it("on edges is away only while a piece flies, and comes back softly", function() with(true, function(Light)
+        local view = board("1;2,5,SOURCE,RE;9,5,WALL,glass;5,6,MIRROR,NW")
+        local strong = {}
+        local thing = setmetatable({}, { __index = function() return function() end end })
+        thing.send = function(_, name, v) if name == "piece" then strong[#strong + 1] = v[3] end end
+        love.graphics.newShader = function() return thing end
+        package.loaded["game.light"] = nil
+        local Own = require "game.light"
+        local function look() Own.prepare(view); strong = {}; Own.edges(view); return strong[1] or 0 end
+        local full = look()
+        assert(full > 5)
+        view.anims["5,6"] = { dx = 0.5, dy = 0, scale = 1, angle = 0 }
+        assert.equal(0, look())
+        view.anims["5,6"].dx = 0.01                                        -- it lies there, though its spring still counts
+        local last = 0
+        for i = 1, 12 do
+            view.time = view.time + 1 / 60
+            local now = look()
+            assert(now >= last and now - last < 0.35 * full, "picture " .. i .. ": from " .. last .. " to " .. now)
+            if i <= 4 then assert(now < full) end
+            last = now
+        end
+        assert(near(last, full, 0.01))
+        view.anims["5,6"].dx, view.prefs.calm = 0.5, true
+        assert(near(look(), full, 0.01), "with reduced motion nothing flies")
+    end) end)
+
+    it("runs along the outside of joined steel in one line, and never over the cap of a Boost", function() with(true, function(Light)
+        local meshes, caps, drawn = {}, {}, {}
+        local thing = setmetatable({}, { __index = function() return function() end end })
+        thing.send = function(_, name, v) if name == "cap" then caps[#caps + 1] = v[1] .. "," .. v[2] end end
+        love.graphics.newShader = function() return thing end
+        love.graphics.newMesh = function(v) return { v = v, setVertexMap = function(self, map) self.map = map end } end
+        love.graphics.draw = function(mesh, x, y) if x then drawn[#drawn + 1] = { mesh, x, y } end end
+        package.loaded["game.light"] = nil
+        local Own = require "game.light"
+        -- A T of steel: every bit of its outside once, nothing inside
+        local view = board("1;2,1,SOURCE,RE;4,5,WALL,steel;5,5,WALL,steel;6,5,WALL,steel;5,6,WALL,steel")
+        Own.prepare(view); drawn = {}; Own.edges(view)
+        assert.equal(4, #drawn)
+        local length = 0
+        for _, d in ipairs(drawn) do
+            local v, map = d[1].v, d[1].map
+            for i = 1, #map, 18 do                      -- from one point of the line to the next: four corners across, three strips
+                local q = map[i]
+                local ax, ay, bx, by = (v[q + 1][1] + v[q + 2][1]) / 2, (v[q + 1][2] + v[q + 2][2]) / 2, (v[q + 5][1] + v[q + 6][1]) / 2, (v[q + 5][2] + v[q + 6][2]) / 2
+                local x, y = d[2] + (ax + bx) / 2, d[3] + (ay + by) / 2
+                assert(math.abs(y - 4.5) > 0.3 or x < 3.2 or x > 5.8, "inside, at " .. x .. "," .. y)
+                length = length + math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2)
+            end
+        end
+        -- The way around: 2.73 above, 0.73 at each end, 1 below on each side, 1 + 0.73 + 1 for the leg; six round corners take 0.25 off
+        assert(near(length, 8.67, 0.03), "all around it is " .. length)
+        view = board("1;2,1,SOURCE,RE;4,5,BOOSTER,WEN;6,5,BOOSTER,WES;8,5,WALL,glass")
+        Own.prepare(view); caps = {}; Own.edges(view)
+        local all = " " .. table.concat(caps, " ") .. " "
+        assert(all:find(" 0,-1 ", 1, true) and all:find(" 0,1 ", 1, true), all)
+    end) end)
+
     it("leaves a card that can't do it alone, and the game is as it was", function()
         for _, able in ipairs({ false, "broken" }) do with(able, function(Light, maps)
             local said = print

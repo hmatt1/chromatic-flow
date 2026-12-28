@@ -6,8 +6,11 @@
 -- in groups of 32, and gives them back when it is dark. The graphics card moves them, all in one go before the picture is
 -- drawn, and draws them from the same memory. Nothing ever comes back from there, and nothing here changes the game.
 --
--- A way that was there before a change keeps its motes. One that is gone lets go of them: they fly on as they were and
--- are gone after LINGER. A new one is there at once, and its stream runs along it.
+-- A way that was there before a change keeps its motes. One that is gone lets go of them: they come apart like a wisp, and
+-- the last are gone after LINGER. A new one is there at once, and its stream runs along it.
+--
+-- There are only so many. So first every way says how many it would like, and then all get the same share of that, see share().
+-- Two boards can have some at a time: the one that shows, and the one that just goes, which stands still until it is gone.
 --
 -- Not with reduced motion, not with Shapes on, which have to be read, and not on a card that can't: then beams are as they are without.
 
@@ -20,7 +23,9 @@ local Energy = { on = true, strength = 1 }
 local FLOW = Style.FLOW              -- cells a second, as the waves in the beams
 local GROUP, MOST = 32, 1024         -- motes in a group, and groups there are at most
 local LINKS, ROWS = 1024, 8          -- ways at most, and rows of four numbers for each
-local LINGER, OUT = 0.45, 0.10       -- seconds: motes whose way the player took away, and those whose light just went out
+local LINGER, OUT = 0.45, 0.10       -- seconds: motes whose way the player took away, at most; and those whose light just went out, or has another color
+local FADED = 0.3                    -- and until one that is too many has faded, a little more than in the shader
+local SPARE = 80                     -- groups that nobody is promised, so a machine or a change finds some
 local DENSE = 1700                   -- motes for each cell of a beam one cell wide
 local FADING = 0.15                  -- the solver's, per cell
 local RIM = 0.38                     -- how far from its middle a piece takes over from a beam
@@ -40,7 +45,7 @@ local SHARED = [[
 // One way, see write(). 0: where it begins, which way. 1: length, kind, width at both ends. 2, 3: color and how solid, at both
 // ends. 4: how far the light has come, speed, motes, when it began. 5: slope of a Mirror at both ends, when it ended (0: it
 // hasn't), how long they fly on. 6: from and to where new ones come; side it comes in, point it leaves by. 7: turn, is it pressed
-// against another beam, how much
+// against another beam, how long a mote is; 1: the player has just brought this light, -1: it was there before anybody looked
 readonly buffer Links { vec4 links[]; };
 // Which motes belong to which way: where they are, the way, the number of the first, when they were given to it
 readonly buffer Groups { vec4 groups[]; };
@@ -154,17 +159,21 @@ void computemain()
     for (int k = 0; k < ROWS; k++) w.r[k] = links[row + k];
     uint rank = uint(group.z) + local_, n = rank + 4099u * uint(group.y);
     vec4 place = motes[i], own = motes[i + 1u];
-    if (group.w == clock.x) { place = vec4(0.0); own = vec4(0.0); }           // just given to it: what was here is over
     float dt = clock.y, len = w.r[1].x, long_ = (0.6 + 0.8 * chance(n, 9u)) * w.r[7].z;
     bool wanted = float(rank) < w.r[4].z && w.r[5].z == 0.0;
+    if (group.w == clock.x)                                       // just given to it: what was here is over
+    {
+        place = vec4(0.0);
+        own = wanted && w.r[7].w < -0.5 ? vec4(mix(w.r[6].x, w.r[6].y, chance(n, 11u)), 1.0, 0.0, 0.0) : vec4(0.0);
+    }
 
     if (own.w > 0.0)                                              // by itself
     {
         vec2 way = place.xy - place.zw;
         float l = max(length(way), 0.0001);
-        // Set free: faster, and a little apart, those at the edge most
+        // Set free: slower than it came, each at its own speed, and apart
         vec2 go = w.r[1].y < 0.5 ? w.r[0].zw : way / l, aside = vec2(-go.y, go.x);
-        vec2 step_ = (go * w.r[4].y * (1.1 + 2.2 * chance(n, 10u)) + aside * 0.34 * (chance(n, 16u) + chance(n, 17u) - 1.0)) * dt;
+        vec2 step_ = (go * w.r[4].y * (0.25 + 0.65 * chance(n, 10u)) + aside * 0.55 * (chance(n, 16u) + chance(n, 17u) - 1.0)) * dt;
         place += vec4(step_, 0.92 * step_);
         own.w -= dt;
         if (own.w <= 0.0) own = vec4(0.0);
@@ -183,18 +192,18 @@ void computemain()
         own.x += w.r[4].y * (1.10 - 0.28 * u * u) * (0.88 + 0.24 * chance(n, 12u)) * dt;
         if (w.r[5].z > 0.0 || own.x > len + long_ + 0.30)         // its way is gone, all of it or from here on
         {
-            own.w = w.r[5].z > 0.0 ? w.r[5].w * (0.55 + 0.45 * chance(n, 13u)) : 0.25 + 0.2 * chance(n, 13u);
-            own.y = max(own.y, 0.3);
+            float some = chance(n, 13u);                          // most are gone soon: they thin out from the first picture on
+            own.w = (w.r[5].z > 0.0 ? w.r[5].w : 0.40) * (0.12 + 0.88 * some * some);
         }
         else
         {
             if (own.x > len + long_) own.x -= len + long_;
             own.y = clamp(own.y + (wanted ? dt / 0.10 : -dt / 0.25), 0.0, 1.0);
             place = vec4(at(w, min(own.x, len), n), at(w, w.r[1].y < 0.5 || w.r[1].y > 8.5 || w.r[1].y == 5.0 ? max(own.x - long_, 0.0) : own.x - long_, n));
-            // Threads are lighter and darker in turn, and what has just come is lighter
+            // Threads are lighter and darker in turn, and what the player has just brought is a little lighter as it comes
             float k = floor(6.0 * chance(n, 1u)), p = w.r[4].x + own.x - clock.z;
             float since = clock.x - w.r[4].w - (own.x - w.r[6].x) / clock.w;
-            own.z = 0.75 * sin(9.0 * TURN * p + 2.4 * k) + 0.5 * (chance(n, 14u) - 0.35) + (since > 0.0 && own.x >= w.r[6].x ? 0.8 * exp(-since / 0.12) : 0.0);
+            own.z = 0.75 * sin(9.0 * TURN * p + 2.4 * k) + 0.5 * (chance(n, 14u) - 0.35) + (w.r[7].w > 0.5 && since > 0.0 && own.x >= w.r[6].x ? 0.20 * exp(-since / 0.08) : 0.0);
         }
     }
     motes[i] = place;
@@ -239,8 +248,9 @@ vec4 position(mat4 transform_projection, vec4 corner)
         much *= 1.0 - (kind == 2 || kind == 7 || kind == 8 ? smoothstep(0.55, 1.0, t) : smoothstep(0.84, 1.0, t));
     }
     if (kind > 0) much *= smoothstep(0.0, 0.10, t);
-    // By itself it is all there is of that light, on the dark: its own color, and enough of it
-    if (own.w > 0.0) much *= 0.42; else { c.rgb = own_; much *= 0.10 + 0.24 * abs(shade); }
+    // By itself it has its own color, nothing paler, and is never brighter than it was
+    much *= 0.10 + 0.24 * abs(shade);
+    if (own.w == 0.0) c.rgb = own_;
     vec2 way = place.xy - place.zw;
     float l = length(way);
     vec2 d = l > 0.0001 ? way / l : vec2(1.0, 0.0), s = vec2(-d.y, d.x);
@@ -264,15 +274,19 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
 #endif
 ]]
 
-local mover, painter, square, buffers, tried
+local mover, painter, square, buffers, tried          -- buffers: for each of two boards
 local function prepare()
     local g, storage = love.graphics, { shaderstorage = true }
     local move, paint = g.newComputeShader((MOVE:gsub("//(%u+)//", Shaders))), g.newShader(DRAW)
-    buffers = {
-        links = g.newBuffer("floatvec4", LINKS * ROWS, storage), groups = g.newBuffer("floatvec4", MOST, storage),
-        motes = g.newBuffer("floatvec4", MOST * GROUP * 2, storage),
-        linkData = love.data.newByteData(LINKS * ROWS * 16), groupData = love.data.newByteData(MOST * 16),
-    }
+    local two = {}
+    for i = 1, 2 do
+        two[i] = {
+            links = g.newBuffer("floatvec4", LINKS * ROWS, storage), groups = g.newBuffer("floatvec4", MOST, storage),
+            motes = g.newBuffer("floatvec4", MOST * GROUP * 2, storage),
+            linkData = love.data.newByteData(LINKS * ROWS * 16), groupData = love.data.newByteData(MOST * 16),
+        }
+    end
+    buffers = two
     square = g.newMesh({ { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } }, "strip", "static")
     mover, painter = move, paint
 end
@@ -461,21 +475,25 @@ end
 
 -- ── Motes for the ways that are lit ──────────────────────────────────────────
 
-local stage = nil                    -- the board all this is about, and which motes it has. There is one at a time
-local function newStage(grid)
-    local s = { grid = grid, now = 0, ways = {}, going = {}, freeGroups = {}, freeLinks = {}, beams = 0, all = 0, asked = 0, quality = 1, most = 0 }
+-- One board and which motes it has. card: its buffers, nil without a graphics card. asked: how many motes all its ways would like
+-- on squares of 54 points; share: how much of that they get
+local function newStage(grid, card)
+    local s = { grid = grid, card = card, now = 0, ways = {}, going = {}, freeGroups = {}, freeLinks = {}, beams = 0, all = 0, asked = 0, share = 0, most = 0 }
     for i = MOST - 1, 0, -1 do s.freeGroups[#s.freeGroups + 1] = i end
     for i = LINKS - 1, 0, -1 do s.freeLinks[#s.freeLinks + 1] = i end
     return s
 end
+Energy.newStage = newStage
 
--- Takes a new way in: its motes come from from on, at the speed of the front
+-- Takes a new way in: its motes come from from on, at the speed of the front. news: 1 if the player has brought this light, -1 if it
+-- was there before the board was seen, 0 if a machine has lit it
 local FRONT, ATONCE = 26, 1e6
-local function begin(s, w, look, quiet)
+local function begin(s, w, look, news)
     local link = table.remove(s.freeLinks)
     if not link then return end
     s.most = math.max(s.most, link)
-    w.lit = { link = link, groups = {}, given = {}, born = s.now, fill0 = 0, fill1 = look.len, len = look.len, front = quiet and ATONCE or FRONT, count = 0, beam = w.kind == BEAM }
+    w.lit = { link = link, groups = {}, given = {}, born = s.now, fill0 = 0, fill1 = look.len, len = look.len, front = news < 0 and ATONCE or FRONT,
+        news = news, asks = 0, count = 0, need = 0, beam = w.kind == BEAM }
 end
 
 -- Lets a way go. Its motes fly on for so long
@@ -486,7 +504,7 @@ local function finish(s, lit, long)
 end
 
 local function write(s, w, look)
-    local lit, d = w.lit, buffers and buffers.linkData
+    local lit, d = w.lit, s.card and s.card.linkData
     if not d then return end
     local c0, c1, kind = look.c0, look.c1, w.kind
     local dx, dy, x, y = 0, 0, w.x, w.y
@@ -501,33 +519,92 @@ local function write(s, w, look)
     d:setFloat(lit.link * ROWS * 16, x, y, dx, dy, look.len, kind, Style.beamWidth(look.I0), Style.beamWidth(look.I1),
         c0[1], c0[2], c0[3], Style.beamAlpha(look.I0), c1[1], c1[2], c1[3], Style.beamAlpha(look.I1),
         look.along % 48, look.speed, lit.count, lit.front == ATONCE and lit.born - 100 or lit.born, w.k0 or 0, w.k1 or 0, 0, 0,
-        lit.fill0, lit.fill1, w.into and ANGLE[w.into] or 0, w.out and ANGLE[w.out] or 0, spin, look.stop and 1 or 0, look.stop and 0.15 or LONG[kind], 0)
+        lit.fill0, lit.fill1, w.into and ANGLE[w.into] or 0, w.out and ANGLE[w.out] or 0, spin, look.stop and 1 or 0, look.stop and 0.15 or LONG[kind], lit.news)
 end
 
--- How many motes a way should have
-local function wanted(s, kind, look)
+-- How many motes a way would like to have
+local function wanted(kind, look)
     local width = 0.5 * (Style.beamWidth(look.I0) + Style.beamWidth(look.I1))
-    local n = DENSE * width * look.len * look.share * s.quality
+    local n = DENSE * width * look.len * look.share
     if kind == HEART or kind == WELL then n = n * 0.9 elseif kind == PART then n = n * 1.5 elseif kind ~= BEAM then n = n * 0.8 end
     return n
 end
 
-local function supply(s, lit)
-    local need = math.ceil(lit.count / GROUP)
-    while #lit.groups < need do
-        local g = table.remove(s.freeGroups)
-        if not g then break end
-        lit.groups[#lit.groups + 1], lit.given[#lit.given + 1] = g, s.now
+local function giveBack(s, lit, keep)
+    while #lit.groups > keep do
+        s.freeGroups[#s.freeGroups + 1] = table.remove(lit.groups)
+        if lit.given then table.remove(lit.given) end
         s.changed = true
     end
-    if #lit.groups > need + 1 then                       -- some are over: give them back once they have faded
-        lit.less = lit.less or s.now
-        if s.now - lit.less > 0.4 then
-            s.freeGroups[#s.freeGroups + 1] = table.remove(lit.groups)
-            table.remove(lit.given)
-            s.changed, lit.less = true, nil
+    lit.less = nil
+end
+
+-- Nobody has any over: what flies on lets go of its groups, and so does whoever has more than it needs
+local function collect(s)
+    for _, lit in ipairs(s.going) do giveBack(s, lit, 0) end
+    for _, w in ipairs(s.ways) do if w.lit and #w.lit.groups > w.lit.need then giveBack(s, w.lit, w.lit.need) end end
+end
+
+local function countOf(asks, k) return math.max(1, math.floor(asks * k + 0.5)) end
+
+-- The share of what all ways would like that everybody gets, so that it is enough for all. Smaller squares have room for fewer as well.
+-- A machine that beats asks for more and for less all the time, and that alone changes nothing: SPARE is there for it
+local function sharing(s, cs)
+    local quality = math.max(0.25, math.min(1.15, cs / 54))
+    local asked, room, there = s.asked * quality, 1, MOST - SPARE
+    if s.at and math.abs(asked - s.at) <= 0.05 * s.at then room = s.room
+    else
+        -- A way takes whole groups, on average half of one more than it has motes for; if that isn't enough, one
+        if asked / GROUP + s.lit > there then
+            for half = 0.5, 1, 0.5 do
+                room = math.max(0.02, math.min(1, (there - half * s.lit) * GROUP / asked))
+                local need = 0
+                for _, w in ipairs(s.ways) do if w.lit then need = need + math.ceil(countOf(w.lit.asks, quality * room) / GROUP) end end
+                if need <= there then break end
+            end
         end
-    else lit.less = nil end
+        s.at = asked
+    end
+    s.room = room
+    return quality * room
+end
+
+-- Now that all have asked, everybody gets as many as there are for them
+local function share(s, cs)
+    local k = sharing(s, cs)
+    local all, d = math.abs(k - s.share) > 0.01 * s.share, s.card and s.card.linkData
+    if all then s.share = k end
+    if not all and not s.asks and not s.short then return end
+    local short = false
+    for _, w in ipairs(s.ways) do
+        local lit = w.lit
+        if lit then
+            if all or lit.new then
+                local n = countOf(lit.asks, s.share)
+                lit.new = nil
+                if n ~= lit.count then
+                    lit.count, lit.need = n, math.ceil(n / GROUP)
+                    if d then d:setFloat((lit.link * ROWS + 4) * 16 + 8, n); s.told = true end
+                    if #lit.groups <= lit.need + 1 then lit.less = nil else lit.less = lit.less or s.now end          -- given back once they have faded
+                end
+            end
+            short = short or #lit.groups < lit.need
+        end
+    end
+    s.asks, s.short = false, false
+    if not short then return end
+    local missing = 0
+    for _, w in ipairs(s.ways) do if w.lit then missing = missing + math.max(0, w.lit.need - #w.lit.groups) end end
+    if missing > #s.freeGroups then collect(s) end
+    for _, w in ipairs(s.ways) do
+        local lit = w.lit
+        while lit and #lit.groups < lit.need do
+            local g = table.remove(s.freeGroups)
+            if not g then s.short = true; break end
+            lit.groups[#lit.groups + 1], lit.given[#lit.given + 1] = g, s.now
+            s.changed = true
+        end
+    end
 end
 
 -- Another machine: ways that are still there keep what they have
@@ -542,69 +619,68 @@ local function rebuild(s, view)
     for _, w in pairs(old) do finish(s, w.lit, LINGER) end
 end
 
+local function another(a, b) return math.abs(a[1] - b[1]) + math.abs(a[2] - b[2]) + math.abs(a[3] - b[3]) > 0.2 end
+
 -- Everything that is only arithmetic: which ways are lit, and how many motes each has. Works without a graphics card
 function Energy.plan(s, view, dt, meeting)
     s.now = s.now + math.max(dt, 0.001)          -- time always goes on: motes that were given out in this picture are told by it
     local fresh, edited = s.machine == nil, false
-    if s.machine ~= view.machine then rebuild(s, view); edited = true end
-    -- Smaller squares have room for fewer. If there is too much on the board, all have fewer
-    local cs, asked = view.cam.cs, 0
-    local room = math.min(1, MOST * GROUP * 0.72 / math.max(1, s.asked))
-    local quality = math.max(0.25, math.min(1.15, cs / 54)) * room
-    local all = edited or math.abs(quality - s.quality) > 0.01 * s.quality
-    if all then s.quality = quality end
-    local contacts = view.contacts and view.contacts.n > 0
+    if s.machine ~= view.machine then rebuild(s, view); edited = not fresh end
+    local contacts, asked, count = view.contacts and view.contacts.n > 0, 0, 0
     for _, w in ipairs(s.ways) do
         local now, lit = pulse(w), w.lit
         -- Most of the time nothing has happened to it. A ring says for itself when it takes light in, and where two beams
         -- meet moves with their waves
-        if all or w.kind == HEART or contacts and w.kind == BEAM or math.abs(now - (w.pulse or -1)) > 0.004
-            or lit and (lit.less or s.now - lit.born < 0.8) then
+        if fresh or edited or w.kind == HEART or contacts and w.kind == BEAM or math.abs(now - (w.pulse or -1)) > 0.004 or lit and s.now - lit.born < 0.8 then
             w.pulse = now
             local look = Energy.look(w, meeting, view.beams)
-            if lit and (not look or edited and w.hue ~= look.c0) then
-                finish(s, lit, edited and LINGER or OUT)
+            if lit and (not look or edited and another(w.hue, look.c0)) then
+                finish(s, lit, edited and not look and LINGER or OUT)          -- of another color it is a new beam, and two at a time would be a lie
                 w.lit = nil
             end
             if look then
-                if not w.lit then begin(s, w, look, fresh) end
+                if not w.lit then begin(s, w, look, fresh and -1 or edited and 1 or 0) end
                 w.hue, lit = look.c0, w.lit
-                if lit then
-                    if edited and math.abs(look.len - lit.len) > 0.2 then
-                        lit.fill0, lit.fill1 = look.len > lit.len and lit.len or 0, look.len
-                        lit.born, lit.front = s.now, FRONT
-                    elseif s.now - lit.born > 0.6 then lit.fill0, lit.fill1, lit.front = 0, look.len, ATONCE end
+                if not lit then w.pulse = nil                    -- no room in the table right now: it asks again
+                else
+                    if edited and look.len > lit.len + 0.2 then          -- it goes on from where it ended
+                        lit.fill0, lit.fill1, lit.born, lit.front, lit.news = lit.len, look.len, s.now, FRONT, 1
+                    elseif s.now - lit.born > 0.6 or look.len < lit.len - 0.2 then
+                        lit.fill0, lit.fill1, lit.front, lit.news = 0, look.len, ATONCE, 0
+                    end
                     lit.len = look.len
-                    local n = wanted(s, w.kind, look)
-                    lit.asks = n / room
-                    lit.count = math.floor(n + 0.5)
-                    supply(s, lit)
+                    local asks = wanted(w.kind, look)
+                    if asks ~= lit.asks then lit.asks, lit.new, s.asks = asks, true, true end
                     write(s, w, look)
                     s.told = true
                 end
             end
         end
-        if w.lit then asked = asked + (w.lit.asks or 0) end
+        lit = w.lit
+        if lit then
+            asked, count = asked + lit.asks, count + 1
+            if lit.less and s.now - lit.less > FADED then giveBack(s, lit, lit.need) end
+        end
     end
-    s.asked = asked
+    s.asked, s.lit = asked, count
     for i = #s.going, 1, -1 do
         local lit = s.going[i]
         if s.now - lit.dead > lit.long + 0.05 then
-            for _, g in ipairs(lit.groups) do s.freeGroups[#s.freeGroups + 1] = g end
+            giveBack(s, lit, 0)
             s.freeLinks[#s.freeLinks + 1] = lit.link
             table.remove(s.going, i)
             s.changed = true
-        elseif buffers and not lit.told then
+        elseif s.card and not lit.told then
             lit.told, s.told = true, true
-            buffers.linkData:setFloat((lit.link * ROWS + 5) * 16 + 8, lit.dead, lit.long)
+            s.card.linkData:setFloat((lit.link * ROWS + 5) * 16 + 8, lit.dead, lit.long)
         end
     end
+    share(s, view.cam.cs)
 end
-Energy.newStage = newStage
 
 local function list(s, lit, n)
     for i, g in ipairs(lit.groups) do
-        buffers.groupData:setFloat(n * 16, g, lit.link, (i - 1) * GROUP, lit.given[i])
+        s.card.groupData:setFloat(n * 16, g, lit.link, (i - 1) * GROUP, lit.given[i])
         n = n + 1
     end
     return n
@@ -617,8 +693,12 @@ local function alive(view)
     return Energy.on and view and view.machine and view.beams and not (prefs and (prefs.calm or prefs.shapes))
 end
 
+-- The board that shows, and the one before: it still does while a menu comes over it, and is as it was if the player goes back
+local stages, stage = {}, nil
+local function stageOf(grid) return stages[1] and stages[1].grid == grid and stages[1] or stages[2] and stages[2].grid == grid and stages[2] or nil end
+
 -- Are there motes on this board now?
-function Energy.shows(view) return stage ~= nil and stage.grid == view.grid and alive(view) and true or false end
+function Energy.shows(view) return stageOf(view.grid) ~= nil and alive(view) and true or false end
 
 -- How much its beams swell, and how much the light around them waves: see Style.flows
 Energy.WAYS = { threads = { 0, 0 }, swells = { 1, 0 }, waves = { 1, 1 } }
@@ -633,9 +713,15 @@ local clock = { 0, 0, 0, FRONT }
 function Energy.update(view, dt, meeting)
     -- An app that is put away may not ask anything of the graphics card any more, or iOS ends it
     if love.graphics.isActive and love.graphics.isActive() == false then return end
-    if not alive(view) or not ready() then stage = nil; return end
-    if not stage or stage.grid ~= view.grid then stage = newStage(view.grid) end
-    local s = stage
+    if not alive(view) or not ready() then stage, stages[1], stages[2] = nil, nil, nil; return end
+    local s = stageOf(view.grid)
+    if not s then
+        local i = stages[1] and stages[1] == stage and 2 or 1
+        s = newStage(view.grid, buffers[i])
+        stages[i] = s
+    end
+    stage = s
+    local card = s.card
     Energy.plan(s, view, dt, meeting)
     if s.changed then
         local n = 0
@@ -645,14 +731,14 @@ function Energy.update(view, dt, meeting)
         for _, w in ipairs(s.ways) do if w.lit and w.kind ~= BEAM then n = list(s, w.lit, n) end end
         for _, lit in ipairs(s.going) do if not lit.beam then n = list(s, lit, n) end end
         s.all, s.changed = n, false
-        if n > 0 then buffers.groups:setArrayData(buffers.groupData, 1, 1, n) end
+        if n > 0 then card.groups:setArrayData(card.groupData, 1, 1, n) end
     end
     if s.all == 0 then return end
-    if s.told then buffers.links:setArrayData(buffers.linkData, 1, 1, (s.most + 1) * ROWS); s.told = false end
+    if s.told then card.links:setArrayData(card.linkData, 1, 1, (s.most + 1) * ROWS); s.told = false end
     clock[1], clock[2], clock[3] = s.now, dt, (view.time or 0) * FLOW % 384
-    mover:send("Links", buffers.links)
-    mover:send("Groups", buffers.groups)
-    mover:send("Motes", buffers.motes)
+    mover:send("Links", card.links)
+    mover:send("Groups", card.groups)
+    mover:send("Motes", card.motes)
     mover:send("clock", clock)
     mover:send("flows", Style.flows(Energy.flows(view)))
     love.graphics.dispatchThreadgroups(mover, s.all, 1, 1)
@@ -661,8 +747,8 @@ end
 -- part: "beams", over those, or "glass", over the pieces
 local look, board = { 0, 0, 0, 0 }, { 0, 0, 0, 0 }
 function Energy.draw(view, part)
-    local s = stage
-    if not s or s.grid ~= view.grid or not alive(view) then return end
+    local s = stageOf(view.grid)
+    if not s or not alive(view) then return end
     local first, n = part == "beams" and 0 or s.beams, part == "beams" and s.beams or s.all - s.beams
     if n <= 0 then return end
     local cam, g = view.cam, love.graphics
@@ -671,9 +757,9 @@ function Energy.draw(view, part)
     local pixels = math.sqrt((x1 - x0) ^ 2 + (y1 - y0) ^ 2) * g.getDPIScale() * cam.cs
     look[1], look[2], look[3], look[4] = first, 0.0075, 1 / pixels, Energy.strength
     board[1], board[2], board[3] = cam.x, cam.y, cam.cs
-    painter:send("Links", buffers.links)
-    painter:send("Groups", buffers.groups)
-    painter:send("Motes", buffers.motes)
+    painter:send("Links", s.card.links)
+    painter:send("Groups", s.card.groups)
+    painter:send("Motes", s.card.motes)
     painter:send("look", look)
     painter:send("board", board)
     local before = g.getShader()

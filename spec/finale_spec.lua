@@ -281,6 +281,29 @@ describe("Finale: playing it", function()
         s:update(30); assert.equal(n, #heard); frames(s, 200); assert.equal(n, #heard)
     end)
 
+    it("the way on opens over the dark of the chapter that is left, whatever comes next", function()
+        local graphics, Style = love.graphics, require "game.style"
+        package.loaded["game.finale_view"] = nil
+        local drawn, color
+        love.graphics = setmetatable({ setColor = function(r, g, b) color = { r, g, b } end, circle = function() drawn = color end, rectangle = function() drawn = color end },
+            { __index = function() return function() end end })
+        local ok, problem = pcall(function()
+            local View = require "game.finale_view"
+            for _, n in ipairs({ 1, 12, 32, 45 }) do
+                for _, calm in ipairs({ false, true }) do
+                    local view = { level = { number = n }, layout = { next = { x = 100, y = 600, w = 96, h = 96 }, sw = 390, sh = 844 }, prefs = { calm = calm } }
+                    View.open(view)
+                    view.level = { number = 50 }                                   -- what comes is there already
+                    View.drawOpening(view)
+                    Style.setChapter(math.ceil(n / 10)); assert.same({ unpack(Style.bg) }, drawn); Style.setChapter(nil)
+                end
+            end
+        end)
+        love.graphics, package.loaded["game.finale_view"] = graphics, nil
+        Style.setChapter(nil)
+        if not ok then error(problem, 0) end
+    end)
+
     it("with nothing next it leads to the levels", function()
         local s = start("yours", names(1, 49)); win(s); frames(s, 12); tap(s, middle(s.view.layout.next)); assert.equal("levels", s.view.screen); assert.equal(1, #opened)
     end)

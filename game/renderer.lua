@@ -129,27 +129,6 @@ end
 
 -- ── Beams ────────────────────────────────────────────────────────────────────
 
--- A glow around every piece that sends out light. It goes under the beams: over them it
--- would lighten the part outside a piece but not the part inside, and show where they meet.
-local function drawGlowsAround(view)
-    local cam, cs = view.cam, view.cam.cs
-    for key, cell in pairs(view.grid.cells) do
-        if cell.type ~= "MIRROR" and cell.type ~= "WALL" and not away(parseKey(key)) then
-            local p, strongest, most = parseKey(key), nil, 0.012
-            for _, f in ipairs(FACES) do
-                local b = view.beams[p.out[f]]
-                local I = intensity(b)
-                if I > most then strongest, most = b, I end
-            end
-            if strongest then
-                local cx, cy = center(cam, p.x, p.y)
-                Style.glowDot(cx, cy, cs * 0.85, Style.light(strongest.r, strongest.g, strongest.b),
-                    (0.16 + 0.10 * math.min(3, most)) * Style.beamAlpha(most))
-            end
-        end
-    end
-end
-
 -- Beams that run into each other head-on stop there. That is only how it looks: no piece takes
 -- light in on a side where it sends light out, so what would go on past there never did anything.
 -- The rules don't know about it.
@@ -292,6 +271,12 @@ function Renderer.drawBeams(view)
     local shapes = view.prefs and view.prefs.shapes
     local flow = calm and 0.5 or (view.time or 0) * FLOW_SPEED
     local phase = flow % 1
+    -- The light of the room says what a beam does to the board around it. Then its glow is only its own edge: a wide one would
+    -- be added to that of the next beam, and red and green would look yellow where nobody has mixed them
+    local lit = Light.shows(view)
+    local gw0, gw1, gd0, gd1, gk = 0.75, 0.35, 0.6, 0.2, 0.30
+    local over, back, wide = 0.35, 0.12, 0.8          -- where it runs into another one: how far on it goes, and the dot there
+    if lit then gw0, gw1, gd0, gd1, gk, over, back, wide = 0.45, 0.18, 0.45, 0.12, 0.20, 0.08, 0.25, 0.45 end
 
     local cells = grid.cells
     if known ~= view then findCollisions(view) end
@@ -304,7 +289,6 @@ function Renderer.drawBeams(view)
     -- which LÖVE can send to the GPU in a few batches.
     for pass = 1, shapes and 3 or 2 do
         love.graphics.setBlendMode(pass == 1 and "add" or "alpha")
-        if pass == 1 then drawGlowsAround(view) end
         if pass == 2 then Style.beginBeams() end
         for key, beam in pairs(beams) do
             local I = intensity(beam)
@@ -345,19 +329,19 @@ function Renderer.drawBeams(view)
                 elseif pass == 1 then
                     -- Next to a piece the glow fades towards its middle, where a round one
                     -- takes over
-                    local gw, ga = cs * (0.75 + 0.35 * s), 0.30 * a
+                    local gw, ga, gd = cs * (gw0 + gw1 * s), gk * a, cs * (gd0 + gd1 * s)
                     local g0, g1 = t0, ends and t1 or math.min(t1, 0.5)
                     if t0 == 0 then
                         g0 = math.min(0.5, t1)
                         Style.glowLine(cx, cy, cx + dx * g0 * cs, cy + dy * g0 * cs, gw, c, ga, "in")
-                        Style.glowDot(cx, cy, cs * (0.6 + 0.2 * s), c, 0.22 * a)
+                        Style.glowDot(cx, cy, gd, c, 0.22 * a)
                     end
                     if ends then                -- it reaches a little further than the beam
-                        Style.glowLine(cx + dx * t1 * cs, cy + dy * t1 * cs, cx + dx * (t1 + 0.35) * cs, cy + dy * (t1 + 0.35) * cs, gw, c, ga, "out")
-                        Style.glowDot(cx + dx * (t1 - 0.12) * cs, cy + dy * (t1 - 0.12) * cs, cs * 0.8, c, 0.45 * a)
+                        Style.glowLine(cx + dx * t1 * cs, cy + dy * t1 * cs, cx + dx * (t1 + over) * cs, cy + dy * (t1 + over) * cs, gw, c, ga, "out")
+                        Style.glowDot(cx + dx * (t1 - back) * cs, cy + dy * (t1 - back) * cs, cs * wide, c, 0.45 * a)
                     elseif cells[p.ahead] and t1 > 0 then
                         Style.glowLine(cx + dx * 0.5 * cs, cy + dy * 0.5 * cs, cx + dx * cs, cy + dy * cs, gw, c, ga, "out")
-                        Style.glowDot(cx + dx * cs, cy + dy * cs, cs * (0.6 + 0.2 * s), c, 0.22 * a)
+                        Style.glowDot(cx + dx * cs, cy + dy * cs, gd, c, 0.22 * a)
                     end
                     if g1 > g0 then Style.glowLine(cx + dx * g0 * cs, cy + dy * g0 * cs, cx + dx * g1 * cs, cy + dy * g1 * cs, gw, c, ga, t1 == -0.36 and "out") end
                 elseif pass == 2 then
@@ -453,6 +437,7 @@ for i = 0, 71 do
     RIM.pts[i * 2 + 1], RIM.pts[i * 2 + 2] = 0.40 * math.cos(i * math.pi / 36), 0.40 * math.sin(i * math.pi / 36)
 end
 
+local CHANNELS = { "R", "G", "B" }
 local PART_TIME = 0.12                     -- a part of a ring that has just filled
 -- Light that has just come in: it swells until the reflection from the hand gets there, as the finger feels it (haptics.lua)
 local TOOK_OPEN, TOOK_TIME, TOOK, TOOK_WIDE = 0.105, 0.22, 0.80, 0.40
@@ -555,6 +540,22 @@ function Renderer.drawHoles(view)
                 if age and age < PART_TIME and not calm then
                     Style.color(c, 0.8 * (1 - age / PART_TIME) ^ 2)
                     arc(cx, cy, rad + full * (0.5 + 0.8 * age / PART_TIME), a, a + each, full * 0.5)
+                end
+            end
+        end
+        -- Every part of an order has the shape of its color, or only the one that is next would show it: white with a dark edge, as on a beam
+        if shapes and hole.order and cs >= 24 then          -- on smaller ones they would be specks
+            local size = math.max(2.4, cs * 0.072)
+            for i = 0, parts - 1 do
+                local a, want = start + i * (each + gap) + each / 2, hole.order[i + 1]
+                local x, y = cx + rad * math.cos(a), cy + rad * math.sin(a)
+                for _, ch in ipairs(CHANNELS) do
+                    if want[ch:lower()] > 0 then
+                        Style.color(Style.bg, 0.9 * there)
+                        Style.symbol(ch, x, y, size * 1.5, "fill")
+                        Style.color(Style.white, (i < done and 1 or 0.72) * there)
+                        Style.symbol(ch, x, y, size, "fill")
+                    end
                 end
             end
         end
@@ -966,6 +967,9 @@ function Renderer.update(view, dt)
     if view.screen == "title" and view.door then          -- the puzzle on the title is alive as well
         findCollisions(view.door)
         known, view.door.prefs = view.door, view.prefs
+        -- How large it will be drawn, see Mini.draw: before its first picture it doesn't know, and would begin with too few motes
+        local door, r = view.door, view.layout.door
+        if r then door.cam.cs = math.min(r.w / door.w, r.h / door.h) end
         Energy.update(view.door, dt, meeting)
     end
     Ready.update(view, dt, Home.amount() == (view.screen and 1 or 0))
