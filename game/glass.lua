@@ -79,16 +79,25 @@ local function shineShade(k, l)
     return 1, facing * (k == 0.84 and 0.50 or 0.10)
 end
 
+-- The layers of a shape, each made when it is first asked for: all at once would take longer than a picture may
+Glass.LAYERS = { "body", "rim", "shine", "glow" }
+local LAYERS = {
+    body  = { { 0, 0.3, 0.55, 0.75, 0.88, 1, "out" }, bodyShade },
+    glow  = { { 0, 0.3, 0.55, 0.75, 0.88, 1, "out" }, glowShade },
+    rim   = { { 0.90, 0.95, 1, "out" }, rimShade },
+    shine = { { 0.58, 0.60, 0.84, 0.86 }, shineShade },
+}
+local SHAPE = { __index = function(shape, name)
+    local layer = LAYERS[name]
+    if not layer then return nil end
+    shape[name] = ringMesh(name == "shine" and shape.plain or shape.pts, shape.cx, shape.cy, layer[1], layer[2]) or false
+    return shape[name]
+end }
+
 -- pts: an outline { x, y, ... } seen in full from (cx, cy), in cells. shinePts: the same
 -- without its points, for the reflection
 function Glass.new(pts, cx, cy, shinePts)
-    return {
-        pts   = pts,
-        body  = ringMesh(pts, cx, cy, { 0, 0.3, 0.55, 0.75, 0.88, 1, "out" }, bodyShade),
-        glow  = ringMesh(pts, cx, cy, { 0, 0.3, 0.55, 0.75, 0.88, 1, "out" }, glowShade),
-        rim   = ringMesh(pts, cx, cy, { 0.90, 0.95, 1, "out" }, rimShade),
-        shine = ringMesh(shinePts or pts, cx, cy, { 0.58, 0.60, 0.84, 0.86 }, shineShade),
-    }
+    return setmetatable({ pts = pts, plain = shinePts or pts, cx = cx, cy = cy }, SHAPE)
 end
 
 -- A pie slice in which the light fades towards both sides and the rim, for a prism's

@@ -648,7 +648,7 @@ function CF:_goto(screen)
     view.lock, view.armed = nil, nil
     self:_endEffects()
     if view.won and view.won.score then view.won.score, view.won.quiet = nil, true end       -- it is over, and its light is home
-    if not view.screen then self:_flush() end
+    if not view.screen then self:_saveBoard(); Save.soon() end           -- not all in this picture
     if screen == "settings" then self.parent = view.screen end
     view.opened = nil
     if screen == "levels" and view.screen ~= "settings" then

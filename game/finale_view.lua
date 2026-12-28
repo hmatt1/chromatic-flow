@@ -13,6 +13,7 @@ local Particles = require "game.particles"
 local Layout    = require "game.layout"
 local Levels    = require "game.level_book"
 local W         = require "game.widgets"
+local Ready     = require "game.ready"
 
 local FinaleView = {}
 
@@ -390,8 +391,7 @@ function FinaleView.update(view, dt)
     end
 end
 
--- A graphics card gets a shader ready when it is drawn with for the first time, and that takes as long as several pictures
--- of a board. So each is used once with the first board that is open, one in a picture and with no size, and so are the large numbers
+-- All of it is used once before the first level is solved, see ready.lua
 local FIRST = {
     { "run", function(shader)
         CLOCK[1], CLOCK[2], KEPT[1], KEPT[2], KEPT[3] = 0, 1, 0, 1, 0
@@ -403,21 +403,18 @@ local FIRST = {
     { "well", function() love.graphics.draw(disc) end },
     { "opening", function() love.graphics.draw(square) end },
 }
-local readied = 0                         -- how many of them have been
-local function ready()
-    if readied > #FIRST or not square then return end
-    readied = readied + 1
-    local one = FIRST[readied]
-    local shader = one and Shaders.get(one[1])
-    love.graphics.push("all")
-    love.graphics.scale(0)
-    love.graphics.setColor(0, 0, 0, 0)
-    if shader then
+for _, one in ipairs(FIRST) do
+    Ready.use(Ready.WIN, function()
+        prepare()
+        local shader = square and Shaders.get(one[1])
+        if not shader then return end
+        love.graphics.setColor(0, 0, 0, 0)
         love.graphics.setShader(shader)
         one[2](shader)
-    elseif not one then Style.textC("0123456789", 0, 0, NUMBER, "bold") end
-    love.graphics.pop()
+    end)
 end
+Ready.use(Ready.WIN, function() Style.textC("0123456789", 0, 0, NUMBER, "bold") end)
+for _, layer in ipairs(Glass.LAYERS) do Ready.make(Ready.WIN, function() prepare(); return lens[layer] end) end
 
 -- Is there anything of it to be seen?
 local function runs(view) return won ~= nil and won == view.won and score ~= nil and effects(view) > 0 end
@@ -426,7 +423,7 @@ local function runs(view) return won ~= nil and won == view.won and score ~= nil
 
 -- Over the beams and under the pieces: light goes through glass, not over it
 function FinaleView.drawRun(view)
-    if not runs(view) then return ready() end
+    if not runs(view) then return end
     local t, cam = since(view), view.cam
     local kept = 1 - smooth((t - score.leave) / GONE)
     if t < 0 or kept <= 0 then return end

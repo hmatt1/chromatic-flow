@@ -631,7 +631,7 @@ function Light.edges(view)
             edge(shader, edges[k - 1], p, MIRROR * a)
             edge(shader, edges[k + 1], p, MIRROR * a)
         else
-            local glass = not steel(cell) and Pieces.glassOf(cell.type, cell.config)
+            local glass = not steel(cell) and cell.type ~= "SOURCE" and Pieces.shape(cell.type, cell.config)          -- a Light has its own
             if glass and glass.rim then edge(shader, glass.rim, p, GLASS * a) elseif steel(cell) then edge(shader, edges.steel, p, STEEL * a) end
         end
     end
@@ -655,7 +655,7 @@ local function use()
     shader = begin(m, NOWHERE, onEdge)
     shader:send("piece", PIECE)
     love.graphics.draw(edges.steel)
-    local glass = Pieces.glassOf("WALL")
+    local glass = Pieces.shape("WALL")
     if glass and glass.rim then love.graphics.draw(glass.rim) end
     love.graphics.pop()
 end

@@ -19,6 +19,8 @@ local Light     = require "game.light"
 local W         = require "game.widgets"
 local Energy    = require "game.energy"
 local FinaleView = require "game.finale_view"
+local Ready     = require "game.ready"
+require "game.ready_list"
 
 local Renderer = {}
 
@@ -951,6 +953,7 @@ function Renderer.update(view, dt)
         known, view.door.prefs = view.door, view.prefs
         Energy.update(view.door, dt, meeting)
     end
+    Ready.update(view, dt, Home.amount() == (view.screen and 1 or 0))
     if view.screen or view.layout.turned then return end
     Particles.update(dt)
     findCollisions(view)
@@ -1144,6 +1147,7 @@ function Renderer.draw(view)
     end
     FinaleView.drawOpening(view)
     love.graphics.pop()
+    Ready.draw()
 end
 
 return Renderer

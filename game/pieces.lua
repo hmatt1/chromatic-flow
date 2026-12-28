@@ -341,6 +341,10 @@ end
 
 local emitters = {}
 local BACK, BALL, NOSE_AT, NOSE = -0.13, 0.30, 0.44, 0.035       -- see hull
+local function emitter(face)
+    emitters[face] = emitters[face] or hull(face, BACK, BALL, NOSE_AT, NOSE)
+    return emitters[face]
+end
 
 -- A drop of coloured glass, glowing inside, that narrows to the one place its light
 -- leaves. With shapes on, a triangle faces the same way, so nothing on it points
@@ -349,7 +353,7 @@ function DRAW.SOURCE(config, s, o)
     local ch, face = config.color or "R", config.dir or "E"
     local dx, dy = Style.dir(face)
     local c = Style[ch]
-    emitters[face] = emitters[face] or hull(face, BACK, BALL, NOSE_AT, NOSE)
+    emitter(face)
     for _, f in ipairs(FACES) do if f ~= face then lost(emitters[face], f, s, o.light) end end
     local beam = beamOut(face, s, dimmed and 0 or 0.20, o.light)
     Glass.drawBody(emitters[face], s, c, 0.75)
@@ -479,7 +483,7 @@ end
 -- rainbow inside it: one soft fan per colour, adding up where they overlap. Colours
 -- that aren't in the beam leave their part of the glass dark.
 local SPREAD = 1.42
-local fans
+local fans = {}
 local function lobe(centre)
     return function(t)
         -- Dies away before it reaches the flat side
@@ -489,6 +493,13 @@ local function lobe(centre)
         return (0.5 + 0.5 * math.cos(d * math.pi)) * fade
     end
 end
+
+-- i: 1 for the color to the left, 2 for the one straight ahead, 3 to the right
+local function fan(i)
+    if fans[i] == nil then fans[i] = Glass.fan(-DOME_X, across, SPREAD, lobe((i - 2) * 0.56)) or false end
+    return fans[i]
+end
+Pieces.fan = fan
 
 function DRAW.PRISM(config, s, o)
     local face, light = config.inputFace or "W", o.light
@@ -508,19 +519,15 @@ function DRAW.PRISM(config, s, o)
     facet(face, s, DOME_X, DOME_HALF, light)
     if beam then
         beamIn(face, s, DOME_X - 0.03, light)
-        if not fans then
-            fans = { Glass.fan(-DOME_X, across, SPREAD, lobe(-0.56)), Glass.fan(-DOME_X, across, SPREAD, lobe(0)),
-                     Glass.fan(-DOME_X, across, SPREAD, lobe(0.56)) }
-        end
         local previous = shining()
         love.graphics.setBlendMode("add")
         for _, out in ipairs(PRISM_OUT) do
             local f = config[out[2]]
             local got = light.out[f]
-            local fan = fans[f == ahead and 2 or f == Style.left(ahead) and 1 or 3]
-            if got and fan then
+            local opens = got and fan(f == ahead and 2 or f == Style.left(ahead) and 1 or 3)
+            if opens then
                 Style.color(hue(got), 0.88 * math.min(1, 0.5 + intensity(got)))
-                love.graphics.draw(fan, 0, 0, ANGLE[ahead], s, s)
+                love.graphics.draw(opens, 0, 0, ANGLE[ahead], s, s)
             end
         end
         love.graphics.setBlendMode("alpha")
@@ -826,7 +833,7 @@ end
 -- brighter the more there is
 -- scale: smaller than 1 while a finger is on it, and then its beams run on to the glass
 local pane
-local function drawPane(s, light, scale)
+local function block()
     if not pane then
         local pts = {}
         for i = 0, 95 do
@@ -838,6 +845,10 @@ local function drawPane(s, light, scale)
         end
         pane = Glass.new(pts, 0, 0)
     end
+    return pane
+end
+local function drawPane(s, light, scale)
+    block()
     local r, g, b = 0, 0, 0
     if light then
         for _, f in ipairs(FACES) do
@@ -952,12 +963,13 @@ function Pieces.draw(objType, config, cx, cy, size, opts)
     love.graphics.pop()
 end
 
--- The glass a piece is made of, see glass.lua: for the light on its edges
-function Pieces.glassOf(objType, config)
-    if objType == "ORB" then return orb(config)
+-- The glass of a piece, see Glass.new; nil if it isn't made of any
+function Pieces.shape(objType, config)
+    if objType == "SOURCE" then return emitter(config.dir or "E")
+    elseif objType == "ORB" then return orb(config)
+    elseif objType == "PRISM" then return dome(config.inputFace or "W", select(2, Pieces.ports("PRISM", config)))
     elseif objType == "BOOSTER" then return tube(config.passFace, config.feedFace, config.exitFace)
-    elseif objType == "PRISM" then return domes[config.inputFace]
-    elseif objType == "WALL" then return pane end
+    elseif objType == "WALL" then return block() end
 end
 
 -- A piece that light runs through once more, when a level is solved: all of its glass lights up in the color of
@@ -976,8 +988,7 @@ function Pieces.flare(objType, config, cx, cy, s, c, k)
         love.graphics.scale(1, 0.42)
         Style.glowDot(0, 0, s * 1.05, c, k)
     else
-        local shape = objType == "SOURCE" and emitters[config.dir or "E"] or objType == "ORB" and orb(config) or objType == "PRISM" and domes[config.inputFace or "W"]
-            or objType == "BOOSTER" and tube(config.passFace, config.feedFace, config.exitFace) or objType == "WALL" and pane
+        local shape = Pieces.shape(objType, config)
         if shape and shape.body then
             Style.color(c, k)
             love.graphics.draw(shape.body, 0, 0, 0, s, s)
