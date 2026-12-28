@@ -3003,10 +3003,10 @@ describe("Beams", function()
     it("swells move on as evenly after an hour as at the start, and are where they would be", function()
         local view = longWay()
         local function at(time) view.time = time; return everyStretch(view) end
-        local first, later = at(2), at(3602)                -- 5760 cells: 120 times the pattern
+        local first, later = at(2), at(3602)                -- 9360 cells: 195 times the pattern
         for i, p in ipairs(first) do assert(apart(p.flow, later[i].flow) < 1e-6, "somewhere else after an hour") end
         local a, b = at(3600), at(3600 + 1 / 60)
-        for i, p in ipairs(a) do assert(approx(b[i].flow - p.flow, 1.6 / 60, 1e-6), "a step of another size") end
+        for i, p in ipairs(a) do assert(approx(b[i].flow - p.flow, Style.FLOW / 60, 1e-6), "a step of another size") end
     end)
 
     it("swells don't notice what changes elsewhere, nor a machine that blinks", function()

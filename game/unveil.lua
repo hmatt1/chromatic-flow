@@ -16,7 +16,7 @@ local LEAVES, RUN = 0.12, 0.28
 local LANDS = LEAVES + RUN
 local RIDE, EACH, SPAN, DROP = 0.34, 0.15, 0.45, 0.22
 local LARGEST = 31                       -- a piece on its way is as large as on the board there, but has to fit beside it
-local FLOW = 1.6                         -- cells a second, as on the board
+local FLOW = Style.FLOW                  -- as on the board
 
 local MIRRORS = { NE = { orient = "NE" }, NW = { orient = "NW" } }
 

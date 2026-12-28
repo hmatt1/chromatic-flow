@@ -84,7 +84,7 @@ the beams, it is too strong.
 - 0.08 s: the mark, the point or the color that was used gives a little (0.06 of a square, 3 points at most). Only that, never
   the whole piece, and the same whether it was tapped or slid.
 - 0.10 s: settle and release. 0.12 s: a part of a ring fills. 0.14 s: a double tap zooms.
-- 0.16 s: light that has just changed. 0.25 s: a ring accepts light (a halo; sparks mean solved), a square refuses a piece.
+- 0.16 s: light that has just changed. 0.25 s: a square refuses a piece.
 - Ease out for contact: 1-(1-t)^3. Smoothstep for a soft change. Fade light with (1-t)^2.
 - Springs only for physical pieces, and the dial of the levels. What belongs to the level stands still.
 - What shows under a piece in the hand is what happens if it is let go of now: its square, amber, the bin or nothing.
@@ -101,7 +101,7 @@ the beams, it is too strong.
   into the way on. Where the pieces stand is the rhythm, the colors are the melody: another answer is another piece of
   music. 1.2 to 2.4 s, only out of the light that is there. Nobody waits for it: the way on works from the first frame.
 - A finished chapter adds its ten rings around the way on, the last level of all the rings of every chapter. Once.
-- Beam flow: 1.6 cells/s. Never restart it on an edit.
+- Beam flow: 2.6 cells/s (Style.FLOW). Never restart it on an edit.
 - A beam is a ribbon: it swells gently and stays on its axis, and the glow around it has waves of its own on each side,
   out of step, a quarter faster than the swells. They run up on one and leave it behind, so it is never a picture that is
   pushed along. The average width stays what it is, since width means strength.
@@ -110,6 +110,7 @@ the beams, it is too strong.
   other in an Orb, part in a Prism, go from the bolt into the beam in a Boost, pile up where they are held back, wind into a
   ring. The light itself still changes at once. What was on its way when the player took its way flies on and is gone in 0.45 s:
   that is the only thing that remembers. Strength 1; more looks like hair. Nothing in them may look like a flash to count.
+  None with reduced motion or Shapes, and none on small boards but the title's running puzzle.
 - No two swells in a row are alike, and no two Lights near each other swell in step. Never in groups: those look like
   flashes to count.
 - Motion explains direction, cause, material or progress. Otherwise stop.

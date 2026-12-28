@@ -319,7 +319,7 @@ end
 -- the shapes with shapes on.
 local LANE = 34                          -- the size of its cells
 local WHITE, GLOW = { r = 1, g = 1, b = 1 }, 0.45
-local FLOW = 1.6                         -- cells a second, as on the board
+local FLOW = Style.FLOW                  -- as on the board
 local gate = { grid = nil, beams = nil, anims = {}, cam = { x = 0, y = 0, cs = LANE }, prefs = { calm = false } }
 local DARK, LIT = {}, { ["1,1,E"] = { r = GLOW, g = GLOW, b = GLOW } }
 local SHAPES = { "R", "G", "B" }

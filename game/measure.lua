@@ -318,6 +318,17 @@ local TOGETHER, TAP, HOLD, STRAY = 0.35, 0.6, 1.0, 30
 -- All of it, then without the particles, then as it was before both, and all of it again
 function Measure.compare()
     if Light.on and Energy and Energy.on then set(true, false) elseif Light.on then set(false, false) else set(true, true) end
+    Measure.said = love.timer.getTime()
+end
+-- For a moment, at the top: two rings, the light of the room and the particles. Full: it is on
+local function say()
+    local t = Measure.said and love.timer.getTime() - Measure.said or 9
+    if t > 1.5 then return end
+    love.graphics.push("all"); love.graphics.origin(); love.graphics.setLineWidth(1.5)
+    love.graphics.setColor(1, 1, 1, math.min(1, (1.5 - t) / 0.4))
+    local x, y = love.graphics.getWidth() / 2, 58
+    love.graphics.circle(Light.on and "fill" or "line", x - 10, y, 5); love.graphics.circle(Energy and Energy.on and "fill" or "line", x + 10, y, 5)
+    love.graphics.pop()
 end
 
 function Measure.install()
@@ -325,6 +336,8 @@ function Measure.install()
     local fingers, count, first, trio = {}, 0, 0, nil             -- trio: "maybe", since the third came down, or "over", until all have left
     local clock = love.timer.getTime
     local down, moved, up, cancelled, update = love.touchpressed, love.touchmoved, love.touchreleased, love.touchcancelled, love.update
+    local draw = love.draw
+    function love.draw() draw(); say() end
     function love.touchpressed(id, x, y, ...)
         if fingers[id] then count = count - 1 end                 -- it had left without a word
         if count <= 0 then count, first, trio, fingers = 0, clock(), nil, {} end

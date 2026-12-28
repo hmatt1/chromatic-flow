@@ -22,7 +22,7 @@ local FinaleView = require "game.finale_view"
 
 local Renderer = {}
 
-local FLOW_SPEED    = 1.6    -- cells per second
+local FLOW_SPEED    = Style.FLOW
 local FACES         = { "N", "E", "S", "W" }
 
 local lastGrid = nil

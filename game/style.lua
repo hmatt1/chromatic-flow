@@ -264,6 +264,9 @@ end
 -- than what twice the light adds to the width, or waves would hide how strong a beam is.
 local MORE, LESS = 0.72, 0.38
 
+-- How fast light is seen to run along a beam, everywhere: cells a second
+Style.FLOW = 2.6
+
 -- The waves are the same again after this many cells. The solver counts how many cells the light in a
 -- beam has come (along), whichever way it turned, so they run on evenly around corners and through
 -- pieces. flow is how far everything has moved; the result is that for the cell the beam is in.

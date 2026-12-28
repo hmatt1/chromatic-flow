@@ -9,7 +9,7 @@
 -- A way that was there before a change keeps its motes. One that is gone lets go of them: they fly on as they were and
 -- are gone after LINGER. A new one is there at once, and its stream runs along it.
 --
--- Not with reduced motion, and not on a card that can't: then beams are as they are without.
+-- Not with reduced motion, not with Shapes on, which have to be read, and not on a card that can't: then beams are as they are without.
 
 local Goals   = require "game.goals"
 local Shaders = require "game.shaders"
@@ -17,7 +17,7 @@ local Style   = require "game.style"
 
 local Energy = { on = true, strength = 1 }
 
-local FLOW = 1.6                     -- cells a second, as the waves in the beams
+local FLOW = Style.FLOW              -- cells a second, as the waves in the beams
 local GROUP, MOST = 32, 1024         -- motes in a group, and groups there are at most
 local LINKS, ROWS = 1024, 8          -- ways at most, and rows of four numbers for each
 local LINGER, OUT = 0.45, 0.10       -- seconds: motes whose way the player took away, and those whose light just went out
@@ -612,7 +612,10 @@ end
 
 -- ── Every picture ────────────────────────────────────────────────────────────
 
-local function alive(view) return Energy.on and view and view.machine and view.beams and not (view.prefs and view.prefs.calm) end
+local function alive(view)
+    local prefs = view and view.prefs
+    return Energy.on and view and view.machine and view.beams and not (prefs and (prefs.calm or prefs.shapes))
+end
 
 -- Before the picture, once: on an iPhone the graphics card would have to put the screen away for it and fetch it again
 local clock = { 0, 0, 0, FRONT }
