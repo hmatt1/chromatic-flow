@@ -4,9 +4,9 @@ local Haptics = require "game.haptics"
 local Sounds  = require "game.sounds"
 
 describe("Haptics", function()
-    local felt, clock, system, timer
+    local felt, clock, system, timer, dead
     before_each(function()
-        felt, clock = {}, (clock or 0) + 1000
+        felt, clock, dead = {}, (clock or 0) + 1000, false
         system, timer = love.system, love.timer
         love.timer = { getTime = function() return clock end }
         love.system = {
@@ -26,42 +26,96 @@ describe("Haptics", function()
                 for _, curve in ipairs(pattern.curves or {}) do
                     for i, p in ipairs(curve) do assert(#p == 2 and (i == 1 or p[1] > curve[i - 1][1])) end
                 end
-                return { play = function() felt[#felt + 1] = pattern end }
+                return { play = function() assert(not dead); felt[#felt + 1] = pattern end, stop = function() assert(not dead); felt[#felt + 1] = "stopped" end }
             end,
         }
         Haptics.setOn(true)
     end)
     local function after(fn) return function() local ok, err = pcall(fn); love.system, love.timer = system, timer; Haptics.setOn(true); assert(ok, err) end end
 
+    -- The name of the last one felt
+    local function last()
+        for name, p in pairs(Haptics.PATTERNS) do if p == felt[#felt] then return name end end
+        return felt[#felt]
+    end
+
     it("every event can be felt, and is a sound as well", after(function()
+        -- What goes by another name there, or belongs to a ring
+        local OTHER = { notch = true, pick = true, gone = true, seat = true, reset = true, ring = true, mark = true }
         for name in pairs(Haptics.EVENTS) do
             for _, kind in ipairs({ "MIRROR", "ORB", "PRISM", "BOOSTER", "WALL", "SOURCE" }) do
-                clock = clock + 10
+                clock = clock + 10; Haptics.edited()
                 assert(Haptics.play(name, kind), name)
             end
-            assert(name == "ring" or Sounds.EVENTS[name], name .. " is no sound")
+            assert(OTHER[name] or Sounds.EVENTS[name], name .. " is no sound")
         end
-        for name, pattern in pairs(Haptics.PATTERNS) do assert(#pattern > 1, name) end
+        for _, name in ipairs({ "lift", "snap", "notch", "drop", "rotate", "open", "close", "flip", "color", "look", "reject", "gone", "seat", "reset", "ring", "mark", "pick", "next_down", "next" }) do
+            assert(Haptics.EVENTS[name], name)
+        end
     end))
 
     it("each material feels different where that matters", after(function()
-        Haptics.play("drop", "MIRROR"); clock = clock + 1
-        Haptics.play("drop", "ORB"); clock = clock + 1
-        Haptics.play("drop", "WALL"); clock = clock + 1
-        Haptics.play("drop", "WALL", { look = "steel" })
-        assert.same({ "rigid", "light", "light", "medium" }, felt)
+        local function of(event, kind, config) clock = clock + 1; Haptics.play(event, kind, config); return last() end
+        for kind, name in pairs({ MIRROR = "mirror", ORB = "bowl", PRISM = "cut", SOURCE = "light", WALL = "bowl", BOOSTER = "steel" }) do assert.equal("seat_" .. name, of("drop", kind)) end
+        assert.equal("seat_steel", of("drop", "WALL", { look = "steel" })); assert.equal("look_steel", of("look", "WALL", { look = "steel" })); assert.equal("look_bowl", of("look", "WALL", {}))
+        for kind, name in pairs({ MIRROR = "glass", ORB = "glass", PRISM = "glass", SOURCE = "light", WALL = "glass", BOOSTER = "steel" }) do assert.equal("lift_" .. name, of("lift", kind)) end
+    end))
+
+    it("a lift goes from soft to sharp and a landing from sharp to soft, and nothing before the end of a level is as strong as that", after(function()
+        for name, p in pairs(Haptics.PATTERNS) do
+            local most, first, final = 0, p[1], p[1]
+            for _, e in ipairs(p) do
+                most = math.max(most, e.intensity)
+                if e.time < first.time then first = e end; if e.time >= final.time then final = e end
+            end
+            if name:match("^lift") then assert(first.type == "continuous" and final.type == "transient" and final.sharpness > first.sharpness, name) end
+            if name:match("^seat") or name:match("^look") then assert(first.type == "transient" and most == first.intensity, name) end
+            assert(name == "home" or name == "chapter" or most < 0.6, name)
+            -- A body that nothing ends dies away
+            if final.type == "continuous" then
+                local c = p.curves[1]; assert.equal(0, c[#c][2]); assert(math.abs(c.time + c[#c][1] - final.time - final.duration) < 1e-9, name)
+            end
+        end
+        for _, name in ipairs({ "snap", "notch", "mark" }) do assert.equal(1, #Haptics.PATTERNS[name]) end
     end))
 
     it("buttons, and what the game doesn't know, are not felt", after(function()
-        for _, name in ipairs({ "button", "enter", "back", "hint", "full", "nonsense" }) do assert(not Haptics.play(name)) end
+        for _, name in ipairs({ "button", "enter", "back", "hint", "full", "on", "off", "unlock", "tray", "select", "pickup", "nonsense" }) do assert(not Haptics.play(name), name) end
         assert.equal(0, #felt)
     end))
 
     it("never becomes a buzz: repeats have to wait, and squares stay quiet around a pick-up", after(function()
-        assert(Haptics.play("ratchet")); assert(not Haptics.play("ratchet"))
-        clock = clock + 0.04; assert(Haptics.play("ratchet"))
-        Haptics.play("pickup", "ORB"); clock = clock + 0.06; assert(not Haptics.play("snap"))
-        clock = clock + 0.06; assert(Haptics.play("snap"))
+        assert(Haptics.play("notch")); assert(not Haptics.play("notch"))
+        clock = clock + 0.05; assert(not Haptics.play("notch")); clock = clock + 0.01; assert(Haptics.play("notch"))
+        Haptics.play("lift", "ORB"); clock = clock + 0.06; assert(not Haptics.play("snap"))
+        clock = clock + 0.06; assert(Haptics.play("snap")); clock = clock + 0.09; assert(not Haptics.play("snap")); clock = clock + 0.01; assert(Haptics.play("snap"))
+        clock = clock + 1; Haptics.play("rotate"); assert(not Haptics.play("notch"), "a quarter that has been felt")
+    end))
+
+    it("light answers a change once, soon, and not over the next one", after(function()
+        assert(not Haptics.play("ring"), "nobody did anything")
+        Haptics.edited(); Haptics.play("drop", "MIRROR"); assert(Haptics.play("ring"), "together with the landing"); assert.equal("ring", last())
+        clock = clock + 0.2; assert(not Haptics.play("ring")); assert(not Haptics.play("mark"))                  -- three rings, one arrival
+        for _ = 1, 60 do clock = clock + 1; assert(not Haptics.play("ring")) end                                    -- a machine that goes on by itself
+        Haptics.edited(); clock = clock + 0.44; assert(Haptics.play("ring"))
+        clock = clock + 1; Haptics.edited(); clock = clock + 0.46; assert(not Haptics.play("ring"), "too late")
+        -- While a finger still turns it, it isn't over
+        Haptics.edited(); for _ = 1, 20 do clock = clock + 0.1; Haptics.waiting() end; assert(Haptics.play("ring"))
+        clock = clock + 1; Haptics.edited(); clock = clock + 0.5; Haptics.cancel(); Haptics.waiting(); assert(not Haptics.play("ring"))
+        -- A part that fills for good is only felt if the piece hasn't just said it
+        Haptics.edited(); Haptics.play("drop", "WALL"); assert(not Haptics.play("mark"))
+        clock = clock + 1; Haptics.edited(); clock = clock + 0.2; assert(Haptics.play("mark"))
+    end))
+
+    it("another change, or leaving, ends what still answers the last one, and never what the hand does itself", after(function()
+        Haptics.edited(); Haptics.play("ring"); clock = clock + 0.05; Haptics.edited(); assert.equal("stopped", felt[#felt])
+        local n = #felt; clock = clock + 0.05; Haptics.edited(); assert.equal(n, #felt)
+        Haptics.play("ring"); clock = clock + 0.3; n = #felt; Haptics.edited(); assert.equal(n, #felt, "that was over")
+        clock = clock + 1; Haptics.play("reset"); n = #felt; Haptics.edited(); Haptics.cancel(); assert.equal(n, #felt)
+        Haptics.perform({ kind = "home", strength = 1, index = 1, count = 1 }); clock = clock + 0.1; Haptics.cancel(); assert.equal("stopped", felt[#felt])
+        -- One of any length, for whoever fills a glass
+        Haptics.PATTERNS.fills = { { type = "continuous", time = 0, duration = 0.8, intensity = 0.3, sharpness = 0.2 } }
+        assert(Haptics.respond("fills")); clock = clock + 0.7; Haptics.edited(); assert.equal("stopped", felt[#felt]); Haptics.PATTERNS.fills = nil
     end))
 
     it("plays the score of a solved board: quiet taps in its rhythm, never a buzz, and strongest at the end", after(function()
@@ -109,13 +163,13 @@ describe("Haptics", function()
         Haptics.stop(); assert.same({ "stop" }, felt)
         local broken = function() error("the motor is gone") end
         local make, hold = love.system.newHaptic, love.system.playHaptic
-        for name in pairs(love.system) do love.system[name] = broken end
+        for name in pairs(love.system) do love.system[name] = broken end; dead = true
         Haptics.stop(); Haptics.prepare(); Haptics.setOn(false); Haptics.setOn(true); assert(not Haptics.available())
-        for name in pairs(Haptics.EVENTS) do Haptics.play(name, "ORB") end; clock = clock + 10; assert(Haptics.play("drop", "ORB") == false)
+        for name in pairs(Haptics.EVENTS) do Haptics.edited(); Haptics.play(name, "ORB") end; Haptics.respond("home"); clock = clock + 10; assert(Haptics.play("drop", "ORB") == false)
         -- Made, but it can't be played: a new one the next time
-        clock = clock + 10; Haptics.PATTERNS.broken, Haptics.EVENTS.broken = {}, { "broken", 1, 0 }
+        clock = clock + 10; Haptics.PATTERNS.broken, Haptics.EVENTS.broken = {}, { "broken", 1, 0 }          -- as short as that
         love.system.newHaptic = function() return { play = broken } end; assert(Haptics.play("broken") == false)
-        clock = clock + 10; love.system.newHaptic, love.system.playHaptic = make, hold; assert(Haptics.play("broken") and Haptics.play("drop", "ORB"))
+        clock = clock + 10; love.system.newHaptic, love.system.playHaptic, dead = make, hold, false; assert(Haptics.play("broken") and Haptics.play("drop", "ORB"))
         Haptics.PATTERNS.broken, Haptics.EVENTS.broken = nil, nil
         local CF, Save, Haptic = require "game.scene", require "game.save", Haptics.stop
         local n, flush = 0, Save.flush
@@ -126,7 +180,7 @@ describe("Haptics", function()
 
     it("does nothing where LÖVE has no haptics", after(function()
         love.system = {}
-        assert(not Haptics.available() and not Haptics.play("drop", "ORB")); Haptics.prepare(); Haptics.setOn(false)
+        assert(not Haptics.available() and not Haptics.play("drop", "ORB")); Haptics.prepare(); Haptics.edited(); assert(not Haptics.play("ring") and not Haptics.respond("home")); Haptics.setOn(false)
         love.system = nil
         assert(not Haptics.available() and not Haptics.play("solved")); Haptics.setOn(true)
     end))

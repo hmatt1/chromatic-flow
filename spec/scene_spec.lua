@@ -155,18 +155,63 @@ describe("Chromatic controls: tapping pieces", function()
         local n = #sounds; frames(s, 40); tapCell(s, 3, 14); assert.equal(n, #sounds)           -- there was nothing to let go of
     end)
 
-    it("a mirror catches the light when it is turned, on the new way only and for a moment", function()
-        local s = new_scene(); s.grid.holes = {}; put(s, 2, 9, "SOURCE", { color = "G", dir = "E" }); put(s, 8, 9); s:_edited(); frames(s, 5)
-        s:_select(8, 9); assert.is_nil(s.view.flick)
-        tapCell(s, 8, 9); frames(s, 1)
-        local n, way = 0, nil; for d, e in pairs(s.view.flick.exits) do n, way = n + 1, d; assert.equal(1.25, e.reach) end
-        assert.equal(1, n); local first = way
-        put(s, 8, way == "N" and 10 or 8, "WALL", {}); tapCell(s, 8, 9); frames(s, 1)                  -- the other way, onto a block
-        for d, e in pairs(s.view.flick.exits) do assert.not_equal(first, d); assert.equal(0.48, e.reach) end
-        put(s, 3, 3); s:_edited(); assert.is_nil(s.view.flick)                    -- any other change ends it
-        s.view.prefs.calm = true; tapCell(s, 8, 9); assert.is_nil(s.view.flick)
-        s.view.prefs.calm = false; put(s, 12, 12); s:_select(12, 12); tapCell(s, 12, 12); frames(s, 1)
-        assert.is_nil(next(s.view.flick.exits))                                   -- no light, no flick
+    it("a mirror answers on the way light takes now and didn't before, set down, moved or turned alike", function()
+        local s = new_scene(); s.grid.holes = {}; put(s, 2, 9, "SOURCE", { color = "G", dir = "E" }); s:_edited(); frames(s, 5)
+        local function ways() frames(s, 1); local out = {}; for d, b in pairs(s.view.flick and s.view.flick.exits or {}) do assert(b.g > 0); out[#out + 1] = d end; table.sort(out); return table.concat(out) end
+        s:_place(8, 9, "MIRROR", { orient = "NW" }); assert.equal("N", ways()); assert.equal(s.view.time, s.view.flick.t)
+        s:_select(8, 9); assert.equal("N", ways()); tapCell(s, 8, 9); assert.equal("S", ways())
+        tapCell(s, 8, 9); assert.equal("N", ways())                             -- and back at once
+        s:_move({ x = 8, y = 9 }, { x = 5, y = 9 }); assert.equal("N", ways())
+        s:_place(8, 15, "ORB", { outputs = { "N" } }); assert.is_nil(s.view.flick)       -- any other change ends it
+        s.view.prefs.calm = true; s:_select(5, 9); tapCell(s, 5, 9); assert.is_nil(s.view.flick); s:_place(12, 9, "MIRROR", { orient = "NW" }); assert.is_nil(s.view.flick)
+        s.view.prefs.calm = false; s:_place(12, 12, "MIRROR", { orient = "NW" }); assert.equal("", ways())                       -- no light, no new way
+        assert.is_false(s.grid:place(99, 99, { type = "MIRROR" })); s:_place(99, 99, "MIRROR", { orient = "NW" }); assert.equal("", ways())
+    end)
+
+    it("what a piece in hand will do is what it does once it is let go of, whichever piece, from the tray or from the board", function()
+        local s = new_scene(); s.grid.holes = {}
+        put(s, 2, 9, "SOURCE", { color = "R", dir = "E" }); put(s, 14, 9, "SOURCE", { color = "B", dir = "W" }); put(s, 6, 2, "SOURCE", { color = "G", dir = "S" })
+        put(s, 10, 5, "BOOSTER", { feedFace = "N", passFace = "W", exitFace = "E" }); put(s, 10, 2, "SOURCE", { color = "R", dir = "S" }); s:_edited(); frames(s, 40)
+        local function leaving(beams, x, y)
+            local out = {}
+            for _, d in ipairs({ "N", "E", "S", "W" }) do
+                local b = beams[x .. "," .. y .. "," .. d]
+                if b and b.r + b.g + b.b > 0.012 then out[#out + 1] = ("%s %.3f %.3f %.3f"):format(d, b.r, b.g, b.b) end
+            end
+            return table.concat(out, ", ")
+        end
+        local n, dark = 0, 0
+        for kind, config in pairs({ MIRROR = { orient = "NE" }, ORB = { outputs = { "E", "S" } }, PRISM = { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" },
+            BOOSTER = { feedFace = "N", passFace = "W", exitFace = "E" }, SOURCE = { color = "B", dir = "N" }, WALL = {} }) do
+            for _, c in ipairs({ { 6, 9 }, { 4, 9 }, { 12, 9 }, { 6, 5 }, { 3, 13 } }) do          -- crossed, one side, beyond where they meet, across, and in the dark
+                s.view.configs[kind] = config
+                local r = slot(s, kind); local x, y = hold(s, r.x + r.w / 2, r.y + r.h / 2, c[1], c[2])
+                assert(s.view.drag.cell.x == c[1] and s.view.drag.cell.y == c[2])
+                local f = s.view.foreseen; local before = leaving(f.beams, c[1], c[2]); assert(f.x == c[1] and f.y == c[2])
+                s:touchreleased(1, x, y); s:_simulate(0); assert.is_nil(s.view.foreseen)
+                assert.equal(leaving(s.view.beams, c[1], c[2]), before, kind); n = n + (before ~= "" and 1 or 0); dark = dark + (before == "" and 1 or 0)
+                -- And the same from there on to another square: its own light is no longer in the way
+                local px, py = at(s, c[1], c[2]); x, y = hold(s, px, py, 8, 9); before = leaving(s.view.foreseen.beams, 8, 9)
+                s:touchreleased(1, x, y); s:_simulate(0); isAt(s, 8, 9, kind); assert.equal(leaving(s.view.beams, 8, 9), before, kind .. " moved")
+                s:_delete(8, 9); frames(s, 20)
+            end
+        end
+        assert(n > 14 and dark > 5, n .. " with light, " .. dark .. " without")
+        local r = slot(s, "MIRROR"); hold(s, r.x + r.w / 2, r.y + r.h / 2, 2, 9); frames(s, 1)
+        assert(not s.view.foreseen or s.view.foreseen.x ~= 2 or s.view.foreseen.y ~= 9, "taken"); s:back(); frames(s, 1); assert.is_nil(s.view.foreseen)
+    end)
+
+    it("and it follows a machine that changes, without changing it", function()
+        local s = new_scene(); s.grid.holes = {}
+        put(s, 2, 9, "SOURCE", { color = "R", dir = "E" }); put(s, 5, 9, "BOOSTER", { feedFace = "N", passFace = "W", exitFace = "E" })
+        local other = new_scene(); other.grid.holes = {}; for key, c in pairs(s.grid.cells) do other.grid.cells[key] = { type = c.type, config = c.config } end
+        s:_edited(); other:_edited()
+        local r = slot(s, "MIRROR"); s.view.configs.MIRROR = { orient = "NW" }
+        s:touchpressed(1, r.x + r.w / 2, r.y + r.h / 2); local x, y = at(s, 9, 9); s:touchmoved(1, x, y + 44); frames(s, 20); frames(other, 20)
+        for _, one in ipairs({ s, other }) do put(one, 5, 6, "SOURCE", { color = "R", dir = "S" }); one:_edited(); frames(one, 1) end          -- and now it fills
+        local f = s.view.foreseen; local first = f.beams["9,9,N"].r; assert(first > 0.3)
+        frames(s, 40); frames(other, 40); assert.equal(f, s.view.foreseen); assert(f.beams["9,9,N"].r > 1.5 * first, "no stronger")
+        near(other.grid:get(5, 9).glass.r, s.grid:get(5, 9).glass.r, 1e-12); s:back()
     end)
 
     it("a ring next to a selected piece keeps its tap", function()
@@ -179,37 +224,52 @@ describe("Chromatic controls: tapping pieces", function()
         end
     end)
 
-    it("a mirror lit from both sides catches both colors", function()
+    it("a mirror lit from both sides answers in both colors", function()
         local s = new_scene(); s.grid.holes = {}
         put(s, 2, 9, "SOURCE", { color = "G", dir = "E" }); put(s, 12, 9, "SOURCE", { color = "R", dir = "W" }); put(s, 8, 9)
         s:_edited(); frames(s, 5); s:_select(8, 9); tapCell(s, 8, 9); frames(s, 1)
         local n, r, g = 0, 0, 0
-        for _, e in pairs(s.view.flick.exits) do n, r, g = n + 1, r + e.beam.r, g + e.beam.g end
+        for _, b in pairs(s.view.flick.exits) do n, r, g = n + 1, r + b.r, g + b.g end
         assert.equal(2, n); assert(r > 0 and g > 0)
     end)
 
-    it("Orbs and Prisms answer a new mix the player makes, whichever way, and nothing a machine does", function()
+    it("an Orb answers a new color it makes of others, a Prism one it takes apart: the first the light comes to, and nothing a machine does", function()
         local function mixed(s) frames(s, 1); local out = {}; for key in pairs(s.view.mixes or {}) do if key ~= "t" then out[#out + 1] = key end end; table.sort(out); return table.concat(out, " ") end
+        local PRISM = { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" }
         local s = new_scene(); s.grid.holes = {}
         put(s, 2, 9, "SOURCE", { color = "R", dir = "E" }); put(s, 6, 13, "SOURCE", { color = "B", dir = "N" }); put(s, 9, 2, "ORB", { outputs = { "N" } })
         assert.equal("", mixed(s))                                                                    -- just opened
         s:_place(6, 9, "ORB", { outputs = { "E" } }); assert.equal("6,9", mixed(s)); assert.equal(s.view.time, s.view.mixes.t)       -- placed
-        s:_place(10, 9, "PRISM", { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" }); assert.equal("10,9", mixed(s))
+        s:_place(10, 9, "PRISM", PRISM); assert.equal("10,9", mixed(s))
         s:_place(12, 16, "WALL", {}); assert.equal("", mixed(s))                                      -- elsewhere: the same light as before
-        s:_place(4, 9, "WALL", {}); assert.equal("10,9 6,9", mixed(s))                                 -- less in it: another color
-        s:_delete(4, 9); assert.equal("10,9 6,9", mixed(s))
-        s:_move({ x = 6, y = 9 }, { x = 7, y = 9 }); assert.equal("10,9 7,9", mixed(s)); s:_move({ x = 7, y = 9 }, { x = 6, y = 9 }); mixed(s)
-        s:_configure(2, 9, { color = "G", dir = "E" }); assert.equal("10,9 6,9", mixed(s))              -- a handle
+        s:_place(4, 9, "WALL", {}); assert.equal("", mixed(s))                                        -- only blue is left: nothing is made of anything
+        s:_delete(4, 9); assert.equal("6,9", mixed(s))                                                -- and red comes back: the Prism only follows
+        s:_move({ x = 6, y = 9 }, { x = 7, y = 9 }); assert.equal("", mixed(s)); s:_move({ x = 7, y = 9 }, { x = 6, y = 9 }); assert.equal("6,9", mixed(s))
+        s:_configure(2, 9, { color = "G", dir = "E" }); assert.equal("6,9", mixed(s))                 -- a handle
+        s:_configure(2, 9, { color = "B", dir = "E" }); assert.equal("", mixed(s)); s:_configure(2, 9, { color = "G", dir = "E" }); mixed(s)          -- one color twice is no mix
         s:_select(6, 9); s:_handle("out_N"); assert.equal("", mixed(s))                               -- the same mix, going more ways
-        s:_rotate(2, 9); assert.equal("10,9 6,9", mixed(s)); s:_goto("title"); assert.is_nil(s.view.mixes); s:_goto(nil)
-        s.view.prefs.calm = true; s:_rotate(2, 9); assert.equal("", mixed(s)); s.view.prefs.calm = false
-        s:_rotate(2, 9); s:_reset(); assert.equal("", mixed(s))
+        s:_rotate(2, 9); assert.equal("", mixed(s)); for _ = 1, 3 do s:_rotate(2, 9) end; assert.equal("6,9", mixed(s))
+        s:_place(8, 9, "MIRROR", { orient = "NW" }); assert.equal("", mixed(s)); assert(next(s.view.flick.exits)); s:_delete(8, 9); assert.equal("10,9", mixed(s))        -- after the Orb
+        s:_rotate(2, 9); mixed(s); for _ = 1, 3 do s:_rotate(2, 9) end; assert.equal("6,9", mixed(s)); s:_goto("title"); assert.is_nil(s.view.mixes); s:_goto(nil)
+        s.view.prefs.calm = true; s:_configure(2, 9, { color = "R", dir = "E" }); assert.equal("", mixed(s)); s.view.prefs.calm = false
+        s:_configure(2, 9, { color = "G", dir = "E" }); s:_reset(); assert.equal("", mixed(s))
+        -- One color goes through a Prism whole, and an Orb that only shares one makes nothing new
+        put(s, 2, 9, "SOURCE", { color = "R", dir = "E" }); s:_place(6, 9, "PRISM", PRISM); assert.equal("", mixed(s)); s:_place(4, 9, "ORB", { outputs = { "E", "S" } }); assert.equal("", mixed(s))
+        s:_reset(); mixed(s)
         -- A Boost whose glass turns the beam from yellow to red
-        put(s, 2, 9, "SOURCE", { color = "R", dir = "E" }); put(s, 4, 5, "SOURCE", { color = "G", dir = "S" }); put(s, 4, 9, "ORB", { outputs = { "E" } })
-        put(s, 7, 9, "BOOSTER", { feedFace = "N", passFace = "W", exitFace = "E" }); put(s, 7, 5, "SOURCE", { color = "R", dir = "S" }); put(s, 11, 9, "ORB", { outputs = { "E" } })
-        s:_edited(); assert.equal("11,9 4,9", mixed(s))
-        local t, b = s.view.mixes.t, s.view.beams["11,9,E"]; assert(b.g > 0.5 * b.r)
-        frames(s, 300); assert(b.g < 0.1 * b.r, "the machine did change it"); assert.equal(t, s.view.mixes.t)
+        put(s, 2, 9, "SOURCE", { color = "R", dir = "E" }); put(s, 4, 5, "SOURCE", { color = "G", dir = "S" }); put(s, 11, 9, "PRISM", PRISM)
+        put(s, 7, 9, "BOOSTER", { feedFace = "N", passFace = "W", exitFace = "E" }); put(s, 7, 5, "SOURCE", { color = "R", dir = "S" }); s:_place(4, 9, "ORB", { outputs = { "E" } })
+        assert.equal("4,9", mixed(s))
+        local t, b = s.view.mixes.t, s.view.beams["11,9,E"]; assert(b.g > 0.1)
+        frames(s, 300); assert(b.g < 0.02, "the machine did change it"); assert.equal(t, s.view.mixes.t); assert.equal("4,9", mixed(s))
+    end)
+
+    it("light gets there around mirrors, and what was there before the change counts as well", function()
+        local s = new_scene(); s.grid.holes = {}
+        put(s, 2, 9, "SOURCE", { color = "R", dir = "E" }); put(s, 8, 9, "MIRROR", { orient = "NW" }); put(s, 8, 4, "MIRROR", { orient = "NW" })          -- up, and right
+        put(s, 12, 4, "ORB", { outputs = { "E" } }); put(s, 12, 2, "SOURCE", { color = "G", dir = "S" }); put(s, 15, 4, "ORB", { outputs = { "S" } }); put(s, 15, 2, "SOURCE", { color = "B", dir = "S" })
+        put(s, 5, 9, "WALL", {}); s:_edited(); frames(s, 2); s:_delete(5, 9); frames(s, 1); assert.is_true(s.view.mixes["12,4"]); assert.is_nil(s.view.mixes["15,4"])
+        s:_place(12, 3, "WALL", {}); frames(s, 1); assert.is_true(s.view.mixes["15,4"], "red and blue now, where white was")
     end)
 
     it("dragging an arrow turns the piece with the finger, to the nearest quarter", function()

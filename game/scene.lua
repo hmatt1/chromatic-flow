@@ -286,6 +286,7 @@ function CF:load(screen)
     self.view.known = self.known
     Sounds.init()
     Sounds.board()
+    Haptics.cancel()
     Sounds.setVolume(soundOn and 1 or 0)
     if self.level then self:_beginLevel() end
     if screen == "title" then self:_doors() end
@@ -1470,7 +1471,7 @@ function CF:dragStart(kind, data, x0, y0, x, y, isMouse)
         since = 0, sure = nil,   -- since when the target is what it is, and the one before if it was meant
     }
     self:_aimDrag(true)
-    play(drag.from and "lift" or "pickup", drag.type, drag.config)
+    play("lift", drag.type, drag.config)
 end
 
 function CF:dragMove(x, y)
@@ -1688,14 +1689,18 @@ end
 -- What only lingers to feel good never outlives the next change, or the board
 function CF:_endEffects()
     self.view.flick, self.view.gone, self.view.mixes = nil, nil, nil
+    Haptics.cancel()
     if Renderer.endEffects then Renderer.endEffects(self.view) end
 end
 
--- Call after every change to the board
-function CF:_edited()
+-- Call after every change to the board. x, y: where the hand was, and x0, y0 where it took the piece from
+function CF:_edited(x, y, x0, y0)
     self.solverDirty, self.changed, self.touched, self.byPlayer = true, true, true, true
+    self.hand = { { x = x, y = y }, x0 and { x = x0, y = y0 } or nil }
+    self.view.edits = (self.view.edits or 0) + 1
     self:_endEffects()
     Sounds.edited()
+    Haptics.edited()
     self:_saveBoard()
     if self.level then
         local view = self.view
@@ -1712,17 +1717,20 @@ function CF:_edited()
 end
 
 function CF:_place(x, y, objType, config)
+    local before = self:_exits(x, y)
     self.grid:place(x, y, { type = objType, config = copyConfig(config) })
-    self:_edited()
+    self:_edited(x, y)
+    self:_newWay(x, y, before)
     self:_learn("place")
     self:_learn("place_" .. objType)
 end
 
 function CF:_move(from, to)
-    local cell = self.grid:get(from.x, from.y)
+    local cell, before = self.grid:get(from.x, from.y), self:_exits(to.x, to.y)
     self.grid:remove(from.x, from.y)
     self.grid:place(to.x, to.y, cell)
-    self:_edited()
+    self:_edited(to.x, to.y, from.x, from.y)
+    self:_newWay(to.x, to.y, before)
     if self.level and self.level.start then self:_learn("move_start") end
     if sameCell(self.view.selected, from.x, from.y) then self:_select(to.x, to.y) end
 end
@@ -1730,7 +1738,7 @@ end
 function CF:_delete(x, y)
     if self.level and self.level.start then self:_learn("move_start") end
     self.grid:remove(x, y)
-    self:_edited()
+    self:_edited(x, y)
     self.view.anims[x .. "," .. y] = nil
     if sameCell(self.view.selected, x, y) then self.view.selected = nil end
     play("delete")
@@ -1740,7 +1748,7 @@ function CF:_configure(x, y, config)
     local cell = self.grid:get(x, y)
     cell.config = config
     self.view.configs[cell.type] = copyConfig(config)
-    self:_edited()
+    self:_edited(x, y)
 end
 
 -- Empties the player's own board, or puts a level back to how it came
@@ -1795,7 +1803,7 @@ function CF._withArrow(config, face)
     return { outputs = outputs }
 end
 
--- The light leaving a piece: a set of directions, each with its beam
+-- The light leaving a square: a set of directions, each with its beam
 function CF:_exits(x, y)
     local out = {}
     for _, d in ipairs({ "N", "E", "S", "W" }) do
@@ -1805,53 +1813,128 @@ function CF:_exits(x, y)
     return out
 end
 
--- The ways light leaves a mirror since it was turned, and how far the flick may go: not over
--- the next piece, ring or edge, and not where a beam comes the other way
+-- A Mirror has just been set down or turned: the ways light leaves by it now, and didn't before, answer for a moment, see
+-- renderer.lua. Which those are is known once the light is, see _aimFlick. before: what left its square until now
+function CF:_newWay(x, y, before)
+    local cell = self.grid:get(x, y)
+    if cell and cell.type == "MIRROR" and not self.view.prefs.calm then self.view.flick = { x = x, y = y, before = before } end
+end
 function CF:_aimFlick()
-    local f, grid = self.view.flick, self.grid
+    local f = self.view.flick
     f.exits, f.t = {}, self.view.time
     for d, beam in pairs(self:_exits(f.x, f.y)) do
-        local dx, dy = Objects.Dir.toVector(d)
-        local x, y = f.x + dx, f.y + dy
-        local against = self.view.beams[x .. "," .. y .. "," .. Objects.Dir.opposite(d)]
         -- Lit from both sides, a mirror only swaps the two colors: that is a new way as well
         local was = f.before[d]
         local same = was and math.abs(was.r - beam.r) + math.abs(was.g - beam.g) + math.abs(was.b - beam.b) < 0.012
-        if not same and not (against and against.r + against.g + against.b > 0.012) then
-            local free = grid:isInBounds(x, y) and not grid:get(x, y) and not grid:getHole(x, y)
-            f.exits[d] = { beam = beam, reach = free and 1.25 or 0.48 }
+        if not same then f.exits[d] = beam end
+    end
+end
+
+-- Is this color another one than that, not only more or less of it?
+local function differs(r, g, b, r0, g0, b0)
+    local most, most0 = math.max(r, g, b), math.max(r0, g0, b0)
+    if most < 0.03 or most0 < 0.03 then return most >= 0.03 end
+    return math.max(math.abs(r / most - r0 / most0), math.abs(g / most - g0 / most0), math.abs(b / most - b0 / most0)) > 0.1
+end
+
+-- All the light a piece sends out, as one. node: as the solver sees it, nil for one that wasn't there
+local function sent(node)
+    local r, g, b = 0, 0, 0
+    for n = 1, node and 10 or 0, 3 do r, g, b = r + node.o[n], g + node.o[n + 1], b + node.o[n + 2] end
+    return r, g, b
+end
+
+-- Does an Orb make one color out of others, or a Prism more than one out of one?
+local function works(node)
+    local r, g, b = sent(node)
+    if node.type == "PRISM" then return (r >= 0.03 and 1 or 0) + (g >= 0.03 and 1 or 0) + (b >= 0.03 and 1 or 0) > 1 end
+    local more, other = 0, false
+    for _, f in ipairs(node.ins) do
+        local i, at = node.i, f * 3
+        if i[at - 2] + i[at - 1] + i[at] >= 0.03 then
+            more, other = more + 1, other or differs(r, g, b, i[at - 2], i[at - 1], i[at])
+        end
+    end
+    return more > 1 and other
+end
+
+-- The first of these squares that light comes to from where the hand was, as it goes now or as it went before.
+-- found: a set of "x,y"
+function CF:_firstOf(found, old)
+    local list, seen = {}, {}
+    local function leave(x, y, only)
+        for _, beams in ipairs({ self.view.beams, old.beams }) do
+            for _, d in ipairs({ "N", "E", "S", "W" }) do
+                local key = x .. "," .. y .. "," .. d
+                local b = (not only or only == d) and beams[key]
+                if b and b.r + b.g + b.b > 0.012 and not seen[key] then
+                    seen[key] = true
+                    list[#list + 1] = { x, y, d }
+                end
+            end
+        end
+    end
+    for _, h in ipairs(self.hand) do
+        if h.x and found[h.x .. "," .. h.y] then return h.x .. "," .. h.y end
+        if h.x then leave(h.x, h.y) end
+    end
+    local n = 0
+    while list[n + 1] do
+        n = n + 1
+        local x, y, d = unpack(list[n])
+        local dx, dy = Objects.Dir.toVector(d)
+        x, y = x + dx, y + dy
+        if found[x .. "," .. y] then return x .. "," .. y end
+        local cell = self.grid:get(x, y)
+        if not self.grid:getHole(x, y) then
+            if not cell then leave(x, y, d)
+            elseif cell.type == "MIRROR" then leave(x, y, Objects.MIRROR_REDIRECT[cell.config.orient][Objects.Dir.opposite(d)])
+            else leave(x, y) end
         end
     end
 end
 
--- All the light leaving a piece, as one
-local function mixAt(key, beams)
-    local r, g, b = 0, 0, 0
-    for _, d in ipairs({ "N", "E", "S", "W" }) do
-        local beam = beams[key .. "," .. d]
-        if beam then r, g, b = r + beam.r, g + beam.g, b + beam.b end
-    end
-    return r, g, b, math.max(r, g, b)
-end
-
--- The Orbs and Prisms that have another color in them because of what the player just did, not
--- only more or less of it. The glass is the same before and after, so whatever a machine does by
--- itself doesn't count. They answer for a moment, see renderer.lua.
+-- The Orb that makes another color out of others now, or the Prism that takes another one apart, because of what the player just
+-- did. The first one the light comes to: what follows from that needs no show of its own. The glass is
+-- the same before and after, so whatever a machine does by itself doesn't count. It answers for a moment, see renderer.lua.
 -- old: the machine as it was
 function CF:_findMixes(old)
-    local was, mixes = {}, { t = self.view.time }
-    for _, node in ipairs(old.nodes) do was[node.cell] = true end
-    for key, cell in pairs(self.grid.cells) do
-        if cell.type == "ORB" or cell.type == "PRISM" then
-            local r, g, b, most = mixAt(key, self.view.beams)
-            local r0, g0, b0, most0 = mixAt(key, old.beams)
-            -- One that is new here had nothing in it; what crossed its square doesn't count
-            local dark = not was[cell] or most0 < 0.03
-            mixes[key] = most >= 0.03 and (dark or math.max(math.abs(r / most - r0 / most0),
-                math.abs(g / most - g0 / most0), math.abs(b / most - b0 / most0)) > 0.1) or nil
+    local was, found, n, first = {}, {}, 0, nil
+    for _, node in ipairs(old.nodes) do was[node.cell] = node end
+    for _, node in ipairs(self.machine.nodes) do
+        if node.type == "ORB" or node.type == "PRISM" then
+            local r, g, b = sent(node)
+            if works(node) and differs(r, g, b, sent(was[node.cell])) then          -- one that is new here had nothing in it
+                first, n = node.x .. "," .. node.y, n + 1
+                found[first] = true
+            end
         end
     end
-    self.view.mixes = mixes
+    if n > 1 then first = self:_firstOf(found, old) end
+    self.view.mixes = first and { t = self.view.time, [first] = true } or nil
+end
+
+-- What the light will do if the piece in hand is let go of here. Worked out by the same rules as everything else, on a board
+-- that has it there, so it is true for every piece, also for one that light comes to from two sides or that is taken from its
+-- own beam. Glass that changes meanwhile is the same in both. view.foreseen: { x, y, beams }, see Renderer.drawGuides
+function CF:_foresee()
+    local view, drag = self.view, self.view.drag
+    local c, f = drag and drag.valid and not drag.overTrash and drag.cell, view.foreseen
+    if not c then
+        view.foreseen = nil
+        return
+    end
+    if f and f.drag == drag and f.now == self.machine and f.x == c.x and f.y == c.y then
+        if f.machine.changes then f.machine:light() end
+        return
+    end
+    local layout, cells = self.grid:toLayout(), {}
+    for key, cell in pairs(layout.cells) do cells[key] = cell end
+    if drag.from then cells[drag.from.x .. "," .. drag.from.y] = nil end
+    cells[c.x .. "," .. c.y] = { type = drag.type, config = drag.config, glass = drag.glass }
+    layout.cells = cells
+    local machine = Solver.compile(layout)
+    view.foreseen = { x = c.x, y = c.y, beams = machine.beams, machine = machine, now = self.machine, drag = drag }
 end
 
 -- way: 1 for clockwise, -1 for the other way
@@ -1859,10 +1942,9 @@ function CF:_turnConfig(x, y, way)
     local cell = self.grid:get(x, y)
     local config = cell.config
     for _ = 1, way > 0 and 1 or 3 do config = CF._rotated(config) end
-    local before = cell.type == "MIRROR" and self:_exits(x, y)
+    local before = self:_exits(x, y)
     self:_configure(x, y, config)
-    -- It catches the light for a moment, see renderer.lua. Where to is known once the light is
-    if before and not self.view.prefs.calm then self.view.flick = { x = x, y = y, before = before } end
+    self:_newWay(x, y, before)
     self:_learn(cell.type == "MIRROR" and "mirror" or "turn")
 end
 
@@ -1968,9 +2050,12 @@ function CF:_simulate(dt)
         local setting = view.turn or view.adjust
         local won = self.level and self.goals:update(view.beams, GLASS_STEP, not (view.drag or setting), self.machine)
         -- What comes of turning a piece is heard once it is let go of. One that is only held changes nothing
-        if not setting and Sounds.observe(self.grid, self.goals, self.touched and not won and not view.won) then Haptics.play("ring") end
+        if setting then Haptics.waiting() end
+        local answer = Sounds.observe(self.grid, self.goals, self.touched and not won and not view.won, setting)
+        if answer then Haptics.play(answer) end
         if won then self:_win() end
     end
+    self:_foresee()
 end
 
 -- Has a booster the player placed taken in some light?

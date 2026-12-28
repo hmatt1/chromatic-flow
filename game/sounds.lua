@@ -226,7 +226,6 @@ Sounds.TAKES = { mirror = 3, glass = 3, steel = 3, touch = 3, pawl = 4, mirror_u
 -- event = cue (false: by material), pitch, volume, seconds before it may sound again,
 -- importance (a sound takes the place of a lesser one, or of the oldest like it), whether it varies a little
 local EVENTS = {
-    pickup   = { false,       1.20, .52, .065, 2, true },
     lift     = { false,       1.00, .52, .065, 2, true },
     snap     = { false,       1.32, .15, .095, 1, true },
     drop     = { false,       1.00, .79, .038, 4, true },
@@ -378,7 +377,7 @@ end
 function Sounds.play(event, kind, config)
     local e = EVENTS[event]
     if not e then return false end
-    if event == "snap" and (clock - math.max(last.pickup or -100, last.lift or -100) < 0.10 or clock - (last.drop or -100) < 0.09) then return false end
+    if event == "snap" and (clock - (last.lift or -100) < 0.10 or clock - (last.drop or -100) < 0.09) then return false end
     local cue, pitch, gain = e[1] or material(kind, config), e[2], e[3]
     if event == "color" then pitch = NOTE[kind] or 1
     elseif event == "full" or event == "empty" then cue = cue .. "_" .. (HELD[kind] and kind or "R")
@@ -424,10 +423,10 @@ end
 local JOIN = 0.30                               -- how loud rings that are lit already join a new one
 local FLASH = 0.42                              -- how loud a flash is, compared to a ring lighting up
 
-local wasLit, flashes = {}, {}                  -- wasLit: by which target, since a ring with an order has several
+local wasLit, sung, counted, flashes = {}, {}, {}, {}     -- by ring. sung: since the last change; counted: Goals.marks, as far as they were heard
 local wasFull = setmetatable({}, { __mode = "k" })       -- by the glass of a booster, which moves with it: of which colors, or false
 local toldFull, toldEmpty = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
-local first, edited = true, false
+local first = true
 local steady, brief = { 0, 0, 0 }, { 0, 0, 0 }
 
 -- A flashing ring steps back once its rhythm is clear
@@ -453,15 +452,15 @@ end
 -- Another board is open, or this one was reset: what is lit now is not news. What still sounds
 -- may ring out, like the chord of a level that was solved.
 function Sounds.board()
-    last, wasLit, flashes = {}, {}, {}
+    last, wasLit, sung, counted, flashes = {}, {}, {}, {}, {}
     wasFull = setmetatable({}, { __mode = "k" })
     toldFull, toldEmpty = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
-    first, edited = true, false
+    first = true
 end
 
--- After every change by the player: a rhythm may be heard from the start again
+-- After every change by the player: a rhythm may be heard from the start again, and so may a ring that takes in light
 function Sounds.edited()
-    flashes, edited = {}, true
+    flashes, sung = {}, {}
     toldFull, toldEmpty = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
 end
 
@@ -472,25 +471,43 @@ local function held(g)
     return BITS[(g.r > top and 1 or 0) + (g.g > top and 2 or 0) + (g.b > top and 4 or 0)]
 end
 
--- After every step of the machine. goals: of a level, or nil. hear: false to only keep up.
--- Returns whether a ring has just lit up to stay.
-function Sounds.observe(grid, goals, hear)
+-- What counts one by one is heard as it fills its part of the ring, and only then: not whatever else is bright for a moment.
+-- Returns "mark" if that part is there to stay
+local function count(goals, hear)
+    local kept
+    for ring, m in pairs(goals.marks or {}) do
+        if hear and m.n ~= (counted[ring] or 0) then
+            flashes[ring] = (flashes[ring] or 0) + 1
+            add(brief, m.target, 0.80 * FLASH * flashGain(flashes[ring]))
+            kept = kept or not ring.flashes and "mark" or nil
+        end
+        counted[ring] = m.n
+    end
+    return kept
+end
+
+-- After every step of the machine. goals: of a level, or nil. hear: false to only keep up. setting: a piece is still being
+-- turned, so what it lights up is heard later; what counts is there to be seen, and heard with it.
+-- Returns what of it can be felt: "ring" if one has just lit up to stay, or "mark"
+function Sounds.observe(grid, goals, hear, setting)
     hear = hear and not first
     local sang, news = false, false
+    local kept = goals and count(goals, hear)
+    if setting then
+        sing(brief, 0.42, 0.10)
+        return kept
+    end
     if goals then
         for _, ring in ipairs(goals.rings) do
             local on = goals.on[ring] == true
-            local was = wasLit[ring]
-            if hear and on and was ~= nil and was ~= ring.target then
-                if not ring.flashes then
-                    news = true
+            if not ring.flashes and not ring.order then
+                -- Once for every change: a machine that lets go of it and lights it again says nothing new
+                if hear and on and wasLit[ring] == false and not sung[ring] then
+                    news, sung[ring] = true, true
                     add(steady, ring.target, 0.80)
-                elseif not edited then                   -- the light just after a change is no flash
-                    flashes[ring] = (flashes[ring] or 0) + 1
-                    add(brief, ring.target, 0.80 * FLASH * flashGain(flashes[ring]))
                 end
             end
-            wasLit[ring] = on and ring.target
+            wasLit[ring] = on
         end
         if news then
             for _, ring in ipairs(goals.rings) do
@@ -498,7 +515,7 @@ function Sounds.observe(grid, goals, hear)
             end
         end
         sang = sing(steady, 0.90, 0.22)
-        sang = sing(brief, 0.42, 0.30) or sang
+        sang = sing(brief, 0.42, 0.10) or sang
     end
     for _, cell in pairs(grid.cells) do
         local g = cell.type == "BOOSTER" and cell.glass
@@ -515,8 +532,8 @@ function Sounds.observe(grid, goals, hear)
             end
         end
     end
-    first, edited = false, false
-    return news
+    first = false
+    return news and "ring" or kept
 end
 
 return Sounds
