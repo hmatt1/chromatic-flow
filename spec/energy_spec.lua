@@ -1,0 +1,197 @@
+-- The motes in the light: what can be tried without a graphics card. That is the table of the ways, and which motes belong
+-- to which; how they move and look is up to the shaders.
+
+local Energy = require "game.energy"
+local Goals  = require "game.goals"
+local Grid   = require "game.grid"
+local Levels = require "game.level_book"
+local Solver = require "game.solver"
+
+local K, DT = Energy.KINDS, 1 / 60
+local STEP = { N = { 0, -1 }, E = { 1, 0 }, S = { 0, 1 }, W = { -1, 0 } }
+
+local function viewOf(grid)
+    local machine = Solver.compile(grid:toLayout())
+    return { grid = grid, machine = machine, beams = machine.beams, cam = { cs = 54 } }
+end
+local function board(pieces, rings)
+    local grid = Grid.new()
+    grid.gridW, grid.gridH, grid.holes = 8, 8, rings or {}
+    for _, p in ipairs(pieces) do grid:place(p[1], p[2], { type = p[3], config = p[4] }) end
+    return viewOf(grid)
+end
+local function solved(n)
+    local grid = Grid.new()
+    Levels.lay(Levels.LIST[n], grid); Levels.solve(Levels.LIST[n], grid)
+    return viewOf(grid)
+end
+local function run(stage, view, n) for _ = 1, n or 1 do Energy.plan(stage, view, DT) end end
+local function find(stage, kind, key)
+    for _, w in ipairs(stage.ways) do if w.kind == kind and (not key or w.key == key) then return w end end
+end
+local function motes(stage)
+    local n = 0
+    for _, w in ipairs(stage.ways) do n = n + (w.lit and w.lit.count or 0) end
+    return n
+end
+-- Every group is given to one way, or to one that is going, or to nobody
+local function accounted(stage)
+    local seen, n = {}, #stage.freeGroups
+    for _, g in ipairs(stage.freeGroups) do assert.is_nil(seen[g]); seen[g] = true end
+    local function take(lit) for _, g in ipairs(lit.groups) do assert.is_nil(seen[g]); seen[g] = true; n = n + 1 end end
+    for _, w in ipairs(stage.ways) do if w.lit then take(w.lit) end end
+    for _, lit in ipairs(stage.going) do take(lit) end
+    return n
+end
+
+describe("Energy", function()
+    it("follows the solver on every level: whatever is lit has motes, and nothing else does", function()
+        for n = 1, #Levels.LIST do
+            local view = solved(n)
+            for _ = 1, 30 do view.machine:step(DT) end
+            local stage = Energy.newStage(view.grid)
+            run(stage, view)
+            local bright = {}
+            for _, w in ipairs(stage.ways) do
+                if w.kind == K.BEAM then
+                    local b = w.ray.beams[1]
+                    local last = w.ray.beams[#w.ray.beams]
+                    if b.r + b.g + b.b > 0.03 and last.r + last.g + last.b > 0.03 then assert.is_true(w.lit ~= nil, "level " .. n .. " " .. w.key) end
+                    if b.r + b.g + b.b <= 0.012 then assert.is_nil(w.lit) end
+                end
+                if w.lit then bright[w.key] = true; assert.is_true(w.lit.count > 0) end
+            end
+        end
+    end)
+
+    it("goes on where the solver says: each beam ends where the next way begins", function()
+        for _, n in ipairs({ 1, 12, 21, 31, 44, 47 }) do
+            local view = solved(n)
+            for _, w in ipairs(Energy.waysOf(view.machine, view.grid)) do
+                if w.kind == K.BEAM and w.ray.target then
+                    local d, t = STEP[w.key:match("%u$")], w.ray.target
+                    local far = #w.ray.beams
+                    assert.equal(t.x, w.x + d[1] * far); assert.equal(t.y, w.y + d[2] * far)
+                    assert.equal(t.type == "MIRROR" and far or far - Energy.RIM, w.to)          -- up to the glass, or onto the slash
+                elseif w.kind == K.WIND or w.kind == K.PART or w.kind == K.PASS then
+                    assert.equal(w.node, w.ray.target)                                       -- fed by a beam that arrives there
+                    local leaves = false
+                    for _, ray in ipairs(w.node.rays) do leaves = leaves or ray.at / 3 + 1 == w.out end
+                    assert.is_true(leaves)                                                   -- and there is a beam where it comes out
+                end
+            end
+        end
+    end)
+
+    it("at a Mirror each mote turns at its own place on the slash", function()
+        for _, orient in ipairs({ "NW", "NE" }) do
+            local view = board({ { 2, 4, "SOURCE", { color = "R", dir = "E" } }, { 5, 4, "MIRROR", { orient = orient } } })
+            local stage = Energy.newStage(view.grid); run(stage, view)
+            local comes, goes = find(stage, K.BEAM, "2,4,E"), find(stage, K.BEAM, orient == "NW" and "5,4,N" or "5,4,S")
+            assert.equal(orient == "NW" and -1 or 1, comes.k1)
+            assert.is_true(goes.lit ~= nil)
+            assert.equal(1, math.abs(goes.k0))
+        end
+    end)
+
+    it("takes a mix apart in a Prism, each color its own way and as much as there is of it", function()
+        local view = solved(21)
+        local stage = Energy.newStage(view.grid); run(stage, view)
+        local n = 0
+        for _, w in ipairs(stage.ways) do
+            if w.kind == K.PART and w.lit then
+                n = n + 1
+                local look = Energy.look(w)
+                assert.is_true(math.abs(look.share - 1 / 3) < 0.05)
+                assert.is_true(look.c1[w.c] == math.max(look.c1[1], look.c1[2], look.c1[3]))
+            end
+        end
+        assert.equal(3, n)
+    end)
+
+    it("shows the power of a Boost joining the beam, or the beam held back by another color, never both", function()
+        local function boost(color)
+            local view = board({ { 1, 4, "SOURCE", { color = "R", dir = "E" } }, { 4, 4, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" } }, { 4, 2, "SOURCE", { color = color, dir = "S" } } })
+            for _ = 1, 200 do view.machine:step(DT) end
+            local stage = Energy.newStage(view.grid); run(stage, view)
+            return find(stage, K.FEED).lit ~= nil, find(stage, K.HOLD).lit ~= nil
+        end
+        local feeds, holds = boost("R")
+        assert.is_true(feeds); assert.is_false(holds)
+        feeds, holds = boost("B")
+        assert.is_false(feeds); assert.is_true(holds)
+    end)
+
+    it("has more motes where there is more light", function()
+        local view = solved(31)
+        for _ = 1, 200 do view.machine:step(DT) end
+        local stage = Energy.newStage(view.grid); run(stage, view)
+        local before, after = find(stage, K.BEAM, "1,4,E"), find(stage, K.BEAM, "4,4,E")
+        assert.is_true(after.lit.count / after.lit.len > 1.15 * before.lit.count / before.lit.len)
+    end)
+
+    it("only winds into a ring that takes the light in", function()
+        for _, right in ipairs({ true, false }) do
+            local ring = { x = 6, y = 4, entryDir = "E", target = right and { r = 1, g = 0, b = 0 } or { r = 0, g = 1, b = 0 } }
+            local view = board({ { 2, 4, "SOURCE", { color = "R", dir = "E" } } }, { ring })
+            local stage = Energy.newStage(view.grid); run(stage, view)
+            assert.equal(right, Goals.state(ring, view.beams) == "lit")
+            assert.equal(right, find(stage, K.HEART).lit ~= nil)
+        end
+    end)
+
+    it("keeps what stays, lets go of what the player took away, and gives its motes back", function()
+        local grid = solved(1).grid
+        local view = viewOf(grid)
+        local stage = Energy.newStage(grid)
+        run(stage, view, 5)
+        local p = Levels.read(Levels.LIST[1]).solution[1]
+        local all, source = accounted(stage), nil
+        for _, w in ipairs(stage.ways) do if w.kind == K.WELL then source = w.lit end end
+        grid:remove(p.x, p.y)
+        view.machine = Solver.compile(grid:toLayout()); view.beams = view.machine.beams
+        run(stage, view)
+        assert.equal(source, find(stage, K.WELL).lit)                      -- the same motes as before
+        assert.is_true(#stage.going > 0)
+        for _, lit in ipairs(stage.going) do assert.is_true(lit.long >= 0.3 and lit.long <= 0.5) end
+        assert.equal(all, accounted(stage))
+        run(stage, view, 60)
+        assert.equal(0, #stage.going)
+        assert.equal(all, accounted(stage))
+    end)
+
+    it("is gone at once where a machine goes dark by itself", function()
+        local view, stage, quick = solved(44), nil, false
+        stage = Energy.newStage(view.grid)
+        for _ = 1, 400 do
+            view.machine:step(DT); run(stage, view)
+            for _, lit in ipairs(stage.going) do quick = true; assert.is_true(lit.long <= 0.1) end
+            accounted(stage)
+        end
+        assert.is_true(quick)
+    end)
+
+    it("never asks for more motes than there are, however full the board is", function()
+        local pieces = {}
+        for y = 1, 20 do for x = 1, 16, 2 do pieces[#pieces + 1] = { x, y, "SOURCE", { color = "R", dir = x % 4 == 1 and "E" or "W" } } end end
+        local grid = Grid.new()
+        for _, p in ipairs(pieces) do grid:place(p[1], p[2], { type = p[3], config = p[4] }) end
+        for y = 1, 20 do for x = 2, 16, 2 do grid:place(x, y, { type = "ORB", config = { outputs = { "N", "S" } } }) end end
+        local view = viewOf(grid)
+        view.cam.cs = 80
+        local stage = Energy.newStage(grid)
+        run(stage, view, 90)
+        assert.is_true(motes(stage) > 1000 and motes(stage) <= 1024 * 32)
+        assert.equal(1024, accounted(stage))
+    end)
+
+    it("does nothing with reduced motion, or without a card that can", function()
+        local view = solved(1)
+        Energy.update(view, DT)
+        assert.equal(0, (Energy.count()))
+        view.prefs = { calm = true }
+        Energy.update(view, DT)
+        assert.is_nil(Energy.stage())
+        Energy.draw(view, "beams"); Energy.draw(view, "glass")
+    end)
+end)

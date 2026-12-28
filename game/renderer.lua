@@ -16,6 +16,7 @@ local Mini      = require "game.miniature"
 local Modal     = require "game.modal"
 local Snippets  = require "game.snippets"
 local W         = require "game.widgets"
+local Energy    = require "game.energy"
 local FinaleView = require "game.finale_view"
 
 local Renderer = {}
@@ -260,6 +261,12 @@ local function findCollisions(view)
     end
 end
 
+-- Where a beam that starts here runs into another one, for its motes: the contact, and which way along it this one goes
+local function meeting(key)
+    local p = parseKey(key)
+    if p.met == boards then return p.contact, p.step end
+end
+
 function Renderer.drawBeams(view)
     local beams, grid, cam = view.beams, view.grid, view.cam
     if not beams then return end
@@ -381,6 +388,7 @@ function Renderer.drawBeams(view)
             end
         end
         if pass == 2 then Style.endBeams() end
+        if pass == 2 then Energy.draw(view, "beams") end
     end
 end
 
@@ -896,7 +904,8 @@ function Mini.paint(mini)
         Renderer.drawFixed(mini)
         Renderer.drawBeams(mini)
         Renderer.drawHoles(mini)
-        return Renderer.drawPieces(mini)
+        Renderer.drawPieces(mini)
+        return Energy.draw(mini, "glass")
     end
     local cam, w, h = mini.cam, mini.cam.cs * mini.grid.gridW, mini.cam.cs * mini.grid.gridH
     local x, y = cam.x, cam.y
@@ -934,10 +943,16 @@ function Renderer.update(view, dt)
     UI.update(view, dt)
     Grip.update(view, dt)
     Home.update(view, dt)
+    if view.screen == "title" and view.door then          -- the puzzle on the title is alive as well
+        findCollisions(view.door)
+        known, view.door.prefs = view.door, view.prefs
+        Energy.update(view.door, dt, meeting)
+    end
     if view.screen or view.layout.turned then return end
     Particles.update(dt)
     findCollisions(view)
     known = view
+    Energy.update(view, dt, meeting)
     local k = effects(view)
     -- While a piece is being turned or set, nothing is final: a ring answers with the note, once it is let go of
     if not view.turn and not view.adjust then
@@ -1089,6 +1104,7 @@ local function drawPlay(view)
     Renderer.drawGuides(view)
     Renderer.drawHoles(view)
     Renderer.drawPieces(view)
+    Energy.draw(view, "glass")
     FinaleView.drawAnswers(view)
     if not (view.prefs and view.prefs.calm) then Particles.draw(view.cam) end
     Renderer.drawHints(view)

@@ -116,6 +116,7 @@ local spec_files = _G.SPEC_FILE and { _G.SPEC_FILE } or {
     "spec/finale_spec.lua",
     "spec/power_spec.lua",
     "spec/renderer_spec.lua",
+    "spec/energy_spec.lua",
 }
 
 for _, file in ipairs(spec_files) do

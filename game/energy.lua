@@ -1,0 +1,673 @@
+-- The light in the beams and in the glass, made of light: a stream of fine motes that runs along every beam, turns at a
+-- Mirror, is wound up in an Orb, parts in a Prism, and flies on for a moment when its way is taken from it.
+--
+-- The solver says what there is, always. From its rays this makes a table of ways (links): every stretch of beam, and what
+-- a piece does with the light, from each side it comes in to each point it leaves by. A way that light runs along gets motes,
+-- in groups of 32, and gives them back when it is dark. The graphics card moves them, all in one go before the picture is
+-- drawn, and draws them from the same memory. Nothing ever comes back from there, and nothing here changes the game.
+--
+-- A way that was there before a change keeps its motes. One that is gone lets go of them: they fly on as they were and
+-- are gone after LINGER. A new one is there at once, and its stream runs along it.
+--
+-- Not with reduced motion, and not on a card that can't: then beams are as they are without.
+
+local Goals   = require "game.goals"
+local Shaders = require "game.shaders"
+local Style   = require "game.style"
+
+local Energy = { on = true, strength = 1 }
+
+local FLOW = 1.6                     -- cells a second, as the waves in the beams
+local GROUP, MOST = 32, 1024         -- motes in a group, and groups there are at most
+local LINKS, ROWS = 1024, 8          -- ways at most, and rows of four numbers for each
+local LINGER, OUT = 0.45, 0.10       -- seconds: motes whose way the player took away, and those whose light just went out
+local DENSE = 1700                   -- motes for each cell of a beam one cell wide
+local FADING = 0.15                  -- the solver's, per cell
+local RIM = 0.38                     -- how far from its middle a piece takes over from a beam
+
+Energy.RIM = RIM
+
+-- What a way is
+local BEAM, WIND, KEEP, PART, PASS, FEED, HOLD, SPREAD, HEART, WELL = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9
+Energy.KINDS = { BEAM = BEAM, WIND = WIND, KEEP = KEEP, PART = PART, PASS = PASS, FEED = FEED, HOLD = HOLD, SPREAD = SPREAD, HEART = HEART, WELL = WELL }
+
+-- ── On the graphics card ─────────────────────────────────────────────────────
+
+local SHARED = [[
+#define GROUP 32
+#define ROWS 8
+#define PI 3.14159265359
+// One way, see write(). 0: where it begins, which way. 1: length, kind, width at both ends. 2, 3: color and how solid, at both
+// ends. 4: how far the light has come, speed, motes, when it began. 5: slope of a Mirror at both ends, when it ended (0: it
+// hasn't), how long they fly on. 6: from and to where new ones come; side it comes in, point it leaves by. 7: turn, is it pressed
+// against another beam, how much
+readonly buffer Links { vec4 links[]; };
+// Which motes belong to which way: where they are, the way, the number of the first, when they were given to it
+readonly buffer Groups { vec4 groups[]; };
+uint mix_(uint x) { x ^= x >> 16u; x *= 0x7feb352du; x ^= x >> 15u; x *= 0x846ca68bu; x ^= x >> 16u; return x; }
+float chance(uint n, uint k) { return float(mix_(n * 7919u + k * 104729u + 17u) >> 8u) / 16777216.0; }
+]]
+
+local MOVE = SHARED .. [[
+layout(local_size_x = GROUP) in;
+// Two for each: its head and its tail; how far along it is, how much there is of it, its shade, how long it flies on
+buffer Motes { vec4 motes[]; };
+uniform vec4 clock;          // now, the time since the last picture, how far the waves have come, speed of the front
+
+//WAVES//
+
+float swellOf(float width) { return //SWELL//; }
+
+struct Way { vec4 r[ROWS]; };
+
+// Threads: where across a beam a mote is, -1 to 1. Most of them keep to one of six that wind around each other and move
+// with the light, some are in between. All of it repeats after 48 cells, as the waves do: the flow begins again some day
+#define TURN (2.0 * PI / 48.0)
+float lane(uint n, float p, float t)
+{
+    float k = floor(6.0 * chance(n, 1u)), own = chance(n, 2u) + chance(n, 3u) - 1.0;
+    float thread = ((k + 0.5) / 6.0 * 2.0 - 1.0) * 0.80 + 0.17 * sin(13.0 * TURN * p + 2.1 * k) + 0.11 * sin(24.0 * TURN * p - 0.9 * t + 1.3 * k) + 0.10 * own;
+    float free_ = 2.0 * chance(n, 4u) - 1.0;
+    return clamp(chance(n, 5u) < 0.30 ? free_ : thread, -1.0, 1.0);
+}
+
+vec2 turned(float a) { return vec2(cos(a), sin(a)); }
+
+// Where a mote is on its way. s: how far along; n: its number
+vec2 at(in Way w, float s, uint n)
+{
+    vec2 from = w.r[0].xy;
+    if (s < 0.0 && w.r[1].y > 0.5) { from -= s * turned(w.r[6].z); s = 0.0; }       // still in the beam it comes from
+    vec2 dir = w.r[0].zw, side = vec2(-dir.y, dir.x);
+    float len = w.r[1].x, t = clamp(s / len, 0.0, 1.0), wide = mix(w.r[1].z, w.r[1].w, w.r[1].y == 4.0 ? smoothstep(0.30, 0.60, t) : t);
+    int kind = int(w.r[1].y + 0.5);
+    float h = chance(n, 6u), g = chance(n, 7u), u = lane(n, w.r[4].x + s - clock.z, clock.x);
+    float in_ = w.r[6].z, out_ = w.r[6].w;
+    if (kind == 0 || kind == 4 || kind == 6)
+    {
+        vec4 wave = waves(w.r[4].x + s - clock.z, clock.z);
+        float swell = u < 0.0 ? wave.x : wave.y;
+        float y = 0.5 * wide * (1.0 + swellOf(wide) * swell) * 0.93 * u;
+        if (chance(n, 8u) < 0.10 && kind == 0 && w.r[7].y < 0.5)                    // some in the light around it, as high as that stands
+            y = sign(u) * wide * (0.55 + 0.9 * h * (u < 0.0 ? wave.z : wave.w));
+        float x = s;
+        if (w.r[7].y > 0.5 || kind == 6)                          // pressed flat, and flung aside
+        {
+            float left = max(0.0, len - s);
+            y += u * (0.55 + 0.45 * h) * (kind == 6 ? (0.075 + 0.50 * wide) * exp(-left / 0.045) : (0.12 + 0.90 * wide) * exp(-left / 0.085));
+            x = min(x, len - 0.01 - (kind == 6 ? 0.5 : 1.2) * y * y);
+        }
+        return from + dir * (x + mix(w.r[5].x, w.r[5].y, t) * y) + side * y;
+    }
+    float w0 = 0.465 * w.r[1].z * u, w1 = 0.465 * w.r[1].w * u;
+    vec2 a = turned(in_), b = turned(out_);
+    if (kind == 1)                                                // wound up on its way from side to point
+    {
+        float round = mod((out_ - in_) * w.r[7].x, 2.0 * PI);
+        if (round < 2.2) round += 2.0 * PI;
+        float near = 0.07 + 0.16 * h;                             // in to there, straight at first; around; and out
+        float r = t < 0.5 ? mix(0.38, near, smoothstep(-0.1, 0.42, t)) : mix(near, 0.47, smoothstep(0.62, 1.05, t));
+        float way = in_ + w.r[7].x * round * smoothstep(0.17, 0.86, t);
+        vec2 q = turned(way);
+        return from + q * r + vec2(-q.y, q.x) * mix(w0, w1, t);
+    }
+    if (kind == 2)                                                // goes around in there
+    {
+        float r = mix(0.38, 0.04 + 0.21 * sqrt(h), smoothstep(-0.05, 0.28, t));
+        vec2 q = turned(in_ + w.r[7].x * 2.0 * PI * (0.9 + 0.7 * g) * max(0.0, t - 0.12));
+        return from + q * r + vec2(-q.y, q.x) * w0 * (1.0 - t);
+    }
+    if (kind == 5)                                                // from the bolt into the beam, as the light of the glass does: see the fill shader
+    {
+        float c = 0.046 * (0.12 + 0.76 * (0.5 + 0.5 * u)), g0 = 0.5 * (c * c / 0.042 - 0.042), g1 = 0.5 * (0.25 - c * c / 0.25);
+        float gone = mix(g0, g1, t), x = sqrt(gone + sqrt(gone * gone + c * c));
+        return from + b * (x - 0.105) + a * (c / x - 0.005);
+    }
+    if (kind == 3)                                                // bends over to its point
+    {
+        vec2 p0 = a * 0.38 + vec2(-a.y, a.x) * w0, p2 = b * 0.47 + vec2(-b.y, b.x) * w1;
+        vec2 p1 = -a * 0.09 * (0.6 + 0.8 * h) + (0.07 * u) * vec2(-b.y, b.x);
+        return from + mix(mix(p0, p1, t), mix(p1, p2, t), t);
+    }
+    if (kind == 7)                                                // spreads
+    {
+        float far = 1.0 - (1.0 - t) * (1.0 - t);
+        vec2 to = vec2(-a.y, a.x) * 0.52 * (g - 0.5) - a * 0.30 * (h - 0.35);
+        return from + mix(a * 0.38 + vec2(-a.y, a.x) * w0, to, far);
+    }
+    if (kind == 8)                                                // winds into the heart of a ring
+    {
+        float r = mix(0.36, 0.02 + 0.05 * h, smoothstep(0.0, 0.85, t));
+        vec2 q = turned(in_ + (u < 0.0 ? 1.0 : -1.0) * (0.8 + 0.8 * g) * PI * smoothstep(0.30, 1.0, t));
+        return from + q * r + vec2(-q.y, q.x) * w0 * (1.0 - t);
+    }
+    vec2 heart = -0.13 * b + 0.13 * sqrt(h) * turned(2.0 * PI * g);    // wells up in a Light
+    return from + mix(heart, b * 0.44 + vec2(-b.y, b.x) * w1, t * t * (3.0 - 2.0 * t));
+}
+
+void computemain()
+{
+    vec4 group = groups[gl_WorkGroupID.x];
+    uint local_ = gl_LocalInvocationID.x, i = 2u * (uint(group.x) * uint(GROUP) + local_);
+    int row = int(group.y) * ROWS;
+    Way w;
+    for (int k = 0; k < ROWS; k++) w.r[k] = links[row + k];
+    uint rank = uint(group.z) + local_, n = rank + 4099u * uint(group.y);
+    vec4 place = motes[i], own = motes[i + 1u];
+    if (group.w == clock.x) { place = vec4(0.0); own = vec4(0.0); }           // just given to it: what was here is over
+    float dt = clock.y, len = w.r[1].x, long_ = (0.6 + 0.8 * chance(n, 9u)) * w.r[7].z;
+    bool wanted = float(rank) < w.r[4].z && w.r[5].z == 0.0;
+
+    if (own.w > 0.0)                                              // by itself
+    {
+        vec2 way = place.xy - place.zw;
+        float l = max(length(way), 0.0001);
+        // Set free: faster, and a little apart, those at the edge most
+        vec2 go = w.r[1].y < 0.5 ? w.r[0].zw : way / l, aside = vec2(-go.y, go.x);
+        vec2 step_ = (go * w.r[4].y * (1.1 + 2.2 * chance(n, 10u)) + aside * 0.34 * (chance(n, 16u) + chance(n, 17u) - 1.0)) * dt;
+        place += vec4(step_, 0.92 * step_);
+        own.w -= dt;
+        if (own.w <= 0.0) own = vec4(0.0);
+    }
+    else if (own.y <= 0.0)                                        // not there
+    {
+        if (wanted)
+        {
+            float s = mix(w.r[6].x, w.r[6].y, chance(n, 11u + uint(clock.x * 3.0)));
+            if ((clock.x - w.r[4].w) * clock.w >= s - w.r[6].x) own = vec4(s, 0.0001, 0.0, 0.0);
+        }
+    }
+    if (own.y > 0.0 && own.w == 0.0)
+    {
+        float u = lane(n, w.r[4].x + own.x - clock.z, clock.x);
+        own.x += w.r[4].y * (1.10 - 0.28 * u * u) * (0.88 + 0.24 * chance(n, 12u)) * dt;
+        if (w.r[5].z > 0.0 || own.x > len + long_ + 0.30)         // its way is gone, all of it or from here on
+        {
+            own.w = w.r[5].z > 0.0 ? w.r[5].w * (0.55 + 0.45 * chance(n, 13u)) : 0.25 + 0.2 * chance(n, 13u);
+            own.y = max(own.y, 0.3);
+        }
+        else
+        {
+            if (own.x > len + long_) own.x -= len + long_;
+            own.y = clamp(own.y + (wanted ? dt / 0.10 : -dt / 0.25), 0.0, 1.0);
+            place = vec4(at(w, min(own.x, len), n), at(w, w.r[1].y < 0.5 || w.r[1].y > 8.5 || w.r[1].y == 5.0 ? max(own.x - long_, 0.0) : own.x - long_, n));
+            // Threads are lighter and darker in turn, and what has just come is lighter
+            float k = floor(6.0 * chance(n, 1u)), p = w.r[4].x + own.x - clock.z;
+            float since = clock.x - w.r[4].w - (own.x - w.r[6].x) / clock.w;
+            own.z = 0.75 * sin(9.0 * TURN * p + 2.4 * k) + 0.5 * (chance(n, 14u) - 0.35) + (since > 0.0 && own.x >= w.r[6].x ? 0.8 * exp(-since / 0.12) : 0.0);
+        }
+    }
+    motes[i] = place;
+    motes[i + 1u] = own;
+}
+]]
+
+local DRAW = "#pragma language glsl4\n" .. SHARED .. [[
+varying vec2 across;
+varying vec4 tint;
+
+#ifdef VERTEX
+readonly buffer Motes { vec4 motes[]; };
+uniform vec4 look;            // the first group, half as wide as a mote is (in cells), a pixel (in cells), how much there is of all this
+uniform vec4 board;           // where the board is, size of a cell
+vec4 position(mat4 transform_projection, vec4 corner)
+{
+    int which = love_InstanceID, local_ = which - which / GROUP * GROUP;
+    vec4 group = groups[int(look.x) + which / GROUP];
+    int i = 2 * (int(group.x) * GROUP + local_);
+    vec4 place = motes[i], own = motes[i + 1];
+    int row = int(group.y) * ROWS;
+    vec4 shape = links[row + 1], c0 = links[row + 2], c1 = links[row + 3];
+    float t = clamp(own.x / shape.x, 0.0, 1.0);
+    int kind = int(shape.y + 0.5);
+    uint n = uint(group.z) + uint(local_) + 4099u * uint(group.y);
+    // A Prism and a Boost change the color on the way, all others at the ends
+    vec4 c = mix(c0, c1, kind == 0 ? t : smoothstep(0.25, 0.60, t));
+    float shade = clamp(own.z, -1.0, 1.0), much = own.y * c.a;
+    if (own.w > 0.0) { float left = clamp(own.w / 0.45, 0.0, 1.0); much *= left * left; }
+    if (kind == 0 && chance(n, 8u) < 0.10) { much *= 0.30; shade = 0.0; }
+    // Lighter and darker, always of its own color. White has hardly any darker: that would be gray
+    float gray = min(c.r, min(c.g, c.b)) / max(c.r, max(c.g, c.b));
+    vec3 own_ = shade > 0.0 ? mix(c.rgb, vec3(1.0), 0.50 * shade) : c.rgb * (1.0 + mix(0.55, 0.22, gray) * shade);
+    float inside = kind == 0 ? 0.0 : kind == 4 ? 0.35 : kind == 5 || kind == 9 ? 1.0 : smoothstep(0.05, 0.30, t);
+    if (inside > 0.0)                                             // glass is bright itself, so they are lighter there
+    {
+        float strong = kind == 3 ? 1.0 : kind == 5 || kind == 6 ? 0.25 : 0.0;
+        own_ = mix(own_, mix(c.rgb, vec3(1.0), 0.18 + 0.30 * max(shade, 0.0) + 0.16 * strong), inside);
+        much *= mix(1.0, (1.0 + 0.9 * strong) * (kind == 9 ? 0.7 : 1.2), inside);
+        if (kind == 5 || kind == 9) much *= smoothstep(0.0, 0.25, t);
+        much *= 1.0 - (kind == 2 || kind == 7 || kind == 8 ? smoothstep(0.55, 1.0, t) : smoothstep(0.84, 1.0, t));
+    }
+    if (kind > 0) much *= smoothstep(0.0, 0.10, t);
+    // By itself it is all there is of that light, on the dark: its own color, and enough of it
+    if (own.w > 0.0) much *= 0.42; else { c.rgb = own_; much *= 0.10 + 0.24 * abs(shade); }
+    vec2 way = place.xy - place.zw;
+    float l = length(way);
+    vec2 d = l > 0.0001 ? way / l : vec2(1.0, 0.0), s = vec2(-d.y, d.x);
+    // Never thinner than a pixel: there is less of it then
+    float thin = look.y * (0.7 + 0.6 * chance(n, 15u)), half_ = max(thin, 0.75 * look.z);
+    much *= thin / half_ * smoothstep(0.0, 0.03, l + 0.01);
+    across = corner.xy;
+    tint = vec4(c.rgb, much * look.w);
+    vec2 p = mix(place.zw, place.xy, corner.x * 0.5 + 0.5) + d * corner.x * half_ + s * corner.y * half_ * 1.7;
+    if (tint.a < 0.004) p = vec2(-99.0);
+    return transform_projection * vec4(board.xy + (p - 0.5) * board.z, 0.0, 1.0);
+}
+#endif
+
+#ifdef PIXEL
+vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
+{
+    float y = 1.0 - across.y * across.y, x = 1.0 - across.x * across.x;
+    return vec4(tint.rgb, color.a * tint.a * y * y * x);
+}
+#endif
+]]
+
+local mover, painter, square, buffers, tried
+local function prepare()
+    local g, storage = love.graphics, { shaderstorage = true }
+    local move, paint = g.newComputeShader((MOVE:gsub("//(%u+)//", Shaders))), g.newShader(DRAW)
+    buffers = {
+        links = g.newBuffer("floatvec4", LINKS * ROWS, storage), groups = g.newBuffer("floatvec4", MOST, storage),
+        motes = g.newBuffer("floatvec4", MOST * GROUP * 2, storage),
+        linkData = love.data.newByteData(LINKS * ROWS * 16), groupData = love.data.newByteData(MOST * 16),
+    }
+    square = g.newMesh({ { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } }, "strip", "static")
+    mover, painter = move, paint
+end
+
+-- Can it be done here? Tried once
+local function ready()
+    if tried then return mover ~= nil end
+    tried = true
+    local g = love.graphics
+    if not (g.getSupported and g.newComputeShader and g.newBuffer and g.dispatchThreadgroups and g.getSupported().glsl4) then return false end
+    local ok, why = pcall(prepare)
+    if not ok then buffers = nil; print("[Chromatic Flow] no motes: " .. tostring(why)) end
+    return ok
+end
+Energy.ready = ready
+
+-- ── The table of the ways ────────────────────────────────────────────────────
+
+local FACES = { "N", "E", "S", "W" }
+local DX, DY = { 0, 1, 0, -1 }, { -1, 0, 1, 0 }
+local ANGLE = { -math.pi / 2, 0, math.pi / 2, math.pi }
+
+-- Along a beam with this way, how much further one side of it gets to a Mirror than the other
+local function slope(cell, f)
+    local m = (cell.config.orient == "NW" or cell.config.orient == "SE") and 1 or -1       -- its line is x + m y = 0
+    local dx, dy = DX[f], DY[f]
+    return -(-dy + m * dx) / (dx + m * dy)
+end
+
+-- Every way light can go on this machine, dark ones too. A way has: key, kind, x, y (its cell), and where its light can be read:
+-- o and at (three numbers from there), i and into. Beams have from and to, how far from the middle of their cell they run
+function Energy.waysOf(machine, grid)
+    local ways, comes = {}, {}
+    for _, ray in ipairs(machine.rays) do
+        local node, f, n = ray.node, ray.at / 3 + 1, #ray.beams
+        local w = { key = node.x .. "," .. node.y .. "," .. FACES[f], kind = BEAM, x = node.x, y = node.y, f = f, ray = ray, node = node }
+        w.from = node.type == "MIRROR" and 0 or RIM
+        w.k0 = node.type == "MIRROR" and slope(node.cell, f) or 0
+        w.k1 = 0
+        if ray.target then
+            local mirror = ray.target.type == "MIRROR"
+            w.to = n - (mirror and 0 or RIM)
+            if mirror then w.k1 = slope(ray.target.cell, f) end
+            comes[ray.target] = comes[ray.target] or {}
+            comes[ray.target][ray.into / 3 + 1] = ray
+        else
+            local x, y = node.x + DX[f] * (n - 1), node.y + DY[f] * (n - 1)
+            local ring = grid:getHole(x, y)
+            w.to = ring and n - 1 - RIM or n - 0.5
+            if ring then
+                ways[#ways + 1] = { key = w.key .. ">ring", kind = HEART, x = x, y = y, into = (f + 1) % 4 + 1, beam = ray.beams[n], ring = ring, along = n - 1, ray = ray }
+            end
+        end
+        ways[#ways + 1] = w
+    end
+    for _, node in ipairs(machine.nodes) do
+        local key, kind, come = node.x .. "," .. node.y .. ">", node.type, comes[node] or {}
+        local function add(what, into, out)
+            ways[#ways + 1] = { key = key .. what .. (into or "") .. (out or ""), kind = what, x = node.x, y = node.y, into = into, out = out, node = node, ray = into and come[into] }
+        end
+        if kind == "ORB" then
+            for _, into in ipairs(node.ins) do
+                if come[into] then
+                    for _, out in ipairs(node.outs) do add(WIND, into, out) end
+                    if #node.outs == 0 then add(KEEP, into) end
+                end
+            end
+        elseif kind == "PRISM" and come[node.into] then
+            for c = 1, 3 do add(PART, node.into, node.outs[c]); ways[#ways].c = c end
+        elseif kind == "BOOSTER" then
+            if come[node.pass] then add(PASS, node.pass, node.exit); add(HOLD, node.pass, node.exit) end
+            add(FEED, node.feed, node.exit)
+        elseif kind == "SOURCE" then add(WELL, nil, node.outs[1])
+        elseif kind == "WALL" and node.cell.config.look ~= "steel" then
+            for into = 1, 4 do if come[into] then add(SPREAD, into) end end
+        end
+    end
+    return ways
+end
+
+local LONG = { [BEAM] = 0.42, [WIND] = 0.17, [KEEP] = 0.24, [PART] = 0.12, [PASS] = 0.30, [FEED] = 0.13, [HOLD] = 0.10, [SPREAD] = 0.12, [HEART] = 0.09, [WELL] = 0.10 }     -- how long a mote is, as light in motion is
+local FAINT = 0.012                  -- as the renderer: less than this isn't drawn
+local light = Style.light
+
+-- A number that stays the same as long as the light on a way does
+local function pulse(w)
+    local kind, node = w.kind, w.node
+    local b = kind == BEAM and w.ray.beams[1] or w.beam
+    if b then return b.r + 2.1 * b.g + 4.3 * b.b end
+    local i, o, n = node.i, node.o, 0
+    if w.into then local at = w.into * 3; n = i[at - 2] + 2.1 * i[at - 1] + 4.3 * i[at] end
+    if w.out then local at = w.out * 3; n = n + 9.7 * (o[at - 2] + 2.1 * o[at - 1] + 4.3 * o[at]) end
+    if kind == FEED then
+        local glass, at = node.cell.glass, node.pass * 3
+        n = n + 31 * (glass.r + 2.1 * glass.g + 4.3 * glass.b) + 5.9 * (i[at - 2] + i[at - 1] + i[at])
+    elseif kind == KEEP then for f = 1, 12 do n = n + 0.13 * f * i[f] end end
+    return n
+end
+
+-- What runs along a way right now: brightness and color where it begins and where it ends, as the solver has them. nil if it
+-- is dark. meeting(key) says where a beam runs into another one: the contact, and which of the two it is
+local out = {}
+function Energy.look(w, meeting, beams)
+    local kind, node = w.kind, w.node
+    out.stop, out.share, out.len, out.speed = nil, 1, nil, FLOW
+    if kind == BEAM then
+        local b = w.ray.beams[1]
+        local I = b.r + b.g + b.b
+        if I <= FAINT then return nil end
+        local stop = w.to
+        if meeting then
+            local e, step = meeting(w.key)
+            if e then
+                local far = (step > 0 and e.oneAt + (e.push or 0) or e.twoAt - (e.push or 0)) - (b.along or 0)
+                if far < stop then stop, out.stop = far, true end
+            end
+        end
+        out.len = stop - w.from
+        if out.len <= 0.05 then return nil end
+        out.I0, out.I1 = I * math.exp(-FADING * w.from), I * math.exp(-FADING * stop)
+        out.c0 = light(b.r, b.g, b.b); out.c1 = out.c0
+        out.along = (b.along or 0) + w.from
+        out.speed = FLOW * math.min(1.6, 0.85 + 0.30 * I ^ 0.5)          -- strong light is quicker
+        if out.I1 < FAINT then return nil end
+        return out
+    end
+    local along = w.ray and (w.ray.beams[1].along or 0) + #w.ray.beams - RIM or 0          -- where the beam hands it over
+    out.along = along
+    if kind == HEART then
+        local b = w.beam
+        local I = b.r + b.g + b.b
+        if I <= FAINT or beams and Goals.state(w.ring, beams) ~= "lit" then return nil end          -- only what it takes in
+        out.I0, out.I1, out.c0 = I, I, light(b.r, b.g, b.b)
+        out.c1, out.len, out.along = out.c0, 0.75, (w.ray.beams[1].along or 0) + w.along - RIM
+        return out
+    end
+    local i, o = node.i, node.o
+    local at, to = w.into and w.into * 3 - 2, w.out and w.out * 3 - 2
+    local r, g, b = 0, 0, 0
+    if at then r, g, b = i[at], i[at + 1], i[at + 2] end
+    if kind == FEED then
+        local glass = node.cell.glass
+        local full = glass.r + glass.g + glass.b
+        if full < 0.02 then return nil end
+        out.c0 = light(glass.r, glass.g, glass.b); out.c1 = out.c0
+        -- As much of it as joins the beam
+        local p = node.pass * 3 - 2
+        local before, after = i[p] + i[p + 1] + i[p + 2], o[to] + o[to + 1] + o[to + 2]
+        if after <= FAINT or after < before * 1.02 then return nil end
+        out.I0, out.I1, out.len = math.min(3, after - before), after, 0.62
+        out.c1 = light(o[to], o[to + 1], o[to + 2])
+        return out
+    end
+    if kind == WELL then r, g, b = o[to], o[to + 1], o[to + 2]
+    elseif kind == PART then                              -- white comes in, and this much of it is this color
+        local all = r + g + b
+        local own = i[at + w.c - 1]
+        if own <= FAINT then return nil end
+        out.I0, out.I1, out.c0, out.share, out.len = all, own, light(r, g, b), own / all, 0.86
+        out.c1 = light(w.c == 1 and 1 or 0, w.c == 2 and 1 or 0, w.c == 3 and 1 or 0)
+        return out
+    end
+    local I = r + g + b
+    if I <= FAINT then return nil end
+    out.I0, out.I1, out.c0 = I, I, light(r, g, b)
+    out.c1, out.len = out.c0, 0.6
+    if kind == WELL then return out end
+    if to then
+        local O = o[to] + o[to + 1] + o[to + 2]
+        if kind == HOLD then                              -- what the glass doesn't let through
+            if O > 0.97 * I then return nil end
+            out.share, out.len, out.speed = 1 - O / I, 0.36, 0.8
+            return out
+        end
+        if O <= FAINT then return nil end
+        out.I1, out.c1 = O, light(o[to], o[to + 1], o[to + 2])
+        if kind == WIND then out.len, out.speed, out.share = 1.35, 2.2, 1 / #node.outs
+        else out.len, out.speed, out.share = 0.85, FLOW * (O > I and 1.5 or 1), math.min(1, O / I) end
+    elseif kind == KEEP then                              -- takes on what is in there
+        local R, G, B = 0, 0, 0
+        for _, f in ipairs(node.ins) do R, G, B = R + i[f * 3 - 2], G + i[f * 3 - 1], B + i[f * 3] end
+        out.c1, out.len, out.speed = light(R, G, B), 2.6, 2.0
+    else out.len, out.speed = 0.70, 1.1 end               -- a Block
+    return out
+end
+
+-- ── Motes for the ways that are lit ──────────────────────────────────────────
+
+local stage = nil                    -- the board all this is about, and which motes it has. There is one at a time
+local function newStage(grid)
+    local s = { grid = grid, now = 0, ways = {}, going = {}, freeGroups = {}, freeLinks = {}, beams = 0, all = 0, asked = 0, quality = 1, most = 0 }
+    for i = MOST - 1, 0, -1 do s.freeGroups[#s.freeGroups + 1] = i end
+    for i = LINKS - 1, 0, -1 do s.freeLinks[#s.freeLinks + 1] = i end
+    return s
+end
+
+-- Takes a new way in: its motes come from from on, at the speed of the front
+local FRONT, ATONCE = 26, 1e6
+local function begin(s, w, look, quiet)
+    local link = table.remove(s.freeLinks)
+    if not link then return end
+    s.most = math.max(s.most, link)
+    w.lit = { link = link, groups = {}, given = {}, born = s.now, fill0 = 0, fill1 = look.len, len = look.len, front = quiet and ATONCE or FRONT, count = 0, beam = w.kind == BEAM }
+end
+
+-- Lets a way go. Its motes fly on for so long
+local function finish(s, lit, long)
+    lit.dead, lit.long = s.now, long
+    s.going[#s.going + 1] = lit
+    s.changed = true
+end
+
+local function write(s, w, look)
+    local lit, d = w.lit, buffers and buffers.linkData
+    if not d then return end
+    local c0, c1, kind = look.c0, look.c1, w.kind
+    local dx, dy, x, y = 0, 0, w.x, w.y
+    if kind == BEAM then
+        dx, dy = DX[w.f], DY[w.f]
+        x, y = x + dx * w.from, y + dy * w.from
+    elseif kind == PASS or kind == HOLD then
+        dx, dy = DX[w.out], DY[w.out]
+        x, y = x - dx * RIM, y - dy * RIM
+    end
+    local spin = (w.x + w.y) % 2 == 0 and 1 or -1
+    d:setFloat(lit.link * ROWS * 16, x, y, dx, dy, look.len, kind, Style.beamWidth(look.I0), Style.beamWidth(look.I1),
+        c0[1], c0[2], c0[3], Style.beamAlpha(look.I0), c1[1], c1[2], c1[3], Style.beamAlpha(look.I1),
+        look.along % 48, look.speed, lit.count, lit.front == ATONCE and lit.born - 100 or lit.born, w.k0 or 0, w.k1 or 0, 0, 0,
+        lit.fill0, lit.fill1, w.into and ANGLE[w.into] or 0, w.out and ANGLE[w.out] or 0, spin, look.stop and 1 or 0, look.stop and 0.15 or LONG[kind], 0)
+end
+
+-- How many motes a way should have
+local function wanted(s, kind, look)
+    local width = 0.5 * (Style.beamWidth(look.I0) + Style.beamWidth(look.I1))
+    local n = DENSE * width * look.len * look.share * s.quality
+    if kind == HEART or kind == WELL then n = n * 0.9 elseif kind == PART then n = n * 1.5 elseif kind ~= BEAM then n = n * 0.8 end
+    return n
+end
+
+local function supply(s, lit)
+    local need = math.ceil(lit.count / GROUP)
+    while #lit.groups < need do
+        local g = table.remove(s.freeGroups)
+        if not g then break end
+        lit.groups[#lit.groups + 1], lit.given[#lit.given + 1] = g, s.now
+        s.changed = true
+    end
+    if #lit.groups > need + 1 then                       -- some are over: give them back once they have faded
+        lit.less = lit.less or s.now
+        if s.now - lit.less > 0.4 then
+            s.freeGroups[#s.freeGroups + 1] = table.remove(lit.groups)
+            table.remove(lit.given)
+            s.changed, lit.less = true, nil
+        end
+    else lit.less = nil end
+end
+
+-- Another machine: ways that are still there keep what they have
+local function rebuild(s, view)
+    local old = {}
+    for _, w in ipairs(s.ways) do if w.lit then old[w.key] = w end end
+    s.ways, s.machine = Energy.waysOf(view.machine, view.grid), view.machine
+    for _, w in ipairs(s.ways) do
+        local before = old[w.key]
+        if before then w.lit, w.hue, old[w.key] = before.lit, before.hue, nil end
+    end
+    for _, w in pairs(old) do finish(s, w.lit, LINGER) end
+end
+
+-- Everything that is only arithmetic: which ways are lit, and how many motes each has. Works without a graphics card
+function Energy.plan(s, view, dt, meeting)
+    s.now = s.now + dt
+    local fresh, edited = s.machine == nil, false
+    if s.machine ~= view.machine then rebuild(s, view); edited = true end
+    -- Smaller squares have room for fewer. If there is too much on the board, all have fewer
+    local cs, asked = view.cam.cs, 0
+    local room = math.min(1, MOST * GROUP * 0.72 / math.max(1, s.asked))
+    local quality = math.max(0.25, math.min(1.15, cs / 54)) * room
+    local all = edited or math.abs(quality - s.quality) > 0.01 * s.quality
+    if all then s.quality = quality end
+    local contacts = view.contacts and view.contacts.n > 0
+    for _, w in ipairs(s.ways) do
+        local now, lit = pulse(w), w.lit
+        -- Most of the time nothing has happened to it. A ring says for itself when it takes light in, and where two beams
+        -- meet moves with their waves
+        if all or w.kind == HEART or contacts and w.kind == BEAM or math.abs(now - (w.pulse or -1)) > 0.004
+            or lit and (lit.less or s.now - lit.born < 0.8) then
+            w.pulse = now
+            local look = Energy.look(w, meeting, view.beams)
+            if lit and (not look or edited and w.hue ~= look.c0) then
+                finish(s, lit, edited and LINGER or OUT)
+                w.lit = nil
+            end
+            if look then
+                if not w.lit then begin(s, w, look, fresh) end
+                w.hue, lit = look.c0, w.lit
+                if lit then
+                    if edited and math.abs(look.len - lit.len) > 0.2 then
+                        lit.fill0, lit.fill1 = look.len > lit.len and lit.len or 0, look.len
+                        lit.born, lit.front = s.now, FRONT
+                    elseif s.now - lit.born > 0.6 then lit.fill0, lit.fill1, lit.front = 0, look.len, ATONCE end
+                    lit.len = look.len
+                    local n = wanted(s, w.kind, look)
+                    lit.asks = n / room
+                    lit.count = math.floor(n + 0.5)
+                    supply(s, lit)
+                    write(s, w, look)
+                    s.told = true
+                end
+            end
+        end
+        if w.lit then asked = asked + (w.lit.asks or 0) end
+    end
+    s.asked = asked
+    for i = #s.going, 1, -1 do
+        local lit = s.going[i]
+        if s.now - lit.dead > lit.long + 0.05 then
+            for _, g in ipairs(lit.groups) do s.freeGroups[#s.freeGroups + 1] = g end
+            s.freeLinks[#s.freeLinks + 1] = lit.link
+            table.remove(s.going, i)
+            s.changed = true
+        elseif buffers and not lit.told then
+            lit.told, s.told = true, true
+            buffers.linkData:setFloat((lit.link * ROWS + 5) * 16 + 8, lit.dead, lit.long)
+        end
+    end
+end
+Energy.newStage = newStage
+
+local function list(s, lit, n)
+    for i, g in ipairs(lit.groups) do
+        buffers.groupData:setFloat(n * 16, g, lit.link, (i - 1) * GROUP, lit.given[i])
+        n = n + 1
+    end
+    return n
+end
+
+-- ── Every picture ────────────────────────────────────────────────────────────
+
+local function alive(view) return Energy.on and view and view.machine and view.beams and not (view.prefs and view.prefs.calm) end
+
+-- Before the picture, once: on an iPhone the graphics card would have to put the screen away for it and fetch it again
+local clock = { 0, 0, 0, FRONT }
+function Energy.update(view, dt, meeting)
+    if not alive(view) or not ready() then stage = nil; return end
+    if not stage or stage.grid ~= view.grid then stage = newStage(view.grid) end
+    local s = stage
+    Energy.plan(s, view, dt, meeting)
+    if s.changed then
+        local n = 0
+        for _, w in ipairs(s.ways) do if w.lit and w.kind == BEAM then n = list(s, w.lit, n) end end
+        for _, lit in ipairs(s.going) do if lit.beam then n = list(s, lit, n) end end
+        s.beams = n
+        for _, w in ipairs(s.ways) do if w.lit and w.kind ~= BEAM then n = list(s, w.lit, n) end end
+        for _, lit in ipairs(s.going) do if not lit.beam then n = list(s, lit, n) end end
+        s.all, s.changed = n, false
+        if n > 0 then buffers.groups:setArrayData(buffers.groupData, 1, 1, n) end
+    end
+    if s.all == 0 then return end
+    if s.told then buffers.links:setArrayData(buffers.linkData, 1, 1, (s.most + 1) * ROWS); s.told = false end
+    clock[1], clock[2], clock[3] = s.now, dt, (view.time or 0) * FLOW % 384
+    mover:send("Links", buffers.links)
+    mover:send("Groups", buffers.groups)
+    mover:send("Motes", buffers.motes)
+    mover:send("clock", clock)
+    love.graphics.dispatchThreadgroups(mover, s.all, 1, 1)
+end
+
+-- part: "beams", over those, or "glass", over the pieces
+local look, board = { 0, 0, 0, 0 }, { 0, 0, 0, 0 }
+function Energy.draw(view, part)
+    local s = stage
+    if not s or s.grid ~= view.grid or not alive(view) then return end
+    local first, n = part == "beams" and 0 or s.beams, part == "beams" and s.beams or s.all - s.beams
+    if n <= 0 then return end
+    local cam, g = view.cam, love.graphics
+    local x0, y0 = g.transformPoint(0, 0)
+    local x1, y1 = g.transformPoint(1, 0)
+    local pixels = math.sqrt((x1 - x0) ^ 2 + (y1 - y0) ^ 2) * g.getDPIScale() * cam.cs
+    look[1], look[2], look[3], look[4] = first, 0.0075, 1 / pixels, Energy.strength
+    board[1], board[2], board[3] = cam.x, cam.y, cam.cs
+    painter:send("Links", buffers.links)
+    painter:send("Groups", buffers.groups)
+    painter:send("Motes", buffers.motes)
+    painter:send("look", look)
+    painter:send("board", board)
+    local before = g.getShader()
+    g.setShader(painter)
+    g.setBlendMode("alpha")
+    Style.color(Style.white)
+    g.drawInstanced(square, n * GROUP)
+    g.setShader(before)
+end
+
+function Energy.stage() return stage end
+function Energy.count() return stage and stage.all * GROUP or 0, stage and #stage.ways or 0 end
+
+return Energy

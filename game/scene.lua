@@ -2103,6 +2103,7 @@ function CF:_simulate(dt)
         local old = self.machine
         self.machine = Solver.compile(self.grid:toLayout())
         view.beams, self.solverDirty = self.machine.beams, false
+        view.machine = self.machine
         if view.flick then self:_aimFlick() end
         if self.byPlayer and old and not view.prefs.calm then self:_findMixes(old) end
         view.powers = self.byPlayer and Power.begin(old, self.machine, view.time) or nil

@@ -224,6 +224,10 @@ CODE.beam_one = "#define MANY 1\n" .. CODE.beam
 CODE.beam_boost = "#define WORK\n" .. CODE.beam_one           -- inside a Boost
 CODE.beam = "#define MANY " .. Shaders.MANY .. "\n" .. CODE.beam
 
+-- The waves alone, and how much of them there is to see in the thickness, for whoever follows them: see energy.lua
+Shaders.WAVES = CODE.beam:match("//WAVES<(.-)//WAVES>")
+Shaders.SWELL = assert(CODE.beam:match("float radius = 0%.5 %* width %* %(1%.0 %+ (.-) %* swell%.x%)"))
+
 -- One that belongs to somebody else, see finale_view.lua. Compiled with all the others
 function Shaders.add(name, code) CODE[name] = code end
 
