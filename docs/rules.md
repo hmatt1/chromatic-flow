@@ -1,0 +1,108 @@
+# The rules of this game
+
+Everything that has to be true everywhere, in one place, so that it can be checked. Why is in `pillars.md`, how it looks in
+`visual-guide.md`. If a rule and the game differ, one of them is wrong: decide which, and change it.
+
+**From**: ★ the owner said it; · it follows from that, or was decided on the way. **Held by**: *test* fails if it is broken; *eye* means
+that only somebody who looks notices, so those come first in every check.
+
+## 1. Light: the same everywhere
+| | Rule | From | Held by |
+|---|---|---|---|
+| L1 | Color is light and means something. What isn't light has no color. Two exceptions, both warnings: amber says "not here", pink-red "this is lost for good". | ★ | eye |
+| L2 | Light is instant. Only glass takes time, and only glass remembers. | ★ | test |
+| L3 | Colors mix in an Orb and nowhere else. Beams cross without touching. Where two run into each other, both end. | · | test; what the glow around them does: eye |
+| L4 | A beam is one solid color, at most a little paler. White only for white light. | ★ | test |
+| L5 | Width means strength, and nothing else changes it. | ★ | test, where a beam has motes |
+| L6 | Light never just ends: something takes it in, stops it, or it spreads along the outside. | ★ | test |
+| L7 | Light fades on its way: the nearer, the stronger. | · | test |
+| L8 | Every Light is equally strong, whatever its color. | · | test |
+| L9 | An effect takes its color from the light that caused it, and is only where light is. | · | test for light in the room and motes; the rest eye |
+| L10 | The same rules hold in small boards, hints, the title and the menus. | ★ | test |
+
+## 2. Pieces
+| | Rule | From | Held by |
+|---|---|---|---|
+| P1 | Flat side: light goes in. Point: light comes out. Round: nothing happens there. | ★ | test, how it looks: eye |
+| P2 | A piece shows what it does and what it holds. No signs on it that have to be learned. | ★ | eye |
+| P3 | A Mirror reflects on both sides. A Prism always splits: it is never a Mirror in disguise. | ★ | test |
+| P4 | An Orb adds up and shares. A Boost makes more of one beam, or holds it back. | ★ | test |
+| P5 | Each piece behaves the same in every level. No level changes a rule. | · | eye |
+
+## 3. Levels
+| | Rule | From | Held by |
+|---|---|---|---|
+| V1 | Every level teaches one thing that no other level teaches. If it has none, it isn't there. | ★ | eye (audits) |
+| V2 | The board says what it wants. Nothing explains a level before it is played. | ★ | test that nothing is asked; if it can be read: eye, players |
+| V3 | What is on the board belongs to the board. All that is the player's is in the tray. | ★ | test (from the next build on) |
+| V4 | An answer of one's own counts. There is room for it, except where a piece or an idea is met for the first time. | ★ | test; one answer only: 1, 3, 21, 31, 33, 45, 48, 49 |
+| V5 | The player builds a real part of it: not one last piece in a finished machine. | ★ | eye |
+| V6 | No way around the idea. Every piece of our answer is needed. | · | search in tools/lab, test |
+| V7 | A color that is on the board before it can be made is a promise that a later level keeps. | · | test |
+| V8 | A level is won when its rings have what they want, at once. Nothing makes players wait. | ★ | test |
+| V9 | Three unsolved levels are open, a chapter opens with 8 of 10: being stuck is fine, being locked out isn't. | ★ | test |
+| V10 | The last level of a chapter is its high point and brings its ideas together. | · | eye |
+
+## 4. The hand
+| | Rule | From | Held by |
+|---|---|---|---|
+| H1 | One finger is enough for everything. | ★ | test |
+| H2 | What can be touched is at least 44 points, is on the screen, and nothing lies over it. | · | test |
+| H3 | The answer to a finger is there in the next picture. | ★ | test |
+| H4 | What shows under a piece in hand is what happens if it is let go of. | ★ | test |
+| H5 | Controls are at the piece itself, always the same way, never somewhere else. | ★ | test |
+| H6 | A tap does one thing for each piece: Mirror flips, Boost sends its bolt across, Orb opens a side. Turning has its arrows. | ★ | test |
+| H7 | Dragging a piece to the tray takes it off. The tray is a bin only then. | ★ | test |
+| H8 | Nothing is lost by accident. Only a reset asks, for only that can't be taken back. | ★ | test |
+| H9 | What is closed or fixed doesn't give under the finger. It says no, and shows why. | · | eye |
+
+## 5. Answers: eye, ear and hand
+| | Rule | From | Held by |
+|---|---|---|---|
+| A1 | One event, one answer: seen, heard and felt in the same moment, once. | · | test for sounds and haptics; with the picture: eye |
+| A2 | Every effect does a job that nothing else does. If two do the same, one goes. | ★ | eye |
+| A3 | Only what the player does is answered. What a machine does by itself isn't news. | · | test |
+| A4 | The end of a level is the strongest moment, and nothing before it is as strong. | ★ | test for haptics; eye |
+| A5 | It is made of what the player has built: another answer, another piece of music. | ★ | test |
+| A6 | Nobody waits for an effect. The next touch always works. | ★ | test |
+| A7 | Nothing moves or hums just because it is there. Only light moves. | ★ | test for boards; menus: eye |
+| A8 | A piece sounds and feels like what it is made of. | · | test |
+
+## 6. Screens and words
+| | Rule | From | Held by |
+|---|---|---|---|
+| S1 | Players never feel they are reading. Words: the names of the game and its chapters, "Sandbox". Everything else is shown. | ★ | test |
+| S2 | White can be tapped. Gray only says something. | ★ | test |
+| S3 | An open ring waits, a closed ring is solved, a dot is closed. Everywhere. | · | test |
+| S4 | Nothing changes its place. | ★ | test on the title; eye |
+| S5 | What has nothing to do right now isn't there. | · | test |
+| S6 | The title shows the puzzle the player is at, never the sandbox. | ★ | test |
+| S7 | Everything that is centered is in the middle: numbers, icons, boards. | ★ | test for the numbers in rings; eye |
+| S8 | Things that do the same look the same. | ★ | eye |
+| S9 | The interface is made of what is on the board: rings, corners, glass, light. | · | eye |
+
+## 7. The sandbox
+| | Rule | From | Held by |
+|---|---|---|---|
+| B1 | It is earned, comes with a moment of its own on the title, and has only pieces the player knows. | ★ | test |
+| B2 | As many pieces as one likes, a large board, and it stays as it was left: pieces, light in the glass, where one looked. | ★ | test |
+
+## 8. For everybody
+| | Rule | From | Held by |
+|---|---|---|---|
+| E1 | With reduced motion everything stands still that is only motion, and nothing is missing to solve a level. | · | test |
+| E2 | With Shapes, color is never the only sign. | · | test, except rings with several colors: being fixed |
+| E3 | Nothing flashes more than three times a second. | · | test in levels; a very full sandbox: limited by the rules of glass |
+| E4 | Switched off is off: sound, haptics. The game gives way to calls and to other music. | · | test, on a phone: eye |
+| E5 | 60 pictures a second on the phone, and it is there at once when it is opened. | ★ | only a phone can tell |
+| E6 | Nothing is ever lost, whatever happens to the app. | · | test |
+
+## Never
+Text that explains. Tutorials. Shaking the screen. Stopping time. Decoration in a quiet moment. Hiding or dimming a working machine to
+celebrate it. Waiting. A timer, a score, stars, lives. Undo (the owner's decision: there is nothing a level can lose).
+
+## How to check
+1. `lua spec/run_tests.lua`, and every play script on both sizes.
+2. Every rule that is held by **eye**, for every level and every screen, by somebody who didn't build it. Write down where it is broken,
+   not that it is fine.
+3. Whatever breaks a rule becomes a test, if it can. A rule moves from *eye* to *test*, never the other way.
