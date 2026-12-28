@@ -1,0 +1,91 @@
+--- a/src/modules/graphics/Graphics.h
++++ b/src/modules/graphics/Graphics.h
+@@ -235,6 +235,10 @@
+ 		int64 bufferMemory;
+ 	};
+ 
++	// Seconds the graphics card has worked so far, and ProcessInfo.thermalState (0 to 3). Negative if a backend can't tell.
++	virtual double getGPUTime() const { return -1.0; }
++	virtual int getThermalState() const { return -1; }
++
+ 	struct DrawCommand
+ 	{
+ 		PrimitiveType primitiveType = PRIMITIVE_TRIANGLES;
+--- a/src/modules/graphics/metal/Graphics.h
++++ b/src/modules/graphics/metal/Graphics.h
+@@ -116,6 +116,9 @@
+ 	id<MTLCommandBuffer> getCommandBuffer() const { return commandBuffer; }
+ 	void submitCommandBuffer(SubmitType type);
+ 
++	double getGPUTime() const override;
++	int getThermalState() const override;
++
+ 	void submitAllEncoders(SubmitType type);
+ 
+ 	id<MTLRenderCommandEncoder> useRenderEncoder();
+--- a/src/modules/graphics/metal/Graphics.mm
++++ b/src/modules/graphics/metal/Graphics.mm
+@@ -19,6 +19,8 @@
+  **/
+ 
+ #include "Graphics.h"
++
++#include <atomic>
+ #include "StreamBuffer.h"
+ #include "Buffer.h"
+ #include "Texture.h"
+@@ -623,12 +625,31 @@
+ 	}
+ }
+ 
++// Command buffers finish on a thread of Metal's
++static std::atomic<uint64_t> gpuNanoseconds(0);
++
++double Graphics::getGPUTime() const
++{
++	return (double) gpuNanoseconds.load() / 1e9;
++}
++
++int Graphics::getThermalState() const
++{
++	return (int) [NSProcessInfo processInfo].thermalState;
++}
++
+ void Graphics::submitCommandBuffer(SubmitType type)
+ {
+ 	submitAllEncoders(type);
+ 
+ 	if (commandBuffer != nil)
+ 	{
++		[commandBuffer addCompletedHandler:^(id<MTLCommandBuffer> done)
++		{
++			double seconds = done.GPUEndTime - done.GPUStartTime;
++			if (seconds > 0.0)
++				gpuNanoseconds += (uint64_t) (seconds * 1e9);
++		}];
+ 		[commandBuffer commit];
+ 		commandBuffer = nil;
+ 	}
+--- a/src/modules/graphics/wrap_Graphics.cpp
++++ b/src/modules/graphics/wrap_Graphics.cpp
+@@ -3259,6 +3259,20 @@
+ 
+ 	lua_pushnumber(L, (lua_Number) stats.bufferMemory);
+ 	lua_setfield(L, -2, "buffermemory");
++
++	double gputime = instance()->getGPUTime();
++	if (gputime >= 0.0)
++	{
++		lua_pushnumber(L, gputime);
++		lua_setfield(L, -2, "gputime");
++	}
++
++	int thermalstate = instance()->getThermalState();
++	if (thermalstate >= 0)
++	{
++		lua_pushinteger(L, thermalstate);
++		lua_setfield(L, -2, "thermalstate");
++	}
+ 
+ 	return 1;
+ }

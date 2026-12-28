@@ -15,6 +15,7 @@ local Levels    = require "game.level_book"
 local Mini      = require "game.miniature"
 local Modal     = require "game.modal"
 local Snippets  = require "game.snippets"
+local Light     = require "game.light"
 local W         = require "game.widgets"
 local Energy    = require "game.energy"
 local FinaleView = require "game.finale_view"
@@ -270,6 +271,7 @@ end
 function Renderer.drawBeams(view)
     local beams, grid, cam = view.beams, view.grid, view.cam
     if not beams then return end
+    Light.draw(view)                           -- on the board, under all beams
     local cs = cam.cs
     -- With reduced motion beams are flat: no pulses, not even ones that stand still
     local calm = view.prefs and view.prefs.calm
@@ -781,6 +783,7 @@ local function drawPiece(key, cell, view, part)
 end
 -- Over all pieces: on a board seen from far away they are larger than its square
 local function drawFrame(view)
+    Light.edges(view)
     if frame.on then W.marks(W.corners(frame.x, frame.y, frame.half, frame.half * 0.295), W.strokeWidth(view.cam.cs)) end
 end
 
@@ -1121,6 +1124,7 @@ end
 
 function Renderer.draw(view)
     Pieces.shapes = view.prefs and view.prefs.shapes or false
+    Light.prepare(view)                        -- before anything is drawn
     love.graphics.push("all")
     love.graphics.setLineStyle("smooth")
     love.graphics.setBlendMode("alpha")
