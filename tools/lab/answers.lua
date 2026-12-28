@@ -4,8 +4,7 @@
 -- about three quarters of an hour, half of it for takeout. The same levels always give the same file.
 --
 -- Where they come from: back.lua finds all answers of a level that stands still. For machines it is the search in
--- machines.lua, and where that would take too long, a walk from our answers to others. In a level that starts with
--- nothing but Lights on the board, each of them is moved along its own beam.
+-- machines.lua, and where that would take too long, a walk from our answers to others.
 -- Which ones stay: those that win in the game itself, with every piece needed, also when the glass of the Boosts is
 -- full of any color to begin with, since a player's is. If there are more than fit, the ones that agree with the most
 -- boards one or two pieces short of an answer.
@@ -40,16 +39,9 @@ local function wins(level, g, glass)
     end
     return false
 end
--- A level that starts with nothing but Lights on the board is about where they stand
-local function onlyLights(level)
-    for kind in pairs(Levels.read(level).give) do if kind ~= "SOURCE" then return false end end
-    return level.start ~= nil
-end
 local function good(level, pieces)
     if not wins(level, board(level, pieces)) then return false end
-    if not onlyLights(level) then
-        for i = 1, #pieces do if wins(level, board(level, pieces, i)) then return false end end
-    end
+    for i = 1, #pieces do if wins(level, board(level, pieces, i)) then return false end end
     local boosts = false
     for _, c in pairs(board(level, pieces).cells) do boosts = boosts or c.type == "BOOSTER" end
     for i = 1, boosts and #GLASS or 0 do if not wins(level, board(level, pieces), GLASS[i]) then return false end end
@@ -60,32 +52,7 @@ end
 local function find(level)
     local list, seen = {}, {}
     local function add(text) if not seen[text] then seen[text] = true; list[#list + 1] = text end end
-    if onlyLights(level) then
-        local g, own = Grid.new(), {}
-        Levels.lay(level, g); Levels.fill(level, g)
-        g.room = 0                                      -- answers keep to the map
-        local fixed = Levels.read(level).fixed
-        for key, c in pairs(g.cells) do
-            if not fixed[key] then own[#own + 1] = { x = tonumber(key:match("^%d+")), y = tonumber(key:match("%d+$")), type = c.type, config = c.config } end
-        end
-        table.sort(own, function(p, q) return p.y * 100 + p.x < q.y * 100 + q.x end)
-        for _, p in ipairs(own) do g:remove(p.x, p.y) end
-        local Dir = require("game.objects").Dir
-        local function move(i, text)
-            local p = own[i]
-            if not p then return add(text) end
-            local dx, dy = Dir.toVector(p.config.dir)
-            for way = -1, 1, 2 do                              -- back, and on
-                local x, y = p.x + (way < 0 and -dx or 0), p.y + (way < 0 and -dy or 0)
-                while g:isInBounds(x, y) and not g:get(x, y) and not g:getHole(x, y) do
-                    move(i + 1, ("%s  %d,%d %s%s"):format(text, x, y, p.config.color, ({ N = "^", E = ">", S = "v", W = "<" })[p.config.dir]))
-                    x, y = x + way * dx, y + way * dy
-                end
-            end
-        end
-        move(1, "")
-        return list, true
-    elseif Levels.flashes(level) then
+    if Levels.flashes(level) then
         local M = require "machines"
         local function found(pieces) add(M.write(pieces)); return true end
         if BIG[level.id] then

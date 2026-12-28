@@ -21,7 +21,7 @@ local SPEED = require("game.objects").Rules.SPEED          -- glass is this much
 local real = { get = Save.get, set = Save.set, flush = Save.flush, play = Sounds.play }
 local settings, sounds
 
-local ALL = "place,select,mirror,turn,flip,fill,color,arrow_on,arrow_off,move_start,"
+local ALL = "place,select,mirror,turn,flip,fill,color,arrow_on,arrow_off,"
     .. "place_MIRROR,place_ORB,place_BOOSTER,place_PRISM,place_SOURCE,place_WALL"
 -- known: what the player has done before; everything unless told otherwise
 local function open(id, known, calm)
@@ -64,7 +64,7 @@ describe("Small machines", function()
         without = "wrong_color>lit", between = "idle lit>idle lit", pass = "idle lit>lit lit", split = "idle wrong_color idle>lit lit lit",
         join = "lit idle>lit lit", trade = "idle wrong_color>lit lit", together = "wrong_color>lit", boost = "faint>lit", more = "faint>lit", bolt = "faint>lit",
         wash = "idle>lit", through = "wrong_color>lit", itself = "faint>lit", row = "faint>lit", chain = "idle>lit",
-        opens = "idle>lit", behind = "idle lit>lit lit", either = "lit idle>lit lit", two = "wrong_color>lit", half = "idle wrong_color>lit lit", memory = "idle lit>lit idle", nearer = "faint>lit", circle = ">",
+        opens = "idle>lit", behind = "idle lit>lit lit", either = "lit idle>lit lit", two = "wrong_color>lit", half = "idle wrong_color>lit lit", memory = "idle lit>lit idle", shorter = "faint>lit", circle = ">",
     }
     local function rings(p)
         local out = {}
@@ -112,7 +112,6 @@ describe("Hints", function()
     it("the idea, in Bounce the way to the rings, a square, then piece by piece: that solves every level", function()
         for i, level in ipairs(Levels.LIST) do
             local s = open(level.id)
-            if level.start then for key in pairs(s.grid.cells) do if not s.view.level.fixed[key] then s.grid.cells[key] = nil end end; s:_edited() end
             frames(s, 0.1)
             local l, before = s.view.level, next(s.grid.cells)
             hint(s); assert.is_nil(l.goal)

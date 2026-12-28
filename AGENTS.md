@@ -9,6 +9,8 @@
   play with symbols and color and should never feel they are reading. The board says what it
   wants; if something seems to need a sentence, first try to show it. Every level teaches one
   thing (`learn` in `levels.lua`), and players discover it.
+- `docs/rules.md` lists every rule that has to hold everywhere, and what holds it. Check a change against it; a new rule from the
+  owner goes in there the same day, with a test if it can have one.
 - `docs/pillars.md` is the measure for every idea: everything has a purpose, or it isn't there.
 - Read `docs/visual-guide.md` before changing how anything looks or moves. One effect at a time.
 - A Prism in a level always splits light; it is never a Mirror.

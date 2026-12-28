@@ -171,8 +171,8 @@ local function drawRings(view, d)
             Style.icon("lock", x, y, 17)
             locked = true
         else W.closed(x, y, 3) end
-        W.touched("ring_" .. i, x, y, 26)
-        if open then
+        if open then                                 -- what is closed doesn't give under the finger
+            W.touched("ring_" .. i, x, y, 26)
             love.graphics.push()
             love.graphics.translate(x, y)
             Style.color(Style.glyph)

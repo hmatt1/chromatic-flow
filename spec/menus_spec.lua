@@ -490,7 +490,8 @@ describe("Menus: a chapter opens", function()
         s = solving(8); assert.equal(2, settings.opened); assert.is_nil(s.view.opened)
         s = start(settings); assert.equal("title", s.view.screen); tap(s, s.view.layout.gear); tap(s, s.view.layout.back); assert.equal(2, settings.opened)
         sounds = {}; tap(s, s.view.layout.levels); assert.equal(2, s.view.opened.chapter); assert.same({ "enter" }, sounds)
-        assert(s.view.opened.t < 0); assert.equal(2, settings.opened); frames(s, 60); assert.is_nil(settings.opened)         -- once the circle rests
+        assert(s.view.opened.t < 0); assert.equal(2, settings.opened); assert.same({ "enter" }, sounds); frames(s, 60); assert.is_nil(settings.opened)         -- once the circle rests
+        assert.same({ "enter", "opened" }, sounds)          -- once, quietly
         tap(s, s.view.layout.gear); s:_goto("title"); tap(s, s.view.layout.levels); assert.is_nil(s.view.opened)
         s = start(settings); tap(s, s.view.layout.levels); assert.is_nil(s.view.opened)
         for n = 9, 10 do s = solving(n); s:_goto("levels"); assert.is_nil(settings.opened); assert.is_nil(s.view.opened) end

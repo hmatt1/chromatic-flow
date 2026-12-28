@@ -102,7 +102,7 @@ local ANSWER = 0.45      -- and after a change in which the light may still answ
 
 -- A Boost at work: a string that is wound up, or something heavy that leans on the beam and comes to rest. How long that takes is
 -- known when it begins, see power.lua, and there is one for about every length. No strike at the start: the piece has just struck
-local LONG = { 130, 260, 500, 950 }
+local LONG = { 130, 210, 300, 400, 510, 660, 900, 1250 }
 for i, ms in ipairs(LONG) do
     PATTERNS["wind" .. i] = curve({ hum(12, ms - 12, 0.58, 0.40) }, 0, { 0, 0.12 }, { 0.6 * ms, 0.45 }, { ms - 15, 1 }, { ms, 0 })
     PATTERNS["lean" .. i] = curve({ hum(12, ms - 12, 0.50, 0.05) }, 0, { 0, 1 }, { 0.6 * ms, 0.55 }, { ms, 0 })

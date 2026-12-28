@@ -115,10 +115,11 @@ describe("Haptics: a Boost", function()
         local ok, err = pcall(function()
             Haptics.setOn(true)
             local last = 0
-            for _, long in ipairs({ 0.1, 0.25, 0.5, 1.4 }) do
+            for _, long in ipairs({ 0.13, 0.22, 0.29, 0.38, 0.50, 0.67, 0.93, 1.4 }) do
                 felt = {}; assert(Haptics.charge("strong", long)); assert(Haptics.charge("held", long))
                 local wind, lean = felt[1], felt[2]
                 assert(wind ~= lean and wind[1].duration > last, "longer"); last = wind[1].duration
+                assert(long > 1 or math.abs(last - long) < 0.05, "not as long as the glass takes: " .. long)
                 local up, down = wind.curves[1], lean.curves[1]
                 assert(up[1][2] < up[2][2] and up[2][2] < up[3][2] and down[1][2] > down[2][2] and down[2][2] > down[3][2], "one grows, the other comes to rest")
                 assert(lean[1].sharpness < wind[1].sharpness, "dull")

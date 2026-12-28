@@ -210,9 +210,10 @@ circle = { acts = { "put 6,4" }, warm = 2, hold = 3, map = [[
     .    .    .    .    .    .    .    .
     G>   .    +WN  .    .    ?/   .    .   ]] },
 
--- The nearer, the stronger
-nearer = { bright = 1, acts = { "move 1,1 5,1" }, map = [[
-    B>   .    .    .    .    .    *B>!   ]] },
+-- The shorter the way, the more light arrives
+shorter = { bright = 0.5, acts = { "put 4,1", "put 4,2" }, map = [[
+    .    R>   .    ?\   .    .    .    \
+    *R<! .    .    ?/   .    .    .    /   ]] },
 }
 
 for name, def in pairs(Snippets.LIST) do def.id = name end
@@ -227,7 +228,7 @@ Snippets.OF = {
     yourlight = "white", orange = "between", nogreen = "trade", takeout = "together", everything = "half",
     brighter = "boost", below = "bolt", wash = "wash", twocolors = "through", itself = "itself",
     sum = "more", company = "opens", cyan = "through", evenmore = "row", letblue = "chain",
-    memory = "memory", heartbeat = "circle", blink = "through", round = "opens", faster = "nearer",
+    memory = "memory", heartbeat = "circle", blink = "through", round = "opens", faster = "shorter",
     five = "circle", toomany = "circle", onebeam = "join", wake = "memory", yours = "circle",
 }
 
@@ -570,7 +571,7 @@ end
 --
 -- There are three kinds: "tap" a control, a piece or a square, "lift" a piece, and "dots" to a bolt.
 local KIND = { armed = "tap", mirror = "tap", select = "tap", arrow_on = "tap", arrow_off = "tap", turn = "tap", color = "tap", flip = "tap",
-    place = "lift", move = "lift", room = "lift", back = "lift", bring = "lift", fill = "dots" }
+    place = "lift", room = "lift", back = "lift", bring = "lift", fill = "dots" }
 local ROUND = { tap = 2.2, lift = 2.8, dots = 1 }                -- seconds for one time
 local TIMES, PAUSE = 3, 6                                        -- so often, and then nothing for so many seconds
 Snippets.LESS = 0.42                                             -- how much smaller a piece is over the bin
@@ -721,10 +722,9 @@ function Snippets.move(view, g)
             hand.over = k > 0.75
         elseif g.name == "bring" then x2, y2 = cam:cellCentre(g.what.to.x, g.what.to.y); y2 = y2 + LIFT
         else x2, y2 = x + aside(view, at.x, at.y) * 1.35 * cam.cs, y + 10 end
-        if g.name == "move" and not calm then k, over = k * (1 - smooth((t - 1.65) / 0.55)), 2.45; up = up * (1 - smooth((t - 2.15) / 0.15)) end
     end
     if not x2 then return end
-    local held = t >= 0.42 and t < (g.name == "move" and 2.30 or over)
+    local held = t >= 0.42 and t < over
     hand.lifted, hand.out, hand.bin = held, hand.out and held, held and g.name == "back"
     if not held and t >= 1 then hand.x, hand.type = nil, nil end                  -- it is where it was again
     if t < 0.35 then hand.x, hand.type = nil, nil end
@@ -732,7 +732,7 @@ function Snippets.move(view, g)
     g.down = smooth((t - 0.23) / 0.12) - smooth((t - over + 0.10) / 0.10)
     g.a, g.hit = math.max(0, math.min(1, (t - 0.05) / 0.15, (over + 0.15 - t) / 0.20)), nil
     g.up = held and LIFT * up or nil
-    g.held = math.max(0, math.min(1, g.name == "move" and 1 or (over - t) / 0.20))
+    g.held = math.max(0, math.min(1, (over - t) / 0.20))
 end
 
 function Snippets.drawHand(view, g)

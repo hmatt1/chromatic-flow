@@ -1,4 +1,4 @@
--- luajit tools/lab/main.lua room <id> <squares> [boards=400000000] [secs=3000] [show=2] [give=M3O1P1]
+-- luajit tools/lab/main.lua room <id> <squares> [boards=400000000] [secs=3000] [show=2] [give=M3O1P1] [waste=1]
 -- Does a level stay what it is with this many squares more on every side? Finds its answers on the larger board, and
 -- compares those that use the new squares with those that don't:
 --   fewer    with fewer pieces than the shortest one inside
@@ -8,6 +8,7 @@
 -- What is counted there has been run by the game itself. Prints one line; ok means none of these.
 -- give: other pieces than the level gives. For the levels that are too big for all of them: is there an answer with
 -- one Orb less, or with fewer Mirrors than ours?
+-- waste: for machines, how many beams of the player's pieces may go nowhere. If none of ours is found inside, nothing is said
 local Levels = require "game.level_book"
 local M = require "machines"
 
@@ -31,10 +32,10 @@ function Room.around(level, r)
 end
 
 return setmetatable(Room, { __call = function(_, a)
-    local r, opt = tonumber(a[3]), { boards = 4e8, secs = 3000, show = 2 }
+    local r, opt = tonumber(a[3]), { boards = 4e8, secs = 3000, show = 2, waste = 1 }
     for i = 4, #a do local k, v = a[i]:match("^(%w+)=(.*)$"); opt[k] = tonumber(v) or v end
     local own = assert(Levels.get(a[2]), "which level?")
-    if own.steps or own.start then return print(("%2d %-10s %d  not for this: see the report"):format(Levels.number(own), own.id, r)) end
+    if own.steps then return print(("%2d %-10s %d  not for this: see the report"):format(Levels.number(own), own.id, r)) end
     local level = Room.around(own, r)
     if opt.give then
         level.give, level.spare = {}, nil
@@ -44,7 +45,7 @@ return setmetatable(Room, { __call = function(_, a)
     local list, seen, all, looked = {}, {}, nil, 0
     local function add(text) if not seen[text] then seen[text] = true; list[#list + 1] = M.read(text) end end
     if Levels.flashes(level) then
-        local info = M.search(level, M.bag(level), { nodes = 1e12, secs = opt.secs, waste = 0, seed = 0, each = 1, boosts = 0 },
+        local info = M.search(level, M.bag(level), { nodes = 1e12, secs = opt.secs, waste = opt.waste, seed = 0, each = 1, boosts = 0 },
             function(pieces) add(M.write(pieces)); return true end)
         all, looked = info.complete, info.nodes
     else all, looked = require("back").search(level, opt.boards, add) end
@@ -53,6 +54,7 @@ return setmetatable(Room, { __call = function(_, a)
     for _, p in ipairs(l.solution) do
         if p.type ~= "MIRROR" then want[M.find(p).t], mirrors = (want[M.find(p).t] or 0) + 1, false end
     end
+    for _, p in pairs(l.fixed) do mirrors = mirrors and (p.type == "MIRROR" or p.type == "SOURCE" or p.type == "WALL") end
     local paths = mirrors and require("paths") or nil
     local function count(pieces)
         local missing, has = 0, {}
@@ -99,7 +101,7 @@ return setmetatable(Room, { __call = function(_, a)
     end
     if opt.give then io.write(("%-10s "):format(opt.give)) end
     print(("%2d %-10s %d  %-3s inside %5d, least %2d%s%s%s | outside %6d: fewer %d, without %d, wasted %d, plain %d%s  %d boards  %s"):format(
-        Levels.number(own), own.id, r, bad.fewer + bad.without + bad.wasted + bad.plain == 0 and "ok" or "BAD", inside, least,
+        Levels.number(own), own.id, r, bad.fewer + bad.without + bad.wasted + bad.plain > 0 and "BAD" or inside == 0 and not opt.give and "???" or "ok", inside, least,
         most > 0 and ", without " .. most or "", weak and ", wasted" or "", plain and ", plain" or "", #outside,
         bad.fewer, bad.without, bad.wasted, bad.plain, all and "" or "  (search cut off)", looked, table.concat(shown, " ; ")))
 end })

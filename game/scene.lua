@@ -157,11 +157,19 @@ local function saveSet(key, set)
     Save.set(key, table.concat(names, ","))
 end
 
+-- Whoever has asked the phone for less motion has it from the first picture. A choice made in the game counts for more
+local function calmly()
+    local chosen, system = Save.get(PREF_KEYS.calm), love.system
+    if chosen ~= nil then return chosen == 1 end
+    local ok, less = pcall(function() return system.prefersReducedMotion() end)
+    return ok and less == true
+end
+
 local function loadPrefs()
     local prefs = {
         sound  = Save.get(PREF_KEYS.sound) ~= 0,
         shapes = Save.get(PREF_KEYS.shapes) == 1,
-        calm   = Save.get(PREF_KEYS.calm) == 1,
+        calm   = calmly(),
         haptics = Save.get(PREF_KEYS.haptics) ~= 0,
         effects = tonumber(Save.get("effects")) or 1,          -- strength of what is only there to feel good
     }
@@ -1798,12 +1806,10 @@ function CF:_move(from, to)
     self.grid:place(to.x, to.y, cell)
     self:_edited(to.x, to.y, from.x, from.y)
     self:_newWay(to.x, to.y, before)
-    if self.level and self.level.start then self:_learn("move_start") end
     if sameCell(self.view.selected, from.x, from.y) then self:_select(to.x, to.y) end
 end
 
 function CF:_delete(x, y)
-    if self.level and self.level.start then self:_learn("move_start") end
     self.grid:remove(x, y)
     self:_edited(x, y)
     self.view.anims[x .. "," .. y] = nil
@@ -2147,6 +2153,7 @@ function CF:_feelPower()
         else
             e.done = true
             Sounds.charge(nil)
+            if e.felt then Haptics.cancel() end          -- the glass is there, so whatever is left of it is over
             if e.kind ~= "none" then play(e.kind, Sounds.held(e.node.cell.glass)) end
         end
     end
@@ -2201,8 +2208,8 @@ function CF:update(dt)
         self:_updateDial(step)
         local new = view.opened
         if new then
+            if new.t < 0 and new.t + step >= 0 then Save.set(OPENED_KEY, nil); hear("opened") end
             new.t = new.t + step
-            if new.t >= 0 then Save.set(OPENED_KEY, nil) end
         end
     end
     -- What draws these lets their light flow, see home.lua and modal.lua

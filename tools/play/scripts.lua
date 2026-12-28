@@ -540,7 +540,7 @@ function S.phone(P)
 end
 
 -- What a hand shows on the board, one after the other. $env:ONLY = "mirror,room" for some, $env:CALM = 1 for reduced motion
-local LOOKS = { move = { 0.02, 0.44, 1.30, 2.55 }, once = { 0.02, 0.62, 1.04 }, tap = { 0.02, 0.62, 2.82 }, lift = { 0.02, 0.44, 0.95, 1.75 }, dots = { 0.10, 0.25, 0.60, 1.20 } }
+local LOOKS = { once = { 0.02, 0.62, 1.04 }, tap = { 0.02, 0.62, 2.82 }, lift = { 0.02, 0.44, 0.95, 1.75 }, dots = { 0.10, 0.25, 0.60, 1.20 } }
 function S.lessons(P)
     local Snippets, s, only, calm = require "game.snippets", P.scene(), os.getenv("ONLY"), os.getenv("CALM")
     local ALL = "place_MIRROR,place_ORB,place_PRISM,place_SOURCE,place_BOOSTER,place_WALL,place"
@@ -589,7 +589,6 @@ function S.lessons(P)
     show("fill", { 80, 130, 295, 230 }, function()
         piece("below", 4, 1, "BOOSTER", { passFace = "W", feedFace = "S", exitFace = "E" }, false, "select,flip,mirror")
     end)
-    show("move", { 0, 125, 150, 150 }, function() open("faster", ALL) end)
     local function hints(n) P.wait(20); for _ = 1, n do P.press("hint") end end
     show("room", { 80, 90, 295, 300 }, function() P.knowsAll(); open("mix", P.Save.get("known")); s:_place(4, 5, "MIRROR", s.view.configs.MIRROR); s.view.selected = nil; hints(3) end)
     show("extra", { 0, 56, 375, 611 }, function()
@@ -606,7 +605,7 @@ function S.lessons(P)
 end
 
 -- Rings that count flashes, for strips: level 41 from the last piece until it is solved, and with one flash too few so
--- far; level 44 with flashes that come too slowly, and in time
+-- far; level 42 with flashes that come too slowly, and in time
 function S.flashes(P)
     P.knowsAll()
     local s = P.scene()
@@ -626,16 +625,13 @@ function S.flashes(P)
     local function won() return s.view.won ~= nil and s.view.time - s.view.won.t > 0.3 end
     strip("beat", "heartbeat", true, last, { 1, 3, 5, won }, 0, 0, 375, 667)
     strip("beat_short", "heartbeat", true, last, { 1, 2, 4, 5 }, 0, 0, 375, 667)
-    -- As the level comes; and with its three Lights near
+    -- As the level comes; and with both ways made short
     local function age() local ring = s.goals.rings[1]; local t = s.goals.times[ring][s.goals:count(ring)]; return t and s.goals.clock - t or 0 end
     local function first() return s.goals.times[s.goals.rings[1]][1] or 0 end
     local one
     strip("slow", "faster", false, nil, { 1, function() return age() > 1.6 end, 2,
         function() one = first(); return s.goals.clock - one > s.goals.rings[1].within - 0.12 end, function() return first() ~= one end, 2 }, 60, 90, 260, 300)
-    strip("fast", "faster", false, function()
-        for _, p in ipairs({ { 1, 4 }, { 7, 1 }, { 10, 8 } }) do s.grid:remove(p[1], p[2]) end
-        P.Levels.solve(s.level, s.grid); s:_edited()
-    end, { 1, function() return age() > 0.7 end, 2, 3, won }, 60, 90, 260, 300)
+    strip("fast", "faster", false, last, { 1, function() return age() > 0.7 end, 2, 3, won }, 60, 90, 260, 300)
 end
 
 -- The end of a chapter, moment by moment: with something next, with the last level of all, and with one that was left out

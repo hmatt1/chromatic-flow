@@ -47,7 +47,6 @@ local function needed(level)
     if out then return out end
     out = { MIRROR = {}, ORB = {}, WALL = {}, PRISM = {}, SOURCE = {}, BOOSTER = {} }
     needs[level] = out
-    if level.start then return out end          -- pieces that are there already are set right
     for _, p in ipairs(Levels.read(level).solution) do
         local c, n = p.config, out[p.type]
         if p.type == "MIRROR" then n.mirror = n.mirror or c.orient ~= "NW"
@@ -94,11 +93,6 @@ function Coach.next(view)
     local l, known, goals = view.level, view.known, view.goals
     if not l or not known or not goals or view.won or view.drag or view.turn or view.adjust or view.screen or view.modal or view.armed then return nil end
     local def, left = l.def, l.left
-
-    if def.start and not known.move_start then
-        local cells = placed(view)
-        if cells then return { key = "move", hand = true, cells = cells } end
-    end
 
     local sel = view.selected
     local selKey = sel and sel.x .. "," .. sel.y
