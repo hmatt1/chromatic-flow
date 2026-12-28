@@ -2087,6 +2087,49 @@ describe("Feel: what is only there to feel good", function()
         assert(wide[false].over > 0.5 and wide[true].over < 0.3, wide[false].over .. " and " .. wide[true].over)
     end)
 
+    it("a ring that wants beats is lit in the middle only by one, for as long as it lasts: light that stays lies at its gate", function()
+        local Energy, Light = require "game.energy", require "game.light"
+        local ring = { x = 6, y = 4, entryDir = "E", target = { r = 1, g = 0, b = 0 }, flashes = 3 }
+        local view = newView(); view.grid.holes = { ring }; view.grid.cells = {}
+        view.grid:place(2, 4, { type = "SOURCE", config = { color = "R", dir = "E" } })
+        solve(view, 1.5); view.goals = Goals.new(view.grid.holes); view.machine = Solver.compile(view.grid:toLayout())
+        local ON, OFF = view.beams, {}
+        local spot, through, middle, ends = Style.glowSpot, Style.beamThrough, 0, nil
+        local cx = view.cam.x + 5.5 * view.cam.cs
+        local function look(beams, seconds)
+            for _ = 1, math.max(1, math.floor(seconds * 60 + 0.5)) do
+                view.beams = beams; view.goals:update(beams, 1 / 60)
+                middle, ends = 0, nil
+                Style.glowSpot = function(x, _, _, _, a) if approx(x, cx, 0.01) then middle = math.max(middle, a) end end
+                Style.beamThrough = function(_, _, _, t1) ends = t1 end
+                record(); Renderer.drawHoles(view)
+                Style.glowSpot, Style.beamThrough = spot, through
+            end
+            return middle, ends, ring.heart
+        end
+        local function motes()
+            for _, w in ipairs(Energy.waysOf(view.machine, view.grid)) do if w.kind == Energy.KINDS.HEART then w.beam = ON["6,4,E"]; return Energy.look(w, nil, ON) ~= nil end end
+        end
+        local function room() local m = { lights = {}, neutral = {}, pass = 0 }; view.beams = ON; Light.collect(m, view); return m.lights["6,4"] ~= nil end
+        local a, t = look(ON, 1); assert(a == 0 and t < -0.2, "as the board comes: " .. a); assert.is_false(motes()); assert.is_false(room())
+        look(OFF, 0.5)
+        a, t = look(ON, 0.02); assert(a > 0.9 and t > 0.2, "in the first picture of a beat: " .. a); assert.is_true(motes()); assert.is_true(room()); assert.equal(1, view.goals:count(ring))
+        a = look(ON, 2.6); assert(a > 0.9, "the longest beat there is")
+        a, t = look(ON, 1); assert(a == 0 and t < -0.2, "it stays: " .. a)
+        look(OFF, 0.5); look(ON, 0.3); view.goals:reset()                              -- the player changes something while it is lit
+        a = look(ON, 0.5); assert.equal(0, a)
+        for _ = 1, 3 do look(OFF, 0.5); a = look(ON, 0.5); assert(a > 0.9) end
+        a = look(ON, 5); assert(a > 0.9, "it has all it wants")
+        -- Colors that take turns: another one is a beat as well
+        ring.order = { { r = 1, g = 0, b = 0 }, { r = 0, g = 0, b = 1 }, { r = 1, g = 0, b = 0 }, { r = 0, g = 0, b = 1 } }; ring.flashes = 4
+        view.goals = Goals.new(view.grid.holes)
+        a = look(ON, 0.5); assert.equal(0, a)
+        a = look({ ["6,4,E"] = { r = 0, g = 0, b = 1 } }, 0.1); assert(a > 0.9, "blue after red")
+        -- A ring that wants nothing but light has it at once, and for good
+        ring.order, ring.flashes, ring.heart, ring.target = nil, nil, nil, { r = 1, g = 0, b = 0 }; view.goals = Goals.new(view.grid.holes)
+        a = look(ON, 4); assert(a > 0.9)
+    end)
+
     it("with shapes on, every part of a ring with an order shows the shape of its own color", function()
         local view, real, seen = newView(), Style.symbol, {}
         view.grid.holes[1].order = { { r = 1, g = 0, b = 0 }, { r = 0, g = 0, b = 1 }, { r = 1, g = 0, b = 0 }, { r = 0, g = 1, b = 0 } }

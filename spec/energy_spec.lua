@@ -158,7 +158,7 @@ describe("Energy", function()
         for _ = 1, 200 do view.machine:step(DT) end
         local stage = Energy.newStage(view.grid); run(stage, view)
         local before, after = find(stage, K.BEAM, "1,10,E"), find(stage, K.BEAM, "4,10,E")
-        assert.is_true(after.lit.count / after.lit.len > 1.15 * before.lit.count / before.lit.len)
+        assert.is_true(after.lit.count / after.lit.hi > 1.15 * before.lit.count / before.lit.hi)
     end)
 
     it("only winds into a ring that takes the light in", function()
@@ -212,8 +212,8 @@ describe("Energy", function()
         view.cam.cs = 80
         local stage = Energy.newStage(grid)
         run(stage, view, 90)
-        assert.is_true(motes(stage) > 1000 and motes(stage) <= 1024 * 32)
-        assert.equal(1024, accounted(stage))
+        assert.is_true(motes(stage) > 1000 and motes(stage) <= 2048 * 32)
+        assert.equal(2048, accounted(stage))
     end)
 
     it("on a full sandbox all ways thin out evenly, and none has to do without", function()
@@ -223,7 +223,7 @@ describe("Energy", function()
                 local stage = Energy.newStage(view.grid)
                 run(stage, view, 180)
                 local lit, none, few = lacking(stage)
-                assert.is_true(lit > n); assert.equal(0, none); assert.equal(0, few); assert.equal(1024, accounted(stage))
+                assert.is_true(lit > n); assert.equal(0, none); assert.equal(0, few); assert.equal(2048, accounted(stage))
                 for _, w in ipairs(stage.ways) do                          -- the same share for each, but for less than one mote
                     if w.lit then assert(math.abs(w.lit.count - w.lit.asks * stage.share) <= 1, n .. " at " .. cs .. ": " .. w.key) end
                 end
@@ -240,13 +240,100 @@ describe("Energy", function()
             view.machine = Solver.compile(view.grid:toLayout()); view.beams = view.machine.beams
             run(stage, view)
             local _, none, few = lacking(stage)
-            assert.equal(0, none); assert.equal(0, few); assert.equal(1024, accounted(stage))
+            assert.equal(0, none); assert.equal(0, few); assert.equal(2048, accounted(stage))
         end
         local n = 0
         for key in pairs(view.grid.cells) do n = n + 1; if n % 3 > 0 then view.grid.cells[key] = nil end end
         view.machine = Solver.compile(view.grid:toLayout()); view.beams = view.machine.beams
         run(stage, view, 60)
         assert.is_true(stage.share > 1.5 * share); assert.equal(0, (select(2, lacking(stage))))
+    end)
+
+    -- A camera of a phone, looking at a square; and which stretch of a way it sees, nil if none
+    local function camera(cs, x, y)
+        local play = { x = 0, y = 56, w = 390, h = 692 }
+        return { cs = cs, x = 195 - (x - 0.5) * cs, y = 402 - (y - 0.5) * cs, play = play }
+    end
+    local function onScreen(w, cam)
+        local p, cs = cam.play, cam.cs
+        local l, t = (p.x - cam.x) / cs + 0.5, (p.y - cam.y) / cs + 0.5
+        local r, b = l + p.w / cs, t + p.h / cs
+        if w.kind ~= K.BEAM then return w.x > l and w.x < r and w.y > t and w.y < b and 0 or nil, 0 end
+        local d = STEP[w.key:match("%u$")]
+        if d[1] == 0 and (w.x <= l or w.x >= r) or d[2] == 0 and (w.y <= t or w.y >= b) then return nil end
+        local from, to = (d[1] ~= 0 and l - w.x or t - w.y) * (d[1] + d[2]), (d[1] ~= 0 and r - w.x or b - w.y) * (d[1] + d[2])
+        from, to = math.max(w.from, math.min(from, to)), math.min(w.to, math.max(from, to))
+        if to <= from then return nil end
+        return from - w.from, to - w.from
+    end
+
+    it("on a board with 400 pieces whatever can be seen has as many motes as if it were alone, and nothing else has any", function()
+        local view, all = crowd(400), {}
+        local whole = Energy.newStage(view.grid); run(whole, view)                     -- without a screen every way asks for all of itself
+        for _, w in ipairs(whole.ways) do if w.lit then all[w.key] = w.lit.asks / (w.lit.hi - w.lit.lo) end end
+        view.cam = camera(44, 8, 10)
+        local stage = Energy.newStage(view.grid); run(stage, view, 60)
+        local seen, dark = 0, 0
+        for _, w in ipairs(stage.ways) do
+            local from, to = onScreen(w, view.cam)
+            if from and all[w.key] then
+                seen = seen + 1
+                assert(w.lit and #w.lit.groups * 32 >= w.lit.count, w.key .. " has too few")
+                assert(w.lit.lo <= from + 1e-6 and w.lit.hi >= to - 1e-6, w.key .. " ends on the screen")
+                assert(w.lit.count + 1 >= 0.9 * all[w.key] * (w.lit.hi - w.lit.lo) * 44 / 54, w.key .. " is thinner than alone")
+            elseif not w.lit and all[w.key] then dark = dark + 1 end
+        end
+        assert(seen > 100 and dark > 300, seen .. " and " .. dark); assert.equal(2048, accounted(stage))
+    end)
+
+    it("pushing the board never shows a way without motes, whatever stays in sight stays as it is, and it isn't work for every picture", function()
+        local view = crowd(400); view.cam = camera(44, 2, 0)
+        local stage = Energy.newStage(view.grid); run(stage, view, 30)
+        local lit, worked = {}, 0
+        for _, w in ipairs(stage.ways) do lit[w] = Energy.look(w, nil, view.beams) ~= nil end
+        for i = 1, 120 do
+            local left, at, before = stage.window.l, stage.window.t, {}
+            for _, w in ipairs(stage.near) do if w.lit then before[w] = { w.lit, w.lit.lo, w.lit.hi } end end
+            view.cam.x, view.cam.y = view.cam.x - 3, view.cam.y - (i <= 60 and 6 or -5)
+            run(stage, view)
+            if stage.window.l ~= left or stage.window.t ~= at then worked = worked + 1 end
+            for _, w in ipairs(stage.ways) do
+                local from, to = onScreen(w, view.cam)
+                if from and lit[w] then
+                    assert(w.lit and w.lit.count > 0 and #w.lit.groups * 32 >= w.lit.count, "picture " .. i .. ": " .. w.key)
+                    assert(w.lit.lo <= from + 1e-6 and w.lit.hi >= to - 1e-6, "picture " .. i .. ": " .. w.key .. " ends on the screen")
+                    local was = before[w]
+                    if not was then assert.is_true(w.lit.news < 0)                            -- all of it there at once
+                    elseif w.lit.moved == stage.now then                                      -- set down only where it has just come into sight
+                        assert.equal(was[1], w.lit)
+                        local new = (w.lit.hi - w.lit.lo) - math.max(0, math.min(was[3], w.lit.hi) - math.max(was[2], w.lit.lo))
+                        assert(new < 1e-6 or math.abs(w.lit.fill1 - w.lit.fill0 - new) < 1e-6, w.key)
+                    end
+                end
+            end
+            assert.equal(2048, accounted(stage))
+        end
+        assert(worked > 5 and worked < 30, "new windows in 120 pictures: " .. worked)
+    end)
+
+    it("seen from far away beams swell instead of having motes, softly from one to the other, and a small board on the title keeps them", function()
+        local view, shows = crowd(180), Energy.shows
+        local stage = Energy.newStage(view.grid)
+        local last
+        Energy.shows = function() return true end
+        for cs = 12, 60 do
+            view.cam = camera(cs, 8, 10); run(stage, view, 2)
+            local swell, waves = Energy.flows(view)
+            assert.equal(0, waves)
+            assert(cs > 20 or swell == 1 and motes(stage) == 0, cs); assert(cs < 32 or swell == 0 and motes(stage) > 5000, cs)
+            assert(not last or swell <= last and last - swell < 0.2, "a jump at " .. cs)
+            assert.equal(2048, accounted(stage))
+            last = swell
+        end
+        local small, door = solved(12), nil
+        small.cam.cs = 24; door = Energy.newStage(small.grid); run(door, small)
+        assert.equal(0, (Energy.flows(small))); assert.is_true(motes(door) > 500)
+        Energy.shows = shows
     end)
 
     it("begins on a board without light, too", function()

@@ -363,7 +363,7 @@ function Light.collect(m, view)
     end
     for i = n + 1, #m.neutral do m.neutral[i] = nil end
     for _, hole in ipairs(grid:getHoles()) do                       -- one that is lit is full of light
-        local beam = Goals.state(hole, beams) == "lit" and Goals.beamAt(hole, beams)
+        local beam = Goals.state(hole, beams) == "lit" and (hole.heart or 1) > 0.5 and Goals.beamAt(hole, beams)
         if beam then
             local x, y = hole.x - 0.5, hole.y - 0.5
             add(m, hole.x .. "," .. hole.y, x, y, x, y, Style.light(beam.r, beam.g, beam.b), Style.beamAlpha(sum(beam)), true)
@@ -506,6 +506,7 @@ local function news(m, view)
         n = n + b.r * k + b.g * (k + 0.37) + b.b * (k + 0.71)
         k = k % 97 + 1
     end
+    for i, hole in ipairs(view.grid:getHoles()) do if hole.heart and hole.heart > 0.5 then n = n + 7 * i end end          -- light goes to its middle, or not
     local other = m.beams ~= view.beams
     if not other and math.abs(n - m.last) < 1e-4 then return false end
     m.beams, m.last = view.beams, n

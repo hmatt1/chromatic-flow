@@ -446,7 +446,35 @@ local function arc(cx, cy, rad, from, to, width)
     love.graphics.arc("line", "open", cx, cy, rad, from, to, 36)
 end
 
+-- A ring that wants beats is only lit by one: from the picture in which it was dark, or had another color, and as long as beats last at
+-- most. Light that was there already, or that stays, has come but isn't what it wants: it lies low at the gate. ring.heart says how
+-- much of the light gets to the middle, 0 to 1; rings that want no beats have none. Counted in the time of its machine
+local LASTS, SINKS = 2.9, 0.25             -- seconds: the longest beat of any level is 2.6
+local beats = setmetatable({}, { __mode = "k" })
+local function followBeats(view)
+    local goals = view.goals
+    if not goals or not goals.on then return end
+    for _, ring in ipairs(view.grid:getHoles()) do
+        local b = ring.flashes and (beats[ring] or { heart = 0, clock = 0 })
+        if b and (b.goals ~= goals or b.clock ~= goals.clock) then
+            beats[ring] = b
+            if b.goals ~= goals or goals.clock < b.clock then b.goals, b.dark, b.target, b.age, b.clock = goals, false, nil, nil, 0 end          -- a change on the board
+            local dt, on = goals.clock - b.clock, goals.on[ring]
+            b.clock = goals.clock
+            if on then
+                if b.dark or b.target and b.target ~= ring.target then b.age, b.heart = 0, 1 end
+                b.dark, b.target, b.age = false, ring.target, b.age and b.age + dt
+                if goals:count(ring) >= ring.flashes then b.heart = 1                   -- it has all it wants
+                elseif not b.age or b.age > LASTS then b.heart = math.max(0, b.heart - dt / SINKS) end
+            elseif on == false then b.dark, b.age, b.heart = true, nil, 0 end
+            ring.heart = b.heart
+        end
+    end
+end
+
+local GATE_AT = 0.26                       -- from the middle: where light lies that only stays
 function Renderer.drawHoles(view)
+    followBeats(view)                      -- a small board has nobody else who does
     local cam, cs = view.cam, view.cam.cs
     local calm = view.prefs and view.prefs.calm
     local shapes = view.prefs and view.prefs.shapes
@@ -459,11 +487,12 @@ function Renderer.drawHoles(view)
         local lit = state == "lit"
         -- What the light does here is in its own colour, which can be a little off the ring's
         local arrived = lit and Style.light(beam.r, beam.g, beam.b) or c
+        local heart = hole.flashes and hole.heart or 1
         local rad = cs * 0.38
         local time = calm and 0 or view.time or 0
 
         if lit then
-            Style.glowSpot(cx, cy, cs * 0.95, arrived, 0.25 + 0.14 * math.min(3, intensity(beam)))
+            Style.glowSpot(cx, cy, cs * 0.95, arrived, (0.25 + 0.14 * math.min(3, intensity(beam))) * heart)
             -- It has just taken it in: that pool swells, and lies still again. No second ring around it, that is a touch or the end
             local t = effects(view) > 0 and tookAt[hole] and time - tookAt[hole] or TOOK_TIME
             if t < TOOK_TIME and not view.won then
@@ -494,7 +523,7 @@ function Renderer.drawHoles(view)
         local there = lit and 1 or Grip.dim(view, hole.x, hole.y, true)
         Style.color(Style.bg, there)
         love.graphics.circle("fill", cx, cy, rad)
-        Style.color(arrived, lit and 0.34 or 0.10 * there)
+        Style.color(arrived, lit and 0.10 + 0.24 * heart or 0.10 * there)
         love.graphics.circle("fill", cx, cy, rad)
         -- Light that will do runs on through the opening and ends in the middle
         local inside = (lit or state == "faint") and intensity(beam) or 0
@@ -504,8 +533,13 @@ function Renderer.drawHoles(view)
             love.graphics.push()
             love.graphics.translate(cx, cy)
             -- Too weak, it doesn't get to the middle. A color that is only passing isn't
-            Style.beamThrough(dx, dy, -0.38, (lit or hole.passing) and 0.22 or -0.02, cs, inside * math.exp(0.15), Style.light(beam.r, beam.g, beam.b), 0, nil, flow)
+            Style.beamThrough(dx, dy, -0.38, lit and (0.22 + GATE_AT) * heart - GATE_AT or hole.passing and 0.22 or -0.02, cs, inside * math.exp(0.15), Style.light(beam.r, beam.g, beam.b), 0, nil, flow)
             love.graphics.pop()
+            if lit and heart < 1 then               -- it gathers there, round and soft
+                local x, y = cx - dx * cs * (GATE_AT - 0.01), cy - dy * cs * (GATE_AT - 0.01)
+                Style.glowSpot(x, y, cs * 0.30, arrived, 0.40 * (1 - heart))
+                Style.pool(x, y, cs * 0.145, arrived, 1 - heart)
+            end
         end
 
         -- The ring is open where light must come in. One that wants flashes is cut into as
@@ -582,7 +616,7 @@ function Renderer.drawHoles(view)
             for i, ch in ipairs(need) do
                 local ox = (i - (#need + 1) / 2) * cs * 0.27
                 seen[ch] = seen[ch] + 1
-                local got = scale > 0.02 and beam[ch:lower()] / scale > seen[ch] - 0.45
+                local got = scale > 0.02 and beam[ch:lower()] / scale > seen[ch] - 0.45 and heart > 0.5
                 if got then
                     Style.color(Style[ch])
                     Style.symbol(ch, cx + ox, cy, dotR, "fill")
@@ -594,8 +628,8 @@ function Renderer.drawHoles(view)
             end
         elseif lit then
             -- Filled with light, like the inside of a Light
-            Style.glowSpot(cx, cy, rad * 0.95, arrived, 1)
-            Style.glowSpot(cx, cy, rad * 0.50, Style.hot(arrived), 0.8)
+            Style.glowSpot(cx, cy, rad * 0.95, arrived, heart)
+            Style.glowSpot(cx, cy, rad * 0.50, Style.hot(arrived), 0.8 * heart)
         end
 
         -- Light that arrives but can't score stops at a small cross. From the wrong side it lies on the outside, see above, and the
@@ -970,6 +1004,7 @@ function Renderer.update(view, dt)
         -- How large it will be drawn, see Mini.draw: before its first picture it doesn't know, and would begin with too few motes
         local door, r = view.door, view.layout.door
         if r then door.cam.cs = math.min(r.w / door.w, r.h / door.h) end
+        followBeats(door)
         Energy.update(view.door, dt, meeting)
     end
     Ready.update(view, dt, Home.amount() == (view.screen and 1 or 0))
@@ -978,6 +1013,7 @@ function Renderer.update(view, dt)
     Style.flows(Energy.flows(view))
     findCollisions(view)
     known = view
+    followBeats(view)                      -- before motes and the light of the room ask for it
     Energy.update(view, dt, meeting)
     local k = effects(view)
     -- While a piece is being turned or set, nothing is final: a ring answers with the note, once it is let go of

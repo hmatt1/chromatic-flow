@@ -35,7 +35,8 @@ understands why it works. (By Astra, the game's art director.)
 - Light never just ends: where nothing takes it in, it spreads along the outside, on every piece and on a ring.
 - A ring says why not. From the wrong side: the light lies on its outside, the arrow still shows the way in. Another color:
   it stands at the gate, next to the one that is wanted. Both have one amber cross. Too weak: it goes in, ends before the middle,
-  and fills the ring as far as it is enough.
+  and fills the ring as far as it is enough. A ring that wants beats: light that only stays gathers at its gate, and the middle is
+  dark. Only a beat gets there, and fills its part.
 - A Block is glass that keeps light: it glows in the color of all that lands on it. Steel is a secret of the sandbox.
 - Nothing on a board breathes. Only light moves.
 - Keep every color connected to its origin, including inside glass.
@@ -109,13 +110,14 @@ the beams, it is too strong.
 - A beam is even: its width is its strength and nothing else, and the light around it is a still, narrow edge. What flows are its
   motes. It used to swell and to have waves around it, from the time when nothing else showed the flow: two things for one job,
   and many beams side by side looked frayed. Where there are no motes (the small boards of the hints and the dial, a phone that
-  can't make them) it still swells gently, or it would stand still.
+  can't make them, a board seen from far away) it still swells gently, or it would stand still. Between 32 and 20 points a square one goes softly over into the other.
 - **A beam is made of motes** (game/energy.lua), so fine that one sees threads that flow and never a dot: lighter and darker shades of
   its own color, more of them the stronger it is, at the speed of the waves. In glass they show what a piece does: they wind around each
   other in an Orb, part in a Prism, go from the bolt into the beam in a Boost, pile up where they are held back, wind into a
   ring. The light itself still changes at once. What was on its way when the player took its way comes apart like a wisp, thinner from the
   first picture on, and the last of it is gone after 0.45 s: that is the only thing that remembers. It never looks like a beam, and where
-  there is light of another color now nothing of the old one stays. On a full board all beams have fewer motes, evenly. Strength 1; more looks like hair. Nothing in them may look like a flash to count.
+  there is light of another color now nothing of the old one stays. Only what is on the screen has motes, as many as in a
+  level however full the board is; if that is too much, all have fewer, evenly. Strength 1; more looks like hair. Nothing in them may look like a flash to count.
   None with reduced motion or Shapes, and none on small boards but the title's running puzzle.
 - No two swells in a row are alike, and no two Lights near each other swell in step. Never in groups: those look like
   flashes to count.
