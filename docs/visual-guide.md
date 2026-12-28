@@ -172,6 +172,8 @@ the beams, it is too strong.
 - Familiar signs stay where a new one would only slow people down: back, the gear, the bulb, two arrows in a
   circle, the can, the lock, the loudspeaker. The bulb has a screw of the steel a Boost's cap is made of, and is lit as
   long as what it brought is there. It rings for the first hint; the next ones are a touch, and asking for the same again is silent.
+- What is on the board as a level comes belongs to the board, and stands on a slab. What is the player's is in the tray, all of it:
+  a piece that is there already doesn't look as if it could be moved.
 - While a piece that lay on the board is in the hand, the tray is a bin, from the first frame on: it opens and lights up
   under the piece, which gets smaller there, and takes it. Then the tray is back, in a level with that piece. It is white,
   not pink-red: nothing is lost. A piece that is just being taken out leaves the tray as it is, with corners at its place.

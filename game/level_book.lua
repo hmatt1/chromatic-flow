@@ -13,7 +13,7 @@
 --
 -- The player gets exactly the pieces of the solution, unless level.give says otherwise.
 -- level.spare is what they get on top of that, as in { MIRROR = 2 }: room to build a way of their own.
--- level.start puts some of them on the board to begin with, written the way board.lua does.
+-- All of it is in the tray: what is on the board as a level comes belongs to the board.
 -- Around the map there are squares as good as any other, Levels.ROOM of them on every side: to push the board
 -- about, and to build a little further out. A level opens on its map, so most of them are out of sight then.
 -- level.steps means that the pieces of the solution are put there one after the other, and each
@@ -223,21 +223,15 @@ function Levels.lay(level, grid)
     for _, p in pairs(l.fixed) do place(grid, p) end
 end
 
--- Puts the player's pieces there: from a saved board if there is one, or else the ones a
--- level starts with. Pieces the level doesn't give (any more) are left out. Returns whether it is
--- the saved one: a board from an older map of the level isn't used.
+-- Puts the player's pieces there from a saved board, if there is one. Pieces the level doesn't give (any more)
+-- are left out. Returns whether it was used: a board from an older map of the level isn't.
 function Levels.fill(level, grid, saved)
+    if not saved then return false end
     local l = Levels.read(level)
     local from = { cells = {}, place = function(self, x, y, cell) self.cells[x .. "," .. y] = cell end }
-    if saved then
-        Board.decode(saved, from)
-        for key, own in pairs(l.fixed) do
-            if not Levels.same(own, from.cells[key]) then saved = nil end
-        end
-    end
-    if not saved then
-        from.cells = {}
-        Board.decode(level.start, from)
+    Board.decode(saved, from)
+    for key, own in pairs(l.fixed) do
+        if not Levels.same(own, from.cells[key]) then return false end
     end
     local left = Levels.left(level, grid)
     local keys = {}                       -- in the same order every time, in case there are too many
@@ -252,7 +246,7 @@ function Levels.fill(level, grid, saved)
             left[cell.type] = left[cell.type] - 1
         end
     end
-    return saved ~= nil
+    return true
 end
 
 -- How many of each piece the player still has
