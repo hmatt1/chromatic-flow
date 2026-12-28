@@ -175,7 +175,7 @@ end
 
 -- A Boost at work: the board without its last piece, and then that piece goes in. Every second frame is a picture, for films. $env:ONLY = "31,33"
 -- for some levels, $env:FRAMES = 40 for how many pictures, $env:CALM = 1 for reduced motion, $env:SHAPES = 1, $env:OFF = 1: afterwards it is taken away
-local LASTLY = { [31] = "4,10", [32] = "4,4", [33] = "4,3", [34] = "4,3", [35] = "2,3", [36] = "2,3", [40] = "5,3" }
+local LASTLY = { [31] = "4,10", [32] = "4,4", [33] = "4,3", [34] = "4,3", [35] = "3,5", [36] = "2,3", [40] = "5,3" }
 function S.power(P)
     P.knowsAll(); P.Save.set("reduce_motion", os.getenv("CALM") and 1 or 0); P.Save.set("shapes", os.getenv("SHAPES") and 1 or 0)
     local s, count = P.scene(), tonumber(os.getenv("FRAMES") or 40)

@@ -504,17 +504,18 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
--- The ring is right behind the Boost, so that nothing gets there but through it
-{ id = "company", name = "Good company", spare = { MIRROR = 2 },
+-- Both red Lights are the player's, and so is their color. The ring is right behind the Boost, so that nothing gets there but
+-- through it; green, Orb and Boost stand side by side, so that nothing comes between them and green stays on the bolt.
+-- The beam is above, for hints go from top to bottom: the Light that joins green comes last.
+-- Up to build 214 green, Orb and Boost stood on other squares: boards of that time don't fit and start fresh, see Levels.fill
+{ id = "company", name = "Good company", spare = { MIRROR = 1 },
   learn = "What can't be taken off the bolt can be mixed: a mix lets every color through that is in it.",
   map = [[
-    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    .    .    G>   @S   .    .    ?\
-    R>   .    .    +WNG *R>  .    .
-    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    .    .    .    .    .    B^   R^
+    .    .    .    .    .
+    ?R>  .    +WSG *R>  .
+    .    G>   @N   .    .
+    .    .    .    .    .
+    .    .    ?R^  .    .
   ]] },
 
 { id = "twocolors", name = "Two from one", bright = 1, spare = { MIRROR = 2 },

@@ -38,7 +38,7 @@ that only somebody who looks notices, so those come first in every check. A numb
 | V2 | The board says what it wants. Nothing explains a level before it is played. | ★ | test that nothing is asked; if it can be read: eye, players |
 | V3 | What is on the board belongs to the board. All that is the player's is in the tray. | ★ | test |
 | V4 | An answer of one's own counts. There is room for it, except where a piece or an idea is met for the first time. | ★ | test; one answer only: 1, 3, 21, 31, 33 |
-| V5 | The player builds a real part of it: not one last piece in a finished machine. | ★ | test: at least two pieces, four in Logic; one only in 1, 3, 11, 12, 16, 21, 31, 34, 35, where something is met; that it is a real part: eye |
+| V5 | The player builds a real part of it: not one last piece in a finished machine. | ★ | test: at least two pieces, four in Logic; one only in 1, 3, 11, 12, 16, 21, 31, 34, where something is met; that it is a real part: eye |
 | V6 | No way around the idea. Every piece of our answer is needed. | · | search in tools/lab, test |
 | V7 | A color that is on the board before it can be made is a promise that a later level keeps: there the player makes it. | · | test |
 | V8 | A level is won when its rings have what they want, at once. Nothing makes players wait but the beat of their own machine, and that is counted no more often than it takes to see it. | ★ | test: at most 5 s after the last piece, for our answers |

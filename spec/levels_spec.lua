@@ -179,7 +179,7 @@ describe("Levels", function()
 
     it("let players build a real part: at least two pieces, but where something is met for the first time", function()
         local FIRST = { first = "a Mirror", sides = "its other side", share = "an Orb", mix = "two in one Orb", keepout = "a Block of one's own", rainbow = "a Prism",
-            brighter = "a Boost", wash = "that a color holds back", company = "a mix on the bolt" }
+            brighter = "a Boost", wash = "that a color holds back" }
         for i, level in ipairs(Levels.LIST) do
             local l = Levels.read(level); local n = #l.solution + (l.lift and 1 or 0)
             assert.equal(FIRST[level.id] ~= nil, n < 2, level.id .. ": " .. n)
@@ -663,9 +663,11 @@ describe("Playing levels", function()
         end
     end)
 
-    -- Until build 189 these two came with pieces of the player's on the board. What was saved then would bring them back
-    it("boards of 42 and 43 from the time when some pieces were there already start fresh, and what was solved stays solved", function()
+    -- Until build 189 (35: 214) these came with pieces of the player's on the board. What was saved then would bring them back
+    it("boards of 35, 42 and 43 from the time when some pieces were there already start fresh, and what was solved stays solved", function()
         for id, texts in pairs({
+            company = { "1;1,4,SOURCE,RE;3,3,SOURCE,GE;4,3,ORB,S;4,4,BOOSTER,WEN,0,1,0;6,7,SOURCE,BN;7,7,SOURCE,RN;6,3,MIRROR,NE",
+                "1;1,4,SOURCE,RE;3,3,SOURCE,GE;4,3,ORB,S;4,4,BOOSTER,WEN;6,7,SOURCE,BN;7,7,SOURCE,RN;7,3,MIRROR,NE" },
             faster = { "1;1,4,SOURCE,RE;10,8,SOURCE,BW;4,4,BOOSTER,WES,0,0,0.5;4,8,MIRROR,NE;5,4,ORB,EN;7,1,SOURCE,GS;7,4,BOOSTER,NSW;7,8,BOOSTER,EWN",
                 "1;3,4,SOURCE,RE;8,8,SOURCE,BW;4,4,BOOSTER,WES;4,8,MIRROR,NE;5,4,ORB,EN;7,3,SOURCE,GS;7,4,BOOSTER,NSW;7,8,BOOSTER,EWN" },
             toomany = { "1;2,3,SOURCE,RE;3,6,SOURCE,BN;5,2,SOURCE,GS;6,5,SOURCE,RW;5,4,ORB,SW;3,3,BOOSTER,WES;5,3,BOOSTER,NSW;5,5,BOOSTER,EWN;3,5,BOOSTER,SNE",
@@ -734,7 +736,7 @@ describe("Playing levels", function()
     it("can't be solved by what is left in a Boost", function()
         for _, try in ipairs({
             { "itself", "R", "3,5 +WS" }, { "itself", "R", "1,1 /  1,2 \\  6,2 @NES  6,5 +WN" },
-            { "sum", "R", "2,4 @N  6,4 +WS" }, { "sum", "R", "2,4 +SW  6,4 @E" }, { "company", "R", "6,3 \\" }, { "company", "R", "4,1 /  7,1 /" },
+            { "sum", "R", "2,4 @N  6,4 +WS" }, { "sum", "R", "2,4 +SW  6,4 @E" }, { "company", "R", "1,2 R>" }, { "company", "R", "2,2 R>  3,5 B^" },
             { "evenmore", "B", "2,6 +WN  3,6 +WN" }, { "evenmore", "B", "3,2 @E  6,2 \\  5,6 +WN  6,6 +WN" },
             { "twocolors", "G", "4,3 +SE  4,6 \\  4,7 \\  4,8 +NE" }, { "twocolors", "R", "7,2 \\  4,2 +SE  4,3 \\  4,7 +NW" },
         }) do

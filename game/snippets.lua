@@ -181,8 +181,9 @@ through = { acts = { "put 6,1" }, map = [[
 
 -- One color alone holds the beam back. Its own joins that one, and their mix lets it through
 opens = { acts = { "put 6,1" }, hold = 1.3, map = [[
-    .    R>   .    @S   .    ?B<  .    .
-    B>   .    .    +WNR .    .    .    *B>   ]] },
+    .    R>   .    @S   .    ?\   .    .
+    B>   .    .    +WNR .    .    .    *B>
+    .    .    .    .    .    B^   .    .   ]] },
 
 -- A part of the beam goes ahead and makes the rest stronger
 itself = { bright = 0.7, acts = { "put 3,2" }, hold = 1.3, map = [[
