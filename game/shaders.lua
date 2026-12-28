@@ -127,55 +127,37 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
 -- Style's stretch() sends for it, so a whole board of beams is drawn in one go. Distances are in
 -- cells, t along the beam and y across it, from the middle of the cell the stretch belongs to.
 --
--- Light can come in waves; how much of them there is, see Style.flows: none where a beam is made of motes. The beam itself swells gently, the same on both sides. The light around it has
--- waves of its own on each side, out of step, so it winds from one side to the other; they are quicker
--- than the swells, run up on one, are highest on top of it, and leave it behind. So no wave keeps its
--- shape on its way. All of them rise slowly and fall off steeply in front: that shows the direction
--- even in a still picture. How steeply changes too, they lean and straighten up again.
---
--- They are counted along the way from the Light, which keeps them unbroken round corners and
--- through pieces: see Style.flowAt. Style.wavesAt is the same for whatever isn't drawn with this.
--- They are worked out for the corners of the strip only, 16 times along a cell, and not for every pixel.
+-- A beam is even: its width is its strength, and what flows in it are its motes, see energy.lua. Only where it has none (a small
+-- board, a board seen from far away, a phone that can't) it swells gently: slow to rise, steep in front, so it shows which way
+-- light goes. The swells are counted along the way from the Light, which keeps them unbroken round corners and through pieces: see
+-- Style.flowAt. Style.swellAt is the same for whatever isn't drawn with this. They are worked out for the corners of the strip only.
 --
 -- Two beams that run into each other head-on stop there, a hair apart, pressed flat against each other.
--- Each opens like a trumpet, wider whenever a wave arrives. Each strip draws only its own light, so the
+-- Each opens like a trumpet. Each strip draws only its own light, so the
 -- colours never lie over each other.
 CODE.beam = [[
 varying LOVE_HIGHP_OR_MEDIUMP vec3 path;
 varying LOVE_HIGHP_OR_MEDIUMP vec4 strength;
 varying LOVE_HIGHP_OR_MEDIUMP vec4 destination;
-varying LOVE_HIGHP_OR_MEDIUMP vec4 wave;
-varying LOVE_HIGHP_OR_MEDIUMP vec4 meeting;
+varying LOVE_HIGHP_OR_MEDIUMP vec3 wave;        // how much wider it is; how high the light beside it stands; does it move at all?
 
 #ifdef VERTEX
 // Five for each stretch: the middle of its cell, and a cell's length the way it goes; t from and to, half
-// its height, softness of the edge; brightness coming in and going out, how far the waves have moved
+// its height, softness of the edge; brightness coming in and going out, how far the swells have moved
 // (negative: none), where this beam runs into another one (1000: nowhere; in glass, the path or how
 // much is held back instead); colour coming in, how far
 // everything has moved; colour going out, where the light around it ends
 uniform vec4 stretches[5 * MANY];
 
 //WAVES<
-// One wave after the other, each 1 long: it rises to its crest, and falls off in front, in this share of it
-float crest(float p, float front)
-{
-    float q = fract(p), up = min(1.0, q / (1.0 - front));
-    return up * up * (1.0 - smoothstep(1.0 - front, 1.0, q));
-}
-
-// How much wider the beam is at each edge, and how high the light around it stands there. s: where along
-// the way, counted with the flow; clock: how far that has come. After 48 cells the waves are the same, but
-// not at the same time
-uniform vec2 flows;             // how much of the swells there is, and of the waves in the light around: see Style.flows
-vec4 waves(float s, float clock)
+// How much wider the beam is there, 1 being twice as wide. It rises slowly and falls off in front, one after the other. s: where
+// along the way, counted with the flow; clock: how far that has come. After 48 cells it is the same, but not at the same time
+uniform float swells;           // how much of them there is: see Style.swells
+float swellAt(float s, float clock)
 {
     float slow = sin(0.1308996939 * (5.0 * s + 2.5 * clock));
-    float swell = crest(0.2708333333 * s + 0.16 * slow, 0.24 + 0.10 * slow);
-    float p = 0.4375 * (s - 0.25 * clock) + 0.12 * slow;
-    vec2 side = vec2(crest(p, 0.30 - 0.10 * slow), crest(p + 0.46 + 0.10 * slow, 0.30 + 0.10 * slow));
-    vec2 light = (0.55 + 0.60 * swell) * side + 0.22 * swell;
-    light = mix(vec2(0.30), light, flows.y);
-    return vec4((vec2(0.52 * swell - 0.195) + 0.22 * light) * flows.x, light);
+    float front = 0.24 + 0.10 * slow, q = fract(0.2708333333 * s + 0.16 * slow), up = min(1.0, q / (1.0 - front));
+    return (0.52 * up * up * (1.0 - smoothstep(1.0 - front, 1.0, q)) - 0.129) * swells;
 }
 //WAVES>
 
@@ -190,10 +172,9 @@ vec4 position(mat4 transform_projection, vec4 vertex_position)
 #endif
     destination = vec4(to.rgb, power.w);
     VaryingColor.rgb *= from.rgb;
-    wave = moving * waves(path.x - power.z, from.w);
+    wave = moving * vec3(swellAt(path.x - power.z, from.w), 0.30, 1.0);
     // At a piece the light around a beam comes up out of the glass, and goes down into it
-    wave.zw *= max(1.0 - step(0.0, size.x), smoothstep(0.0, 0.45, path.x)) * (1.0 - smoothstep(to.w - 0.40, to.w, path.x));
-    meeting = moving * waves(power.w - power.z, from.w);
+    wave.y *= max(1.0 - step(0.0, size.x), smoothstep(0.0, 0.45, path.x)) * (1.0 - smoothstep(to.w - 0.40, to.w, path.x));
     // As in Style.beamWidth and Style.beamAlpha. A power is costly, so not for every pixel.
     vec2 I = max(power.xy, vec2(0.0));
     strength = vec4(0.095 * I, 1.12 * pow(I, vec2(0.55)));
@@ -239,9 +220,7 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
     vec2 fade = exp(vec2(-0.1500, -0.0825) * t);    // light fades by exp(-0.15 t), and how solid it is by 0.55 of that
     float width = 0.065 + mix(strength.x, strength.y, k) * fade.x;
     vec2 solid = min(vec2(1.0), strength.zw * fade.y);
-    float side = step(0.0, across);                 // each edge has waves of its own
-    vec2 swell = mix(wave.xz, wave.yw, side);
-    float radius = 0.5 * width * (1.0 + mix(0.72, 0.38, smoothstep(0.15, 0.32, width)) * swell.x);
+    float radius = 0.5 * width * (1.0 + mix(0.72, 0.38, smoothstep(0.15, 0.32, width)) * wave.x);
 
     float y = abs(across);
 #ifdef WORK
@@ -255,8 +234,7 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
     {
         float left = destination.w - t;                 // to where they meet
         before = clamp(left / 0.10, 0.0, 1.0);
-        float push = mix(meeting.z, meeting.w, side);   // of the wave that gets there now
-        float open = (0.12 + 0.90 * width) * (0.60 + 1.10 * push);
+        float open = (0.12 + 0.90 * width) * (0.60 + 0.33 * wave.z);
         float bell = open * exp(-max(left, 0.0) / 0.075);
         float face = 0.012 + 1.6 * y * y * y;           // flat in the middle, and a little back further out
         // As far from the edge as it looks, though the bell is so steep
@@ -267,9 +245,9 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
 
     color.rgb = mix(color.rgb, destination.rgb, k);
 #if MANY > 1
-    // The light around it: a soft slope, as high as the wave there
-    float closeness = clamp(1.0 - max(0.0, edge) / (0.02 + (0.10 + 0.95 * width) * swell.y), 0.0, 1.0);
-    float glow = 0.74 * closeness * closeness * min(1.0, 2.0 * swell.y) * before;
+    // The light around it: a soft slope
+    float closeness = clamp(1.0 - max(0.0, edge) / (0.02 + (0.10 + 0.95 * width) * wave.y), 0.0, 1.0);
+    float glow = 0.74 * closeness * closeness * min(1.0, 2.0 * wave.y) * before;
     inside = max(inside, glow);
 #else
     // In glass light sinks below the surface. The outside of the strand
@@ -305,9 +283,9 @@ CODE.beam_one = "#define MANY 1\n" .. CODE.beam
 CODE.beam_boost = "#define WORK\n" .. CODE.beam_one           -- inside a Boost
 CODE.beam = "#define MANY " .. Shaders.MANY .. "\n" .. CODE.beam
 
--- The waves alone, and how much of them there is to see in the thickness, for whoever follows them: see energy.lua
+-- The swells alone, and how much of them there is to see in the thickness, for whoever follows them: see energy.lua
 Shaders.WAVES = CODE.beam:match("//WAVES<(.-)//WAVES>")
-Shaders.SWELL = assert(CODE.beam:match("float radius = 0%.5 %* width %* %(1%.0 %+ (.-) %* swell%.x%)"))
+Shaders.SWELL = assert(CODE.beam:match("float radius = 0%.5 %* width %* %(1%.0 %+ (.-) %* wave%.x%)"))
 
 -- One that belongs to somebody else, see finale_view.lua. Compiled with all the others
 function Shaders.add(name, code) CODE[name] = code end

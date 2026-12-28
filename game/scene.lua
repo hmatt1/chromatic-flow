@@ -1275,12 +1275,16 @@ function CF:_tapPiece(x, y, side)
     if not self.grid:get(x, y) then return end
     local before = self.view.selected
     if side then return self:_handle(side) end
-    -- There is nothing else to a Block of the player's own board, so it needn't be selected first
-    if not self.level and self.grid:get(x, y).type == "WALL" then
-        self.view.selected = nil
-        if self.cam:targetCs() < self.cam.homeCs * 0.9 then 
-            local cx, cy = self.cam:cellCentre(x, y); return self:_zoom(cx, cy, ZOOM_IN_CS)          -- too small to have been meant
+    -- There is only one thing to a Mirror, and to a Block of the player's own board: so they needn't be selected first. On a solved
+    -- board they do, or a stray tap would take the win away
+    local kind = self.grid:get(x, y).type
+    if kind == "MIRROR" and not self.view.won or kind == "WALL" and not self.level then
+        if not self.level and self.cam:targetCs() < self.cam.homeCs * 0.9 then          -- too small to have been meant
+            local cx, cy = self.cam:cellCentre(x, y)
+            return self:_zoom(cx, cy, ZOOM_IN_CS)
         end
+        self:_select(x, y)
+        if kind == "WALL" then self.view.selected = nil end
         return self:_change(x, y)
     end
     if sameCell(before, x, y) then return self:_change(x, y) end
@@ -1291,8 +1295,8 @@ function CF:_tapPiece(x, y, side)
     elseif before then play("deselect") end
 end
 
--- A tap on the piece that is selected: a mirror flips, the bolt of a Boost goes across, a block changes
--- between glass and steel, and a Light and a Prism turn. An Orb has only sides. A Boost turns by its arrows
+-- A tap on the piece that is selected, on a Mirror or a Block at once: a Mirror flips, a Block changes
+-- between glass and steel, the bolt of a Boost goes across, and a Light and a Prism turn. An Orb has only sides. A Boost turns by its arrows
 -- alone, or whoever just misses the bolt would turn it instead
 function CF:_change(x, y)
     local cell = self.grid:get(x, y)

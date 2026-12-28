@@ -60,7 +60,7 @@ that only somebody who looks notices, so those come first in every check. A numb
 | H3 | The answer to a finger is there in the next picture. | ★ | test |
 | H4 | What shows under a piece in hand is what happens if it is let go of. | ★ | test |
 | H5 | Controls are at the piece itself, always the same way, never somewhere else. | ★ | test |
-| H6 | A tap does one thing for each piece: Mirror flips, Boost sends its bolt across, Orb opens a side, Prism and Light turn, and in the sandbox a Block is steel or glass. It has to be selected first, but for a Block, which has nothing else; one just put down is. Whatever a piece can do besides has its own mark. | ★ | test |
+| H6 | A tap does one thing for each piece: Mirror flips, Boost sends its bolt across, Orb opens a side, Prism and Light turn, and in the sandbox a Block is steel or glass. A Mirror and a Block do it at once, for there is only one thing to them (on a solved board a Mirror waits for a second tap, so a stray one takes no win away); the others have to be selected first, and one just put down is. Whatever a piece can do besides has its own mark. | ★ | test |
 | H7 | Dragging a piece to the tray takes it off. The tray is a bin only then. | ★ | test |
 | H8 | Nothing is lost by accident. Only a reset asks, for only that takes more than one piece. | ★ | test |
 | H9 | What is new in the hand is set as the last one of its kind was, and a piece that has just been put down is selected. | · | test |
@@ -84,7 +84,7 @@ that only somebody who looks notices, so those come first in every check. A numb
 |---|---|---|---|
 | S1 | Players never feel they are reading. Words: the name of the game with "puzzle game" under it, the chapters, "Sandbox". Everything else is numbers or is shown. | ★ | test |
 | S2 | White can be tapped. Gray only says something. A dot for a closed chapter can be tapped too: it shows what is missing. | ★ | test |
-| S3 | In the bar and the menus an open ring waits, a closed ring is solved, a dot is closed. On the board every ring keeps its opening: that is where light goes in. | · | test |
+| S3 | In the bar and the menus an open ring waits, a closed ring is solved, a dot is closed, and a lock stands where it goes no further. On the board every ring keeps its opening: that is where light goes in. | · | test |
 | S4 | Nothing changes its place. Only the tray moves aside for the way on, and never under a finger. | ★ | test on the title; eye |
 | S5 | What has nothing to do right now isn't there. | · | test |
 | S6 | The title shows the puzzle the player is at, never the sandbox. | ★ | test |

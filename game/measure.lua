@@ -1,7 +1,6 @@
 -- ONLY FOR A TESTFLIGHT BUILD, never for players: what do the light of the room and the particles cost on a real iPhone?
 -- To take it out: delete this file and the line marked MEASURE in main.lua.
 --
--- Three fingers, tapped together, to compare while playing: beams of threads alone, with gentle swells, with waves around them.
 -- Three fingers, held for a second: the measuring screen. It needs no hands for four and a half minutes: three boards that run,
 -- each as the game was, with the light, with the particles and with both, then three minutes of both. A tap copies
 -- the page as text, another one leads back into the game, where it was. It never writes to the save.
@@ -313,35 +312,18 @@ end
 
 -- ── Three fingers ────────────────────────────────────────────────────────────
 
--- All three come down within a moment, stay where they are and leave together, or stay for a second. The game never hears
+-- All three come down within a moment and stay where they are for a second. The game never hears
 -- of the third, and forgets the first two. With one or two fingers, or a third that comes later, all is as ever
-local TOGETHER, TAP, HOLD, STRAY = 0.35, 0.6, 1.0, 30
--- Beams of threads alone, then with gentle swells, then with waves in the light around them as well, and threads again
-local COMPARED = { "threads", "swells", "waves" }
-function Measure.compare()
-    for i, way in ipairs(COMPARED) do if Energy.way == way then Energy.way = COMPARED[i % #COMPARED + 1]; break end end
-    Measure.said = love.timer.getTime()
-end
--- For a moment, at the top: three rings, and which of them it is
-local function say()
-    local t = Measure.said and love.timer.getTime() - Measure.said or 9
-    if t > 1.5 then return end
-    love.graphics.push("all"); love.graphics.origin(); love.graphics.setLineWidth(1.5)
-    love.graphics.setColor(1, 1, 1, math.min(1, (1.5 - t) / 0.4))
-    local x, y = love.graphics.getWidth() / 2, 58
-    for i, way in ipairs(COMPARED) do love.graphics.circle(Energy.way == way and "fill" or "line", x + (i - 2) * 20, y, 5) end
-    love.graphics.pop()
-end
+local TOGETHER, HOLD, STRAY = 0.35, 1.0, 30
 
 function Measure.install()
     if not love.touch then return end
     local fingers, count, first, trio = {}, 0, 0, nil             -- trio: "maybe", since the third came down, or "over", until all have left
     local clock = love.timer.getTime
     local down, moved, up, cancelled, update = love.touchpressed, love.touchmoved, love.touchreleased, love.touchcancelled, love.update
-    local draw, focus = love.draw, love.focus
+    local focus = love.focus
     -- Whatever fingers there were are forgotten when something else takes over: some leave without a word
     function love.focus(on) if not on then fingers, count, trio = {}, 0, nil end; if focus then focus(on) end end
-    function love.draw() draw(); say() end
     function love.touchpressed(id, x, y, ...)
         if fingers[id] then count = count - 1 end                 -- it had left without a word
         if count <= 0 then count, first, trio, fingers = 0, clock(), nil, {} end
@@ -362,10 +344,7 @@ function Measure.install()
     local function gone(id)
         if not fingers[id] then return end
         fingers[id], count = nil, count - 1
-        if trio and count == 0 then
-            if trio == "maybe" and clock() - first <= TAP then Measure.compare() end
-            trio = nil
-        end
+        if count == 0 then trio = nil end
     end
     function love.touchreleased(id, x, y, ...)
         local ours = trio

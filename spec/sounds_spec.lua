@@ -394,8 +394,7 @@ describe("Sounds", function()
         end
         local x, y = s.cam:cellCentre(5, 5)
         local r; for _, t in ipairs(s.view.layout.tray) do if t.type == "ORB" then r = t end end
-        local a, b = slip(x, y); assert.equal("mirror_up", a); assert.equal("lift", b); assert.equal(5, s.view.selected.x)
-        a, b = slip(x, y); assert.equal("mirror_up pawl", a); assert.equal("lift", b); assert.equal("NE", s.grid:get(5, 5).config.orient)
+        local a, b = slip(x, y); assert.equal(5, s.view.selected.x); assert.equal("mirror_up pawl", a); assert.equal("lift", b); assert.equal("NE", s.grid:get(5, 5).config.orient)
         a, b = slip(r.x + r.w / 2, r.y + r.h / 2); assert.equal("glass_up", a); assert.equal("lift", b); assert.equal("ORB", s.view.armed)
         s:tap("tray", { type = "ORB" }, 0, 0); assert.equal(2, #heard)                    -- the next one is heard again
         Haptics.play = real

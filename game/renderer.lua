@@ -35,7 +35,7 @@ local HALO_TIME = 0.25
 local tookAt = setmetatable({}, { __mode = "k" })    -- when each last took in light for the player,
 local tookFor = setmetatable({}, { __mode = "k" })   -- and after which change of the board that was
 local celebrated = nil     -- the win whose rings have been told when to send out theirs
-local DROPS = 10                           -- off each of two beams that run into each other, for a wave as high as they get
+local DROPS = 10                           -- off each of two beams that run into each other, for a swell as high as they get
 
 -- ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -155,13 +155,11 @@ local function note(p, at, step, stop, straight, contact)
     p.splash = straight and p.stop - 0.5 < SPLASH and p.stop or nil
 end
 
--- How far the waves that get there now push the front to and fro, in cells, the way the first one goes.
+-- How far the swells that get there now push the front to and fro, in cells, the way the first one goes.
 -- Only drawn: for everything else they meet in the middle of that
 local PUSH = 0.13
 local function pushOf(e, flow)
-    local a, b = Style.wavesAt(e.oneAt - flow, flow)
-    local c, d = Style.wavesAt(e.twoAt - flow, flow)
-    return PUSH * (a + b - c - d) / 2
+    return PUSH * (Style.swellAt(e.oneAt - flow, flow) - Style.swellAt(e.twoAt - flow, flow))
 end
 
 -- Finds the whole way of two beams that run into each other, from piece to piece and around
@@ -224,18 +222,16 @@ local function collide(p, view, again)
     e.x, e.y, e.dx, e.dy = at.x - 0.5 + dx * at.stop, at.y - 0.5 + dy * at.stop, dx, dy
     local one, two = beams[first.key], beams[back.key]          -- a mirror doesn't change a color
     e.one, e.two = Style.light(one.r, one.g, one.b), Style.light(two.r, two.g, two.b)
-    -- How far both lights have come by then, see Style.wavesAt
+    -- How far both lights have come by then, see Style.swellAt
     e.oneAt, e.twoAt = (one.along or 0) + stop, (two.along or 0) + n - stop
     e.strongOne = Style.beamAlpha(mine * math.exp(-FADING * stop))
     e.strongTwo = Style.beamAlpha(other * math.exp(-FADING * (n - stop)))
 end
 
--- How much higher the waves stand there than dt ago
+-- How much wider they are there than dt ago
 local function rising(at, flow, dt)
-    local a, b = Style.wavesAt(at - flow, flow)
-    flow = flow - dt * FLOW_SPEED
-    local c, d = Style.wavesAt(at - flow, flow)
-    return math.max(0, a + b - c - d) / 2
+    local before = flow - dt * FLOW_SPEED
+    return math.max(0, Style.swellAt(at - flow, flow) - Style.swellAt(at - before, before))
 end
 
 -- For everything that asks where beams stop: before a board is drawn, and before its sparks are. The
@@ -264,7 +260,7 @@ function Renderer.drawBeams(view)
     if not beams then return end
     Light.draw(view)                           -- on the board, under all beams
     lookAt(cam)
-    Style.flows(Energy.flows(view))
+    Style.swells(Energy.swells(view))
     local cs = cam.cs
     -- With reduced motion beams are flat: no pulses, not even ones that stand still
     local calm = view.prefs and view.prefs.calm
@@ -1011,7 +1007,7 @@ function Renderer.update(view, dt)
     Ready.update(view, dt, Home.amount() == (view.screen and 1 or 0))
     if view.screen or view.layout.turned then return end
     Particles.update(dt)
-    Style.flows(Energy.flows(view))
+    Style.swells(Energy.swells(view))
     findCollisions(view)
     known = view
     followBeats(view)                      -- before motes and the light of the room ask for it
@@ -1030,7 +1026,7 @@ function Renderer.update(view, dt)
         end
         opened = false
     end
-    -- Where beams run into each other, a wave that arrives throws drops as it rises
+    -- Where beams run into each other, a swell that arrives throws drops as it rises
     local flow = (view.time or 0) * FLOW_SPEED
     for i = 1, k > 0 and not (view.prefs and view.prefs.shapes) and view.contacts.n or 0 do
         local e = view.contacts[i]

@@ -22,7 +22,7 @@ local Style   = require "game.style"
 
 local Energy = { on = true, strength = 1 }
 
-local FLOW = Style.FLOW              -- cells a second, as the waves in the beams
+local FLOW = Style.FLOW              -- cells a second, as all light in beams
 local GROUP, MOST = 32, 2048         -- motes in a group, and groups there are at most
 local LINKS, ROWS = 2048, 8          -- ways at most, and rows of four numbers for each
 local LINGER, OUT = 0.45, 0.10       -- seconds: motes whose way the player took away, at most; and those whose light just went out, or has another color
@@ -62,7 +62,7 @@ local MOVE = SHARED .. [[
 layout(local_size_x = GROUP) in;
 // Two for each: its head and its tail; how far along it is, how much there is of it, its shade, how long it flies on
 buffer Motes { vec4 motes[]; };
-uniform vec4 clock;          // now, the time since the last picture, how far the waves have come, speed of the front
+uniform vec4 clock;          // now, the time since the last picture, how far the flow has come, speed of the front
 
 //WAVES//
 
@@ -71,7 +71,7 @@ float swellOf(float width) { return //SWELL//; }
 struct Way { vec4 r[ROWS]; };
 
 // Threads: where across a beam a mote is, -1 to 1. Most of them keep to one of six that wind around each other and move
-// with the light, some are in between. All of it repeats after 48 cells, as the waves do: the flow begins again some day
+// with the light, some are in between. All of it repeats after 48 cells, as the swells do: the flow begins again some day
 #define TURN (2.0 * PI / 48.0)
 float lane(uint n, float p, float t)
 {
@@ -95,11 +95,9 @@ vec2 at(in Way w, float s, uint n)
     float in_ = w.r[6].z, out_ = w.r[6].w;
     if (kind == 0 || kind == 4 || kind == 6)
     {
-        vec4 wave = waves(w.r[4].x + s - clock.z, clock.z);
-        float swell = u < 0.0 ? wave.x : wave.y;
-        float y = 0.5 * wide * (1.0 + swellOf(wide) * swell) * 0.93 * u;
+        float y = 0.5 * wide * (1.0 + swellOf(wide) * swellAt(w.r[4].x + s - clock.z, clock.z)) * 0.93 * u;
         if (chance(n, 8u) < 0.10 && kind == 0 && w.r[7].y < 0.5)                    // some in the light around it, as high as that stands
-            y = sign(u) * wide * (0.55 + 0.9 * h * (u < 0.0 ? wave.z : wave.w));
+            y = sign(u) * wide * (0.55 + 0.27 * h);
         float x = s;
         if (w.r[7].y > 0.5 || kind == 6)                          // pressed flat, and flung aside
         {
@@ -730,7 +728,7 @@ function Energy.plan(s, view, dt, meeting)
     for _, w in ipairs(s.near) do
         local now, lit = pulse(w), w.lit
         -- Most of the time nothing has happened to it. A ring says for itself when it takes light in, and where two beams
-        -- meet moves with their waves
+        -- meet moves with their swells
         if fresh or edited or w.kind == HEART or not w.pulse or contacts and w.kind == BEAM and meeting and meeting(w.key) or math.abs(now - w.pulse) > 0.004 or lit and s.now - lit.born < 0.8 then
             w.pulse = now
             local look = Energy.look(w, meeting, view.beams)
@@ -802,14 +800,8 @@ local function stageOf(grid) return stages[1] and stages[1].grid == grid and sta
 -- Are there motes on this board now?
 function Energy.shows(view) return stageOf(view.grid) ~= nil and alive(view) and true or false end
 
--- How much its beams swell, and how much the light around them waves: see Style.flows
-Energy.WAYS = { threads = { 0, 0 }, swells = { 1, 0 }, waves = { 1, 1 } }
-Energy.way = "threads"
-function Energy.flows(view)
-    if Energy.way == "threads" and Energy.shows(view) then return distance(view.cam), 0 end          -- none near by, and all of it from far away
-    local way = Energy.WAYS[Energy.way == "threads" and "swells" or Energy.way]
-    return way[1], way[2]
-end
+-- How much its beams swell, 0 to 1, see Style.swells: not at all where motes show the flow, and all of it from far away or without them
+function Energy.swells(view) return Energy.shows(view) and distance(view.cam) or 1 end
 
 -- Before the picture, once: on an iPhone the graphics card would have to put the screen away for it and fetch it again
 local clock = { 0, 0, 0, FRONT }
@@ -843,7 +835,7 @@ function Energy.update(view, dt, meeting)
     mover:send("Groups", card.groups)
     mover:send("Motes", card.motes)
     mover:send("clock", clock)
-    mover:send("flows", Style.flows(Energy.flows(view)))
+    mover:send("swells", Style.swells(Energy.swells(view)))
     love.graphics.dispatchThreadgroups(mover, s.all, 1, 1)
 end
 

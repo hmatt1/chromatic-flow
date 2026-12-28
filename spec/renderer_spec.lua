@@ -1118,9 +1118,9 @@ describe("Pieces carry the light that is really in them", function()
         assert(not look({ r = 0, g = 0, b = 0 }, { r = 0, g = 0, b = 0.5 }, 1).tint, "not on the board: there it is as it is")
     end)
 
-    it("behind a Boost a beam is clearly wider than before it, in the thinnest moment of its waves as well", function()
+    it("behind a Boost a beam is clearly wider than before it, in the thinnest moment of its swells as well", function()
         local least, most = math.huge, -math.huge
-        for i = 0, 480 do local a, b = Style.wavesAt(i / 10, 3); least, most = math.min(least, (a + b) / 2), math.max(most, (a + b) / 2) end
+        for i = 0, 480 do local w = Style.swellAt(i / 10, 3); least, most = math.min(least, w), math.max(most, w) end
         for _, I in ipairs({ 0.5, 1, 1.5 }) do assert(Style.beamWidth(3 * I) > 1.45 * Style.beamWidth(I), "three times " .. I) end
         assert(Style.beamWidth(3) > 1.85 * Style.beamWidth(1)); assert(least > -0.5 and most < 1)
     end)
@@ -3130,118 +3130,45 @@ describe("Beams", function()
         assert.equal(15, view.beams["5,9,N"].along - view.beams["2,5,E"].along)
     end)
 
-    it("no wave keeps its shape on its way, and none looks like the one before", function()
-        Style.flows(1, 1)
-        local N = 16                                           -- samples in a cell
-        -- How alike the light on one side (3 or 4) is, along 48 cells, at two times, one moved against the other
-        local function likeness(flow, later, lag, side)
-            local a, b, ma, mb = {}, {}, 0, 0
-            for i = 0, PERIOD * N - 1 do
-                local x, y = select(side, Style.wavesAt((i + 0.5) / N, flow)), select(side, Style.wavesAt((i + 0.5 + lag) / N, later))
-                a[i], b[i], ma, mb = x, y, ma + x / (PERIOD * N), mb + y / (PERIOD * N)
-            end
-            local ab, aa, bb = 0, 0, 0
-            for i = 0, PERIOD * N - 1 do
-                local x, y = a[i] - ma, b[i] - mb
-                ab, aa, bb = ab + x * y, aa + x * x, bb + y * y
-            end
-            return ab / math.sqrt(aa * bb)
-        end
-        assert(approx(likeness(5, 5, 0, 3), 1))
-        local _, _, left, right = Style.wavesAt(7, 100)
-        local _, _, l2, r2 = Style.wavesAt(7 + PERIOD, 100 + 384)
-        assert(approx(left, l2, 1e-6) and approx(right, r2, 1e-6), "a jump where it starts again")
-        -- Two seconds later it has changed, however far it has come by then
-        for _, flow in ipairs({ 0, 50, 211 }) do
-            for lag = -N, 2 * N do assert(likeness(flow, flow + 3.2, lag, 3) < 0.85, "the same picture, only moved") end
-        end
-        local function same(lag) return (likeness(0, 0, lag, 3) + likeness(0, 0, lag, 4)) / 2 end
-        -- Nor do two Lights near each other look alike
-        local function along(x, y)
-            return Solver.solve(makeLayout({ [x .. "," .. y] = { type = "SOURCE", config = { color = "R", dir = "E" } } }))[x .. "," .. y .. ",E"].along
-        end
-        local here = along(8, 1)
-        for x = 0, 16 do
-            for y = 1, 9 do
-                local lag = math.floor((along(x, y) - here) * N + 0.5) % (PERIOD * N)
-                assert(x == 8 and y == 1 or same(lag) < 0.7, ("in step with the Light at %d, %d: %.2f"):format(x - 8, y - 1, same(lag)))
-            end
-        end
-        Style.flows(1, 0)
-    end)
-
-    it("waves leave a beam as wide as its light is strong: they never thin it out, nor make it look like a stronger one", function()
-        Style.flows(1, 1)
-        local sum, count, apart, steep, gentle = 0, 0, 0, 0, 0
+    it("swells leave a beam about as wide as its light is strong, rise slowly and fall off in front, and start over without a jump", function()
+        local sum, count, steep, gentle = 0, 0, 0, 0
         for flow = 0, 383, 7.3 do
             local was
             for s = 0, 47.95, 0.05 do
-                local a, b, left, right = Style.wavesAt(s, flow)
-                for _, w in ipairs({ a, b }) do
-                    assert(w > -0.25 and w < 0.75, "too thin or too thick: " .. w)
-                    sum, count = sum + w, count + 1
-                end
-                assert(left >= 0 and right >= 0 and left < 1.45 and right < 1.45)
-                apart = apart + math.abs(left - right)
-                -- Falls off faster in front than it rises behind: that shows the way
-                if was then
-                    assert(math.abs(left - was) < 0.25, "a jump at " .. s)
-                    steep, gentle = math.max(steep, was - left), math.max(gentle, left - was)
-                end
-                was = left
+                local w = Style.swellAt(s, flow)
+                assert(w > -0.25 and w < 0.75, "too thin or too thick: " .. w); sum, count = sum + w, count + 1
+                if was then steep, gentle = math.max(steep, was - w), math.max(gentle, w - was) end
+                was = w
             end
         end
-        assert(approx(sum / count, 0.082, 0.01), "wider than its light on average: " .. sum / count)
-        assert(apart / count > 0.12, "both sides in step")
+        assert(math.abs(sum / count) < 0.1, "wider than its light on average: " .. sum / count)
         assert(steep > 1.3 * gentle, "steep " .. steep .. ", gentle " .. gentle)
-        Style.flows(1, 0)
+        assert(approx(Style.swellAt(7, 100), Style.swellAt(7 + PERIOD, 100 + 384), 1e-6), "a jump where it starts again")
     end)
 
-    it("waves are the same in the shader as without it", function()
-        local f = assert(io.open("game/shaders.lua")); local src = f:read("*a"); f:close()
-        -- As Lua: what is a vec2 there is worked out once for each side
-        local crest = assert(src:match("float crest%(float p, float front%)%s*{(.-)\n}"))
-        local waves = assert(src:match("vec4 waves%(float s, float clock%)%s*{(.-)\n}"))
-        local function lua(body) return (body:gsub("//[^\n]*", ""):gsub("float q = fract%(p%), up =", "local q = fract(p); local up ="):gsub("float ", "local "):gsub("vec2 ", "local ")) end
-        local function clamp(x, lo, hi) return math.max(lo, math.min(hi, x)) end
-        local pair = {}
-        local function vec(a, b) return setmetatable({ a, b or a }, pair) end
-        local function each(fn) return function(p, q)
-            if type(p) == "number" then p = vec(p) end
-            if type(q) == "number" then q = vec(q) end
-            return vec(fn(p[1], q[1]), fn(p[2], q[2]))
-        end end
-        pair.__add, pair.__mul = each(function(p, q) return p + q end), each(function(p, q) return p * q end)
-        local env = { sin = math.sin, min = math.min, vec2 = vec, vec4 = function(a, b) return { a[1], a[2], b[1], b[2] } end,
-            fract = function(x) return x % 1 end, mix = function(p, q, k) return p * vec(1 - k) + q * vec(k) end, flows = {},
-            smoothstep = function(a, b, x) x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x) end }
-        env.crest = setfenv(assert(loadstring("return function(p, front) " .. lua(crest) .. " end")), env)()
-        local inShader = setfenv(assert(loadstring("return function(s, clock) " .. lua(waves) .. " end")), env)()
-        for _, way in ipairs({ { 1, 1 }, { 1, 0 }, { 0, 0 } }) do for _, flow in ipairs({ 0, 17.3, 200, 383 }) do
-            Style.flows(way[1], way[2]); env.flows.x, env.flows.y = way[1], way[2]
-            for s = 0, 2 * PERIOD, way[1] * way[2] == 1 and 0.07 or 0.31 do
-                local here = { Style.wavesAt(s, flow) }
-                for i, v in ipairs(inShader(s, flow)) do assert(approx(v, here[i], 1e-4), "different at " .. s) end
-            end
-        end end
-        Style.flows(1, 0)
+    it("swells are the same in the shader as without it", function()
+        local f = assert(io.open("game/shaders.lua")); local src = f:read("*a"):gsub("\r", ""); f:close()
+        local body = assert(src:match("float swellAt%(float s, float clock%)%s*{(.-)\n}"))
+        body = body:gsub("float front = (.-), q = (.-), up = (.-);", "local front = %1; local q = %2; local up = %3;"):gsub("float ", "local ")
+        local env = { sin = math.sin, min = math.min, fract = function(x) return x % 1 end, swells = 1,
+            smoothstep = function(a, b, x) x = math.max(0, math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x) end }
+        local inShader = setfenv(assert(loadstring("return function(s, clock) " .. body .. " end")), env)()
+        for _, flow in ipairs({ 0, 17.3, 200, 383 }) do
+            for s = 0, 2 * PERIOD, 0.07 do assert(approx(inShader(s, flow), Style.swellAt(s, flow), 1e-4), "different at " .. s) end
+        end
     end)
 
-    it("a beam of motes is even: its width is its strength. Without motes it swells gently, and no light waves around it", function()
+    it("a beam of motes is even: its width is its strength. Without motes it swells gently", function()
         local Energy = require "game.energy"
         local real = Energy.shows
         for _, motes in ipairs({ true, false }) do
             Energy.shows = function() return motes end
             local least, most = 9, -9
-            Style.flows(Energy.flows({}))
-            for s = 0, 47.9, 0.1 do
-                local a, b, left, right = Style.wavesAt(s, 11)
-                least, most = math.min(least, a, b), math.max(most, a, b)
-                assert(approx(left, 0.30) and approx(right, 0.30), "a wave beside it")
-            end
+            Style.swells(Energy.swells({}))
+            for s = 0, 47.9, 0.1 do local w = Style.swellAt(s, 11); least, most = math.min(least, w), math.max(most, w) end
             if motes then assert(approx(least, 0) and approx(most, 0)) else assert(most - least > 0.3) end
         end
-        Energy.shows = real; Style.flows(1, 0)
+        Energy.shows = real; Style.swells(1)
     end)
 
     it("what is far outside the screen isn't drawn, and all that can be seen is", function()
@@ -3418,7 +3345,7 @@ describe("Beams", function()
         Shaders.get = function(name)
             if not name:find("^beam") then return nil end
             return { name = name, send = function(_, what, d, at, size)
-                if what == "flows" then return end
+                if what == "swells" then return end
                 assert.equal("stretches", what); assert.equal(0, at); assert.equal(0, size % 80)
                 from = { d = d, size = size }
             end }

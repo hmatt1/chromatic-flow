@@ -111,11 +111,10 @@ the beams, it is too strong.
 - A finished chapter adds its ten rings around the way on, the last level of all the rings of every chapter. Once.
 - Beam flow: 2.6 cells/s (Style.FLOW). Never restart it on an edit.
 - A beam is even: its width is its strength and nothing else, and the light around it is a still, narrow edge. What flows are its
-  motes. It used to swell and to have waves around it, from the time when nothing else showed the flow: two things for one job,
-  and many beams side by side looked frayed. Where there are no motes (the small boards of the hints and the dial, a phone that
+  motes. No waves: two things for one job, and many beams side by side looked frayed. Where there are no motes (the small boards of the hints and the dial, a phone that
   can't make them, a board seen from far away) it still swells gently, or it would stand still. Between 32 and 20 points a square one goes softly over into the other.
 - **A beam is made of motes** (game/energy.lua), so fine that one sees threads that flow and never a dot: lighter and darker shades of
-  its own color, more of them the stronger it is, at the speed of the waves. In glass they show what a piece does: they wind around each
+  its own color, more of them the stronger it is, at the speed of the flow. In glass they show what a piece does: they wind around each
   other in an Orb, part in a Prism, go from the bolt into the beam in a Boost, pile up where they are held back, wind into a
   ring. The light itself still changes at once. What was on its way when the player took its way comes apart like a wisp, thinner from the
   first picture on, and the last of it is gone after 0.45 s: that is the only thing that remembers. It never looks like a beam, and where

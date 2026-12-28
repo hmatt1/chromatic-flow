@@ -323,8 +323,7 @@ describe("Energy", function()
         Energy.shows = function() return true end
         for cs = 12, 60 do
             view.cam = camera(cs, 8, 10); run(stage, view, 2)
-            local swell, waves = Energy.flows(view)
-            assert.equal(0, waves)
+            local swell = Energy.swells(view)
             assert(cs > 20 or swell == 1 and motes(stage) == 0, cs); assert(cs < 32 or swell == 0 and motes(stage) > 5000, cs)
             assert(not last or swell <= last and last - swell < 0.2, "a jump at " .. cs)
             assert.equal(2048, accounted(stage))
@@ -332,7 +331,7 @@ describe("Energy", function()
         end
         local small, door = solved(12), nil
         small.cam.cs = 24; door = Energy.newStage(small.grid); run(door, small)
-        assert.equal(0, (Energy.flows(small))); assert.is_true(motes(door) > 500)
+        assert.equal(0, Energy.swells(small)); assert.is_true(motes(door) > 500)
         Energy.shows = shows
     end)
 

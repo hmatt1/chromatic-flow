@@ -116,6 +116,9 @@ function Coach.next(view, known)
             else
                 for _, control in ipairs(CONTROLS[kind] or {}) do
                     if takes[kind][control[1]] and not known[control[1]] then
+                        if kind == "MIRROR" then              -- a tap flips it, whatever is selected
+                            return { key = "mirror", hand = true, idea = IDEA[def.id] and IDEA[def.id].mirror, cells = cells }
+                        end
                         if selCell and selCell.type == kind then
                             local buttons = control[2]
                             if type(buttons) == "function" then buttons = buttons(selCell.config) end

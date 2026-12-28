@@ -151,12 +151,11 @@ describe("Chromatic controls: tapping pieces", function()
         clean(s)
     end)
 
-    it("a tap selects, another one changes the piece, one elsewhere lets go of it", function()
+    it("a tap flips a Mirror at once; others it selects first, and then changes; one elsewhere lets go of it", function()
         local s = new_scene(); put(s, 5, 5); put(s, 9, 9, "PRISM", { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" })
         local function orient() return s.grid:get(5, 5).config.orient end
-        tapCell(s, 5, 5); assert.equal(5, s.view.selected.x); assert.equal("NW", orient())
-        assert.is_nil(Layout.gripOf(s.view))                      -- a mirror needs nothing around it
         tapCell(s, 5, 5); assert.equal("NE", orient()); assert.equal(5, s.view.selected.x)
+        assert.is_nil(Layout.gripOf(s.view))                      -- a mirror needs nothing around it
         near(-math.pi / 2, s.view.anims["5,5"].angle)
         assert.equal("NE", s.view.configs.MIRROR.orient)
         tapCell(s, 5, 5); assert.equal("NW", orient())
@@ -167,6 +166,12 @@ describe("Chromatic controls: tapping pieces", function()
         tapCell(s, 3, 14)
         assert.is_nil(s.view.selected); assert.equal(2, count(s)); assert.equal("deselect", sounds[#sounds])
         local n = #sounds; frames(s, 40); tapCell(s, 3, 14); assert.equal(n, #sounds)           -- there was nothing to let go of
+    end)
+
+    it("on a solved board a stray tap flips no Mirror: the first one only selects it", function()
+        local s = new_scene(); put(s, 5, 5); s.view.won = { t = 0 }
+        s:_tapPiece(5, 5); assert.equal("NW", s.grid:get(5, 5).config.orient); assert.equal(5, s.view.selected.x); assert(s.view.won)
+        s:_tapPiece(5, 5); assert.equal("NE", s.grid:get(5, 5).config.orient)
     end)
 
     it("a mirror answers on the way light takes now and didn't before, set down, moved or turned alike", function()
