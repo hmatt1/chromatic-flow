@@ -5,7 +5,8 @@ local F = { N = 1, E = 2, S = 3, W = 4 }
 S.F = F
 local ACROSS = { 3, 4, 1, 2 }
 local DECAY = math.exp(-0.15)
--- piece: { t="M", k=1|2 } {t="O", out={..}, on={bool x4}} {t="P", into=, r=,g=,b=} {t="L", d=, c=1..3} {t="#"}  ring {t="*"}
+local LAMP, LIGHTS = 1.5, require("game.objects").LIGHTS
+-- piece: { t="M", k=1|2 } {t="O", out={..}, on={bool x4}} {t="P", into=, r=,g=,b=} {t="L", d=, c="R"} {t="#"}  ring {t="*"}
 local SL, BS = { 4, 3, 2, 1 }, { 2, 1, 4, 3 }          -- by face entered: face left
 function S.new(w, h) return { w = w, h = h, c = {}, lamps = {}, n = 0 } end
 function S.once(b)
@@ -55,7 +56,7 @@ function S.once(b)
     end
   end
   for cell, p in pairs(c) do
-    if p.t == "L" then go(cell, p.d, p.c == 1 and 1.5 or 0, p.c == 2 and 1.5 or 0, p.c == 3 and 1.5 or 0) end
+    if p.t == "L" then local v = LIGHTS[p.c]; go(cell, p.d, v[1] * LAMP, v[2] * LAMP, v[3] * LAMP) end
   end
   return lit
 end
@@ -113,7 +114,9 @@ end
 OPT.O[15] = { t = "O", out = {}, on = {}, s = "@" }      -- without a point nothing goes on; all four do the same
 for i = 1, 4 do OPT.P[i] = { t = "P", into = i, r = i % 4 + 1, g = ACROSS[i], b = ACROSS[i % 4 + 1], s = "%" .. NAMES[i] } end
 local WAY = { "^", ">", "v", "<" }
-for c = 1, 3 do for d = 1, 4 do OPT.L[#OPT.L + 1] = { t = "L", c = c, d = d, s = ("RGB"):sub(c, c) .. WAY[d] } end end
+-- A Light of any color, for those that belong to a level. The player's own are only ever red, green or blue
+function S.light(c, d) return { t = "L", c = c, d = d, s = c .. WAY[d], id = c .. WAY[d] } end
+for c in ("RGB"):gmatch(".") do for d = 1, 4 do OPT.L[#OPT.L + 1] = S.light(c, d) end end
 OPT.B = {}
 for pass = 1, 4 do for _, feed in ipairs({ pass % 4 + 1, (pass + 2) % 4 + 1 }) do OPT.B[#OPT.B + 1] = { pass = pass, feed = feed, exit = ACROSS[pass], s = "+" .. NAMES[pass] .. NAMES[feed] } end end
 for _, l in pairs(OPT) do

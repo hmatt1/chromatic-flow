@@ -79,7 +79,7 @@ function S.controls(P)
     local x, y = P.handle("bolt")
     P.down(x, y); P.move(x, y, x, y + 100, 14); P.shot(3); P.up(x, y + 100); P.shot(30)
     P.open("level:yourlight"); P.place("SOURCE", 4, 8); P.tap(P.handle("color_B")); P.shot(30)
-    P.open("level:rainbow"); P.place("PRISM", 6, 4); P.shot(30); P.remove(6, 4)
+    P.open("level:rainbow"); P.place("PRISM", 5, 4); P.shot(30); P.remove(5, 4)
     P.Save.set("solved", ""); P.open("mine"); P.scene().cam:fit(); P.place("ORB", 16, 3); P.shot(30); P.place("SOURCE", 3, 18); P.shot(30); P.place("BOOSTER", 8, 9); P.shot(30)
 end
 
@@ -121,7 +121,7 @@ function S.touch(P)
     P.open("level:share"); P.place("ORB", 4, 5); P.shot(30)
     P.open("level:below"); P.place("BOOSTER", 4, 1); P.shot(30)
     P.open("level:yourlight"); P.place("SOURCE", 4, 8); P.shot(30)
-    P.open("level:rainbow"); P.place("PRISM", 6, 4); P.shot(30)
+    P.open("level:rainbow"); P.place("PRISM", 5, 4); P.shot(30)
     for _, n in ipairs({ 12, 20, 30, 40, 43, 45, 47, 50 }) do selectBusiest(solved(P, P.Levels.LIST[n].id)); P.shot(25) end
 end
 
@@ -175,7 +175,7 @@ end
 
 -- A Boost at work: the board without its last piece, and then that piece goes in. Every second frame is a picture, for films. $env:ONLY = "31,33"
 -- for some levels, $env:FRAMES = 40 for how many pictures, $env:CALM = 1 for reduced motion, $env:SHAPES = 1, $env:OFF = 1: afterwards it is taken away
-local LASTLY = { [31] = "4,4", [32] = "4,4", [33] = "4,3", [34] = "4,3", [35] = "2,3", [36] = "2,3", [40] = "5,3" }
+local LASTLY = { [31] = "4,10", [32] = "4,4", [33] = "4,3", [34] = "4,3", [35] = "2,3", [36] = "2,3", [40] = "5,3" }
 function S.power(P)
     P.knowsAll(); P.Save.set("reduce_motion", os.getenv("CALM") and 1 or 0); P.Save.set("shapes", os.getenv("SHAPES") and 1 or 0)
     local s, count = P.scene(), tonumber(os.getenv("FRAMES") or 40)
@@ -519,11 +519,11 @@ end
 -- Only the way back from the rings, on the boards of $env:ONLY, as it runs out
 function S.ways(P)
     P.knowsAll(); P.Save.set("reduce_motion", os.getenv("CALM") and 1 or 0)
-    for id in (os.getenv("ONLY") or "turns,sieve"):gmatch("%w+") do
+    for id in (os.getenv("ONLY") or "turns,recipe"):gmatch("%w+") do
         P.open("level:" .. id); local from = P.shot(60); 
         P.view().level.ways = require("game.snippets").ways(P.scene().level, P.scene().grid, P.view().time)
         local to
-        for _, frames in ipairs(id == "sieve" and { 14, 68, 126, 126 } or { 14, 60 }) do to = P.shot(frames) end
+        for _, frames in ipairs(id == "recipe" and { 14, 68, 126, 126 } or { 14, 60 }) do to = P.shot(frames) end
         print("strip", "way_" .. id, from, to, 0, 56, 375, 463)
     end
 end
@@ -882,7 +882,7 @@ feel[#feel + 1] = { "orb", function(P)
 end }
 feel[#feel + 1] = { "prism", function(P)
     P.open("level:rainbow"); P.wait(60)
-    P.scene():_place(6, 4, "PRISM", { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" }); show(P, 13)
+    P.scene():_place(5, 4, "PRISM", { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" }); show(P, 13)
 end }
 
 -- The last level of a chapter is solved: its ten rings

@@ -64,7 +64,7 @@ describe("Small machines", function()
         without = "wrong_color>lit", between = "idle lit>idle lit", pass = "idle lit>lit lit", split = "idle wrong_color idle>lit lit lit",
         join = "lit idle>lit lit", trade = "idle wrong_color>lit lit", together = "wrong_color>lit", boost = "faint>lit", more = "faint>lit", bolt = "faint>lit",
         wash = "idle>lit", through = "wrong_color>lit", itself = "faint>lit", row = "faint>lit", chain = "idle>lit",
-        opens = "idle>lit", memory = "idle lit>lit idle", nearer = "faint>lit", circle = ">",
+        opens = "idle>lit", either = "lit idle>lit lit", two = "wrong_color>lit", half = "idle wrong_color>lit lit", memory = "idle lit>lit idle", nearer = "faint>lit", circle = ">",
     }
     local function rings(p)
         local out = {}

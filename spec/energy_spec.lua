@@ -126,7 +126,7 @@ describe("Energy", function()
         local view = solved(31)
         for _ = 1, 200 do view.machine:step(DT) end
         local stage = Energy.newStage(view.grid); run(stage, view)
-        local before, after = find(stage, K.BEAM, "1,4,E"), find(stage, K.BEAM, "4,4,E")
+        local before, after = find(stage, K.BEAM, "1,10,E"), find(stage, K.BEAM, "4,10,E")
         assert.is_true(after.lit.count / after.lit.len > 1.15 * before.lit.count / before.lit.len)
     end)
 

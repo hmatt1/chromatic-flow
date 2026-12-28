@@ -20,6 +20,14 @@ end
 -- How far a beam gets before a ring no longer sees it
 local REACH = math.floor(math.log(Solver.LAMP / Goals.FAINT) / Solver.DECAY)
 
+-- What color a ring wants, as the letter of a Light
+local function letter(target)
+    local all = target.r + target.g + target.b
+    for c, v in pairs(Objects.LIGHTS) do
+        if math.abs(v[1] - target.r / all) + math.abs(v[2] - target.g / all) + math.abs(v[3] - target.b / all) < 0.01 then return c end
+    end
+end
+
 local P = {}
 
 local function read(level)
@@ -32,26 +40,32 @@ local function read(level)
         else assert(p.type == "MIRROR", "only for levels with nothing but Mirrors"); b.fixed[at] = p.config.orient == "NW" and "/" or "\\" end
     end
     for _, r in ipairs(l.rings) do
-        local c = r.target.r > 0 and "R" or r.target.g > 0 and "G" or "B"
-        b.rings[c] = { x = r.x, y = r.y, d = r.entryDir }
-        b.fixed[(r.y - 1) * l.w + r.x] = "*"
+        local at = (r.y - 1) * l.w + r.x
+        b.rings[at] = { x = r.x, y = r.y, d = r.entryDir, c = letter(r.target) }
+        b.fixed[at] = "*"
     end
-    table.sort(b.sources, function(p, q) return p.c < q.c end)
+    -- Every beam goes to one ring. If two have the same color, either may go to either
+    local n = 0
+    for _ in pairs(b.rings) do n = n + 1 end
+    assert(n == #b.sources, "a ring for every Light")
+    table.sort(b.sources, function(p, q) if p.c ~= q.c then return p.c < q.c end return p.y * 100 + p.x < q.y * 100 + q.x end)
     return b
 end
+
+local function takes(b, s, at, d) return b.rings[at].c == s.c and b.rings[at].d == d end
 
 -- Follows the beams with these mirrors. Returns nil if a ring stays dark, or what they did
 local function follow(b, mirrors)
     local seen, straight, out = {}, {}, { shape = {}, length = 0 }
     for n, s in ipairs(b.sources) do
-        local x, y, d, steps, ring, shape = s.x, s.y, s.d, 0, b.rings[s.c], { s.c, s.d }
+        local x, y, d, steps, shape = s.x, s.y, s.d, 0, { s.c, s.d }
         while true do
             x, y, steps = x + DX[d], y + DY[d], steps + 1
             if x < 1 or y < 1 or x > b.w or y > b.h or steps > REACH then return end
             local at = (y - 1) * b.w + x
             local what = b.fixed[at] or mirrors[at]
             if what == "*" then
-                if ring.x ~= x or ring.y ~= y or ring.d ~= d then return end
+                if not takes(b, s, at, d) then return end      -- a second beam can't come in: the way back is the same for both
                 break
             elseif what == "#" then return
             elseif what then
@@ -111,14 +125,17 @@ function P.solve(level, most)
     end
     local beam
     local function go(n, x, y, d, steps)
-        local ring = b.rings[b.sources[n].c]
         x, y, steps = x + DX[d], y + DY[d], steps + 1
         if x < 1 or y < 1 or x > b.w or y > b.h then return end
-        if steps + math.abs(x - ring.x) + math.abs(y - ring.y) > REACH then return end
+        local near = REACH + 1
+        for _, ring in pairs(b.rings) do
+            if ring.c == b.sources[n].c then near = math.min(near, steps + math.abs(x - ring.x) + math.abs(y - ring.y)) end
+        end
+        if near > REACH then return end
         local at = (y - 1) * b.w + x
         local what = b.fixed[at] or put[at]
         if what == "*" then
-            if ring.x == x and ring.y == y and ring.d == d then beam(n + 1) end
+            if takes(b, b.sources[n], at, d) then beam(n + 1) end
         elseif what == "#" then return
         elseif what == "." then go(n, x, y, d, steps)
         elseif what then go(n, x, y, TURN[what][d], steps)

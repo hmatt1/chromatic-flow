@@ -15,7 +15,7 @@ local function toSim(level)
   local names = { SOURCE = "L", MIRROR = "M", ORB = "O", PRISM = "P", BOOSTER = "B", WALL = "#" }
   for _, p in pairs(l.fixed) do
     local t, c, o = names[p.type], p.config, nil
-    if t == "L" then o = S.OPT.L[(("RGB"):find(c.color) - 1) * 4 + S.F[c.dir]]
+    if t == "L" then o = S.light(c.color, S.F[c.dir])
     elseif t == "M" then o = S.OPT.M[(c.orient == "NW" or c.orient == "SE") and 1 or 2]
     elseif t == "O" then local m = 0; for _, f in ipairs(c.outputs) do m = m + 2 ^ (S.F[f] - 1) end; o = S.OPT.O[m]
     elseif t == "P" then o = S.OPT.P[S.F[c.inputFace]]

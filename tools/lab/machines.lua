@@ -83,7 +83,7 @@ local function piece(t, o)
         p.config = { inputFace = FACE[o.into], outputR = FACE[o.r], outputG = FACE[o.g], outputB = FACE[o.b] }
         p.into, p.outs = o.into, { o.r, o.g, o.b }
     elseif t == "L" then
-        p.config, p.dir = { color = ("RGB"):sub(o.c, o.c), dir = FACE[o.d] }, o.d
+        p.config, p.dir = { color = o.c, dir = FACE[o.d] }, o.d
     else p.config = {} end
     return p
 end
@@ -93,7 +93,8 @@ for t, list in pairs(S.OPT) do OPTIONS[t] = {}; for i, o in ipairs(list) do OPTI
 local function same(a, b)
     return Levels.same({ type = TYPE[a.t], config = a.config }, b)
 end
-local function find(cell)            -- the option that is this piece of the game
+local function find(cell)            -- the option that is this piece of the game. A Light of a level can have any color
+    if cell.type == "SOURCE" then return piece("L", S.light(cell.config.color, S.F[cell.config.dir])) end
     for _, o in ipairs(OPTIONS[LETTER[cell.type]]) do if same(o, cell) then return o end end
 end
 M.OPTIONS, M.find = OPTIONS, find

@@ -155,7 +155,7 @@ function Levels.solvedIn(chapter, solved)
 end
 
 -- Levels that have made room for better ones, by the chapter they were in. Who has solved them has still earned what comes next
-local GONE = { detour = 1, strongred = 4, tight = 4, stuck = 5, loud = 5 }
+local GONE = { detour = 1, three = 1, passon = 2, sieve = 3, twomix = 3, strongred = 4, tight = 4, stuck = 5, loud = 5 }
 function Levels.chapterOpen(chapter, solved)
     if Levels.allOpen or chapter == 1 then return true end
     local count = Levels.solvedIn(chapter - 1, solved)
