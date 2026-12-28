@@ -11,9 +11,9 @@ that only somebody who looks notices, so those come first in every check.
 |---|---|---|---|
 | L1 | Color is light and means something. What isn't light has no color, unless it says which light is meant (a ring that waits, a point of a Prism, a color to choose). Two exceptions, both warnings: amber says "not here", pink-red "this is lost for good". | ★ | eye |
 | L2 | Light is instant. Only glass takes time, and only glass remembers. | ★ | test |
-| L3 | Colors mix in an Orb and nowhere else. Beams cross without touching. Where two run into each other, both end. | · | test; what the glow around them does: eye |
+| L3 | Colors mix in an Orb and nowhere else. Beams cross without touching. Where two run into each other, both end. | · | test; the glow around them too, but on small boards: eye |
 | L4 | A beam is one solid color, at most a little paler. White only for white light. At the front of the light that runs when a level is solved it is paler. | ★ | test on the board |
-| L5 | Width means strength, and nothing else changes it. | ★ | test, where a beam has motes |
+| L5 | Width means strength, and nothing else changes it. Where a beam has no motes to show its flow (small boards, a board seen from far away) it swells gently. | ★ | test, where a beam has motes |
 | L6 | Light never just ends: something takes it in, stops it, or it spreads along the outside. | ★ | test |
 | L7 | Light fades on its way: the nearer, the stronger. | · | test |
 | L8 | Every Light is equally strong, whatever its color. | · | test |
@@ -46,6 +46,7 @@ that only somebody who looks notices, so those come first in every check.
 | V12 | Help never shows the answer unless it is asked for more: first the idea on another board, then where light has to come in, then piece by piece. | ★ | test |
 | V13 | A solved level stays solved, and every board stays as it was left. | · | test |
 | V14 | A change on the board starts beats over; what a ring has already got in an order it keeps. | · | test |
+| V15 | A ring shows what is missing: another color, the wrong side, too weak, or light that stays where beats are wanted. | ★ | test |
 
 ## 4. The hand
 | | Rule | From | Held by |
@@ -98,7 +99,7 @@ that only somebody who looks notices, so those come first in every check.
 | | Rule | From | Held by |
 |---|---|---|---|
 | E1 | Whoever has asked the phone for less motion has it here too. With reduced motion everything stands still that is only motion, and nothing is missing to solve a level. | · | test |
-| E2 | With Shapes, color is never the only sign. | · | test, except rings with several colors: being fixed |
+| E2 | With Shapes, color is never the only sign. | · | test |
 | E3 | Nothing flashes more than three times a second. | · | test in levels; a very full sandbox: limited by the rules of glass |
 | E4 | Switched off is off: sound, haptics. The phone on silent is silent. The game gives way to calls and to other music. | · | test, on a phone: eye |
 | E5 | 60 pictures a second on the phone, and it is there at once when it is opened. | ★ | only a phone can tell |
