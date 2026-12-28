@@ -1,6 +1,6 @@
 -- lua tools/lab/main.lua gen seed seconds w h lamps bag rings walls maxsol [fixedbag]
 local S = require "sim"
-local COL = { Y = {1,1,0}, M = {1,0,1}, C = {0,1,1}, W = {1,1,1}, R = {1,0,0}, G = {0,1,0}, B = {0,0,1}, O={2,1,0} }
+local COL = { Y = {1,1,0}, M = {1,0,1}, C = {0,1,1}, W = {1,1,1}, R = {1,0,0}, G = {0,1,0}, B = {0,0,1}, O = {2,1,0}, V = {1,0,2} }
 local rnd = math.random
 local function parseBag(s) local b = {}; for t, n in s:gmatch("([MOPLB#])(%d)") do b[t] = tonumber(n) end; return b end
 local DX, DY = { 0, 1, 0, -1 }, { -1, 0, 1, 0 }
@@ -12,13 +12,13 @@ return function(a)
     tries = tries + 1
     local b = S.new(w, h); b.rings = {}
     for i = 1, #lamps do
-      local c = ("RGB"):find(lamps:sub(i, i))
+      local c = lamps:sub(i, i)
       for _ = 1, 20 do
         local x, y, d = rnd(w), rnd(h), rnd(4)
         -- shine inwards with room
         local room = d == 1 and y - 1 or d == 2 and w - x or d == 3 and h - y or x - 1
         local cell = (y - 1) * w + x
-        if room >= 4 and not b.c[cell] and (x == 1 or x == w or y == 1 or y == h or rnd() < 0.2) then b.c[cell] = S.OPT.L[(c - 1) * 4 + d]; break end
+        if room >= 4 and not b.c[cell] and (x == 1 or x == w or y == 1 or y == h or rnd() < 0.2) then b.c[cell] = S.light(c, d); break end
       end
     end
     local sol, fixed = {}, {}

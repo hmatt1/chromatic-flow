@@ -41,11 +41,11 @@ Levels.LEVELS = {
   learn = "Pieces can be turned. Two turns move a path sideways.",
   map = [[
     .    .    .    .    .    .
-    G>   .    .    ?\   .    .
+    Y>   .    .    ?\   .    .
     .    .    .    .    .    .
     .    .    .    .    .    .
     .    .    .    .    .    .
-    .    .    .    ?\   .    *G>
+    .    .    .    ?\   .    *Y>
     .    .    .    .    .    .
   ]] },
 
@@ -53,13 +53,13 @@ Levels.LEVELS = {
   learn = "A Mirror works on both sides.",
   map = [[
     .    .    .    .    .    .    .
-    .    .    .    *R^  .    .    .
+    .    .    .    *V^  .    .    .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
-    R>   .    .    ?/   .    .    B<
+    V>   .    .    ?/   .    .    G<
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
-    .    .    .    *Bv  .    .    .
+    .    .    .    *Gv  .    .    .
     .    .    .    .    .    .    .
   ]] },
 
@@ -85,9 +85,9 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
     .    .    .    #    .    .    .
     .    .    .    #    .    .    .
-    G>   .    ?/   #    .    .    .
+    O>   .    ?/   #    .    .    .
     .    .    .    #    .    .    .
-    .    .    .    #    .    *Gv  .
+    .    .    .    #    .    *Ov  .
     .    .    .    #    .    .    .
   ]] },
 
@@ -95,13 +95,13 @@ Levels.LEVELS = {
   learn = "One Mirror can serve two paths.",
   map = [[
     .    .    .    Bv   .    .    .
-    .    .    R>   ?\   .    .    *B>
+    .    .    Y>   ?\   .    .    *B>
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
-    .    .    .    ?\   .    .    *R>
+    .    .    .    ?\   .    .    *Y>
     .    .    .    .    .    .    .
   ]] },
 
@@ -125,25 +125,27 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
-    ?\   .    .    ?/   R<   .    .
+    ?\   .    .    ?/   O<   .    .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
-    *R<  .    .    ?/   .    .    .
+    *O<  .    .    ?/   .    .    .
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "three", name = "Three at once", spare = { MIRROR = 2 },
-  learn = "Three paths, more than one shared corner.",
+-- One ring is lit as the level comes. The only free square the second Light reaches lies in the other one's beam: so it can do
+-- nothing but take that one's place
+{ id = "either", name = "Either one", spare = { MIRROR = 2 },
+  learn = "Beams of one color are alike: one can take the place of the other.",
   map = [[
+    .    .    Vv   .    .    .    .
+    .    .    .    .    .    *V^  .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
-    .    .    .    *B^  .    .    .
-    .    .    .    .    ?/   G<   .
+    .    .    ?\   .    .    ?/   .
     .    .    .    .    .    .    .
+    .    #    ?/   V<   .    .    .
     .    .    .    .    .    .    .
-    .    *R<  .    ?\   ?\   *G>  .
-    .    .    .    .    .    .    .
-    .    .    .    R^   B^   .    .
+    .    .    *Vv  .    .    .    .
   ]] },
 
 { id = "tangle", name = "Tangle", spare = { MIRROR = 2 },
@@ -259,19 +261,19 @@ Levels.LEVELS = {
     .    .    B^   .    .    .    .
   ]] },
 
-{ id = "passon", name = "Pass it on", spare = { MIRROR = 3 },
-  learn = "Share first, then mix one of the halves.",
+-- Half of the blue one is as much as there is of red and of green in the yellow one, and the ways are as long: so it is white and not nearly
+{ id = "enough", name = "Two are enough", spare = { MIRROR = 2 },
+  learn = "Yellow is red and green already: blue is all it takes to make it white.",
   map = [[
     .    .    .    .    .    .    .
-    .    *G^  .    .    *Y^  .    .
-    .    .    .    .    .    .    .
-    G>   ?@NE .    .    ?@NE .    *Y>
+    .    .    *B^  .    .    .    .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
+    B>   .    ?@NE .    ?@E  .    *W>
+    .    .    .    .    .    .    .
+    .    .    Y>   .    ?/   .    .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    .    R>   .    .    ?/   B<   .
   ]] },
 
 { id = "common", name = "In common", spare = { MIRROR = 2 },
@@ -308,16 +310,15 @@ Levels.LEVELS = {
 -- ── Split ───────────────────────────────────────────────────────────────────────
 
 { id = "rainbow", name = "Taken apart",
-  learn = "A Prism undoes a mix: every color leaves by its own way.",
+  learn = "A Prism takes light apart: every color in it leaves by its own way.",
   map = [[
-    .    .    .    .    .    .    .    .
-    .    .    .    .    .    *R^  .    .
-    .    Gv   .    .    .    .    .    .
-    R>   @E   .    .    .    ?%W  .    *G>
-    .    B^   .    .    .    .    .    .
-    .    .    .    .    .    .    .    .
-    .    .    .    .    .    *Bv  .    .
-    .    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    *R^  .    .
+    .    .    .    .    .    .    .
+    W>   .    .    .    ?%W  .    *G>
+    .    .    .    .    .    .    .
+    .    .    .    .    *Bv  .    .
+    .    .    .    .    .    .    .
   ]] },
 
 { id = "pair", name = "Inside yellow", spare = { MIRROR = 2 },
@@ -346,18 +347,17 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "sieve", name = "Two Prisms", spare = { MIRROR = 2 },
-  learn = "The same mix can be split in two places.",
+{ id = "behind", name = "From the other side", spare = { MIRROR = 2 },
+  learn = "A Prism always sends its colors the same way round: to swap two of them, light has to come from the other side.",
   map = [[
-    .    .    .    .    Rv   .    .
-    .    .    *B^  .    .    .    *R^
-    .    .    .    .    .    .    .
-    .    .    ?%E  .    @EW  .    ?%W
-    .    .    .    .    .    .    .
-    .    .    .    .    B^   .    .
-    .    *B<  .    .    .    .    ?/
-    .    .    .    .    .    .    .
-    .    .    *Rv  .    .    .    .
+    .    .    .    .    .    .
+    .    .    .    .    .    .
+    .    .    .    *B^  .    .
+    .    .    .    ?%E  .    ?\
+    M>   .    .    .    .    ?/
+    .    .    .    .    .    .
+    .    .    .    *Rv  .    .
+    .    .    .    .    .    .
   ]] },
 
 { id = "order", name = "In another order", spare = { MIRROR = 2 },
@@ -417,29 +417,12 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "twomix", name = "A second helping", spare = { MIRROR = 2 },
-  learn = "A mix can go to a ring and into another mix.",
-  map = [[
-    .    .    .    Gv   .    .    .    .
-    .    .    .    .    .    .    .    .
-    .    *M^  .    .    .    .    .    .
-    .    .    .    .    ?/   .    .    *R>
-    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .
-    R>   ?@NE .    @E   ?%W  .    .    *G>
-    .    B^   .    .    #    .    .    .
-  ]] },
--- The green Light is that far away on purpose: all three come in alike, so that the mix is seen to be white
-
 { id = "takeout", name = "Magenta again", spare = { MIRROR = 1 },
   learn = "Split, leave one out, and put the rest back together.",
   map = [[
-    .    .    .    Gv   .    .    .
-    .    .    R>   @S   B<   .    .
+    .    .    .    Wv   .    .    .
     .    .    .    .    .    .    .
     .    ?/   .    ?%N  .    ?\   .
-    .    .    .    .    .    .    .
     .    .    .    #    .    .    .
     .    .    .    .    .    .    .
     .    ?\   .    ?@S  .    ?/   .
@@ -447,17 +430,34 @@ Levels.LEVELS = {
     .    .    .    *Mv  .    .    .
   ]] },
 
+{ id = "everything", name = "All out of white", spare = { MIRROR = 2 },
+  learn = "Everything is in white, orange too: red with half as much green.",
+  map = [[
+    .    .    .    .    .    .
+    .    ?/   .    ?@E  .    *O>
+    .    .    .    .    .    .
+    W>   ?%W  .    ?@NE .    *G>
+    .    .    .    .    .    .
+    .    *Bv  .    .    .    .
+    .    .    .    .    .    .
+  ]] },
+
 -- ── Boost ──────────────────────────────────────────────────────────────────────
 
+-- The Light of the bolt is that far away on purpose, or the glass is full before anybody sees it fill
 { id = "brighter", name = "Brighter",
   learn = "Color on the bolt fills a Boost, and the beam comes out stronger.",
   map = [[
     .    .    .    Rv   .    .    .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
     R>   .    .    ?+WN .    .    *R>!
-    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
     .    .    .    .    .    .    .
   ]] },
 
@@ -539,15 +539,15 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "cyan", name = "Cool colors", bright = 1.2, spare = { MIRROR = 2 },
+{ id = "cyan", name = "A mix on the bolt", bright = 1.2, spare = { MIRROR = 2 },
   learn = "A mix on the bolt keeps every color that is in it.",
   map = [[
-    .    .    G>   .    ?@S  .    .    B<
+    .    .    R>   .    ?@S  .    .    B<
     .    .    .    .    .    .    .    .
     .    .    .    .    .    .    .    .
     .    .    .    .    .    .    .    .
-    .    Gv   .    .    .    .    .    .
-    R>   @E   .    .    ?+WN .    .    *C>!
+    .    Rv   .    .    .    .    .    .
+    G>   @E   .    .    ?+WN .    .    *M>!
     .    B^   .    .    .    .    .    .
   ]] },
 
@@ -621,16 +621,17 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "five", name = "Five in a circle", flashes = 2,
-  learn = "The circle works with five as well.",
+-- What is there shows how it goes on, the player leads it back to where it begins. Not more of the Orbs: they stand too close for a finger
+{ id = "five", name = "Five in a circle", spare = { MIRROR = 2 }, flashes = 2,
+  learn = "Five beat as well: it isn't about fewer, it is about odd.",
   map = [[
     .    .    .    .    .    .    .
     .    .    *R^~ Gv   .    .    .
-    R>   +WS  @EN  ?+NW .    .    .
+    R>   ?+WS @EN  +NW  .    .    .
     .    .    *G<~ @SW  .    Rv   .
-    .    .    B>   ?+WN @ES  +NW  .
+    .    .    B>   +WN  @ES  +NW  .
     .    .    .    .    *Bv~ @SE  *R>~
-    .    \    .    .    @WS  +EN  G<
+    .    ?\   .    .    ?@WS ?+EN G<
     .    .    .    .    *Gv~ .    .
     .    .    .    .    .    .    .
   ]] },

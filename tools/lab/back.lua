@@ -19,12 +19,16 @@ local floor, min, sqrt = math.floor, math.min, math.sqrt
 
 local function has(mask, f) return floor(mask / 2 ^ f) % 2 == 1 end
 
+-- What a Light gives, by number: first those a player can choose
+local COLORS, NUMBER = {}, {}
+for c in ("RGBYMCWOV"):gmatch(".") do NUMBER[c] = #COLORS + (COLORS[0] and 1 or 0); COLORS[NUMBER[c]] = Objects.LIGHTS[c] end
+
 -- All ways a kind of piece can be set: { kind, a, b, name as in levels.lua }
 local OPTIONS = {}
 do
     local names, ways = { [0] = "N", "E", "S", "W" }, { [0] = "^", ">", "v", "<" }
     local function add(kind, a, b, name) OPTIONS[kind] = OPTIONS[kind] or {}; table.insert(OPTIONS[kind], { kind, a, b, name }) end
-    for c = 0, 2 do for d = 0, 3 do add(LAMP, c, d, ("RGB"):sub(c + 1, c + 1) .. ways[d]) end end
+    for c = 0, 2 do for d = 0, 3 do add(LAMP, c, d, ("RGB"):sub(c + 1, c + 1) .. ways[d]) end end      -- the player's own
     add(MIRROR, 0, 0, "/"); add(MIRROR, 1, 0, "\\")
     for mask = 0, 14 do                        -- with all four it does the same as with none
         local name = "@"
@@ -39,6 +43,7 @@ do
 end
 local function option(p)                       -- a piece of the game as one of these
     local c, kind = p.config, KIND[p.type]
+    if kind == LAMP then return { LAMP, NUMBER[c.color], FACE[c.dir], c.color } end        -- of any color
     for _, o in ipairs(OPTIONS[kind]) do
         if Levels.same(p, Levels.pieces("1,1 " .. o[4])[1]) then return o end
     end
@@ -117,8 +122,8 @@ function Back.search(level, nodes, found)
         steps = 0
         for i = 1, #lamps do
             local c = lamps[i]
-            local a = A[c]
-            go(c, B[c], a == 0 and Solver.LAMP or 0, a == 1 and Solver.LAMP or 0, a == 2 and Solver.LAMP or 0)
+            local v = COLORS[A[c]]
+            go(c, B[c], v[1] * Solver.LAMP, v[2] * Solver.LAMP, v[3] * Solver.LAMP)
         end
     end
     -- Is a ring content? 0 no, 1 nearly, 2 yes
@@ -216,7 +221,7 @@ function Back.search(level, nodes, found)
                                 if cost <= cap then if cost == k then list[#list + 1] = at else levels[cost] = levels[cost] or {}; table.insert(levels[cost], at) end end
                             end
                         end
-                        if what == LAMP then if B[q] == d and a == color then return true end
+                        if what == LAMP then if B[q] == d and COLORS[a][color + 1] > 0 then return true end
                         elseif what == EMPTY then
                             push(d, k)
                             if not frozen[q] then

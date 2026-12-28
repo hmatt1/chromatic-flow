@@ -77,6 +77,35 @@ describe("Levels", function()
         assert.equal(#Layout.TRAY_TYPES, n)
     end)
 
+    -- Which Lights a level may have, besides red, green and blue: those are what everything is made of, and what a Prism makes.
+    -- The others are met in Bounce, where nothing is mixed yet: they are what players find out how to make later. After that only
+    -- where one says more than what it is made of would
+    local OTHERS = { turns = "Y", sides = "V", wall = "O", shared = "Y", corner = "O", either = "V",
+        enough = "Y", rainbow = "W", behind = "M", takeout = "W", everything = "W" }
+    -- Next to each other on a small screen these are too much alike. Only 17 has two of them, and that is what it is about: more blue is violet
+    local ALIKE = { { "Y", "O" }, { "B", "V" }, { "M", "V" }, { "W", "C" } }
+
+    it("have no two colors that look alike, and only the Lights they are meant to have", function()
+        local first
+        for i, level in ipairs(Levels.LIST) do
+            local colors, others, n = {}, "", 0
+            for token in level.map:gmatch("%S+") do
+                local light, ring = token:match("^%??([RGBYMCWOV])[%^>v<]$"), token:match("^%*(%u+)[%^>v<][!~]*$")
+                for c in (light or ring or ""):gmatch(".") do colors[c] = true end
+                if light and not ("RGB"):find(light) then
+                    assert(token:sub(1, 1) ~= "?", level.id .. ": a player's own Light is red, green or blue")
+                    if not others:find(light) then others = others .. light end
+                end
+            end
+            assert.equal(OTHERS[level.id] or "", others)
+            for _, pair in ipairs(ALIKE) do assert(level.id == "middle" or not (colors[pair[1]] and colors[pair[2]]), level.id .. " has " .. pair[1] .. " and " .. pair[2]) end
+            for _ in pairs(colors) do n = n + 1 end
+            if i <= 10 then assert(n <= 3, level.id .. " has " .. n .. " colors") end
+            if colors.W then first = first or i end
+        end
+        assert.equal("white", Levels.LIST[first].id)            -- three colors make it there, and nobody has seen it before
+    end)
+
     for _, level in ipairs(Levels.LIST) do
         it(level.name .. ": not solved yet, and the solution solves it", function()
             assert.is_nil(play(level, board(level), 30 / SPEED))
@@ -438,7 +467,7 @@ describe("Playing levels", function()
         local Board = require "game.board"
         local text = Board.encode(g)
         assert.is_true((fill(text)))
-        local turned = text:gsub("SOURCE,G(%a)", function(d) return "SOURCE,G" .. (d == "N" and "S" or "N") end)
+        local turned = text:gsub("SOURCE,O(%a)", function(d) return "SOURCE,O" .. (d == "N" and "S" or "N") end)
         assert(turned ~= text); assert.is_false((fill(turned)))
         assert.is_false((fill(text:gsub(";[^;]*WALL[^;]*", "", 1))))
         local ok, err = pcall(fill, text .. ";999999999999999999999999,1,MIRROR,NW;0,0,MIRROR,NW"); assert(ok, err)

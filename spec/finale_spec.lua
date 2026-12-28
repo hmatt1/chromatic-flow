@@ -126,7 +126,7 @@ describe("Finale: the score", function()
     it("says what happens: shared or mixed, taken apart, crossed, stopped", function()
         local function kinds(id) local out = {} for _, e in ipairs(Finale.compose(board(Levels.get(id)), nil, HOME).events) do out[e.kind] = e end return out end
         local k = kinds("share"); assert.equal(2, k.orb.ways); assert.is_nil(k.mix)
-        k = kinds("rainbow"); assert.equal(3, k.prism.ways); assert(k.mix); assert.is_nil(k.orb); assert.same({ 1, 1, 1 }, k.home.color)
+        k = kinds("rainbow"); assert.equal(3, k.prism.ways); assert(kinds("pair").mix); assert.is_nil(k.orb); assert.same({ 1, 1, 1 }, k.home.color)
         assert(kinds("crossing").cross); assert(kinds("keepout").block); assert(kinds("brighter").boost)
     end)
 

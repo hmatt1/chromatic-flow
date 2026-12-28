@@ -52,6 +52,13 @@ swap = { acts = { "put 5,2" }, map = [[
     .    G>   .    .    ?/   .    .    *R>
     .    .    .    .    R^   .    .    .   ]] },
 
+-- The light of one ring goes to another, and a second one just like it takes its place
+either = { acts = { "put 5,2", "put 3,2" }, map = [[
+    .    .    Gv   .    .    .    .
+    *G<  .    ?/   .    ?/   .    G<
+    .    .    .    .    .    .    .
+    .    .    .    .    *Gv  .    .   ]] },
+
 -- An Orb can let light out on as many sides as it is told to
 share = { acts = { "tap 4,2 S @ES", "tap 4,2 N @NES" }, hold = 0.9, map = [[
     .    .    .    *B^  .    .    .
@@ -69,6 +76,12 @@ white = { acts = { "put 4,3" }, map = [[
     .    .    .    Rv   .    .    .
     *W<  .    .    @W   G<   .    .
     .    .    .    ?B^  .    .    .   ]] },
+
+-- One of the two is a mix already, so they are enough for white
+two = { acts = { "put 4,2" }, map = [[
+    .    .    .    Mv   .    .    .    .    .
+    *W<  .    .    ?@W  .    .    .    .    G<
+    .    .    .    .    .    .    .    .    .   ]] },
 
 -- One mix, two ways out of it
 twice = { acts = { "tap 4,2 N @NW" }, map = [[
@@ -92,6 +105,13 @@ pass = { acts = { "put 2,2" }, map = [[
     .    *B^  .    .    .    .    .    .    .
     B>   ?@NE .    @S   .    .    .    .    R<
     .    .    .    *Mv  .    .    .    .    .   ]] },
+
+-- Red gives half of itself to a ring of its own, and what is left makes another color of the mix
+half = { acts = { "tap 3,2 N @NE" }, map = [[
+    .    .    *R^  .    .    .    .    .
+    .    R>   @E   .    @S   .    .    B<
+    .    .    .    .    .    .    .    .
+    .    .    .    .    *Vv  .    .    .   ]] },
 
 -- A Prism takes light apart
 split = { acts = { "put 4,2" }, map = [[
@@ -193,11 +213,11 @@ for name, def in pairs(Snippets.LIST) do def.id = name end
 -- Which one belongs to which level. back: the way to its rings on the player's own board instead
 Snippets.OF = {
     first = "bend", turns = "back", sides = "swap", crossing = "cross", wall = "round",
-    shared = "swap", again = "swap", corner = "round", three = "swap", tangle = "swap",
+    shared = "swap", again = "swap", corner = "round", either = "either", tangle = "swap",
     share = "share", mix = "mix", threeways = "share", white = "white", twice = "twice",
-    keepout = "without", middle = "between", passon = "pass", common = "pass", crossroads = "swap",
-    rainbow = "split", pair = "join", recipe = "twice", sieve = "back", order = "join",
-    yourlight = "white", orange = "between", nogreen = "trade", twomix = "twice", takeout = "together",
+    keepout = "without", middle = "between", enough = "two", common = "pass", crossroads = "swap",
+    rainbow = "split", pair = "join", recipe = "twice", behind = "split", order = "join",
+    yourlight = "white", orange = "between", nogreen = "trade", takeout = "together", everything = "half",
     brighter = "boost", below = "bolt", wash = "wash", twocolors = "through", itself = "itself",
     sum = "more", company = "opens", cyan = "through", evenmore = "row", letblue = "chain",
     memory = "memory", heartbeat = "circle", blink = "through", round = "opens", faster = "nearer",

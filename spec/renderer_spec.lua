@@ -2812,7 +2812,7 @@ describe("Overlays", function()
                 view.level.snippet = Snippets.new(name)
                 for _ = 1, 45 do Renderer.update(view, 0.25); view.time = view.time + 0.25; drawChecked(view); assert.equal(1, #log.texts) end     -- the level's number
             end
-            for _, id in ipairs({ "turns", "sieve", "recipe" }) do
+            for _, id in ipairs({ "turns", "behind", "recipe" }) do
                 local view = levelView(id, calm)
                 view.level.ways = Snippets.ways(view.level.def, view.grid, view.time)
                 for _ = 1, 30 do view.time = view.time + 0.1; Renderer.update(view, 0.1); drawChecked(view) end
