@@ -12,8 +12,6 @@ Made with [LÖVE](https://love2d.org) for the iPhone, in portrait. It runs on a 
   11.5 and can't run it. TestFlight shows the build number; the game itself doesn't.
 - **Linux:** the file under [Releases](https://github.com/hmatt1/chromatic-flow/releases): make it executable and start it.
   `gh workflow run linux.yml -f release=true` makes a new one.
-- **In a browser:** https://hmatt1.github.io/chromatic-flow/, on a phone or a computer. On a phone, "Add to Home Screen"
-  gives it the whole screen. It is the same game on the same LÖVE 12, see `tools/web/` below.
 - **Windows:** double-click `play.bat`. Every level is open there. A click is a finger, the wheel
   zooms, Escape goes back, Delete removes the selected piece.
 
@@ -33,6 +31,8 @@ Windows.
 | `game/coach.lua` | Knows what players have done already, and what a hand should show them next |
 | `game/layout.lua`, `camera.lua`, `gestures.lua` | Where everything is on the screen, and what a finger means |
 | `game/renderer.lua`, `pieces.lua`, `glass.lua`, `grip.lua`, `turn_arrow.lua`, `shaders.lua`, `particles.lua`, `style.lua` | Drawing the board |
+| `game/light.lua` | The light in the room: the board as one lit place, from one map that a compute shader makes when light changes |
+| `game/energy.lua` | The motes in beams and glass: the solver says where light goes, a compute shader moves them |
 | `game/ui.lua`, `widgets.lua` | The bar and the tray around a board, hints, the way on |
 | `game/snippets.lua` | What is shown instead of said: small machines for hints, dots, a hand on the board |
 | `game/finale.lua`, `finale_view.lua` | A solved level plays what the player has built: the score of it, how it looks, and the way on |
@@ -47,7 +47,6 @@ Windows.
 | `tools/ios/`, `.github/workflows/ios.yml` | The iPhone app: LÖVE 12 with the game inside. `gh workflow run ios.yml` tries it in the simulator, with `-f upload=true` it goes to TestFlight |
 | `tools/ios/icon/` | Makes the icon: `python tools/ios/icon/make.py` |
 | `tools/linux/`, `.github/workflows/linux.yml` | The file for Linux, tried out on GitHub before it is released |
-| `tools/web/`, `.github/workflows/pages.yml` | The web page: LÖVE 12 built for browsers, with the game. `python tools/web/build.py page` makes it, `gh workflow run pages.yml` publishes it |
 | `tools/lab/` | For making levels: finds every solution of a board, checks brightness |
 | `spec/boards.lua` | Machines the tests run |
 | `spec/own_ways.lua` | For each level with spare pieces, an answer that isn't ours; the tests play them |

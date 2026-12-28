@@ -1,7 +1,7 @@
 -- ONLY FOR A TESTFLIGHT BUILD, never for players: what do the light of the room and the particles cost on a real iPhone?
 -- To take it out: delete this file and the line marked MEASURE in main.lua.
 --
--- Three fingers, tapped together: the light of the room goes off, or on again, to compare while playing.
+-- Three fingers, tapped together, to compare while playing: first the particles go, then the light of the room as well, then both are back.
 -- Three fingers, held for a second: the measuring screen. It needs no hands for four and a half minutes: three boards that run,
 -- each as the game was, with the light, with the particles and with both, then three minutes of both. A tap copies
 -- the page as text, another one leads back into the game, where it was. It never writes to the save.
@@ -315,6 +315,11 @@ end
 -- All three come down within a moment, stay where they are and leave together, or stay for a second. The game never hears
 -- of the third, and forgets the first two. With one or two fingers, or a third that comes later, all is as ever
 local TOGETHER, TAP, HOLD, STRAY = 0.35, 0.6, 1.0, 30
+-- All of it, then without the particles, then as it was before both, and all of it again
+function Measure.compare()
+    if Light.on and Energy and Energy.on then set(true, false) elseif Light.on then set(false, false) else set(true, true) end
+end
+
 function Measure.install()
     if not love.touch then return end
     local fingers, count, first, trio = {}, 0, 0, nil             -- trio: "maybe", since the third came down, or "over", until all have left
@@ -341,7 +346,7 @@ function Measure.install()
         if not fingers[id] then return end
         fingers[id], count = nil, count - 1
         if trio and count == 0 then
-            if trio == "maybe" and clock() - first <= TAP then Light.on = not Light.on end
+            if trio == "maybe" and clock() - first <= TAP then Measure.compare() end
             trio = nil
         end
     end

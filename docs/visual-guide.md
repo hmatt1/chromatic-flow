@@ -105,6 +105,11 @@ the beams, it is too strong.
 - A beam is a ribbon: it swells gently and stays on its axis, and the glow around it has waves of its own on each side,
   out of step, a quarter faster than the swells. They run up on one and leave it behind, so it is never a picture that is
   pushed along. The average width stays what it is, since width means strength.
+- **A beam is made of motes** (game/energy.lua), so fine that one sees threads that flow and never a dot: lighter and darker shades of
+  its own color, more of them the stronger it is, at the speed of the waves. In glass they show what a piece does: they wind around each
+  other in an Orb, part in a Prism, go from the bolt into the beam in a Boost, pile up where they are held back, wind into a
+  ring. The light itself still changes at once. What was on its way when the player took its way flies on and is gone in 0.45 s:
+  that is the only thing that remembers. Strength 1; more looks like hair. Nothing in them may look like a flash to count.
 - No two swells in a row are alike, and no two Lights near each other swell in step. Never in groups: those look like
   flashes to count.
 - Motion explains direction, cause, material or progress. Otherwise stop.
