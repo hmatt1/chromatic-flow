@@ -444,7 +444,8 @@ function CF:_win()
         for _, level in ipairs(Levels.LIST) do if not self.solved[level.id] then view.won.last = nil end end
         view.won.played = 0
     end
-    self:_flush()
+    self:_saveBoard()
+    Save.soon()                     -- not all in this picture: it is the one everybody looks at
 end
 
 -- The board plays itself, see finale.lua: whatever has come is heard and felt now. Nobody has to wait for the end of it

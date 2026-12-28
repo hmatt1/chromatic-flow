@@ -44,7 +44,8 @@ describe("Save", function()
         Save.set("open", "level:first"); Save.set("sound", 0); Save.set("board", "1;5,5,ORB,NE;6,5,SOURCE,RE = #")
         Save.update(0.3); assert.is_nil(files["save.txt"])
         Save.set("solved", ""); Save.update(0.3); assert.is_nil(files["save.txt"])
-        Save.update(0.3); assert.is_not_nil(files["save.txt"])
+        for _ = 1, 8 do Save.update(1 / 60) end; assert.is_nil(files["save.txt"])
+        for _ = 1, 14 do Save.update(1 / 60) end; assert.is_not_nil(files["save.txt"])
         disk(files)
         assert.equal("level:first", Save.get("open")); assert.equal(0, Save.get("sound")); assert.equal("", Save.get("solved"))
         assert.equal("1;5,5,ORB,NE;6,5,SOURCE,RE = #", Save.get("board")); assert.is_nil(Save.get("nothing"))
@@ -72,6 +73,35 @@ describe("Save", function()
                 assert(got == names(41) or got == names(40), "killed after " .. steps .. ": " .. tostring(got and #got))
             end
         end
+    end)
+
+    it("writes a bit in every picture, and is as safe as at once: killed anywhere, changed or called away in the middle", function()
+        for _, how in ipairs({ {}, { overwrites = false }, { noRename = true } }) do
+            for steps = 0, 14 do for pictures = 1, 9 do
+                disk({}, {}); Save.set("solved", names(39)); Save.flush(); Save.set("solved", names(40)); Save.flush()
+                disk(files, { steps = steps, overwrites = how.overwrites, noRename = how.noRename })
+                Save.set("solved", names(41)); Save.soon()
+                for _ = 1, pictures do pcall(Save.update, 1 / 60) end
+                Save.set("solved", names(42)); pcall(Save.flush)
+                disk(files)
+                local got = Save.get("solved")
+                assert(got == names(40) or got == names(41) or got == names(42), "killed after " .. steps .. ": " .. tostring(got and #got))
+            end end
+            for pictures = 1, 9 do                    -- nothing goes wrong: all is there, and the one before is whole
+                disk({}, {}); Save.set("solved", names(40)); Save.flush()
+                disk(files, { overwrites = how.overwrites, noRename = how.noRename })
+                Save.set("solved", names(41)); Save.soon(); for _ = 1, pictures do Save.update(1 / 60) end
+                Save.set("solved", names(42)); assert(Save.flush()); local kept = files
+                disk({ ["save.txt"] = kept["save.txt"] }); assert.equal(names(42), Save.get("solved"))
+                disk({ ["save-before.txt"] = kept["save-before.txt"] }); local before = Save.get("solved"); assert(before == names(40) or before == names(41))
+            end
+        end
+        -- Never more than one thing that takes time in one picture
+        disk({}); Save.set("solved", names(40)); Save.flush(); Save.set("solved", names(41)); Save.soon()
+        local fs, n, most = love.filesystem, 0, 0
+        for _, k in ipairs({ "read", "write" }) do local f = fs[k]; fs[k] = function(name, ...) if name == "save-next.txt" then n = n + 1 end; return f(name, ...) end end
+        for _ = 1, 12 do n = 0; Save.update(1 / 60); most = math.max(most, n) end
+        assert.equal(1, most); disk(files); assert.equal(names(41), Save.get("solved"))
     end)
 
     it("a full disk costs nothing that was saved, and saving goes on once there is room", function()

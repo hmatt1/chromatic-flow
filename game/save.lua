@@ -1,6 +1,7 @@
 -- What the game remembers: boards, solved levels, settings. Names and values, one per line.
 --
--- set() is cheap: writing waits until things have been quiet for a moment. flush() writes now.
+-- set() is cheap: writing waits until things have been quiet for a moment, and then does one thing in every picture, or
+-- it would stumble. soon() doesn't wait for that moment. flush() writes now, all of it.
 --
 -- Whatever happens in between, a call, a crash or a full phone, one complete file is always there:
 -- the new one is written next to the last one and read again, and only then takes its place. Every
@@ -12,6 +13,7 @@ local FILE, NEXT, BEFORE, LAST_LINE = "save.txt", "save-next.txt", "save-before.
 local WAIT = 0.5
 
 local values, waiting, written = {}, nil, nil
+local job = nil               -- what is being written, a bit in every picture
 local loaded = false          -- before that there is nothing to write, only something to lose
 
 local function encode()
@@ -62,7 +64,7 @@ end
 function Save.load()
     values, written = find()
     values = values or {}
-    waiting, loaded = nil, true
+    waiting, job, loaded = nil, nil, true
 end
 
 function Save.get(name) return values[name] end
@@ -73,11 +75,7 @@ function Save.set(name, value)
     waiting = WAIT
 end
 
-function Save.update(dt)
-    if not waiting then return end
-    waiting = waiting - dt
-    if waiting <= 0 then Save.flush() end
-end
+function Save.soon() if waiting then waiting = 0 end end
 
 local function rename(from, to)
     local ok, done = pcall(function()
@@ -87,14 +85,18 @@ local function rename(from, to)
     return ok and done
 end
 
--- Returns whether everything is on the disk now
-function Save.flush()
+-- Returns whether everything is on the disk now. pause: called between any two things that take time
+local function store(pause)
     if not loaded then return false end
     waiting = nil
     local text = encode()
     if text == written then return true end
+    pause()
     -- On a full disk this is where it ends, and the others are as they were
-    if not love.filesystem.write(NEXT, text) or love.filesystem.read(NEXT) ~= text then return false end
+    if not love.filesystem.write(NEXT, text) then return false end
+    pause()
+    if love.filesystem.read(NEXT) ~= text then return false end
+    pause()
     local last = love.filesystem.read(FILE)
     if decode(last) then
         -- Windows doesn't rename onto a file that is there
@@ -103,6 +105,7 @@ function Save.flush()
             if not rename(FILE, BEFORE) then love.filesystem.write(BEFORE, last) end
         end
     end
+    pause()
     if love.filesystem.read(FILE) then love.filesystem.remove(FILE) end
     if not rename(NEXT, FILE) then
         if not love.filesystem.write(FILE, text) or love.filesystem.read(FILE) ~= text then
@@ -113,6 +116,29 @@ function Save.flush()
     end
     written = text
     return true
+end
+
+-- The next bit of what is being written
+local function advance()
+    local now = job
+    job = nil                                     -- a mistake in it ends it
+    assert(coroutine.resume(now))
+    if coroutine.status(now) ~= "dead" then job = now end
+end
+
+function Save.update(dt)
+    if job then return advance() end              -- what is set meanwhile waits for the next time
+    if not waiting then return end
+    waiting = waiting - dt
+    if waiting <= 0 then
+        job = coroutine.create(function() store(coroutine.yield) end)
+        advance()
+    end
+end
+
+function Save.flush()
+    while job do advance() end                    -- it has begun to move the files, so it has to come to its end
+    return store(function() end)
 end
 
 return Save
