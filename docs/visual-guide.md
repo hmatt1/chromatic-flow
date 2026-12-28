@@ -25,6 +25,8 @@ understands why it works. (By Astra, the game's art director.)
 - The two arrows take the side with the most room: of a Boost across from its bolt, of a Light with its colors
   across from them and none on its beam, red first. There they stay while the piece is turned. At the edge of
   the screen everything moves inwards, nothing is cut off. Under an arrow or a color no other piece takes the tap.
+- A Light can have any color a ring can. All are equally strong: a white one gives a third of each color. A color that is on the
+  board before it can be made (yellow, violet, orange) is a promise that a later level keeps. The player's own Light has red, green and blue.
 - A beam is one solid color. No white streaks or white impact flashes.
 - Two beams that run into each other head-on open like trumpets and are pressed flat against each other, each in its
   own color. Drops of light fly off when a wave arrives there, none in between. They never overlap or mix, for by the

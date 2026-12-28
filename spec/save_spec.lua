@@ -147,3 +147,24 @@ describe("Save", function()
 end)
 
 love.filesystem, os.rename = before, rename
+
+describe("Lights of every color", function()
+    local Objects, Solver, Grid, Board = require "game.objects", require "game.solver", require "game.grid", require "game.board"
+
+    it("are equally strong, are saved, and a Prism finds in them what is there", function()
+        local n = 0
+        for color, share in pairs(Objects.LIGHTS) do
+            n = n + 1
+            local g = Grid.new(); Board.decode("1;4,6,SOURCE," .. color .. "E;6,6,PRISM,WNES", g)
+            assert.equal("1;4,6,SOURCE," .. color .. "E;6,6,PRISM,WNES", Board.encode(g))
+            local m = Solver.compile(g:toLayout())
+            local b = m.beams["4,6,E"]; assert(math.abs(b.r + b.g + b.b - Solver.LAMP) < 1e-9, color)
+            for i, way in ipairs({ "N", "E", "S" }) do
+                local out = m.beams["6,6," .. way]
+                assert((out.r + out.g + out.b > 0) == (share[i] > 0), color .. way)
+            end
+        end
+        assert.equal(9, n)
+        local g = Grid.new(); Board.decode("1;4,6,SOURCE,XE", g); assert.is_nil(g:get(4, 6))
+    end)
+end)
