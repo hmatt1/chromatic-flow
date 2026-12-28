@@ -35,7 +35,13 @@ understands why it works. (By Astra, the game's art director.)
 - Keep every color connected to its origin, including inside glass.
 - A beam already glows. An effect next to one has to be wider than that glow (about 1.1 cells)
   or nobody sees it: compare pictures with and without it.
-- Width means strength. Never fake strength to celebrate a move.
+- Width means strength, in proportion: what a beam is wider than the faintest one is its light. Never fake strength to
+  celebrate a move.
+- **A Boost.** Power and beam can be followed with the eye: light goes through the cap, bends in the glass and leaves with the
+  beam, which is wider from there on. All other light in the glass is darker then. What holds a beam back fills the glass, still and
+  bright, and presses it flat, as another beam would. Empty glass is clear, and the beam goes through as it came.
+  In the tray the glass is clearer where light will go. When the glass is there and the player has done it, a glow runs along the
+  new beam once (15 cells/s). It is heard and felt as long as the glass takes, winding up or leaning on it. What machines do is silent.
 - Amber warns, and says "not here". Pink-red is only for what is lost for good, a reset or an empty board, not for
   putting a piece back.
 - Red is a triangle, green a square, blue a circle, for whoever turns on Shapes.

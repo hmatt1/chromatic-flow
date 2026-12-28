@@ -996,6 +996,35 @@ local function drawMixes(view)
     end
 end
 
+-- The glass is full, by the player's doing: the new strength runs along the beam, all the way to where that ends. A
+-- wide glow under the beam, which itself is as strong as it is and no stronger
+local SURGE_SPEED, SURGE_LONG, SURGE_EVERY, SURGE_WIDE = 15, 3.0, 0.4, 0.95     -- cells a second, and in cells: its tail, from dot to dot, half its width
+local function drawSurges(view)
+    local powers, k = view.powers, effects(view)
+    if not powers or k <= 0 then return end
+    local cs, set = view.cam.cs, false
+    for _, e in ipairs(powers) do
+        local way, front = e.way, e.over and (view.time - e.over) * SURGE_SPEED
+        local beam = way and front < way.long + SURGE_LONG and view.beams[way.key]
+        if intensity(beam) > 0.012 then
+            if not set then love.graphics.setBlendMode("add"); set = true end
+            local c, a, before = Style.light(beam.r, beam.g, beam.b), 0.42 * k * Style.beamAlpha(intensity(beam)), 0
+            for _, s in ipairs(way) do
+                for i = 0, SURGE_LONG / SURGE_EVERY - 1 do
+                    local t = front - i * SURGE_EVERY - before
+                    if t >= 0 and t < s.n then
+                        local x, y = center(view.cam, s.x, s.y)
+                        local fade = 1 - i * SURGE_EVERY / SURGE_LONG
+                        Style.glowDot(x + s.dx * t * cs, y + s.dy * t * cs, cs * SURGE_WIDE * (0.6 + 0.4 * fade), c, a * fade)
+                    end
+                end
+                before = before + s.n
+            end
+        end
+    end
+    if set then love.graphics.setBlendMode("alpha") end
+end
+
 local function drawPlay(view)
     local L = view.layout
     -- Scissors ignore every transform: the safe area main.lua leaves free, and the board
@@ -1012,6 +1041,7 @@ local function drawPlay(view)
     Renderer.drawFixed(view)
     drawFlick(view)
     drawMixes(view)
+    drawSurges(view)
     Renderer.drawBeams(view)
     FinaleView.drawRun(view)
     local d = view.drag

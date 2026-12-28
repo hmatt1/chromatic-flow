@@ -1071,6 +1071,56 @@ describe("Pieces carry the light that is really in them", function()
         assert(half[2] < full[2])
     end)
 
+    it("a Boost shows what it does to the beam: what joins it, what it holds back, or nothing", function()
+        local Glass = require "game.glass"
+        local fill, through = Glass.drawFill, Style.beamThrough
+        local function look(glass, color, flow)
+            local out = {}
+            Glass.drawFill = function(_, _, tint, full, up, along, join, hold, f) out.tint, out.full, out.up, out.along, out.join, out.hold, out.flow = tint, full, up, along, join, hold, f end
+            Style.beamThrough = function(_, _, _, _, _, I0, _, I1, _, _, hold) out.into, out.out, out.pressed = I0, I1, hold end
+            local out_ = Solver.through("BOOSTER", CONFIGS.BOOSTER, { W = color }, glass)
+            record()
+            local ok, err = pcall(Pieces.draw, "BOOSTER", CONFIGS.BOOSTER, 0, 0, 50, { glass = glass, light = color and { into = { W = color }, out = out_, flow = flow } })
+            Glass.drawFill, Style.beamThrough = fill, through
+            assert(ok, err); assert.equal(log.push, log.pop)
+            return out
+        end
+        local red = { r = 1, g = 0, b = 0 }
+        local clear, half, full, other = look({ r = 0, g = 0, b = 0 }, red, 1), look({ r = 0.5, g = 0, b = 0 }, red, 1), look({ r = 1, g = 0, b = 0 }, red, 1), look({ r = 0, g = 0, b = 1 }, red, 1)
+        assert(not clear.tint and clear.pressed == 0 and approx(clear.out, clear.into), "let through as it is")
+        assert(half.join > 0.3 and half.join < full.join and full.join == 1 and full.hold == 0 and full.pressed == 0, "it joins, more and more")
+        assert(other.join == 0 and other.hold == 1 and other.pressed == 1 and other.out == 0, "stopped, by a color that isn't its own")
+        assert(other.tint == BLUE and full.tint == RED); assert(full.up[2] == -1 and full.along[1] == 1, "down from the bolt, and on with the beam")
+        assert.equal(0, look({ r = 1, g = 0, b = 0 }, red, nil).flow)                    -- with reduced motion it stands still, and is all there
+        -- In the tray: the way light will go, clear in the glass, and no color
+        local tray = look(nil, nil); assert(tray.join == 1 and tray.tint == Style.crystal and tray.out > 3 * tray.into, "what it is made for")
+        assert(not look({ r = 0, g = 0, b = 0 }, { r = 0, g = 0, b = 0.5 }, 1).tint, "not on the board: there it is as it is")
+    end)
+
+    it("behind a Boost a beam is clearly wider than before it, in the thinnest moment of its waves as well", function()
+        local least, most = math.huge, -math.huge
+        for i = 0, 480 do local a, b = Style.wavesAt(i / 10, 3); least, most = math.min(least, (a + b) / 2), math.max(most, (a + b) / 2) end
+        for _, I in ipairs({ 0.5, 1, 1.5 }) do assert(Style.beamWidth(3 * I) > 1.45 * Style.beamWidth(I), "three times " .. I) end
+        assert(Style.beamWidth(3) > 1.85 * Style.beamWidth(1)); assert(least > -0.5 and most < 1)
+    end)
+
+    it("new strength runs along the beam once, under it, and not with reduced motion", function()
+        local view = newView(); view.grid.holes = {}
+        Board.decode("1;2,5,SOURCE,RE;5,5,BOOSTER,WEN,1,0,0;5,2,SOURCE,RS;9,5,MIRROR,NE", view.grid); solve(view, 1.5)
+        local way = { { x = 5, y = 5, dx = 1, dy = 0, n = 4 }, { x = 9, y = 5, dx = 0, dy = 1, n = 6 }, long = 10, key = "5,5,E" }
+        local real, dots = Style.glowDot, 0
+        local function count(age, prefs)
+            view.powers, view.time, view.prefs = { { way = way, over = 1 } }, 1 + age, prefs or {}
+            local with; Style.glowDot = function(...) dots = dots + 1; return real(...) end
+            dots = 0; record(); Renderer.draw(view); with = dots
+            view.powers = nil; dots = 0; record(); Renderer.draw(view)
+            Style.glowDot = real
+            return with - dots
+        end
+        assert(count(0.3) >= 6, "it can be seen"); assert(count(0.6) >= 3, "around the mirror too"); assert.equal(0, count(2))
+        assert.equal(0, count(0.3, { calm = true })); assert.equal(0, count(0.3, { effects = 0 }))
+    end)
+
     it("orbs, boosters and mirrors take the colour of their beam", function()
         for _, objType in ipairs({ "ORB", "BOOSTER", "MIRROR" }) do
             drawn({ { 5, 5, objType }, { 4, 5, "SOURCE", { color = "B", dir = "E" } } })
@@ -2684,7 +2734,7 @@ describe("Beams", function()
         while I < 60 do
             local w = Style.beamWidth(I)
             assert(w > last, "no wider at " .. I)
-            assert(Style.beamWidth(I * 2) > w * 1.02, "twice as bright should show at " .. I)
+            if I > 0.1 then assert(Style.beamWidth(I * 2) > w * 1.07, "twice as bright should show at " .. I) end          -- fainter ones by their dimness
             I, last = I * 1.05, w
         end
         assert(Style.beamWidth(Solver.EPSILON) < 0.09)
@@ -2707,7 +2757,8 @@ describe("Beams", function()
 
     it("the shader knows the same light as the rest of the game", function()
         local f = assert(io.open("game/shaders.lua")); local src = f:read("*a"); f:close()
-        local widthOf, widthTo, solidOf, solidTo = src:match("vec4%(([%d.]+) %* pow%(I, vec2%(([%d.]+)%)%), ([%d.]+) %* pow%(I, vec2%(([%d.]+)%)%)%)")
+        local widthOf, solidOf, solidTo = src:match("vec4%(([%d.]+) %* I, ([%d.]+) %* pow%(I, vec2%(([%d.]+)%)%)%)")
+        local widthTo = 1                       -- in proportion
         local fadeWidth, fadeSolid = src:match("exp%(vec2%(%-([%d.]+), %-([%d.]+)%) %* t%)")
         local least = src:match("float width = ([%d.]+) %+")
         for _, I in ipairs({ 0.02, 0.3, 1.5, 7 }) do

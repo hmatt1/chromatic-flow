@@ -181,7 +181,8 @@ end
 
 -- Runs fn with the fill shader set for this much light in the glass, or without if there
 -- is no such shader, faded to match
-local function masked(full, up, fn, shape, s, tint)
+local WORK, AHEAD, RUNS = { 0, 0, 0, 0 }, { 1, 0 }, 5.5
+local function masked(full, up, fn, shape, s, tint, along, join, hold, flow)
     local shader = shape.body and Shaders.get("fill")
     if not shader then
         local previous = Style.fade(full)
@@ -193,6 +194,9 @@ local function masked(full, up, fn, shape, s, tint)
     love.graphics.setShader(shader)
     shader:send("up", up)
     shader:send("level", full)
+    WORK[1], WORK[2], WORK[3], WORK[4] = join or 0, hold or 0, (flow or 0) * RUNS % (2 * math.pi), join and 1 or 0
+    shader:send("along", along or AHEAD)
+    shader:send("work", WORK)
     fn(shape, s, tint, full)
     love.graphics.setShader(before)
 end
@@ -201,14 +205,6 @@ local function fillLayers(shape, s, tint, full)
     if not shape.body then return Glass.drawBody(shape, s, tint) end
     Style.color(tint)
     draw(shape.body, s)
-    -- And it glows, brighter the fuller it is. That tells how full it is even when the
-    -- beam in front has the same colour.
-    love.graphics.setBlendMode("add")
-    Style.color(tint, 0.16 + 0.49 * full * full)
-    draw(shape.body, s)
-    Style.color(tint, 0.30 + 0.32 * full)
-    draw(shape.glow, s)
-    love.graphics.setBlendMode("alpha")
 end
 
 local function fillRim(shape, s, tint)
@@ -217,8 +213,9 @@ local function fillRim(shape, s, tint)
 end
 
 -- Colour held in the glass, spreading through it from the side `up` points to, a direction
--- as { x, y }. full: 0 to 1
-function Glass.drawFill(shape, s, tint, full, up) masked(full, up, fillLayers, shape, s, tint) end
+-- as { x, y }. full: 0 to 1. along: the way the beam goes, too. join, hold: what it does to that, see the shader; flow: how
+-- far the light has moved
+function Glass.drawFill(shape, s, tint, full, up, along, join, hold, flow) masked(full, up, fillLayers, shape, s, tint, along, join, hold, flow) end
 
 -- Its colour in the rim, only as far as it has spread; goes over what is inside
 function Glass.drawFillRim(shape, s, tint, full, up) masked(full, up, fillRim, shape, s, tint) end

@@ -12,6 +12,7 @@ local Style   = require "game.style"
 local Objects = require "game.objects"
 local Glass   = require "game.glass"
 local Shaders = require "game.shaders"
+local Power   = require "game.power"
 
 local Pieces = {}
 
@@ -614,13 +615,12 @@ local function drawCap(face, exit, s, light)
     else
         love.graphics.polygon("fill", -CAP_HALF, CAP_FOOT, CAP_HALF, CAP_FOOT, CAP_HALF * 0.75, CAP_TOP, -CAP_HALF * 0.75, CAP_TOP)
     end
-    if beam then
-        -- A shaft of it from where it lands, under the bolt and into the glass
-        love.graphics.scale(0.42, 1)
-        Style.glowDot(0, 0.29, 0.24, hue(beam), 0.95 * Style.beamAlpha(intensity(beam)))
-        Style.glowDot(0, 0.23, 0.17, hue(beam), 0.95 * Style.beamAlpha(intensity(beam)))
-    end
     love.graphics.pop()
+    -- The light goes on right through it, under the bolt, and into the glass
+    if beam then
+        Style.glowSpot(dx * s * 0.33, dy * s * 0.33, s * 0.30, hue(beam), 0.55 * Style.beamAlpha(intensity(beam)))
+        run(-dx, -dy, -CAP_TOP, -0.17, s, beam, moved(light, beam, -1), -1)
+    end
 
     -- The bolt stays upright whichever way the piece is turned
     local x, y = dx * s * 0.340, dy * s * 0.340
@@ -641,10 +641,11 @@ local function drawCap(face, exit, s, light)
     end
 end
 
--- Light on the bolt pours into the glass from under the cap and spreads to the far side,
--- and the beam washes it back out again. The beam swells or thins in one stroke on its way
--- through, as the glass strengthens or weakens it, or fades to nothing.
+-- Light on the bolt goes right through the cap, pours into the glass and spreads to the far side, and the beam washes it
+-- back out again. What strengthens the beam can be followed with the eye: it comes down from the bolt, bends, and goes out
+-- with it, and from there on the beam is wider. What holds it back stands in its way, and presses it flat.
 -- glass: how full it is of each colour, 1 in all being full
+local PROMISE = 0.42
 local UP = { N = { 0, -1 }, E = { 1, 0 }, S = { 0, 1 }, W = { -1, 0 } }
 
 function DRAW.BOOSTER(config, s, o)
@@ -657,12 +658,26 @@ function DRAW.BOOSTER(config, s, o)
     lost(shape, exit, s, light)
     lost(shape, Style.opposite(feedFace), s, light)
     Glass.drawBody(shape, s, light and Style.crystal_off or Style.crystal)
-    if full > 0.005 then Glass.drawFill(shape, s, hue(glass), full, UP[feedFace]) end
+    local join, held = 0, 0
+    if full > 0.005 then
+        if arriving then join, held = Power.work(glass, arriving.r, arriving.g, arriving.b) end
+        Glass.drawFill(shape, s, hue(glass), full, UP[feedFace], UP[exit], math.min(1, join / 1.4), held, light and light.flow or 0)
+    end
+    if not light and full <= 0.005 then
+        -- In the tray and in the hand it shows what it is made for: the glass is clearer where the light will go, in from the
+        -- bolt, and on with a beam that is wider when it leaves
+        local previous = Style.fade(PROMISE)
+        Glass.drawFill(shape, s, Style.crystal, 1, UP[feedFace], UP[exit], 1, 0, 0)
+        hold()
+        Style.beamThrough(dx, dy, -CUT, 0.24, s, 0.45, Style.crystal, 3.2, Style.crystal, nil, 0)          -- the point begins there
+        release()
+        Style.unfade(previous)
+    end
     facet(pass, s, CUT, CUT_HALF, light)
     if arriving then
         hold()
         local previous = shining()
-        Style.beamThrough(dx, dy, -MEET / scaled, LEAVE / scaled, s, intensity(arriving), hue(arriving), out and intensity(out) or 0, out and hue(out), moved(light, arriving, -1))
+        Style.beamThrough(dx, dy, -MEET / scaled, LEAVE / scaled, s, intensity(arriving), hue(arriving), out and intensity(out) or 0, out and hue(out), moved(light, arriving, -1), held)
         Style.unfade(previous)
         release()
     end

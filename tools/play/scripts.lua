@@ -173,6 +173,77 @@ function S.boost(P)
     end
 end
 
+-- A Boost at work: the board without its last piece, and then that piece goes in. Every second frame is a picture, for films. $env:ONLY = "31,33"
+-- for some levels, $env:FRAMES = 40 for how many pictures, $env:CALM = 1 for reduced motion, $env:SHAPES = 1, $env:OFF = 1: afterwards it is taken away
+local LASTLY = { [31] = "4,4", [32] = "4,4", [33] = "4,3", [34] = "4,3", [35] = "2,3", [36] = "2,3", [40] = "5,3" }
+function S.power(P)
+    P.knowsAll(); P.Save.set("reduce_motion", os.getenv("CALM") and 1 or 0); P.Save.set("shapes", os.getenv("SHAPES") and 1 or 0)
+    local s, count = P.scene(), tonumber(os.getenv("FRAMES") or 40)
+    for n in (os.getenv("ONLY") or "31,32,33,36,40,45"):gmatch("%d+") do
+        n = tonumber(n)
+        local level = P.Levels.LIST[n]
+        P.Save.set("board_level_" .. level.id, ""); P.open("level:" .. level.id)
+        local last
+        for _, p in ipairs(P.Levels.read(level).solution) do
+            if p.x .. "," .. p.y == LASTLY[n] then last = p else s.grid:place(p.x, p.y, { type = p.type, config = p.config }) end
+        end
+        s:_edited(); s.view.selected = nil; s.goals.update = function() return false end
+        P.wait(150)
+        local update = s.update
+        local function film()
+            local from, to
+            s.update = function(self, dt) update(self, dt * 2 / 3) end
+            for _ = 1, count do to = P.shot(1); from = from or to end
+            s.update = nil
+            return from, to
+        end
+        local from, to = film()
+        if last then
+            s:_place(last.x, last.y, last.type, last.config); s.view.selected = nil; from, to = film()
+            if os.getenv("OFF") then s:_delete(last.x, last.y); local _, over = film(); to = over end
+        end
+        local x0, y0 = P.cell(1, 1)
+        local x1, y1 = P.cell(s.grid.gridW, s.grid.gridH)
+        local cs = s.cam.cs
+        print("strip", "power_" .. n, from, to, math.floor(x0 - cs / 2), math.floor(y0 - cs / 2), math.floor(x1 - x0 + cs), math.floor(y1 - y0 + cs))
+    end
+end
+
+-- What the solved levels of $env:ONLY cost while they run: milliseconds a frame for the game's own work and for all of it, and
+-- kilobytes of garbage a second. Without the JIT, as on an iPhone, unless $env:JIT = 1
+function S.cost(P)
+    if jit and not os.getenv("JIT") then jit.off() end
+    P.knowsAll()
+    for n in (os.getenv("ONLY") or "31,40,45,50"):gmatch("%d+") do
+        local level, s = P.Levels.LIST[tonumber(n)], P.scene()
+        P.Save.set("board_level_" .. level.id, ""); P.open("level:" .. level.id)
+        P.Levels.solve(level, s.grid); s:_edited(); s.view.selected = nil; s.goals.update = function() return false end
+        P.wait(200)
+        local update, draw, clock, own, frames = s.update, s.draw, love.timer.getTime, 0, 1200
+        s.update = function(self, dt) local t = clock(); update(self, dt); own = own + clock() - t end
+        local calls = 0
+        s.draw = function(self) local t = clock(); draw(self); own = own + clock() - t; calls = love.graphics.getStats().drawcalls end
+        collectgarbage("collect"); collectgarbage("stop")
+        local before, began = collectgarbage("count"), clock()
+        P.wait(frames)
+        local all, garbage = clock() - began, collectgarbage("count") - before
+        collectgarbage("restart"); s.update, s.draw = nil, nil
+        print(("cost %s: own %.3f ms, all %.3f ms, garbage %.1f KB/s, %d draw calls"):format(n, own / frames * 1000, all / frames * 1000, garbage / frames * 60, calls))
+    end
+end
+
+-- A Boost in the tray, in the hand, in the hand over its square, and full in the hand; then the others beside it
+function S.promise(P)
+    P.knowsAll(); P.open("level:brighter"); P.shot(30)
+    local x, y = P.button("tray", 1)
+    P.down(x, y); P.wait(2); P.move(x, y, x, y - 90); P.shot(5)
+    local x1, y1 = P.cell(4, 4)
+    P.move(x, y - 90, x1, y1 + 44); P.shot(8); P.up(x1, y1 + 44); P.shot(60)
+    P.open("level:below"); P.place("BOOSTER", 4, 2); P.scene().grid:get(4, 2).glass.g = 1
+    x, y = P.cell(4, 2); P.down(x, y); P.wait(2); P.move(x, y, x, y + 120); P.shot(5); P.up(x, y + 120)
+    P.open("mine"); P.shot(30)
+end
+
 -- As somebody who has solved the first n levels
 local function solved(P, n)
     local ids = {}

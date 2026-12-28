@@ -519,7 +519,7 @@ function FinaleView.drawAnswers(view)
                         Style.color(c, 0.75 * gone * gone * k)
                         love.graphics.setLineWidth(cs * 0.11 * gone)
                         love.graphics.circle("line", x, y, cs * (0.30 + 0.75 * open), 48)
-                    elseif a.kind == "prism" then       -- every color is thrown its own way
+                    elseif a.kind == "prism" or a.kind == "boost" then       -- every color is thrown its own way, and new strength ahead
                         for _, r in ipairs(a.outs) do
                             local far = cs * (0.4 + 1.9 * open)
                             Style.glowLine(x, y, x + r.dx * far, y + r.dy * far, cs * 1.15, Style.light(r.color[1], r.color[2], r.color[3]), 0.85 * gone * k, "out")

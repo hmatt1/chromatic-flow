@@ -37,6 +37,8 @@ local EVENTS = {
     delete  = { "soft",      0.80, 0.10 },
     reject  = { "reject",    1.00, 0.25 },
     ring    = { "ring",      1.00, 0.15 },
+    strong  = { "medium",    0.85, 0.10 },        -- a Boost: its strength goes out with the beam,
+    held    = { "soft",      0.75, 0.10 },        -- or the beam is stopped in it
     next_down = { "soft",    0.60, 0.05 },        -- the way on gives under the finger,
     next    = { "rigid",     0.75, 0.10 },        -- and lets go of its light
 }
@@ -56,6 +58,14 @@ Haptics.PATTERNS = {
     chapter = { tap(0, 1.00, 0.30), hum(0.01, 0.75, 0.55, 0.10), tap(0.10, 0.35, 0.60), tap(0.17, 0.38, 0.64), tap(0.24, 0.41, 0.68), tap(0.31, 0.46, 0.74), tap(0.38, 0.60, 0.80),
         curves = { { parameter = "intensity", time = 0.01, { 0, 1 }, { 0.75, 0 } } } },
 }
+
+-- A Boost at work: a string that is wound up, or something heavy that leans on the beam and comes to rest. How long that takes is
+-- known when it begins, see power.lua, and there is one for about every length
+local LONG = { 0.13, 0.26, 0.50, 0.95 }
+for i, d in ipairs(LONG) do
+    Haptics.PATTERNS["wind" .. i] = { tap(0, 0.30, 0.45), hum(0, d, 0.80, 0.40), curves = { { parameter = "intensity", time = 0, { 0, 0.12 }, { 0.6 * d, 0.45 }, { d, 1 } } } }
+    Haptics.PATTERNS["lean" .. i] = { tap(0, 0.55, 0.05), hum(0, d, 0.60, 0.05), curves = { { parameter = "intensity", time = 0, { 0, 1 }, { 0.6 * d, 0.55 }, { d, 0.15 } } } }
+end
 
 local on, made, last = true, {}, {}
 
@@ -115,6 +125,14 @@ function Haptics._pattern(name)
     ok = ok and haptic and pcall(haptic.play, haptic) or false
     made[name] = ok and haptic or nil
     return ok
+end
+
+-- As Sounds.charge, once, when it begins. long: seconds until the glass is there
+function Haptics.charge(kind, long)
+    if not on or not system() or long < 0.08 or kind ~= "strong" and kind ~= "held" then return false end
+    local best = 1
+    for i, d in ipairs(LONG) do if math.abs(d - long) < math.abs(LONG[best] - long) then best = i end end
+    return Haptics._pattern((kind == "held" and "lean" or "wind") .. best)
 end
 
 -- As Sounds.play. Returns whether there was something to feel

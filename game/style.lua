@@ -117,10 +117,10 @@ function Style.hot(c)
 end
 
 -- How wide and how solid a beam is drawn, on the board and inside pieces alike
--- Every brightness has its own width: the faintest beam is LEAST cells wide, so it stays
--- easy to see, and a brighter one is always wider, with no upper limit.
-local LEAST, GROWTH, POWER = 0.08, 0.07, 0.6
-function Style.beamWidth(intensity) return LEAST + GROWTH * intensity ^ POWER end
+-- Every brightness has its own width: the faintest beam is LEAST cells wide, so it stays easy to see, and
+-- what is added to that is in proportion to the light. So three times the light looks like it, behind a Boost or an Orb.
+local LEAST, GROWTH = 0.08, 0.07
+function Style.beamWidth(intensity) return LEAST + GROWTH * intensity end
 function Style.beamAlpha(intensity) return math.min(1, 1.12 * intensity ^ 0.55) end
 
 -- Displayed colour of a beam: hue from the channel ratio, lifted a little so
@@ -328,7 +328,7 @@ local function plainBeam(cx, cy, dx, dy, t0, t1, cs, width, c, a, flow, from)
     buildSwell()
     Style.color(c, a)
     local perCell, angle = SWELL_W / SPACING, math.atan2(dy, dx)
-    local bright = (math.max(0, width / cs - LEAST) / GROWTH) ^ (1 / POWER)      -- what beamWidth was given
+    local bright = math.max(0, width / cs - LEAST) / GROWTH      -- what beamWidth was given
     local row = math.max(0, math.min(1, (width / cs - 0.15) / 0.15))
     row = flow and math.floor(row * (ROWS - 1) + 0.5) or ROWS
     local size = 1 + rowSwell(row) * HIGHEST
@@ -359,14 +359,15 @@ end
 local MANY, NUMBERS = Shaders.MANY, 20   -- stretches drawn at a time; numbers for each, as the shader wants them
 local COLUMNS = 16                       -- how often the waves are worked out along each
 local square, numbers                    -- the strip they are all made of, and room for the numbers of all of them
-local shader, one, collecting, count = nil, nil, false, 0
+local shader, one, boosted, collecting, count = nil, nil, nil, false, 0
 local pixels = 1                         -- per point
 
 -- Once a frame, before anything with a beam in it is drawn
 function Style.beginFrame()
     pixels = love.graphics.getDPIScale and love.graphics.getDPIScale() or 1
     shader, one = Shaders.get("beam"), Shaders.get("beam_one")
-    if not one then shader = nil end
+    boosted = Shaders.get("beam_boost")
+    if not one or not boosted then shader = nil end
     collecting, count = false, 0
     if shader and not square then
         local across = {}
@@ -398,15 +399,15 @@ end
 -- I0, c0: brightness and colour coming in; I1, c1: going out. Both as they would be at t = 0.
 -- stop: where it runs into a beam coming the other way, if it does. to: where the light around it ends.
 local NOWHERE = 1000
-local function stretch(cx, cy, dx, dy, t0, t1, cs, I0, c0, I1, c1, flow, stop, to)
+local function stretch(cx, cy, dx, dy, t0, t1, cs, I0, c0, I1, c1, flow, stop, to, hold)
     local moved, soft = flow and flow % SPACING or -1, 0.7 / (cs * pixels)
     -- Room for the beam at its widest, on top of a wave, and for what is pushed out to the sides
     local widest = Style.beamWidth(math.max(I0, I1) * math.exp(-FADING * t0))
     local half = (stop and 0.9 * widest + 2.1 * (0.12 + 0.90 * widest) or 0.9 * widest) + soft
     if collecting and flow then half = half + 0.14 + 1.31 * widest end          -- and for the glow
-    numbers:setFloat(count * NUMBERS * 4, cx, cy, dx * cs, dy * cs, t0, t1, half, soft, I0, I1, moved, stop or NOWHERE,
+    numbers:setFloat(count * NUMBERS * 4, cx, cy, dx * cs, dy * cs, t0, t1, half, soft, I0, I1, moved, hold or stop or NOWHERE,
         c0[1], c0[2], c0[3], clock % AGAIN, c1[1], c1[2], c1[3], to)
-    if not collecting then return put(one, 1) end
+    if not collecting then return put(hold and boosted or one, 1) end
     count = count + 1
     if count == MANY then
         put(shader, count)
@@ -436,12 +437,19 @@ end
 
 -- A beam that changes on its way through a piece: brightness I0 and colour c0 coming in,
 -- measured a cell before, and I1 and c1 going out. I1 = 0 lets it fade to nothing.
-function Style.beamThrough(dx, dy, t0, t1, s, I0, c0, I1, c1, flow)
+-- hold: how much of it a Boost holds back, 0 to 1; nil for all other pieces
+function Style.beamThrough(dx, dy, t0, t1, s, I0, c0, I1, c1, flow, hold)
     c1 = I1 > 0 and c1 or c0
     if shader then
-        return stretch(0, 0, dx, dy, t0, t1, s, I0 * math.exp(-FADING), c0, I1, c1, flow, nil, 9)
+        return stretch(0, 0, dx, dy, t0, t1, s, I0 * math.exp(-FADING), c0, I1, c1, flow, nil, 9, hold)
     end
     plainBeam(0, 0, dx, dy, t0, math.min(0, t1), s, s * Style.beamWidth(I0), c0, Style.beamAlpha(I0), flow, -1)
+    if (hold or 0) > 0.5 then                -- pressed flat, see the shader
+        local half = s * (0.075 + Style.beamWidth(I0)) * hold
+        Style.color(c0, Style.beamAlpha(I0))
+        love.graphics.setLineWidth(s * 0.05)
+        love.graphics.line(-dx * s * 0.03 - dy * half, -dy * s * 0.03 + dx * half, -dx * s * 0.03 + dy * half, -dy * s * 0.03 - dx * half)
+    end
     if I1 > 0 then plainBeam(0, 0, dx, dy, 0, t1, s, s * Style.beamWidth(I1), c1, Style.beamAlpha(I1), flow) end
 end
 
