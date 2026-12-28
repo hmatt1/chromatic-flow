@@ -299,6 +299,7 @@ local lights, weights, clock = {}, {}, 0  -- the colors in it, how much there is
 local spots, tints = {}, {}
 for i = 1, 5 do spots[i], tints[i] = { 0, 0, 0 }, { 0, 0, 0 } end
 local opening = nil                       -- { x, y, t }: it has been pressed
+local NUMBER = 34                         -- the size of the number in it
 local shown, HIDE = 1, 0.08               -- is the way on there? It goes for as long as the player has something in the hand
 
 local function effects(view)
@@ -389,6 +390,35 @@ function FinaleView.update(view, dt)
     end
 end
 
+-- A graphics card gets a shader ready when it is drawn with for the first time, and that takes as long as several pictures
+-- of a board. So each is used once with the first board that is open, one in a picture and with no size, and so are the large numbers
+local FIRST = {
+    { "run", function(shader)
+        CLOCK[1], CLOCK[2], KEPT[1], KEPT[2], KEPT[3] = 0, 1, 0, 1, 0
+        shader:send("clock", CLOCK); shader:send("kept", KEPT)
+        brighter(); love.graphics.drawInstanced(square, 1)
+    end },
+    { "ripple", function() brighter(); love.graphics.draw(square) end },
+    { "stream", function() brighter(); love.graphics.draw(strip) end },
+    { "well", function() love.graphics.draw(disc) end },
+    { "opening", function() love.graphics.draw(square) end },
+}
+local readied = 0                         -- how many of them have been
+local function ready()
+    if readied > #FIRST or not square then return end
+    readied = readied + 1
+    local one = FIRST[readied]
+    local shader = one and Shaders.get(one[1])
+    love.graphics.push("all")
+    love.graphics.scale(0)
+    love.graphics.setColor(0, 0, 0, 0)
+    if shader then
+        love.graphics.setShader(shader)
+        one[2](shader)
+    elseif not one then Style.textC("0123456789", 0, 0, NUMBER, "bold") end
+    love.graphics.pop()
+end
+
 -- Is there anything of it to be seen?
 local function runs(view) return won ~= nil and won == view.won and score ~= nil and effects(view) > 0 end
 
@@ -396,7 +426,7 @@ local function runs(view) return won ~= nil and won == view.won and score ~= nil
 
 -- Over the beams and under the pieces: light goes through glass, not over it
 function FinaleView.drawRun(view)
-    if not runs(view) then return end
+    if not runs(view) then return ready() end
     local t, cam = since(view), view.cam
     local kept = 1 - smooth((t - score.leave) / GONE)
     if t < 0 or kept <= 0 then return end
@@ -721,7 +751,7 @@ function FinaleView.drawWay(view)
         W.gate(0, 0, R, Style.glyph)
         Style.color(Style.glyph)
         Style.arrow(-R * 0.62, 0, 1, 0, R * 0.52, R * 0.27)
-        local n, size = tostring(Levels.number(on)), 34
+        local n, size = tostring(Levels.number(on)), NUMBER
         Style.color(Style.bg, 0.55 * fill)
         for i = 0, 3 do Style.textC(n, R * 0.10 + (i % 2 * 4 - 2), i < 2 and -2 or 2, size, "bold") end
         Style.color(Style.glyph)
