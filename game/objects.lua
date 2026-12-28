@@ -50,6 +50,12 @@ local SLASH     = { N = "W", W = "N", S = "E", E = "S" }   -- enter N face, exit
 local BACKSLASH = { N = "E", E = "N", S = "W", W = "S" }
 local MIRROR_REDIRECT = { NW = SLASH, SE = SLASH, NE = BACKSLASH, SW = BACKSLASH }
 
+-- What a Light can give. All are equally strong, so a mix has less of each color in it: a white one a third of all three
+Objects.LIGHTS = {
+    R = { 1, 0, 0 }, G = { 0, 1, 0 }, B = { 0, 0, 1 },
+    Y = { 1/2, 1/2, 0 }, M = { 1/2, 0, 1/2 }, C = { 0, 1/2, 1/2 }, W = { 1/3, 1/3, 1/3 }, O = { 2/3, 1/3, 0 }, V = { 1/3, 0, 2/3 },
+}
+
 -- The sides of an orb that take light: every side without an arrow. The lists are
 -- shared, so callers must not change them.
 local BIT = { N = 1, E = 2, S = 4, W = 8 }
@@ -138,6 +144,7 @@ end
 return {
     Dir  = Dir,
     orbInputs   = Objects.orbInputs,
+    LIGHTS      = Objects.LIGHTS,
     fillGlass   = Objects.fillGlass,
     boostGains  = Objects.boostGains,
     limit       = Objects.limit,

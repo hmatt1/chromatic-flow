@@ -6,7 +6,7 @@
 local Board = {}
 
 local VERSION = "1"
-local COLOR, ORIENT = { R = true, G = true, B = true }, { NW = true, NE = true, SE = true, SW = true }
+local COLOR, ORIENT = require("game.objects").LIGHTS, { NW = true, NE = true, SE = true, SW = true }
 local OPPOSITE = { N = "S", S = "N", E = "W", W = "E" }
 
 -- Is s made of `n` to `most` different faces?

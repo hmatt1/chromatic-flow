@@ -346,6 +346,23 @@ local function emitter(face)
     return emitters[face]
 end
 
+-- With shapes on, glass full of color carries the shapes of what is in it
+local function stamp(x, y, s, c)
+    local top, n = math.max(c.r, c.g, c.b) * 0.3, 0
+    for _, ch in ipairs({ "R", "G", "B" }) do if c[ch:lower()] > top then n = n + 1 end end
+    local i, size = 0, s * (n > 1 and 0.062 or 0.085)
+    for _, ch in ipairs({ "R", "G", "B" }) do
+        if c[ch:lower()] > top then
+            i = i + 1
+            local at = x + (i - (n + 1) / 2) * s * 0.17
+            Style.color(Style.bg, 0.75)
+            Style.symbol(ch, at, y, size * 1.35)
+            Style.color(Style.white)
+            Style.symbol(ch, at, y, size)
+        end
+    end
+end
+
 -- A drop of coloured glass, glowing inside, that narrows to the one place its light
 -- leaves. With shapes on, a triangle faces the same way, so nothing on it points
 -- anywhere else.
@@ -358,7 +375,10 @@ function DRAW.SOURCE(config, s, o)
     local beam = beamOut(face, s, dimmed and 0 or 0.20, o.light)
     Glass.drawBody(emitters[face], s, c, 0.75)
     Style.glowSpot(dx * s * 0.24, dy * s * 0.24, s * 0.26, c, 0.45)
-    if Pieces.shapes then
+    if Pieces.shapes and #ch == 1 and not ("RGB"):find(ch, 1, true) then
+        local all = Objects.LIGHTS[ch]
+        stamp(-dx * s * 0.10, -dy * s * 0.10, s, { r = all[1], g = all[2], b = all[3] })
+    elseif Pieces.shapes then
         Style.color(c)
         Style.symbol(ch, -dx * s * 0.13, -dy * s * 0.13, s * 0.155, "fill", dx, dy)
     else
@@ -415,23 +435,6 @@ function DRAW.MIRROR(config, s, o)
             Style.core(0, 0, s * 0.46, hue(beam), strong)
             love.graphics.pop()
             Style.unfade(previous)
-        end
-    end
-end
-
--- With shapes on, glass full of color carries the shapes of what is in it
-local function stamp(x, y, s, c)
-    local top, n = math.max(c.r, c.g, c.b) * 0.3, 0
-    for _, ch in ipairs({ "R", "G", "B" }) do if c[ch:lower()] > top then n = n + 1 end end
-    local i, size = 0, s * (n > 1 and 0.062 or 0.085)
-    for _, ch in ipairs({ "R", "G", "B" }) do
-        if c[ch:lower()] > top then
-            i = i + 1
-            local at = x + (i - (n + 1) / 2) * s * 0.17
-            Style.color(Style.bg, 0.75)
-            Style.symbol(ch, at, y, size * 1.35)
-            Style.color(Style.white)
-            Style.symbol(ch, at, y, size)
         end
     end
 end

@@ -197,10 +197,8 @@ local function work(node, lamp)
         local from = node.into * 3
         for c = 1, 3 do o[node.outs[c] * 3 - 3 + c] = i[from - 3 + c] end
     elseif kind == "SOURCE" then
-        local at = node.outs[1] * 3 - 3
-        o[at + 1] = node.color == "R" and lamp or 0
-        o[at + 2] = node.color == "G" and lamp or 0
-        o[at + 3] = node.color == "B" and lamp or 0
+        local at, c = node.outs[1] * 3 - 3, Objects.LIGHTS[node.color]
+        o[at + 1], o[at + 2], o[at + 3] = c[1] * lamp, c[2] * lamp, c[3] * lamp
     end
 end
 

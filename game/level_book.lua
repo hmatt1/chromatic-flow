@@ -60,7 +60,7 @@ local function readPiece(s)
         local into, bolt, full = s:match("^%+(%u)(%u)(%u?)$")
         local glass = full ~= "" and { r = full == "R" and 1 or 0, g = full == "G" and 1 or 0, b = full == "B" and 1 or 0 } or nil
         return { type = "BOOSTER", config = { passFace = into, exitFace = Dir.opposite(into), feedFace = bolt }, glass = glass }
-    elseif s:match("^[RGB][%^>v<]$") then
+    elseif s:match("^[RGBYMCWOV][%^>v<]$") then
         return { type = "SOURCE", config = { color = kind, dir = WAY[s:sub(2)] } }
     end
 end

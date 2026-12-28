@@ -150,6 +150,8 @@ end
 Style.R = { 1.00, 0.25, 0.28 }
 Style.G = { 0.20, 0.96, 0.38 }
 Style.B = { 0.24, 0.54, 1.00 }
+-- A Light of any other color looks like its beam
+for ch, c in pairs(require("game.objects").LIGHTS) do Style[ch] = Style[ch] or Style.light(c[1], c[2], c[3]) end
 
 -- The faces: "text" and "bold" for whatever has to be read at a glance, "book" for names. drop: how far down a face sits, as a share of its size, to look centred.
 local FACES = {
