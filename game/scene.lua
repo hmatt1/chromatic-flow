@@ -2147,6 +2147,7 @@ function CF:_feelPower()
         else
             e.done = true
             Sounds.charge(nil)
+            if e.felt then Haptics.cancel() end          -- the glass is there, so whatever is left of it is over
             if e.kind ~= "none" then play(e.kind, Sounds.held(e.node.cell.glass)) end
         end
     end
@@ -2201,8 +2202,8 @@ function CF:update(dt)
         self:_updateDial(step)
         local new = view.opened
         if new then
+            if new.t < 0 and new.t + step >= 0 then Save.set(OPENED_KEY, nil); hear("opened") end
             new.t = new.t + step
-            if new.t >= 0 then Save.set(OPENED_KEY, nil) end
         end
     end
     -- What draws these lets their light flow, see home.lua and modal.lua

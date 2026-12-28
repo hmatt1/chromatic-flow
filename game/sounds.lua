@@ -229,11 +229,12 @@ for name, notes in pairs(HELD) do
 end
 
 -- A Boost at work, while its glass changes: see Sounds.charge, which bends them and makes them louder. What joins the
--- beam is a string that is wound up; what holds it back leans on it, low and dull, and then lies there
+-- beam is a string that is wound up; what holds it back leans on it, low and dull, and then lies there. Long enough for the slowest
+-- glass of a level, also when they are bent up to blue, which makes them shorter
 cues.charge = silk {
-    tone(R, 9, 1240, .13, 0, 900), tone(2*R, 30, 1100, .075, 0, 760), tone(4*R, 120, 900, .022, 40, 500), rub(1180, 6, 40, 460, .10, 31, 0, 2400, 420),
+    tone(R, 9, 2400, .13, 0, 1700), tone(2*R, 30, 2000, .075, 0, 1400), tone(4*R, 120, 900, .022, 40, 500), rub(1180, 6, 40, 460, .10, 31, 0, 2400, 420),
 }
-cues.press = silk { tone(R/2, 12, 1200, .16, 0, 760), tone(R, 16, 420, .045, 0, 120), rub(330, 1.6, 14, 420, .19, 44, 0, 190, 380) }
+cues.press = silk { tone(R/2, 12, 2940, .16, 0, 2200), tone(R, 16, 420, .045, 0, 120), rub(330, 1.6, 14, 420, .19, 44, 0, 190, 380) }
 cues.held = silk { tone(R/2, 3, 190, .16), tone(R, 2, 58, .05), rub(300, 1.3, 2, 88, .24, 71) }
 
 Sounds.TAKES = { mirror = 3, glass = 3, steel = 3, touch = 3, pawl = 4, mirror_up = 2, glass_up = 2, steel_up = 2 }
@@ -262,6 +263,7 @@ local EVENTS = {
     enter    = { "enter",     1.00, .36, .065, 3 },
     back     = { "back",      1.00, .38, .065, 3 },
     on       = { "on",        1.00, .43, .065, 3 },
+    opened   = { "on",        1.00, .28, .200, 2 },          -- the ring of a new chapter, as it lights up
     off      = { "off",       1.00, .46, .065, 3 },
     hint     = { "hint",      1.00, .59, .400, 4 },
     step     = { "touch",     1.00, .32, .100, 2, true },       -- the next hint
@@ -345,18 +347,18 @@ end
 -- in it; p: how far it is, 0 to 1. nil: over, and it dies away at once. It is on its note when the glass is there
 local charging = nil
 local CHARGE = { strong = { "charge", 0.70, 0.12, 0.62 }, full = { "charge", 0.80, 0.06, 0.26 }, held = { "press", 1.26, 0.55, 0.30 } }     -- cue, pitch it comes from, volume from and to
-local function dieAway()
+local function dieAway(dt)
     local p = charging
     if not p or not p.leaving then return end
     if p.spent then charging = nil; return end
-    p.gain = p.gain * 0.55
+    p.gain = p.gain * math.exp(-36 * dt)          -- as quickly on every screen
     if p.gain < 0.02 then p.gain, charging = 0, nil end
     p.source:setVolume(p.gain * volume)
 end
 
 function Sounds.update(dt)
     clock = clock + dt
-    dieAway()
+    dieAway(dt)
     tidy(playing)
     for i = #ending, 1, -1 do
         local p = ending[i]

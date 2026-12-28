@@ -16,7 +16,7 @@ local Screen = require "game.screen"
 
 -- Sources that only take notes
 local heard, sounding, settings, copies = {}, 0, {}, 0          -- copies: of sources, not released yet
-local LENGTH = { bloom = 0.6, rim = 0.36, home = 1.41, homeBass = 1.41, hall = 2.2, hallBass = 2.2, unlock = 1.77, charge = 1.3, press = 1.3 }
+local LENGTH = { bloom = 0.6, rim = 0.36, home = 1.41, homeBass = 1.41, hall = 2.2, hallBass = 2.2, unlock = 1.77, charge = 2.45, press = 3.7 }
 local now, names = 0, {}
 local leaving = false
 local MOST = 0
