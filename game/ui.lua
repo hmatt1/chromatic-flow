@@ -18,6 +18,10 @@ local UI = {}
 -- How long nobody has touched anything before a hand comes: for the very first move, which everything else
 -- needs; with a piece of the tray picked; for all other lessons; and where the control is what the level is about
 local FIRST_DELAY, ARMED_DELAY, HAND_DELAY, IDEA_DELAY = 3, 3, 4.5, 10
+-- In the first levels it counts as well how long somebody gets nowhere, whatever they touch meanwhile: after so many seconds without
+-- anything new the hand shows again how a piece is brought and how it is flipped, also to those who have done it before. Taps that do
+-- nothing don't send it away then, only a finger on something it can use
+local FIRST_LEVELS, STUCK, STUCK_DELAY = 5, 8, 1.2
 local LOOK_AGAIN = 0.25                               -- seconds until the coach has another look, if nothing was changed
 local PIECE, FREE_PIECE = 44, 52                      -- size of a piece in the tray of a level, and in the sandbox
 
@@ -44,6 +48,11 @@ local function sameSet(a, b)
     return true
 end
 
+local function stuck(view)
+    local l = view.level
+    return l and l.did and l.number <= FIRST_LEVELS and l.spent > STUCK and not l.stage          -- who asks the bulb is helped already
+end
+
 -- In the sandbox there is only the very first lesson
 local FREE = { key = "place_SOURCE", hand = true, first = true }
 
@@ -53,7 +62,7 @@ local function teach(view, dt)
     local s, left, stop = view.selected, view.level and view.level.left, busy(view) and true or false
     if seen.grid ~= view.grid or seen.left ~= left or seen.s ~= s or seen.stop ~= stop or seen.t >= LOOK_AGAIN then
         seen.grid, seen.left, seen.s, seen.stop, seen.t = view.grid, left, s, stop, 0
-        local now = not stop and Coach.next(view) or nil
+        local now = not stop and Coach.next(view, stuck(view) and view.level.did or nil) or nil
         if not view.level and not stop and view.known and not view.known.place and not next(view.grid.cells) then now = FREE end
         -- The same lesson about the same things goes on
         if not (now and lesson and now.key == lesson.key and sameSet(now.buttons, lesson.buttons) and sameSet(now.cells, lesson.cells)) then
@@ -68,11 +77,13 @@ end
 local ARMED = { key = "armed" }
 local function toShow(view)
     local l = view.level
-    if view.touching or view.modal or view.won or l and l.snippet then return nil end
+    local slow = stuck(view)
+    if view.touching and (not slow or view.pressed or view.pressedCell) or view.modal or view.won or l and l.snippet then return nil end
     if l and l.show then return view.time >= l.show.at and l.show or nil end
-    if view.armed then return pickedT > ARMED_DELAY and view.known and not view.known.place and ARMED or nil end
+    local known = slow and l.did or view.known
+    if view.armed then return pickedT > (slow and STUCK_DELAY or ARMED_DELAY) and known and not known.place and ARMED or nil end
     if l and l.goal and not l.picture or not lesson or not lesson.hand then return nil end          -- a hint shows a square: that is what to look at
-    return lessonT > (lesson.first and FIRST_DELAY or lesson.idea and IDEA_DELAY or HAND_DELAY) and lesson or nil
+    return lessonT > (slow and STUCK_DELAY or lesson.first and FIRST_DELAY or lesson.idea and IDEA_DELAY or HAND_DELAY) and lesson or nil
 end
 
 local function still(view) return calm(view) or view.prefs and view.prefs.effects == 0 end
@@ -99,10 +110,11 @@ function UI.update(view, dt)
     Modal.update(view, dt)
     if view.screen then return end
 
+    if view.level and view.level.spent and not (view.won or view.modal) then view.level.spent = view.level.spent + dt end
     teach(view, dt)
     pickedT = view.armed == picked and pickedT + dt or 0
     picked = view.armed
-    if view.touching or view.tapped then lessonT, pickedT = 0, 0 end
+    if (view.touching or view.tapped) and not stuck(view) then lessonT, pickedT = 0, 0 end
     view.tapped = false
     local what = toShow(view)
     if not what then gesture = nil

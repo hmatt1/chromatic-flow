@@ -3,7 +3,7 @@
 --
 -- Players come first: only if they hesitate does a hand come and show it, see ui.lua and
 -- snippets.lua. A lesson is over for good once the player
--- has done the thing. What they have done is in view.known, a set the scene saves. A lesson
+-- has done the thing, but for the first levels: see STUCK in ui.lua. What they have done is in view.known, a set the scene saves. A lesson
 -- only comes up in a level whose solution needs that control.
 
 local Objects = require "game.objects"
@@ -93,8 +93,10 @@ end
 -- What to teach now, or nil: { key, buttons = set of ids, cells = set of "x,y", hand, first, idea }. hand: may a hand show it? If not,
 -- the player knows how, and what comes after it waits. first: nothing was ever placed, so the hand comes sooner. idea: it is what the
 -- level is about, so it comes later
-function Coach.next(view)
-    local l, known, goals = view.level, view.known, view.goals
+-- known: what the player can do, if not all they have ever done
+function Coach.next(view, known)
+    local l, goals = view.level, view.goals
+    known = known or view.known
     if not l or not known or not goals or view.won or view.drag or view.turn or view.adjust or view.screen or view.modal or view.armed then return nil end
     local def, left = l.def, l.left
 

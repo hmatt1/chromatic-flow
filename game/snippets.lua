@@ -741,6 +741,7 @@ function Snippets.move(view, g)
     n = n + TIMES * math.floor(all / (TIMES * round + PAUSE))
     if calm then n, t = 0, g.kind == "tap" and 0.62 or 1.45 end          -- the moment that says it
     local at, cam, hand = g.list[n % #g.list + 1], view.cam, HAND
+    hand.tilt = nil
     hand.control, hand.x, hand.y, hand.lifted, hand.type, hand.out, hand.bin, hand.over = nil, nil, nil, nil, nil, nil, nil, nil
     view.hand = hand
 
@@ -763,7 +764,11 @@ function Snippets.move(view, g)
         else
             g.x, g.y = cam:cellCentre(at.x, at.y)
             g.y = g.y + 0.12 * cam.cs
-            if g.name ~= "armed" and pressed then hand.x, hand.y = at.x, at.y end
+            local cell = view.grid:get(at.x, at.y)
+            local turning = not calm and t >= 0.50 and t < 1.15 and cell and cell.type == "MIRROR" and (g.name == "mirror" or g.name == "select")
+            if g.name ~= "armed" and (pressed or turning) then hand.x, hand.y = at.x, at.y end
+            -- A Mirror leans the way it would turn, and comes back: it is the player who turns it
+            if turning then hand.tilt = 0.55 * math.sin(math.pi * (t - 0.50) / 0.65) end
         end
         g.y = g.y + (g.side and -6 or 3)
         return

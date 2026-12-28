@@ -210,7 +210,9 @@ the beams, it is too strong.
   thing a hand does, what the light makes of it. Real rules, other colors than the level, not its answer.
 - A hand on the board shows only what to do, never what comes of it. It looks like a real one at work,
   comes when somebody hesitates, and is gone with a touch: 3 s without one for the very first move and with a
-  piece of the tray picked, 4.5 s for everything else, and 10 s where the control is what the level is about. Until then nothing points: corners only mark what is selected.
+  piece of the tray picked, 4.5 s for everything else, and 10 s where the control is what the level is about. In levels 1 to 5
+  it also comes to whoever gets nowhere for 8 s, however much they tap and whatever they knew before: it brings a piece, then it taps
+  one, and a Mirror leans under it the way it would turn. Until then nothing points: corners only mark what is selected.
 - Dots run where light is wanted, into a ring or a bolt, always the way light would go.
 - Dots from a piece in hand are what the light will do if it is let go of here, in its color, worked out by the rules, for every
   piece alike. No light, no dots. A piece that lies there has none: its light says it.

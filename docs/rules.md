@@ -44,6 +44,7 @@ that only somebody who looks notices, so those come first in every check.
 | V10 | The last level of a chapter is its high point and brings its ideas together. | · | eye |
 | V11 | A level brings at most one new piece. | · | test |
 | V12 | Help never shows the answer unless it is asked for more: first the idea on another board, then where light has to come in, then piece by piece. | ★ | test |
+| V16 | In the first five levels nobody is left alone with the controls: whoever gets nowhere is shown how to bring a piece and how to flip it. | ★ | test |
 | V13 | A solved level stays solved, and every board stays as it was left. | · | test |
 | V14 | A change on the board starts beats over. | · | test |
 | V15 | A ring shows what is missing: another color, the wrong side, too weak, or light that stays where beats are wanted. | ★ | test |

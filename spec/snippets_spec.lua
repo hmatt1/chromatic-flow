@@ -335,13 +335,13 @@ describe("The hand on the board", function()
             s:_place(x, y, kind, config); s:_select(x, y)
             local before = text(s)
             -- Where the control is what the level is about, there is more time to find it out
-            assert.is_nil(wait(s, id == "recipe" and 4 or 9.6, control and "control" or "x"), lesson .. ": players find out themselves")
+            assert.is_nil(wait(s, id == "recipe" and 4 or id == "turns" and 7.9 or 9.6, control and "control" or "x"), lesson .. ": players find out themselves")
             local hand = wait(s, 3, control and "control" or "x")
             assert(hand, lesson .. " is never shown")
             if control then assert(hand.control:find(control), hand.control) else assert(hand.x == x and hand.y == y) end
             assert(not hand.lifted); assert.equal(before, text(s))
             s:_learn(lesson); frames(s, 0.3)
-            assert.is_nil(wait(s, 12, control and "control" or "x"), lesson .. " is shown again")
+            if id ~= "turns" then assert.is_nil(wait(s, 12, control and "control" or "x"), lesson .. " is shown again") end          -- in the first five it is, see below
         end
     end)
 
@@ -349,7 +349,7 @@ describe("The hand on the board", function()
         local s = open("first", "nothing")
         local x, y = s.cam:cellCentre(2, 4)
         local function touch() s:touchpressed(1, x, y); s:update(1 / 60); assert.is_nil(s.view.hand); s:touchreleased(1, x, y); s:update(1 / 60) end
-        for _ = 1, 3 do assert.is_nil(wait(s, 2.8, "type"), "too soon"); touch() end       -- every touch starts the time again
+        for _ = 1, 1 do assert.is_nil(wait(s, 2.8, "type"), "too soon"); touch() end       -- every touch starts the time again
         local hand = wait(s, 4, "lifted"); assert(hand and hand.out and hand.type == "MIRROR")
         touch(); frames(s, 0.5); assert.is_nil(s.view.hand)
     end)
@@ -362,6 +362,26 @@ describe("The hand on the board", function()
         frames(s, 0.2); assert.equal("armed", comes); Snippets.show = show
         tap(s, s.cam:cellCentre(2, 4)); frames(s, 0.1); assert.is_true(s.known.place)
         s = open("turns", settings.known); assert.is_nil(wait(s, 8, "out"))
+    end)
+
+    it("in the first five levels whoever gets nowhere is shown it again, though they keep tapping and have done it before", function()
+        -- Taps somewhere empty every 1.6 s. Returns what the hand did first, and when
+        local function fumble(s, seconds)
+            for i = 1, seconds * 60 do
+                if i % 96 == 0 then local x, y = s.cam:cellCentre(1, 1); s:touchpressed(1, x, y); s:update(1 / 60); s:touchreleased(1, x, y) end
+                s:update(1 / 60)
+                local h = s.view.hand
+                if h and (h.lifted or h.x) then return h.out and "bring" or h.x and "flip", i / 60 end
+            end
+        end
+        local s = open("first"); local what, t = fumble(s, 20); assert.equal("bring", what); assert(t > 8 and t < 12, t)
+        s = open("turns"); what = fumble(s, 20); assert.equal("bring", what)
+        put(s, { x = 3, y = 4, type = "MIRROR", config = { orient = "NW" } }); assert.is_nil(fumble(s, 6), "right after something new")
+        what = fumble(s, 14); assert.equal("flip", what); local before = text(s); local lean = 0
+        for _ = 1, 60 do s:update(1 / 60); lean = math.max(lean, s.view.hand and s.view.hand.tilt or 0) end; assert(lean > 0.4, "it doesn't lean"); assert.equal(before, text(s))
+        s:_select(3, 4); frames(s, 0.1); assert.is_not_nil(wait(s, 3, "x"), "selected is only half of it")
+        s = open("tangle"); assert.is_nil(fumble(s, 25), "later on they know")
+        s = open("first"); s:_hint(); s:_endHints(); s.view.level.stage = "idea"; assert.is_nil(fumble(s, 15), "the bulb helps already")
     end)
 
     it("nothing on the board or in the tray is outlined for a lesson", function()

@@ -329,6 +329,11 @@ end
 
 -- The player has used a control, so coach.lua needn't explain it any more
 function CF:_learn(what)
+    local l = self.view and self.view.level
+    if l and l.did and not l.did[what] then          -- in this level: see ui.lua. To select a piece is only half of flipping it
+        l.did[what] = true
+        if what ~= "select" then l.spent = 0 end
+    end
     if self.known[what] then return false end
     self.known[what] = true
     saveSet(KNOWN_KEY, self.known)
@@ -386,6 +391,7 @@ function CF:_beginLevel()
     view.level = {
         def = level, number = Levels.number(level), fixed = Levels.read(level).fixed,
         left = Levels.left(level, self.grid),
+        did = {}, spent = 0,     -- what the player has done in it, as in known, and how long ago the last new thing of that was
         asked = 0,               -- how often the hint button was used. The rest belongs to the hints: see CF:_hint
         edited = 0,              -- when the board was changed last
         right = false,           -- is all there? Then it only has to run. put: since when the Block lies there that has to be taken off again

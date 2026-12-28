@@ -820,6 +820,7 @@ local function drawPiece(key, cell, view, part)
     o.scale, o.alpha, o.glass = scale, lifted and 0.25 or 1, cell.glass
     o.angle, o.light = a and a.angle, nil
     if view.turn and view.turn.x == p.x and view.turn.y == p.y then o.angle = view.turn.angle end
+    if hand and hand.tilt and hand.x == p.x and hand.y == p.y then o.angle = (o.angle or 0) + hand.tilt end
     o.part, o.joins, o.heat, o.dim = part, nil, nil, Grip.dim(view, p.x, p.y)
     if part then o.joins, o.heat = joinsOf(key, p, view) end
     if view.beams and not lifted then
