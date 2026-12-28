@@ -74,7 +74,7 @@ function SCENES.calm() Save.set("reduce_motion", 1); solved(44) end
 function SCENES.hint() open("level:" .. Levels.LIST[12].id); frames(30); for _ = 1, 3 do tap(middle(scene.view.layout.hint)); frames(200) end end
 local function go(name)
     for _, key in ipairs({ "shapes", "reduce_motion" }) do Save.set(key, 0) end
-    Save.set("known", "place,select,mirror,ring,turn,flip,fill,color,arrow_on,arrow_off,across,run,move_start,place_MIRROR,place_ORB,place_BOOSTER,place_PRISM,place_SOURCE,place_WALL")
+    Save.set("known", "place,select,mirror,ring,turn,flip,fill,color,arrow_on,arrow_off,across,run,place_MIRROR,place_ORB,place_BOOSTER,place_PRISM,place_SOURCE,place_WALL")
     local done = {}
     for i = 1, 43 do done[i] = Levels.LIST[i].id end
     Save.set("solved", table.concat(done, ",")); Save.set("unveiled", "SOURCE,MIRROR,ORB,WALL,PRISM,BOOSTER"); Save.set("board", "")

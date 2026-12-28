@@ -34,7 +34,7 @@ that only somebody who looks notices, so those come first in every check.
 |---|---|---|---|
 | V1 | Every level teaches one thing that no other level teaches. If it has none, it isn't there. | ★ | eye (audits) |
 | V2 | The board says what it wants. Nothing explains a level before it is played. | ★ | test that nothing is asked; if it can be read: eye, players |
-| V3 | What is on the board belongs to the board. All that is the player's is in the tray. | ★ | test (from the next build on) |
+| V3 | What is on the board belongs to the board. All that is the player's is in the tray. | ★ | test |
 | V4 | An answer of one's own counts. There is room for it, except where a piece or an idea is met for the first time. | ★ | test; one answer only: 1, 3, 21, 31, 33, 45, 48, 49 |
 | V5 | The player builds a real part of it: not one last piece in a finished machine. | ★ | eye |
 | V6 | No way around the idea. Every piece of our answer is needed. | · | search in tools/lab, test |
