@@ -514,7 +514,7 @@ describe("Chromatic controls: tapping pieces", function()
         s.view.selected = nil
         tap(s, x, y + 24)
         assert.is_nil(s.view.selected)
-        put(s, 6, 5, "WALL", {})
+        put(s, 6, 5, "MIRROR")
         tap(s, x + 22, y)
         assert.equal(6, s.view.selected.x)
     end)
@@ -1089,12 +1089,13 @@ describe("Chromatic controls: handles", function()
         assert.same(s.grid:get(5, 5).config, s.view.configs.BOOSTER)
     end)
 
-    it("a block is glass, and in the sandbox a tap makes it steel", function()
-        local s = new_scene(); put(s, 5, 5, "WALL", {})
-        tapCell(s, 5, 5); assert.is_nil(s.grid:get(5, 5).config.look)
-        tapCell(s, 5, 5); assert.equal("steel", s.grid:get(5, 5).config.look)
+    it("a block is glass, and in the sandbox each tap turns it to steel or back, selected or not", function()
+        local s = new_scene(); put(s, 5, 5, "WALL", {}); put(s, 9, 9)
+        tapCell(s, 5, 5); assert.equal("steel", s.grid:get(5, 5).config.look); assert.is_nil(s.view.selected)
         assert.equal("steel", s.view.configs.WALL.look)
-        tapCell(s, 5, 5); assert.is_nil(s.grid:get(5, 5).config.look)
+        tapCell(s, 9, 9); tapCell(s, 5, 5); assert.is_nil(s.grid:get(5, 5).config.look); assert.is_nil(s.view.selected)
+        s.cam:zoomAt(195, 388, 1, 0.01); frames(s, 5); tapCell(s, 5, 5); frames(s, 40)                    -- from far away it only comes nearer
+        assert.is_nil(s.grid:get(5, 5).config.look); near(48, s.cam.cs)
     end)
 
     it("every piece rotates clockwise", function()
@@ -1578,10 +1579,10 @@ describe("Chromatic controls: camera", function()
         assert.is_nil(s.view.selected)
     end)
 
-    it("double tap zooms in about the point, then back to fit", function()
+    it("one finger sees it all: a double tap goes far, shows the whole board, and comes near again", function()
         local s = new_scene()
-        local fit = s.cam.cs
-        for _, want in ipairs({ 48, fit }) do
+        s.cam:place(8, 10, 48)
+        for _, want in ipairs({ s.cam.homeCs, s.cam.minCs, 48, s.cam.homeCs }) do
             tap(s, 195, 388); frames(s, 5); tap(s, 195, 388)
             frames(s, 40)
             near(want, s.cam.cs)
@@ -1616,7 +1617,7 @@ describe("Chromatic controls: camera", function()
     it("with reduced motion a double tap doesn't travel, it is there", function()
         local s = new_scene(); s.view.prefs.calm = true
         tap(s, 195, 388); frames(s, 5); tap(s, 195, 388); frames(s, 1)
-        assert.equal(48, s.cam.cs); assert.is_nil(s.cam.anim)
+        assert.equal(s.cam.minCs, s.cam.cs); assert.is_nil(s.cam.anim)
     end)
 
     it("wheel zoom keeps the point under the cursor", function()

@@ -27,7 +27,7 @@ that only somebody who looks notices, so those come first in every check. A numb
 | P2 | A piece shows what it does and what it holds. No signs on it that have to be learned. | ★ | eye |
 | P3 | A Mirror reflects on both sides. A Prism always splits: it is never a Mirror in disguise. | ★ | test |
 | P4 | An Orb adds up and shares. A Boost makes more of one beam, or holds it back. | ★ | test |
-| P5 | Each piece behaves the same in every level. No level changes a rule. In the sandbox a Block can also be turned to steel: a small secret. | · | eye |
+| P5 | Each piece behaves the same in every level. No level changes a rule. Only in the sandbox a tap turns a Block to steel and back to glass. | · | eye |
 | P6 | Glass is clear and deep: one sees light go in, do its work and come out. It never becomes a bright blob. | ★ | eye |
 | P7 | A beam that is made stronger, or held back, is seen at a glance, at the size of a level. | ★ | eye |
 
@@ -55,12 +55,12 @@ that only somebody who looks notices, so those come first in every check. A numb
 ## 4. The hand
 | | Rule | From | Held by |
 |---|---|---|---|
-| H1 | One finger is enough for every level and for building. Two only zoom more freely. | ★ | eye |
+| H1 | One finger is enough for everything: a double tap in the sandbox goes far, shows all of it, and comes near again. Two only zoom more freely. | ★ | test for the sandbox; eye |
 | H2 | Every control is at least 44 points, is on the screen, and nothing lies over it. Only the side of an Orb next to another piece may have 34. Squares can be smaller: a touch takes the nearest piece. | · | test |
 | H3 | The answer to a finger is there in the next picture. | ★ | test |
 | H4 | What shows under a piece in hand is what happens if it is let go of. | ★ | test |
 | H5 | Controls are at the piece itself, always the same way, never somewhere else. | ★ | test |
-| H6 | A tap does one thing for each piece: Mirror flips, Boost sends its bolt across, Orb opens a side, Prism and Light turn. It has to be selected first; one just put down is. Whatever a piece can do besides has its own mark. | ★ | test |
+| H6 | A tap does one thing for each piece: Mirror flips, Boost sends its bolt across, Orb opens a side, Prism and Light turn, and in the sandbox a Block is steel or glass. It has to be selected first, but for a Block, which has nothing else; one just put down is. Whatever a piece can do besides has its own mark. | ★ | test |
 | H7 | Dragging a piece to the tray takes it off. The tray is a bin only then. | ★ | test |
 | H8 | Nothing is lost by accident. Only a reset asks, for only that takes more than one piece. | ★ | test |
 | H9 | What is new in the hand is set as the last one of its kind was, and a piece that has just been put down is selected. | · | test |
@@ -109,6 +109,7 @@ that only somebody who looks notices, so those come first in every check. A numb
 | E5 | 60 pictures a second on the phone, and it is there at once when it is opened. | ★ | only a phone can tell |
 | E6 | Nothing is ever lost, whatever happens to the app. | · | test |
 | E7 | It is made for the iPhone, upright, in one look. No other device decides how it is. | ★ | eye |
+| E8 | No ads, no account, no internet: it is all there, and works anywhere. | ★ | test that nothing in the game can reach a network |
 
 ## Never
 Text that explains. Tutorials that have to be sat through. Shaking the screen. Stopping time. Decoration in a quiet moment. Hiding or dimming a working machine to

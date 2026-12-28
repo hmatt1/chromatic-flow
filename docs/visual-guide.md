@@ -37,7 +37,7 @@ understands why it works. (By Astra, the game's art director.)
   it stands at the gate, next to the one that is wanted. Both have one amber cross. Too weak: it goes in, ends before the middle,
   and fills the ring as far as it is enough. A ring that wants beats: light that only stays gathers at its gate, and the middle is
   dark. Only a beat gets there, and fills its part.
-- A Block is glass that keeps light: it glows in the color of all that lands on it. Steel is a secret of the sandbox.
+- A Block is glass that keeps light: it glows in the color of all that lands on it. In the sandbox a tap turns it to steel, and back.
 - Nothing on a board breathes. Only light moves.
 - Keep every color connected to its origin, including inside glass.
 - **Lit glass.** Keep the middle deep enough to follow a strand from the bevel to the point. In an Orb the colors
@@ -171,8 +171,8 @@ the beams, it is too strong.
   tap is none, and a closed one only says no. The small turn with which it comes to rest when the screen opens is all that says so.
 - A chapter that has just opened lights up along its ring, once, on the next visit to the levels, when the circle has come to
   rest (0.24 s). Its ring is open, and can be touched, from the first frame.
-- The player's own board is 32 squares across and 36 down, and there is no home on it: a double tap goes near or far where it is, never
-  away from there. It is seen from where it was left. The first time a square is 44 points on a phone of 390.
+- The player's own board is 32 squares across and 36 down, and there is no home on it: a double tap goes far, shows all of it and comes near again, always
+  where the finger is. It is seen from where it was left. The first time a square is 44 points on a phone of 390.
 - The sandbox comes with level 12, with the pieces of the levels that are solved. Nothing hints at it before. The next
   time on the title light goes on out of the board there, over Mirrors, to its place, and the pieces come along: once, 1.5 s.
   A new piece comes the same way.

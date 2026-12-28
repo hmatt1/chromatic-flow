@@ -168,3 +168,18 @@ describe("Lights of every color", function()
         local g = Grid.new(); Board.decode("1;4,6,SOURCE,XE", g); assert.is_nil(g:get(4, 6))
     end)
 end)
+
+describe("The game", function()
+    it("can't reach a network, nor open anything outside of itself", function()
+        local files = { "main.lua", "conf.lua" }
+        for line in assert(io.open("game/scene.lua")):read("*a"):gmatch('require "(game%.[%w_]+)"') do files[#files + 1] = line:gsub("%.", "/") .. ".lua" end
+        for _, name in ipairs({ "energy", "light", "finale_view", "measure", "home", "ui", "widgets", "snippets" }) do files[#files + 1] = "game/" .. name .. ".lua" end
+        assert(#files > 20)
+        for _, file in ipairs(files) do
+            local f = io.open(file); if f then
+                local text = f:read("*a"); f:close()
+                for _, no in ipairs({ "socket", "https?:", '"https"', "openURL", "enet" }) do assert(not text:find(no), file .. " has " .. no) end
+            end
+        end
+    end)
+end)

@@ -1275,6 +1275,14 @@ function CF:_tapPiece(x, y, side)
     if not self.grid:get(x, y) then return end
     local before = self.view.selected
     if side then return self:_handle(side) end
+    -- There is nothing else to a Block of the player's own board, so it needn't be selected first
+    if not self.level and self.grid:get(x, y).type == "WALL" then
+        self.view.selected = nil
+        if self.cam:targetCs() < self.cam.homeCs * 0.9 then 
+            local cx, cy = self.cam:cellCentre(x, y); return self:_zoom(cx, cy, ZOOM_IN_CS)          -- too small to have been meant
+        end
+        return self:_change(x, y)
+    end
     if sameCell(before, x, y) then return self:_change(x, y) end
     self:_select(x, y)
     if self.view.selected then
@@ -1358,7 +1366,10 @@ function CF:doubleTap(x, y)
     local _, _, missed = self:_gripAt(x, y)
     if missed or self.caughtGlide or self.grid:getHole(self.cam:toCell(x, y)) then return false end
     local cam = self.cam
-    self:_zoom(x, y, not cam:isZoomed() and math.max(ZOOM_IN_CS, cam.homeCs * 1.5) or nil)
+    local near, cs = math.max(ZOOM_IN_CS, cam.homeCs * 1.5), cam:targetCs()
+    if cam:isPlace() then                        -- far, all of it, near again: so one finger is enough to see everything
+        self:_zoom(x, y, cs > cam.homeCs * 1.15 and cam.homeCs or cs > cam.minCs * 1.15 and cam.minCs or near)
+    else self:_zoom(x, y, not cam:isZoomed() and near or nil) end
     return true
 end
 
