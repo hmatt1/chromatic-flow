@@ -118,10 +118,10 @@ describe("Haptics: a Boost", function()
             for _, long in ipairs({ 0.1, 0.25, 0.5, 1.4 }) do
                 felt = {}; assert(Haptics.charge("strong", long)); assert(Haptics.charge("held", long))
                 local wind, lean = felt[1], felt[2]
-                assert(wind ~= lean and wind[2].duration > last, "longer"); last = wind[2].duration
+                assert(wind ~= lean and wind[1].duration > last, "longer"); last = wind[1].duration
                 local up, down = wind.curves[1], lean.curves[1]
-                assert(up[1][2] < up[#up][2] and down[1][2] > down[#down][2], "one grows, the other comes to rest")
-                assert(lean[2].sharpness < wind[2].sharpness, "dull")
+                assert(up[1][2] < up[2][2] and up[2][2] < up[3][2] and down[1][2] > down[2][2] and down[2][2] > down[3][2], "one grows, the other comes to rest")
+                assert(lean[1].sharpness < wind[1].sharpness, "dull")
             end
             felt = {}
             for _, kind in ipairs({ "full", "empty", "none" }) do assert(not Haptics.charge(kind, 1)) end

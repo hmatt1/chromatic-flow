@@ -1696,32 +1696,48 @@ describe("Renderer.draw states", function()
         end
     end)
 
-    it("the dots that show the way go only where no beam does", function()
+    it("dots show where light will go from a piece in hand, in its color, only where no beam goes that way, and none without light", function()
         local view = newView(); view.grid.holes = {}
-        local circles, was = 0, nil
-        local function dots(config)
-            record(); circles, was = 0, love.graphics.circle
-            love.graphics.circle = function(...) circles = circles + 1; return was(...) end
-            Renderer.drawGuides(view, "ORB", config, 5, 5)
-            love.graphics.circle = was
-            return circles
+        local RED = { r = 1, g = 0, b = 0 }
+        -- out: what will leave the square, { face = beam }; fades as light does
+        local function dots(out, more)
+            local f = { x = 5, y = 5, beams = {} }
+            for face, b in pairs(out) do local dx, dy = Style.dir(face); for n = 0, 11 do
+                local k = math.exp(-0.15 * n); f.beams[5 + n * dx .. "," .. 5 + n * dy .. "," .. face] = { r = b.r * k, g = b.g * k, b = b.b * k } end end
+            for key, b in pairs(more or {}) do f.beams[key] = b end
+            view.foreseen = f; view.drag = view.drag or { type = "ORB", config = {}, cell = { x = 5, y = 5 }, valid = true }
+            record(); local n, was = 0, love.graphics.circle
+            love.graphics.circle = function(...) n = n + 1; return was(...) end
+            Renderer.drawGuides(view); love.graphics.circle = was
+            return n
         end
-        local both = dots({ outputs = { "N", "E" } }); local up = dots({ outputs = { "N" } })
-        assert(up > 0 and both > up)
-        assert.equal(0, dots({ outputs = {} })); assert.equal(0, dots({ outputs = { "N", "E", "S", "W" } }))          -- no light would leave these
-        for x = 6, 16 do view.beams[x .. ",5,E"] = { r = 1, g = 0, b = 0 } end
-        assert.equal(up, dots({ outputs = { "N", "E" } })); assert.equal(0, dots({ outputs = { "E" } }))
-        for x = 6, 16 do view.beams[x .. ",5,E"] = nil; view.beams[x .. ",5,W"] = { r = 1, g = 0, b = 0 } end
-        assert.equal(up, dots({ outputs = { "N", "E" } }))                  -- light can't go where one comes from
-        view.beams["6,5,W"], view.beams["7,5,W"] = nil, nil; assert.equal(4, dots({ outputs = { "E" } }))       -- but up to there
-        view.beams = { ["6,5,W"] = { r = 1, g = 0, b = 0 }, ["7,5,W"] = { r = 1, g = 0, b = 0 } }               -- from the piece itself, where it still is
-        view.drag = { from = { x = 8, y = 5 } }; assert(dots({ outputs = { "E" } }) > 4); view.drag = nil
-        view.beams = {}; for x = 6, 16 do view.beams[x .. ",5,N"] = { r = 1, g = 0, b = 0 } end
-        assert.equal(both, dots({ outputs = { "N", "E" } }))                -- one that only crosses says nothing about it
-        -- Those of a Source have its color, but not over light, where it couldn't be seen
-        local blue = { color = "B", dir = "E" }
-        local function first() record(); Renderer.drawGuides(view, "SOURCE", blue, 5, 5); return log.colors[1] end
-        assert.equal(Style.glyph[1], first()[1]); view.beams = {}; assert.equal(Style.B[1], first()[1])
+        assert.equal(12, dots({ E = RED })); assert.equal(Style.light(1, 0, 0)[1], log.colors[1][1]); assert.equal(0, dots({}))
+        assert.equal(12 + 8, dots({ E = RED, N = { r = 0, g = 0, b = 1 } }))                    -- as far as the edge
+        for _, c in ipairs(log.colors) do assert(c[1] ~= Style.glyph[1], "no white without anything under it") end
+        for i = 2, 6 do assert(log.colors[i][4] < log.colors[i - 1][4] or log.colors[i][1] ~= log.colors[i - 1][1]) end
+        for x = 6, 16 do view.beams[x .. ",5,E"] = RED end; assert.equal(0, dots({ E = RED }))        -- the beam says so itself
+        view.beams = {}; for x = 6, 16 do view.beams[x .. ",5,N"] = RED end
+        assert.equal(12, dots({ E = RED })); assert.equal(Style.glyph[1], log.colors[1][1]); view.beams = {}          -- over one that crosses they are white
+        -- Up to light that comes the other way, where both are as strong; a piece; or a ring
+        local against = {}; for n = 1, 4 do against[5 + n .. ",5,W"] = { r = 0, g = math.exp(-0.15 * (4 - n)), b = 0 } end
+        assert.equal(3, dots({ E = RED }, against))
+        view.grid:place(8, 5, { type = "WALL", config = {} }); assert.equal(4, dots({ E = RED }))
+        view.drag.from = { x = 8, y = 5 }; assert.equal(12, dots({ E = RED })); view.drag.from = nil; view.grid:remove(8, 5)          -- that is where it comes from
+        view.grid.holes = { { x = 7, y = 5, entryDir = "E", target = RED } }; assert.equal(2, dots({ E = RED })); view.grid.holes = {}
+        -- And only for a piece that can be let go of right there
+        view.drag.valid = false; assert.equal(0, dots({ E = RED })); view.drag.valid = true; view.drag.cell = { x = 6, y = 5 }; assert.equal(0, dots({ E = RED }))
+        view.drag.cell, view.drag.overTrash = { x = 5, y = 5 }, true; assert.equal(0, dots({ E = RED }))
+    end)
+
+    it("a piece that lies on the board has no dots: its light says it", function()
+        local view = newView(); view.grid.holes = {}; view.grid:place(7, 5, { type = "SOURCE", config = CONFIGS.SOURCE }); view.grid:place(9, 5, { type = "MIRROR", config = CONFIGS.MIRROR })
+        solve(view, 2); local real, n = Renderer.drawGuides, 0
+        for _, x in ipairs({ 7, 9 }) do
+            view.selected = { x = x, y = 5 }; record(); local was
+            Renderer.drawGuides = function(v) was = love.graphics.circle; love.graphics.circle = function() n = n + 1 end; real(v); love.graphics.circle = was end
+            Renderer.draw(view); Renderer.drawGuides = real; assert(was)
+        end
+        assert.equal(0, n)
     end)
 
     it("a tapped piece of the level shows its lock for a moment", function()
@@ -1748,7 +1764,7 @@ describe("Renderer.draw states", function()
         end
     end)
 
-    it("a target sends out one halo when it lights up, unless motion is reduced", function()
+    it("a ring that takes in light swells once for every change of the player, and has a second ring around it only at the end", function()
         local function halos(view)
             local n, rad = 0, view.cam.cs * 0.38
             record()
@@ -1756,22 +1772,36 @@ describe("Renderer.draw states", function()
             Renderer.drawHoles(view)
             return n
         end
+        -- How far the light around it goes, in cells
+        local function pool(view)
+            local real, most = Style.glowSpot, 0
+            Style.glowSpot = function(_, _, r) most = math.max(most, math.floor(r / view.cam.cs * 1e6 + 0.5) / 1e6) end
+            record(); Renderer.drawHoles(view); Style.glowSpot = real
+            return most
+        end
         for _, calm in ipairs({ false, true }) do
             local view = newView()
             view.prefs = { calm = calm }
-            drawChecked(view)
+            drawChecked(view); assert.equal(0, pool(view))
             view.grid:place(7, 5, { type = "SOURCE", config = { color = "R", dir = "E" } })
-            solve(view, 2)
+            solve(view, 2); view.edits = 1
             -- While a piece is being turned or set it waits, as its note does
             for _, how in ipairs({ "turn", "adjust" }) do
-                view[how] = { id = "out_N", at = 0, way = 1, angle = 0 }; record(); Renderer.update(view, 0.016); view.time = view.time + 0.01; assert.equal(0, halos(view)); view[how] = nil
+                view[how] = { id = "out_N", at = 0, way = 1, angle = 0 }; record(); Renderer.update(view, 0.016); view.time = view.time + 0.05; assert.equal(0.95, pool(view)); view[how] = nil
             end
-            drawChecked(view)
-            view.time = view.time + 0.1
-            assert.equal(calm and 0 or 1, halos(view))
-            view.time = view.time + 1
-            Renderer.update(view, 0.016)
-            assert.equal(0, halos(view))
+            drawChecked(view); local before = 0.95
+            for _ = 1, 6 do view.time = view.time + 0.017; local now = pool(view); assert(calm and now == 0.95 or now > before); before = now; assert.equal(0, halos(view)) end
+            view.time = view.time + 0.2; assert.equal(0.95, pool(view))
+            -- A machine that lights it again says nothing new; the next change does
+            local lit = view.beams
+            for _ = 1, 3 do view.beams = {}; Renderer.update(view, 0.016); view.beams = lit; Renderer.update(view, 0.016); view.time = view.time + 0.05; assert.equal(0.95, pool(view)) end
+            view.edits = 2; Renderer.update(view, 0.016); assert.equal(0.95, pool(view), "it stayed lit")
+            view.beams = {}; Renderer.update(view, 0.016); view.beams = lit; Renderer.update(view, 0.016); view.time = view.time + 0.05; assert.equal(not calm, pool(view) > 1)
+        end
+        -- What counts one by one fills its part, and nothing else
+        for _, more in ipairs({ { flashes = 3 }, { order = { { r = 1, g = 0, b = 0 }, { r = 0, g = 1, b = 0 } } } }) do
+            local view = newView(); for k, v in pairs(more) do view.grid.holes[1][k] = v end
+            drawChecked(view); view.grid:place(7, 5, { type = "SOURCE", config = CONFIGS.SOURCE }); solve(view, 2); view.edits = 1; drawChecked(view); view.time = view.time + 0.05; assert.equal(0.95, pool(view))
         end
         -- What is lit when a board is opened is no news, and neither is that it is solved
         local again = newView(); again.grid:place(7, 5, { type = "SOURCE", config = { color = "R", dir = "E" } }); solve(again, 2)
@@ -1937,7 +1967,7 @@ describe("Feel: what is only there to feel good", function()
         assert(approx(math.sqrt(h[1] ^ 2 + h[2] ^ 2), math.sqrt(bx ^ 2 + by ^ 2), 1e-9))
     end)
 
-    it("a new mix wells up in its own color, and in a Prism only the colors that are there", function()
+    it("a new mix comes out in its own color where light leaves the glass, and of a Prism only the colors that are there", function()
         local function glows(prefs, kind, config, colors, t)
             local view, real, seen = newView(), Style.glowDot, {}
             view.prefs, view.grid.holes = prefs, {}
@@ -1953,13 +1983,16 @@ describe("Feel: what is only there to feel good", function()
         end
         modes(function(prefs, k)
             local yellow = glows(prefs, "ORB", { outputs = { "E", "N" } }, { "R", "G" }, 0.02)
-            assert.equal(k > 0 and 1 or 0, #yellow)
+            assert.equal(k > 0 and 2 or 0, #yellow)
             local red = glows(prefs, "PRISM", CONFIGS.PRISM, { "R" }, 0.02)
             assert.equal(k > 0 and 1 or 0, #red)
-            assert.equal(0, #glows(prefs, "ORB", { outputs = { "E" } }, { "R" }, 0.25)); assert.equal(0, #glows(prefs, "ORB", { outputs = { "E" } }, {}, 0.02))
+            assert.equal(0, #glows(prefs, "ORB", { outputs = { "E" } }, { "R" }, 0.17)); assert.equal(0, #glows(prefs, "ORB", { outputs = { "E" } }, {}, 0.02))
             if k == 0 then return end
-            assert(yellow[1].c[1] > 0.9 and yellow[1].c[2] > 0.8 and yellow[1].c[3] < 0.3 and yellow[1].a <= 0.85 * k)
-            assert.equal(red[1].c, Style.light(1, 0, 0)); assert(red[1].y < yellow[1].y, "at the point red leaves by")
+            for _, g in ipairs(yellow) do assert(g.c[1] > 0.9 and g.c[2] > 0.8 and g.c[3] < 0.3 and g.a <= k) end
+            local view = newView(); local x, y = view.cam.x + 4.5 * view.cam.cs, view.cam.y + 4.5 * view.cam.cs
+            table.sort(yellow, function(a, b) return a.x < b.x end)
+            assert(approx(yellow[1].x, x) and yellow[1].y < y - 6 and yellow[2].x > x + 6 and approx(yellow[2].y, y), "at both points, not in the middle")
+            assert.equal(red[1].c, Style.light(1, 0, 0)); assert(approx(red[1].x, x) and red[1].y < y - 6, "at the point red leaves by")
         end)
     end)
 
@@ -1977,16 +2010,58 @@ describe("Feel: what is only there to feel good", function()
                 local want = kind == "SOURCE" and face ~= "E" or kind ~= "SOURCE" and out[face]     -- against its own beam it sprays
                 assert.equal(want and face .. "B" or "", table.concat(lost), kind)
             end end
-            -- A ring: its own light goes in, any other spreads along it. One that isn't lit has its cross for the first
+            -- A ring: its own light goes in, any other spreads along it. What gets the cross does most of all
             for _, from in ipairs({ "N", "E", "S" }) do for _, own in ipairs({ true, false }) do
                 local view, p = newView(), ({ N = { 9, 2, "S" }, E = { 12, 5, "W" }, S = { 9, 8, "N" } })[from]
                 if own then view.grid:place(7, 5, { type = "SOURCE", config = CONFIGS.SOURCE }) end
                 view.grid:place(p[1], p[2], { type = "SOURCE", config = { color = "B", dir = p[3] } })
-                solve(view, 1.5); lost = {}; drawChecked(view); assert.equal(own and from .. "B" or "", table.concat(lost))
+                solve(view, 1.5); lost = {}; drawChecked(view); assert.equal((from .. "B"):rep(own and 1 or 3), table.concat(lost))
             end end
         end)
         Pieces.lose = real
         assert(ok, err)
+    end)
+
+    it("a new way runs along the beam as far as it goes, never past what stops it, and gives way to a new mix", function()
+        local function run(change, t, prefs)
+            local view = newView(); view.grid.holes, view.prefs = {}, prefs
+            view.grid:place(3, 9, { type = "SOURCE", config = { color = "R", dir = "E" } }); view.grid:place(6, 9, { type = "MIRROR", config = { orient = "NW" } })
+            if change then change(view) end
+            solve(view, 2); view.time = 5; view.flick = { x = 6, y = 9, t = 5 - t, exits = { N = view.beams["6,9,N"] } }
+            record(); Renderer.update(view, 0); local real, top, n, beams = Style.glowLine, 0, 0, Renderer.drawBeams
+            Style.glowLine = function(x1, y1, x2, y2, _, c) n = n + 1; assert.equal(c, Style.light(1, 0, 0)); top = math.max(top, 8.5 - (math.min(y1, y2) - view.cam.y) / view.cam.cs) end
+            Renderer.drawBeams = function() Style.glowLine = real end
+            Renderer.draw(view); Style.glowLine, Renderer.drawBeams = real, beams
+            return n > 0 and top or 0
+        end
+        local last = 0
+        for i = 0, 15 do local top = run(nil, i / 100); assert((top > last or top == 4.5) and top <= 4.5 + 1e-9, top); last = top end
+        assert(last > 4.4); assert.equal(0, run(nil, 0.17))
+        local function put(y, kind, config) return function(view) view.grid:place(6, y, { type = kind, config = config or {} }) end end
+        assert(run(put(6, "WALL"), 0.15) <= 2.54); assert.equal(0, run(put(8, "WALL"), 0.05), "right next to it")
+        local met = run(put(3, "SOURCE", { color = "B", dir = "S" }), 0.15); assert(met > 1.2 and met < 1.7, "over light that comes the other way: " .. met)
+        assert(run(function(view) view.grid.holes = { { x = 6, y = 7, entryDir = "N", target = { r = 1, g = 0, b = 0 } } } end, 0.15) <= 1.54)
+        assert.equal(0, run(function(view) view.mixes = { t = 0 } end, 0.05)); assert.equal(0, run(nil, 0.05, { calm = true }))
+    end)
+
+    it("a ring says why not: from the wrong side, of another color, or too weak, and has one cross at most", function()
+        local function look(beam, dir, more)
+            local view, seen, real = newView(), { lost = 0, pools = {}, ends = nil, crosses = 0 }, { Pieces.lose, Style.glowSpot, Style.beamThrough }
+            for k, v in pairs(more or {}) do view.grid.holes[1][k] = v end
+            view.beams = { ["9,5," .. dir] = beam }
+            record(); local line = love.graphics.line
+            Pieces.lose = function(_, _, _, b) assert.equal(beam, b); seen.lost = seen.lost + 1 end
+            Style.glowSpot = function(_, _, _, c) seen.pools[#seen.pools + 1] = c end
+            Style.beamThrough = function(_, _, _, t1) seen.ends = t1 end
+            love.graphics.line = function(...) if log.colors[#log.colors][1] == Style.warn[1] and log.colors[#log.colors][3] == Style.warn[3] then seen.crosses = seen.crosses + 0.5 end; return line(...) end
+            Renderer.drawHoles(view); Pieces.lose, Style.glowSpot, Style.beamThrough = real[1], real[2], real[3]
+            return seen
+        end
+        local side = look({ r = 1, g = 0, b = 0 }, "S"); assert(side.lost > 0 and #side.pools == 0 and not side.ends); assert.equal(1, side.crosses)
+        local color = look({ r = 0, g = 1, b = 0 }, "E"); assert(color.lost == 0 and not color.ends); assert.equal(Style.light(0, 1, 0), color.pools[1]); assert.equal(1, color.crosses)
+        local weak = look({ r = 1, g = 0, b = 0 }, "E", { min = 2 }); assert(weak.lost == 0 and #weak.pools == 0 and weak.ends < 0); assert.equal(0, weak.crosses)
+        local enough = look({ r = 2, g = 0, b = 0 }, "E", { min = 2 }); assert(enough.lost == 0 and #enough.pools > 0 and enough.ends > 0.2); assert.equal(0, enough.crosses)
+        assert(look({ r = 0, g = 0.5, b = 0 }, "E", { passing = true }).ends > 0.2, "only passing")
     end)
 
     it("nothing on a board breathes: only beams move", function()

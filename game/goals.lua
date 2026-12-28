@@ -73,7 +73,7 @@ function Goals.beamAt(ring, beams) return beams and beams[Goals.keys(ring)[ring.
 
 -- Follows every ring of a level while its machine runs
 function Goals.new(rings)
-    local self = setmetatable({ rings = rings, hold = Goals.HOLD, times = {}, on = {} }, Goals)
+    local self = setmetatable({ rings = rings, hold = Goals.HOLD, times = {}, on = {}, marks = {} }, Goals)
     self:reset(true)
     return self
 end
@@ -98,6 +98,14 @@ end
 
 -- How many flashes or colors of a ring count so far
 function Goals:count(ring) return #self.times[ring] end
+
+-- One more counts just now. For whoever tells of it: n: how many have since this board is watched, also those that didn't last;
+-- target: its color. The length of the list alone doesn't say, for one can run out in the step in which another comes
+local function mark(self, ring)
+    local m = self.marks[ring] or { n = 0 }
+    self.marks[ring] = m
+    m.n, m.target = m.n + 1, ring.target
+end
 
 function Goals:satisfied(ring)
     if ring.flashes or ring.order then return self:count(ring) >= (ring.flashes or #ring.order) end
@@ -162,13 +170,17 @@ function Goals:update(beams, dt, ready, machine)
         if ring.order and lit then ring.seen = self.clock end
         if ring.order and lit and ring.target == self:wants(ring) and #self.times[ring] < #ring.order then
             table.insert(self.times[ring], self.clock)
+            mark(self, ring)
         end
         if ring.flashes and not ring.order then
             -- A flash ends only once it is clearly darker, so flickering at the edge isn't many
             if was and state == "faint" and intensity(Goals.beamAt(ring, beams)) > Goals.need(ring) * 0.6 then lit = true end
             local times = self.times[ring]
             if #times < ring.flashes then
-                if lit and was == false then times[#times + 1] = self.clock end
+                if lit and was == false then
+                    times[#times + 1] = self.clock
+                    mark(self, ring)
+                end
                 if ring.within and times[1] and self.clock - times[1] > ring.within then table.remove(times, 1) end
             end
         end

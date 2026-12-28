@@ -844,6 +844,37 @@ feel[#feel + 1] = { "source", function(P)
     s:_edited(); show(P, 16); P.wait(40); P.shot(1)
 end }
 
+-- What a piece in hand will do: right, next to it, in the dark, between two lights, and taken from its own beam
+feel[#feel + 1] = { "guide", function(P)
+    P.open("level:sides"); P.wait(20)
+    local s, r = P.scene(), P.view().layout.tray[1]
+    local x, y = r.x + r.w / 2, r.y + r.h / 2
+    P.down(x, y); P.wait(2)
+    for _, c in ipairs({ { 4, 5 }, { 3, 5 }, { 2, 3 } }) do
+        local x1, y1 = P.cell(c[1], c[2]); P.move(x, y, x1, y1 + 44, 12); x, y = x1, y1 + 44; P.shot(8)
+        local seen, n = s.view.foreseen, 0
+        for _, d in ipairs({ "N", "E", "S", "W" }) do local b = seen.beams[c[1] .. "," .. c[2] .. "," .. d]; if b and b.r + b.g + b.b > 0.012 then n = n + 1 end end
+        P.check(n == (c[2] == 5 and 2 or 0), "ways from " .. c[1] .. "," .. c[2])
+    end
+    local x1, y1 = P.cell(3, 5); P.move(x, y, x1, y1 + 44, 12); P.up(x1, y1 + 44); P.shot(12)
+    x, y = P.cell(3, 5); x1, y1 = P.cell(5, 5); P.down(x, y); P.wait(2); P.move(x, y, x1, y1 + 44); P.shot(8); P.up(x1, y1 + 44); show(P, 6)
+end }
+
+-- Why a ring doesn't take the light: wrong side, another color, half of a mix, too weak; and enough
+feel[#feel + 1] = { "why", function(P)
+    local s = P.scene()
+    local G, Y = { r = 0, g = 1, b = 0 }, { r = 1, g = 1, b = 0 }
+    for _, shapes in ipairs({ false, true }) do
+        P.open("mine"); s.grid:clear(); s.view.prefs.shapes, s.grid.holes = shapes, {}
+        for i, c in ipairs({ { "G", "N", G }, { "R", "N", G }, { "R", "E", G }, { "R", "E", Y }, { "G", "E", G, 2 }, { "G", "E", G, 1.25 }, { "G", "E", G, 1 } }) do
+            s.grid.holes[i] = { x = 5, y = 3 + i, entryDir = c[2], target = c[3], min = c[4] }
+            s:_place(3, 3 + i, "SOURCE", { color = c[1], dir = "E" })
+        end
+        local play = s.cam.play
+        s.view.selected, s.cam.cs, s.cam.x, s.cam.y = nil, 60, play.x + play.w / 2 - 4 * 60, play.y + play.h / 2 - 6.5 * 60; P.wait(40); P.shot(1)
+    end
+end }
+
 -- A new mix in an Orb, and a new rainbow in a Prism
 feel[#feel + 1] = { "orb", function(P)
     P.open("level:mix"); P.wait(60)

@@ -26,8 +26,10 @@ local FACES         = { "N", "E", "S", "W" }
 local lastGrid = nil
 local litHoles = {}         -- which targets are lit
 local opened = true          -- a board has just come up: what is lit on it isn't news
-local litAt = setmetatable({}, { __mode = "k" })     -- when each target last sent out a halo
+local litAt = setmetatable({}, { __mode = "k" })     -- when each target sends out its halo: once the level is solved
 local HALO_TIME = 0.25
+local tookAt = setmetatable({}, { __mode = "k" })    -- when each last took in light for the player,
+local tookFor = setmetatable({}, { __mode = "k" })   -- and after which change of the board that was
 local celebrated = nil     -- the win whose rings have been told when to send out theirs
 local DROPS = 10                           -- off each of two beams that run into each other, for a wave as high as they get
 
@@ -382,35 +384,38 @@ function Renderer.drawBeams(view)
     end
 end
 
--- Dotted lines showing where a piece would send light from this cell. A beam that goes there
--- already says so itself; over any other they are white, or blue ones couldn't be seen on blue.
--- They end at a beam that comes towards them, because light can't go there
-function Renderer.drawGuides(view, objType, config, gx, gy)
+-- Where light will go if the piece in hand is let go of here: dots in its color, as far as the next piece, the edge, or light that
+-- comes the other way. The scene has found that out by the rules, for every piece alike, see CF:_foresee, so without light
+-- there are none. A beam that goes that way already says so itself; over any other they are white, or blue ones couldn't be
+-- seen on blue
+local GUIDE, GUIDE_FADE = 6, 0.16         -- cells
+function Renderer.drawGuides(view)
+    local d, f = view.drag, view.foreseen
+    if not f or not d or not d.valid or d.overTrash or not d.cell or d.cell.x ~= f.x or d.cell.y ~= f.y then return end
     local grid, cam, cs = view.grid, view.cam, view.cam.cs
-    local _, outs = Pieces.ports(objType, config)
-    local from = view.drag and view.drag.from
-    local c = Style.glyph
-    if objType == "SOURCE" then c = Style[config.color or "R"] end
-    for _, face in ipairs(outs) do
-        local dx, dy = Style.dir(face)
-        local x, y, n = gx + dx, gy + dy, 0
-        -- What comes from where the piece in hand was taken is gone once it is let go
-        local own = from and (from.x - gx) * dy == (from.y - gy) * dx and (from.x - gx) * dx + (from.y - gy) * dy or 0
-        while grid:isInBounds(x, y) and not grid:getHole(x, y)
-            and (not grid:get(x, y) or (from and from.x == x and from.y == y)) do
-            local a = 0.55 * math.exp(-0.13 * n)
-            if a < 0.05 or n + 1 > own and intensity(view.beams[x .. "," .. y .. "," .. Style.opposite(face)]) > 0.012 then break end
-            if intensity(view.beams[x .. "," .. y .. "," .. face]) <= 0.012 then
-                local cx, cy = center(cam, x, y)
-                local over = false
-                for _, f in ipairs(FACES) do over = over or intensity(view.beams[x .. "," .. y .. "," .. f]) > 0.012 end
-                Style.color(over and Style.glyph or c, a)
-                for i = 0, 1 do
-                    local t = -0.25 + i * 0.5
-                    love.graphics.circle("fill", cx + dx * t * cs, cy + dy * t * cs, math.max(1, cs * 0.045))
+    local from, here = d.from, parseKey(f.x .. "," .. f.y)
+    for _, face in ipairs(FACES) do
+        local beam, p = f.beams[here.out[face]], parseKey(here.out[face])
+        if intensity(beam) > 0.012 then
+            local c = Style.light(beam.r, beam.g, beam.b)
+            local dx, dy = Style.dir(face)
+            for n = 1, GUIDE do
+                p = parseKey(p.next)
+                if not grid:isInBounds(p.x, p.y) or grid:getHole(p.x, p.y) then break end
+                if grid.cells[p.cell] and not (from and from.x == p.x and from.y == p.y) then break end          -- where it was taken from is free then
+                local mine, other = intensity(f.beams[p.key]), intensity(f.beams[p.against])
+                if mine <= 0.012 then break end
+                local now, over, stopped = view.beams[p.key], false, false
+                for _, side in ipairs(FACES) do over = over or side ~= face and intensity(view.beams[p.cell .. "," .. side]) > 0.012 end
+                Style.color(over and Style.glyph or c, 0.86 * math.exp(-GUIDE_FADE * (n - 1)))
+                local cx, cy = center(cam, p.x, p.y)
+                for t = -0.25, 0.25, 0.5 do
+                    stopped = stopped or other * math.exp(FADING * t) >= mine * math.exp(-FADING * t)
+                    local there = intensity(now) > 0.012 and not (p.met == boards and p.stop < t)
+                    if not stopped and not there then love.graphics.circle("fill", cx + dx * t * cs, cy + dy * t * cs, math.max(1.5, cs * 0.047)) end
                 end
+                if stopped then break end
             end
-            x, y, n = x + dx, y + dy, n + 1
         end
     end
 end
@@ -425,6 +430,8 @@ for i = 0, 71 do
 end
 
 local PART_TIME = 0.12                     -- a part of a ring that has just filled
+-- Light that has just come in: it swells until the reflection from the hand gets there, as the finger feels it (haptics.lua)
+local TOOK_OPEN, TOOK_TIME, TOOK, TOOK_WIDE = 0.105, 0.22, 0.80, 0.40
 local function arc(cx, cy, rad, from, to, width)
     love.graphics.setLineWidth(width)
     love.graphics.arc("line", "open", cx, cy, rad, from, to, 36)
@@ -448,22 +455,29 @@ function Renderer.drawHoles(view)
 
         if lit then
             Style.glowSpot(cx, cy, cs * 0.95, arrived, 0.25 + 0.14 * math.min(3, intensity(beam)))
+            -- It has just taken it in: that pool swells, and lies still again. No second ring around it, that is a touch or the end
+            local t = effects(view) > 0 and tookAt[hole] and time - tookAt[hole] or TOOK_TIME
+            if t < TOOK_TIME and not view.won then
+                local out, left = 1 - (1 - math.min(1, t / TOOK_OPEN)) ^ 3, 1 - math.max(0, t - TOOK_OPEN) / (TOOK_TIME - TOOK_OPEN)
+                Style.glowSpot(cx, cy, cs * (0.95 + TOOK_WIDE * out), arrived, TOOK * effects(view) * (0.45 + 0.55 * out) * left ^ 2)
+            end
         end
-        -- Its halo. When a machine is solved a ring can be dark at that moment, and is part of it all the same
-        local k = (lit or view.won) and not calm and litAt[hole] and (time - litAt[hole]) / HALO_TIME or 1
+        -- Its halo, once the level is solved. A ring can be dark at that moment, and is part of it all the same
+        local k = view.won and not calm and litAt[hole] and (time - litAt[hole]) / HALO_TIME or 1
         if k >= 0 and k < 1 then
             local out = 1 - (1 - k) ^ 2
             Style.color(arrived, 0.9 * (1 - k) ^ 2)
             love.graphics.setLineWidth(cs * 0.10 * (1 - 0.6 * k))
             love.graphics.circle("line", cx, cy, rad * (1 + 0.8 * out), 40)
         end
-        -- Light that lands on it from any other side spreads along it, unless it gets the cross, see below
+        -- Light that lands on it from any other side spreads along it: it came, but not in
         for _, d in ipairs(FACES) do
-            local other = d ~= hole.entryDir and d ~= from and view.beams and view.beams[Goals.keys(hole)[d]]
+            local other = d ~= hole.entryDir and view.beams and view.beams[Goals.keys(hole)[d]]
             if intensity(other) > 0.012 then
                 love.graphics.push()
                 love.graphics.translate(cx, cy)
-                Pieces.lose(RIM, Style.opposite(d), cs, other)
+                -- What gets the cross most of all: that sits on it
+                for _ = 1, state == "wrong_side" and d == from and 3 or 1 do Pieces.lose(RIM, Style.opposite(d), cs, other) end
                 love.graphics.pop()
             end
         end
@@ -480,7 +494,8 @@ function Renderer.drawHoles(view)
             local flow = not shapes and not calm and Style.flowAt(time * FLOW_SPEED, beam) or nil
             love.graphics.push()
             love.graphics.translate(cx, cy)
-            Style.beamThrough(dx, dy, -0.38, 0.22, cs, inside * math.exp(0.15), Style.light(beam.r, beam.g, beam.b), 0, nil, flow)
+            -- Too weak, it doesn't get to the middle. A color that is only passing isn't
+            Style.beamThrough(dx, dy, -0.38, (lit or hole.passing) and 0.22 or -0.02, cs, inside * math.exp(0.15), Style.light(beam.r, beam.g, beam.b), 0, nil, flow)
             love.graphics.pop()
         end
 
@@ -558,16 +573,23 @@ function Renderer.drawHoles(view)
             Style.glowSpot(cx, cy, rad * 0.50, Style.hot(arrived), 0.8)
         end
 
-        -- Light that arrives but can't score stops at a small cross
+        -- Light that arrives but can't score stops at a small cross. From the wrong side it lies on the outside, see above, and the
+        -- arrow still says where the way in is. Of another color it stands at the gate, next to the color that is wanted
         if state == "wrong_side" or state == "wrong_color" then
             local fx, fy = Style.dir(from)
-            local k, x, y = math.max(3, cs * 0.10), cx - fx * (rad + cs * 0.10), cy - fy * (rad + cs * 0.10)
-            Style.color(Style.bg)
-            love.graphics.circle("fill", x, y, k * 1.75)
-            Style.color(Style.warn)
-            love.graphics.setLineWidth(math.max(1.5, cs * 0.05))
-            love.graphics.line(x - k * 0.8, y - k * 0.8, x + k * 0.8, y + k * 0.8)
-            love.graphics.line(x - k * 0.8, y + k * 0.8, x + k * 0.8, y - k * 0.8)
+            if state == "wrong_color" then
+                Style.glowSpot(cx - fx * cs * 0.62, cy - fy * cs * 0.62, cs * 0.42, Style.light(beam.r, beam.g, beam.b), 0.8 * Style.beamAlpha(intensity(beam)))
+            end
+            local at = state == "wrong_side" and 0.16 or 0.10
+            local k, x, y = math.max(3, cs * 0.10), cx - fx * (rad + cs * at), cy - fy * (rad + cs * at)
+            local wide = math.max(1.5, cs * 0.05)
+            for pass = 1, 2 do                          -- with a dark edge, so the light can be seen right up to it
+                local r = pass == 1 and k * 0.8 + wide * 0.7 or k * 0.8
+                Style.color(pass == 1 and Style.bg or Style.warn)
+                love.graphics.setLineWidth(pass == 1 and wide * 2.6 or wide)
+                love.graphics.line(x - r, y - r, x + r, y + r)
+                love.graphics.line(x - r, y + r, x + r, y - r)
+            end
         end
 
         -- Arrow on the side the light must come in from, pointing inwards. It goes as light
@@ -904,6 +926,7 @@ function Renderer.update(view, dt)
         lastGrid = view.grid
         litHoles, opened = {}, true
         for hole in pairs(litAt) do litAt[hole] = nil end
+        for hole in pairs(tookAt) do tookAt[hole], tookFor[hole] = nil, nil end
         Particles.clear()
         UI.reset()
     end
@@ -916,13 +939,15 @@ function Renderer.update(view, dt)
     findCollisions(view)
     known = view
     local k = effects(view)
-    -- While a piece is being turned or set, nothing is final: the halo comes with the note, once it is let go of
+    -- While a piece is being turned or set, nothing is final: a ring answers with the note, once it is let go of
     if not view.turn and not view.adjust then
         for _, hole in ipairs(view.grid:getHoles()) do
             local lit = Goals.state(hole, view.beams) == "lit"
-            -- One answer each: what counts one by one fills a part of its ring, and that is enough. What was
-            -- lit already when the board was opened isn't news
-            if lit and not litHoles[hole] and not opened and not hole.flashes and not hole.order then litAt[hole] = view.time end
+            -- One answer each, and one for every change: what a machine lights again and again isn't news, nor what was lit
+            -- when the board was opened. What counts one by one fills a part of its ring, and that is enough
+            if lit and not litHoles[hole] and not opened and not hole.flashes and not hole.order and tookFor[hole] ~= (view.edits or 0) then
+                tookAt[hole], tookFor[hole] = view.time, view.edits or 0
+            end
             litHoles[hole] = lit
         end
         opened = false
@@ -946,53 +971,65 @@ end
 -- The way on has been pressed, on the board that is still there
 function Renderer.open(view) FinaleView.open(view) end
 
--- A mirror that was just turned catches the light: along the new way of the beam a little more
--- of its color opens up and is gone again. The beam itself is there at once and stays as it is.
-local FLICK_OPEN, FLICK_GONE = 0.05, 0.16
-local function drawFlick(view)
-    local f, effects = view.flick, view.prefs and view.prefs.effects or 1
-    local t = f and f.t and (view.time or 0) - f.t
-    if not t or t >= FLICK_GONE or effects <= 0 then return end
-    local cs = view.cam.cs
+-- How far light can be followed from the middle of a square, in cells: to the next piece, ring, edge or light coming the
+-- other way, and no further than limit. p: the beam there
+local function reach(view, p, limit)
+    local grid, q = view.grid, p
+    for i = 0, math.ceil(limit) do
+        if i > 0 and (grid.cells[q.cell] or not grid:isInBounds(q.x, q.y) or grid:getHole(q.x, q.y)) then return math.min(limit, i - 0.47) end
+        if q.met == boards then return math.min(limit, i + q.stop) end
+        q = parseKey(q.next)
+    end
+    return limit
+end
+
+-- A mirror was just set down or turned: along the way that light takes now its color runs over the table under the
+-- beam, and is gone. The beam itself is there at once and stays as it is. A way that ends right at the next piece needs none,
+-- and if that is what makes a new mix, the glass says it, see drawMixes.
+local WAY_TIME, WAY_LONG, WAY_WIDE, WAY = 0.16, 4.5, 1.55, 0.70
+local function drawWay(view)
+    local f, k = view.flick, effects(view)
+    local t = f and f.t and ((view.time or 0) - f.t) / WAY_TIME
+    if not t or t < 0 or t >= 1 or k <= 0 or view.mixes then return end
+    local cs, here = view.cam.cs, parseKey(f.x .. "," .. f.y)
     local cx, cy = center(view.cam, f.x, f.y)
-    local open = 1 - (1 - math.min(1, t / FLICK_OPEN)) ^ 3
-    local left = t <= FLICK_OPEN and 1 or (1 - (t - FLICK_OPEN) / (FLICK_GONE - FLICK_OPEN)) ^ 2
-    for d, exit in pairs(f.exits) do
-        local dx, dy = Style.dir(d)
-        local b, far = exit.beam, (0.18 + (exit.reach - 0.18) * open) * cs
-        local color, width = Style.light(b.r, b.g, b.b), (0.46 + 0.64 * open) * cs
-        local a = 0.75 * effects * left * Style.beamAlpha(intensity(b))
-        Style.glowLine(cx, cy, cx + dx * far, cy + dy * far, width, color, a, "out")
-        Style.glowLine(cx, cy, cx - dx * 0.25 * cs, cy - dy * 0.25 * cs, width, color, a, "out")     -- no hard edge
+    for d, b in pairs(f.exits) do
+        local far = reach(view, parseKey(here.out[d]), WAY_LONG)
+        if far > 0.6 then
+            local dx, dy = Style.dir(d)
+            local front, c = far * (1 - (1 - t) ^ 2) * cs, Style.light(b.r, b.g, b.b)
+            local x, y, a = cx + dx * front, cy + dy * front, WAY * k * Style.beamAlpha(intensity(b)) * (1 - t * t)
+            local ahead = math.min(0.55, far - front / cs) * cs
+            Style.glowLine(x, y, cx, cy, cs * WAY_WIDE, c, a, "out")
+            if ahead > 0 then Style.glowLine(x, y, x + dx * ahead, y + dy * ahead, cs * WAY_WIDE, c, a, "out") end
+            Style.glowDot(cx, cy, cs * (0.8 + t), c, a * (1 - t))
+        end
     end
 end
 
--- The player has just made a new mix in an Orb, or taken one apart in a Prism: its color wells up
--- around the Orb, or each color where it leaves the Prism. Under the beams, so that everything
--- going in keeps its own color, and laid over the board, not added, so it can't bleach.
-local MIX_OPEN, MIX_TIME, MIX_ALPHA = 0.05, 0.16, 0.85
-local MIX_FROM, MIX_TO = 0.45, 1.20
-local SPLIT_FROM, SPLIT_TO, SPLIT_AT = 0.25, 0.75, 0.34       -- the same at each point of a Prism
+-- The player has just made a new color in an Orb, or taken one apart in a Prism: it comes out from under the glass at every point
+-- that light leaves by, in the color that leaves there. Under the beams, so that everything going in keeps its own, and laid
+-- over the board, not added, so it can't bleach.
+local MIX_OPEN, MIX_TIME = 0.088, 0.16
+local MIX_FROM, MIX_TO, MIX_AT, MIX_FAR = 0.88, 1.30, 0.28, 0.68
 local function drawMixes(view)
     local mixes, k = view.mixes, effects(view)
     local t = mixes and (view.time or 0) - mixes.t
-    if not t or t >= MIX_TIME or k <= 0 then return end
+    if not t or t < 0 or t >= MIX_TIME or k <= 0 then return end
     local cs, open = view.cam.cs, 1 - (1 - math.min(1, t / MIX_OPEN)) ^ 3
     for key in pairs(mixes) do
         local cell, p = view.grid.cells[key], parseKey(key)
         if cell then
             local cx, cy = center(view.cam, p.x, p.y)
-            local prism, done = cell.type == "PRISM", false
             for _, f in ipairs(FACES) do
                 local b = view.beams[p.out[f]]
                 local I = intensity(b)
-                if I > 0.012 and not done then
+                if I > 0.012 then
                     local dx, dy = Style.dir(f)
-                    local at = prism and SPLIT_AT * cs or 0
-                    local size = prism and SPLIT_FROM + (SPLIT_TO - SPLIT_FROM) * open or MIX_FROM + (MIX_TO - MIX_FROM) * open
-                    Style.glowDot(cx + dx * at, cy + dy * at, cs * size, Style.light(b.r, b.g, b.b),
-                        MIX_ALPHA * (1 - t / MIX_TIME) ^ 2 * Style.beamAlpha(I) * k)
-                    done = not prism            -- an Orb sends out the same light everywhere
+                    local at = math.min(reach(view, parseKey(p.out[f]), 1.15), MIX_AT + (MIX_FAR - MIX_AT) * open) * cs
+                    local c, a = Style.light(b.r, b.g, b.b), k * Style.beamAlpha(I) * (1 - t / MIX_TIME) ^ 1.35
+                    Style.glowDot(cx + dx * at, cy + dy * at, cs * (MIX_FROM + (MIX_TO - MIX_FROM) * open), c, a)
+                    Style.glowLine(cx + dx * at, cy + dy * at, cx, cy, cs * 1.33, c, 0.6 * a, "out")
                 end
             end
         end
@@ -1042,18 +1079,14 @@ local function drawPlay(view)
     Renderer.drawBoard(view)
     FinaleView.drawRipples(view)
     Renderer.drawFixed(view)
-    drawFlick(view)
+    if known ~= view then findCollisions(view) end          -- what follows the light asks where it stops
+    known = view
+    drawWay(view)
     drawMixes(view)
     drawSurges(view)
     Renderer.drawBeams(view)
     FinaleView.drawRun(view)
-    local d = view.drag
-    if d and d.cell and d.valid and not d.overTrash then
-        Renderer.drawGuides(view, d.type, d.config, d.cell.x, d.cell.y)
-    elseif not d and view.selected then
-        local cell = view.grid:get(view.selected.x, view.selected.y)
-        if cell then Renderer.drawGuides(view, cell.type, cell.config, view.selected.x, view.selected.y) end
-    end
+    Renderer.drawGuides(view)
     Renderer.drawHoles(view)
     Renderer.drawPieces(view)
     FinaleView.drawAnswers(view)

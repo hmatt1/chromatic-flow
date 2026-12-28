@@ -138,7 +138,8 @@ describe("Sounds", function()
         for kind, cue in pairs({ MIRROR = "mirror", ORB = "glass", BOOSTER = "steel", SOURCE = "light" }) do
             s.grid:clear(); s:_edited(); run(s, 0.2)
             local from = drag(kind)
-            for i = from + 1, #heard do assert.equal(cue, heard[i].name) end
+            assert.equal(cue .. "_up", heard[from + 1].name)                  -- as from the board
+            for i = from + 2, #heard do assert.equal(cue, heard[i].name) end
             assert(#heard - from >= 3 and #heard - from <= 7, kind .. " made " .. #heard - from .. " sounds")
         end
     end)
@@ -300,15 +301,87 @@ describe("Sounds", function()
         end
     end)
 
-    it("a ring with an order plays every color, also straight after another one", function()
+    it("a part of a ring is heard when it fills, and light that fills none is not", function()
         scene("mine"); Sounds.board()
         local red, green = { r = 1, g = 0, b = 0 }, { r = 0, g = 1, b = 0 }
-        local ring, n = { order = { red, green }, target = red }, 0
-        local goals = { rings = { ring }, on = {}, count = function() return n end }
-        local function step(on, target) goals.on[ring], ring.target = on, target; now = now + 1; Sounds.update(1); return Sounds.observe({ cells = {} }, goals, true) end
-        step(false, red); step(true, red); assert.same({ 1 }, notes())
-        assert.is_true(step(true, green)); assert.same({ 1, 1.25 }, notes())
-        assert.is_false(step(true, green)); step(false, green); assert.equal(2, #notes())
+        local ring, blink = { order = { red, green }, target = red }, { flashes = 3, target = green }
+        local goals = { rings = { ring, blink }, on = {}, marks = {} }
+        local function step(on, setting) now = now + 1; Sounds.update(1); goals.on[ring], goals.on[blink] = on, on; return Sounds.observe({ cells = {} }, goals, true, setting) end
+        local function mark(r, target) local m = goals.marks[r] or { n = 0 }; goals.marks[r] = m; m.n, m.target = m.n + 1, target end
+        step(false); assert.is_nil(step(true)); step(false); assert.is_nil(step(true)); assert.equal(0, #notes())          -- only bright
+        mark(ring, red); assert.equal("mark", step(true)); assert.same({ 1 }, notes()); assert(math.abs(heard[1].volume - 0.8 * 0.42) < 1e-9)
+        mark(ring, green); assert.equal("mark", step(true, true)); assert.same({ 1, 1.25 }, notes())                           -- at once, with the hand still on it
+        assert.is_nil(step(true)); step(false); assert.equal(2, #notes())
+        mark(blink, green); assert.is_nil(step(true)); assert.equal(3, #notes())                                               -- a machine's own is only heard
+        mark(blink, green); mark(ring, red); step(true); assert.equal(5, #notes())                                             -- both at once, a chord
+    end)
+
+    it("every counted flash and color of a real machine is one attack, on the step in which its part fills, and nothing else is", function()
+        for _, id in ipairs({ "heartbeat", "blink", "faster", "five", "onebeam", "memory" }) do
+            local s = scene("level:" .. id); run(s, 0.2); s.goals.hold = 1e9
+            local Haptics = require "game.haptics"; local play, felt = Haptics.play, {}
+            Haptics.play = function(name) felt[#felt + 1] = name end
+            if id ~= "memory" then solve(s) end
+            local parts, attacks, wrong, before = 0, 0, 0, {}
+            for ring, m in pairs(s.goals.marks) do before[ring] = m.n end          -- of the board as it came
+            local function follow(seconds)
+                for _ = 1, seconds * 60 do
+                    local n, new = #heard, 0
+                    run(s, 1 / 60)
+                    for ring, m in pairs(s.goals.marks) do if m.n ~= (before[ring] or 0) then new, before[ring] = new + 1, m.n end end
+                    local blooms = 0
+                    for i = n + 1, #heard do if heard[i].name == "bloom" then blooms = blooms + 1 end end
+                    parts, attacks = parts + new, attacks + (blooms > 0 and 1 or 0)
+                    local steady; for _, name in ipairs(felt) do steady = steady or name == "ring" end; felt = {}
+                    if blooms > 0 and new == 0 and not steady then wrong = wrong + 1 end
+                    if new > 0 and blooms == 0 then wrong = wrong + 1 end
+                end
+            end
+            follow(12)
+            -- One color after the other, each brought about by hand
+            for _, x in ipairs(id == "memory" and { 2, 5, 2 } or {}) do s:_place(x, 4, "WALL", {}); follow(3); s:_delete(x, 4); follow(3) end
+            Haptics.play = play
+            assert(parts >= 2 and attacks >= 2, id .. " counted " .. parts); assert.equal(0, wrong, id)
+        end
+    end)
+
+    it("a ring that a machine lights again and again is one arrival, for the ear, and for the hand of a player only", function()
+        local s = scene("mine"); s.level = nil; run(s, 0.2)
+        local Haptics = require "game.haptics"; local play, felt = Haptics.play, 0
+        local ring = { target = { r = 1, g = 0, b = 0 } }; local two = { target = { r = 0, g = 1, b = 0 } }
+        local goals = { rings = { ring, two }, on = { [ring] = false, [two] = false } }
+        Haptics.play = play; Sounds.board(); Sounds.observe(s.grid, goals, true); Sounds.edited()
+        for i = 1, 60 do
+            now = now + 1; Sounds.update(1); goals.on[ring] = i % 2 == 1; goals.on[two] = i > 20 or i == 1
+            if Sounds.observe(s.grid, goals, true) == "ring" then felt = felt + 1 end
+        end
+        assert.equal(1, felt); assert.same({ 1, 1.25 }, notes())          -- both came at the same time
+        Sounds.edited(); goals.on[ring] = false; Sounds.observe(s.grid, goals, true); goals.on[ring] = true
+        now = now + 1; Sounds.update(1); assert.equal("ring", Sounds.observe(s.grid, goals, true))
+    end)
+
+    it("the hand gets the piece and then the light once, and nothing more from a board that goes on by itself", function()
+        local Haptics, system, timer, felt = require "game.haptics", love.system, love.timer, {}
+        love.timer = { getTime = function() return now end }
+        love.system = { playHaptic = function(style) felt[#felt + 1] = style end, prepareHaptics = function() end, stopHaptics = function() end }
+        local pattern = Haptics._pattern; Haptics._pattern = function(name) felt[#felt + 1] = name; return true end
+        local function names() local out = table.concat(felt, " "); felt = {}; return out end
+        local ok, err = pcall(function()
+            for _, x in ipairs({ 4, 3 }) do                  -- the right square, and the one beside it
+                local s = scene("level:first"); run(s, 0.2); names()
+                local r = s.view.layout.tray[1]; local x0, y0 = r.x + r.w / 2, r.y + r.h / 2; local x1, y1 = s.cam:cellCentre(x, 6)
+                s:touchpressed(1, x0, y0); s:touchmoved(1, x0, y0 - 30); run(s, 0.3); names()
+                s:touchmoved(1, x1, y1 + 44); run(s, 0.3); names(); s:touchreleased(1, x1, y1 + 44); run(s, 0.3)
+                assert.equal(x == 4 and "seat_mirror ring" or "seat_mirror", names())
+            end
+            -- Three rings at once are one arrival
+            local s = scene("level:rainbow"); run(s, 0.2); s.goals.hold = 1e9; names(); solve(s); run(s, 0.3); assert.equal("ring", names()); assert.same({ 1, 1.25, 1.5 }, notes())
+            -- And whatever a rhythm does for a minute isn't the hand's
+            for _, id in ipairs({ "five", "yours" }) do
+                s = scene("level:" .. id); run(s, 0.2); s.goals.hold = 1e9; solve(s); run(s, 0.5); names(); run(s, 60); assert.equal("", names(), id)
+            end
+        end)
+        love.system, love.timer, Haptics._pattern = system, timer, pattern; Haptics.cancel(); assert(ok, err)
     end)
 
     it("a tap that slips is heard once: as a pick-up, and as what it changes", function()
@@ -325,7 +398,7 @@ describe("Sounds", function()
         local r; for _, t in ipairs(s.view.layout.tray) do if t.type == "ORB" then r = t end end
         local a, b = slip(x, y); assert.equal("mirror_up", a); assert.equal("lift", b); assert.equal(5, s.view.selected.x)
         a, b = slip(x, y); assert.equal("mirror_up pawl", a); assert.equal("lift", b); assert.equal("NE", s.grid:get(5, 5).config.orient)
-        a, b = slip(r.x + r.w / 2, r.y + r.h / 2); assert.equal("glass", a); assert.equal("pickup", b); assert.equal("ORB", s.view.armed)
+        a, b = slip(r.x + r.w / 2, r.y + r.h / 2); assert.equal("glass_up", a); assert.equal("lift", b); assert.equal("ORB", s.view.armed)
         s:tap("tray", { type = "ORB" }, 0, 0); assert.equal(2, #heard)                    -- the next one is heard again
         Haptics.play = real
     end)
@@ -378,6 +451,7 @@ describe("Sounds", function()
         for i = 1, 24 do
             run(s, 3/60)
             goals.on[ring] = i == 18 or i == 24
+            if i == 24 then Sounds.edited() end
             Sounds.observe(s.grid, goals, true)
             local kind = i == 24 and "home" or kinds[(i-1) % #kinds + 1]
             local n = #heard

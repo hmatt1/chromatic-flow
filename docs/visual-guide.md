@@ -30,6 +30,9 @@ understands why it works. (By Astra, the game's art director.)
   rules nothing mixes there. The brighter one pushes the other back.
 - An effect takes its color from the light that caused it.
 - Light never just ends: where nothing takes it in, it spreads along the outside, on every piece and on a ring.
+- A ring says why not. From the wrong side: the light lies on its outside, the arrow still shows the way in. Another color:
+  it stands at the gate, next to the one that is wanted. Both have one amber cross. Too weak: it goes in, ends before the middle,
+  and fills the ring as far as it is enough.
 - A Block is glass that keeps light: it glows in the color of all that lands on it. Steel is a secret of the sandbox.
 - Nothing on a board breathes. Only light moves.
 - Keep every color connected to its origin, including inside glass.
@@ -60,7 +63,12 @@ understands why it works. (By Astra, the game's art director.)
 - What shows under a piece in the hand is what happens if it is let go of now: its square, amber, the bin or nothing.
 - Missed, returned and lost are three things. Only a square that is taken says no, and amber corners show which, after a tap
   and after a drag. Without a square a piece is just back where it was. A reset is lower and wider than the bin.
-- One answer to each event: a flash fills its part of a ring, and the whole ring stays quiet.
+- One answer to each event: a flash fills its part of a ring, and the whole ring stays quiet. It is heard because it
+  counts, on the frame its part fills, never because something is bright.
+- **What the light answers.** A Mirror set down, moved or turned: the color of the new way runs over the table under
+  the beam, 4.5 cells at most, never past what stops it. An Orb that makes a new color, or a Prism that takes one apart: it
+  comes out at the points, in place of that. Only the first one the light comes to. A ring: the light around it swells until that
+  reflection is there, 0.105 s, once for every change and never because a machine lights it again. A second ring around it is the end of a level.
 - **A solved level plays what the player has built** (finale.lua, finale_view.lua). Light runs once more from every Light,
   what it passes answers, the rings keep it until the last one has its own. Then all let go together, and it comes home
   into the way on. Where the pieces stand is the rhythm, the colors are the melody: another answer is another piece of
@@ -75,6 +83,13 @@ understands why it works. (By Astra, the game's art director.)
 - Motion explains direction, cause, material or progress. Otherwise stop.
 - Reduce motion removes embellishment, never information or the state of a machine. Beams are
   flat then, without pulses.
+
+## The hand (haptics.lua)
+- A change of resistance, not a notification. Lifting goes from soft to sharp, landing from sharp to soft; a notch has no tail, a
+  no has no edge. Every material as it sounds, on the same clock.
+- Only what the player does, and the first ring that answers it within 0.45 s, once. Nothing for buttons, and nothing a machine
+  goes on doing. The next change ends what still answers the last one. Of what comes together the most important counts: home, a
+  piece, a ring, a notch.
 
 ## Interface
 - White (Style.glyph) is what a tap does something with. Gray (silver, or mute for what is closed) only says something:
@@ -150,6 +165,8 @@ understands why it works. (By Astra, the game's art director.)
   comes when somebody hesitates, and is gone with a touch: 3 s without one for the very first move, 1.5 s with a
   piece of the tray picked, 4.5 s for everything else. Until then nothing points: corners only mark what is selected.
 - Dots run where light is wanted, into a ring or a bolt, always the way light would go.
+- Dots from a piece in hand are what the light will do if it is let go of here, in its color, worked out by the rules, for every
+  piece alike. No light, no dots. A piece that lies there has none: its light says it.
 - What the board shows already, or what needs nothing from the player, isn't shown again.
 - Try every new picture on somebody who doesn't know the game. If they need a word, change the picture.
 
