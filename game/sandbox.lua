@@ -17,6 +17,10 @@ function Sandbox.isOpen(solved)
     for n = Levels.number(Levels.get(Sandbox.FROM)), #Levels.LIST do
         if solved[Levels.LIST[n].id] then return true end
     end
+    -- Levels that are gone count as well: what has been earned stays
+    for chapter = Levels.chapterOf(Levels.number(Levels.get(Sandbox.FROM))), #Levels.CHAPTERS do
+        if Levels.goneIn(chapter, solved) > 0 then return true end
+    end
     return false
 end
 

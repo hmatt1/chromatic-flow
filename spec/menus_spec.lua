@@ -679,6 +679,7 @@ describe("Menus: the sandbox", function()
         end
         assert.is_false(Sandbox.isOpen(set(11))); assert.is_false(Sandbox.isOpen({}))
         assert.is_true(Sandbox.isOpen({ firstcome = true }), "whoever left 12 out isn't left out")
+        assert.is_true(Sandbox.isOpen({ first = true, threeways = true }), "a level that is gone has earned it as well"); assert.is_false(Sandbox.isOpen({ detour = true }))
     end)
 
     it("remembers from where its board was seen, also after the app was closed, and on another screen", function()
