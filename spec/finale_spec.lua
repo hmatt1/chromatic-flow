@@ -22,13 +22,21 @@ local Sounds  = require "game.sounds"
 local HOME = { x = 187, y = 593 }
 local KINDS = { light = true, mirror = true, orb = true, mix = true, prism = true, boost = true, block = true, cross = true, ring = true, home = true }
 
--- A level with an answer on it: ours, or one of the stored ones. The two that remember are solved with nothing left on them
+-- A level with an answer on it: ours, or one of the stored ones. The two that remember have only the pieces that stay
 local function board(level, answer)
     local g = Grid.new(); Levels.lay(level, g)
-    for _, p in ipairs(not level.steps and (answer and Answers.pieces(level, answer) or Levels.read(level).solution) or {}) do
+    for _, p in ipairs(answer and Answers.pieces(level, answer) or Levels.read(level).solution) do
         g:place(p.x, p.y, { type = p.type, config = p.config })
     end
     return g
+end
+-- Where a Block has to be put there and taken off again: the machine as it is after that. The game has it by then, and without it no light gets through
+local function after(level, g)
+    local p = Levels.read(level).lift
+    if not p then return nil end
+    local function run(seconds) local m = Solver.compile(g:toLayout()); for _ = 1, seconds * 60 do m:step(1 / 60) end return m end
+    run(2); g:place(p.x, p.y, { type = p.type, config = {} }); run(1.2); g:remove(p.x, p.y)
+    return run(2)
 end
 local function text(score)
     local out = {}
@@ -63,7 +71,7 @@ end
 describe("Finale: the score", function()
 
     it("the way on has every color of a ring that takes several, not only the one it has right now", function()
-        for id, want in pairs({ blink = { "001", "100" }, memory = { "010", "100" }, first = { "100" } }) do
+        for id, want in pairs({ blink = { "001", "100" }, first = { "100" } }) do
             local level = Levels.get(id); local g, seen, list = board(level), {}, {}
             for _, c in ipairs(Finale.compose(g, nil, HOME).colors) do seen[("%d%d%d"):format(c[1] + 0.5, c[2] + 0.5, c[3] + 0.5)] = true end
             for k in pairs(seen) do list[#list + 1] = k end; table.sort(list)
@@ -73,9 +81,9 @@ describe("Finale: the score", function()
 
     it("every level, with every answer we know: in order, within its limits, a ring for each ring, and home at the end", function()
         for _, level in ipairs(Levels.LIST) do
-            local list = level.steps and { false } or Answers.of(level)
+            local list = Answers.of(level)
             for i = 1, #list, math.max(1, math.floor(#list / 12)) do
-                local g = board(level, list[i] or nil); check(Finale.compose(g, nil, HOME), g, level.id .. " " .. i)
+                local g = board(level, list[i]); check(Finale.compose(g, nil, HOME, after(level, g)), g, level.id .. " " .. i)
             end
         end
     end)
@@ -100,9 +108,9 @@ describe("Finale: the score", function()
     it("another answer is another piece of music", function()
         local compared, twins = 0, 0
         for _, level in ipairs(Levels.LIST) do
-            local list, seen, heard = level.steps and {} or Answers.of(level), {}, {}
+            local list, seen, heard = Answers.of(level), {}, {}
             for i = 1, math.min(#list, 40) do
-                local s = Finale.compose(board(level, list[i]), nil, HOME); local tune, ways = text(s), {}
+                local g = board(level, list[i]); local s = Finale.compose(g, nil, HOME, after(level, g)); local tune, ways = text(s), {}
                 for k, r in ipairs(s.rays) do ways[k] = ("%d,%d%s %.2f"):format(r.x, r.y, r.d, r.start) end
                 local all = tune .. table.concat(ways, " ")
                 assert(not seen[all], level.id .. ": answers " .. i .. " and " .. tostring(seen[all]) .. " are the same"); seen[all] = i
@@ -132,7 +140,7 @@ describe("Finale: the score", function()
 
     it("a machine goes round once, though most of its beams are dark when it is solved", function()
         local level = Levels.get("five"); local s = Finale.compose(board(level), nil, HOME)
-        assert.equal(5, #of(s, "boost")); assert.equal(5, #of(s, "orb"))
+        assert.equal(5, #of(s, "boost")); assert.equal(1, #of(s, "orb"))
         local boosts = of(s, "boost"); for i = 2, 5 do assert(boosts[i].t > boosts[i - 1].t, "one after the other") end
         for _, r in ipairs(s.rings) do assert(r.t > 0 and r.t <= s.leave) end
     end)
@@ -188,6 +196,8 @@ local function names(from, to) local ids = {} for i = from, to do ids[#ids + 1] 
 local function frames(s, n) for _ = 1, n or 1 do s:update(1 / 60) end end
 local function win(s)
     Levels.solve(s.level, s.grid); s:_edited()
+    local p = Levels.read(s.level).lift
+    if p then for _ = 1, 60 do s:update(1 / 60) end; s:_place(p.x, p.y, p.type, {}); for _ = 1, 72 do s:update(1 / 60) end; s:_delete(p.x, p.y) end
     for _ = 1, 60 * 40 do if s.view.won then return s.view.won end s:update(1 / 60) end
     error(s.level.id .. " isn't solved")
 end
@@ -210,7 +220,7 @@ describe("Finale: playing it", function()
             local from = #heard; assert(from <= 3, "only the lights are there at once")
             for _ = 1, 180 do
                 local before = #heard; frames(s)
-                for i = before + 1, #heard do local late = s.view.time - won.t - heard[i].t; assert(late >= 0 and late < 1 / 59, late) end
+                for i = before + 1, #heard do local late = s.view.time - won.t - heard[i].t; assert(late >= -1e-9 and late < 1 / 59, late) end
             end
             assert.equal(n, #heard); assert.equal(n, #felt); for i = 1, n do assert.equal(won.score.events[i], heard[i]); assert.equal(heard[i], felt[i]) end
         end
@@ -224,7 +234,7 @@ describe("Finale: playing it", function()
         for _, n in ipairs({ 50, 48, 13, 1 }) do
             local before = {}
             for i, level in ipairs(Levels.LIST) do if i ~= n then before[#before + 1] = level.id end end
-            s = start(Levels.LIST[n].id, table.concat(before, ",")); if s.level.steps then s:_win() else win(s) end; assert.is_true(s.view.won.last); assert.equal(Levels.chapterOf(n), s.view.won.chapter)
+            s = start(Levels.LIST[n].id, table.concat(before, ",")); win(s); assert.is_true(s.view.won.last); assert.equal(Levels.chapterOf(n), s.view.won.chapter)
         end
         local before = {}
         for i = 1, 49 do if i ~= 13 then before[#before + 1] = Levels.LIST[i].id end end

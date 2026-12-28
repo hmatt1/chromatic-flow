@@ -35,11 +35,11 @@ that only somebody who looks notices, so those come first in every check.
 | V1 | Every level teaches one thing that no other level teaches. If it has none, it isn't there. The last one of a chapter is the exception: see V10. | ★ | eye (audits) |
 | V2 | The board says what it wants. Nothing explains a level before it is played. | ★ | test that nothing is asked; if it can be read: eye, players |
 | V3 | What is on the board belongs to the board. All that is the player's is in the tray. | ★ | test |
-| V4 | An answer of one's own counts. There is room for it, except where a piece or an idea is met for the first time. | ★ | test; one answer only: 1, 3, 21, 31, 33, 45, 48, 49 |
-| V5 | The player builds a real part of it: not one last piece in a finished machine. | ★ | eye |
+| V4 | An answer of one's own counts. There is room for it, except where a piece or an idea is met for the first time. | ★ | test; one answer only: 1, 3, 21, 31, 33 |
+| V5 | The player builds a real part of it: not one last piece in a finished machine. | ★ | test: at least two pieces, four in Logic; one only in 1, 3, 11, 12, 16, 21, 31, 34, 35, where something is met; that it is a real part: eye |
 | V6 | No way around the idea. Every piece of our answer is needed. | · | search in tools/lab, test |
 | V7 | A color that is on the board before it can be made is a promise that a later level keeps. | · | test |
-| V8 | A level is won when its rings have what they want, at once. Nothing makes players wait but the beat of their own machine, and that is counted no more often than it takes to see it. | ★ | test |
+| V8 | A level is won when its rings have what they want, at once. Nothing makes players wait but the beat of their own machine, and that is counted no more often than it takes to see it. | ★ | test: at most 5 s after the last piece, for our answers |
 | V9 | Three unsolved levels are open, a chapter opens with 8 of 10: being stuck is fine, being locked out isn't. | ★ | test |
 | V10 | The last level of a chapter is its high point and brings its ideas together. | · | eye |
 | V11 | A level brings at most one new piece. | · | test |
@@ -60,7 +60,7 @@ that only somebody who looks notices, so those come first in every check.
 | H7 | Dragging a piece to the tray takes it off. The tray is a bin only then. | ★ | test |
 | H8 | Nothing is lost by accident. Only a reset asks, for only that can't be taken back. | ★ | test |
 | H9 | What is new in the hand is set as the last one of its kind was, and a piece that has just been put down is selected. | · | test |
-| H10 | What is closed or fixed doesn't give under the finger. It says no, and shows why. | · | eye |
+| H10 | What is closed or fixed doesn't give under the finger. It says no, and shows why. | · | test for a Block; the rest eye |
 
 ## 5. Answers: eye, ear and hand
 | | Rule | From | Held by |
@@ -100,7 +100,7 @@ that only somebody who looks notices, so those come first in every check.
 |---|---|---|---|
 | E1 | Whoever has asked the phone for less motion has it here too. With reduced motion everything stands still that is only motion, and nothing is missing to solve a level. | · | test |
 | E2 | With Shapes, color is never the only sign. | · | test |
-| E3 | Nothing flashes more than three times a second. | · | test in levels; a very full sandbox: limited by the rules of glass |
+| E3 | Nothing flashes more than three times a second. | · | test for every ring and glass of every level; a very full sandbox: limited by the rules of glass |
 | E4 | Switched off is off: sound, haptics. The phone on silent is silent. The game gives way to calls and to other music. | · | test, on a phone: eye |
 | E5 | 60 pictures a second on the phone, and it is there at once when it is opened. | ★ | only a phone can tell |
 | E6 | Nothing is ever lost, whatever happens to the app. | · | test |

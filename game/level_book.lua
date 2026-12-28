@@ -10,15 +10,14 @@
 --         have to come one after the other; as in *RB^~ they have to take turns by themselves, each
 --         level.flashes times
 --   ?     in front of a piece: not on the board, but part of the solution
+--   -#    a Block of the player's that has to be put there and taken off again: the board remembers that it was there.
+--         It isn't part of the solution, which are the pieces that stay. Only one in a level, see lift below
 --
 -- The player gets exactly the pieces of the solution, unless level.give says otherwise.
 -- level.spare is what they get on top of that, as in { MIRROR = 2 }: room to build a way of their own.
 -- All of it is in the tray: what is on the board as a level comes belongs to the board.
 -- Around the map there are squares as good as any other, Levels.ROOM of them on every side: to push the board
 -- about, and to build a little further out. A level opens on its map, so most of them are out of sight then.
--- level.steps means that the pieces of the solution are put there one after the other, and each
--- is taken off again. It lists the colors that this brings to the ring, or is empty if there is
--- only one.
 
 local Objects = require "game.objects"
 local Goals   = require "game.goals"
@@ -102,12 +101,12 @@ local function parse(level)
                     match = MATCH[color], order = order,
                 }
             elseif token ~= "." then
-                local mine = token:sub(1, 1) == "?"
-                local piece = readPiece(mine and token:sub(2) or token)
+                local mine, lift = token:sub(1, 1) == "?", token == "-#"
+                local piece = readPiece((mine or lift) and token:sub(2) or token)
                 assert(piece, "level " .. level.id .. ": what is " .. token .. "?")
                 piece.x, piece.y = x, y
-                if mine then
-                    out.solution[#out.solution + 1] = piece
+                if mine or lift then
+                    if lift then out.lift = piece else out.solution[#out.solution + 1] = piece end
                     out.give[piece.type] = (out.give[piece.type] or 0) + 1
                 else
                     out.fixed[x .. "," .. y] = piece
@@ -155,7 +154,7 @@ function Levels.solvedIn(chapter, solved)
 end
 
 -- Levels that have made room for better ones, by the chapter they were in. Who has solved them has still earned what comes next
-local GONE = { detour = 1, three = 1, passon = 2, sieve = 3, twomix = 3, strongred = 4, tight = 4, stuck = 5, loud = 5 }
+local GONE = { detour = 1, three = 1, passon = 2, sieve = 3, twomix = 3, strongred = 4, tight = 4, cyan = 4, stuck = 5, loud = 5, memory = 5, wake = 5 }
 function Levels.goneIn(chapter, solved)
     local n = 0
     for id, was in pairs(GONE) do if was == chapter and solved[id] then n = n + 1 end end
@@ -259,14 +258,6 @@ function Levels.left(level, grid)
     return left
 end
 
--- The piece of the solution whose turn it is, in a level with steps
-function Levels.step(level, goals)
-    local l = Levels.read(level)
-    local want = goals:wants(goals.rings[1])
-    for i, color in ipairs(level.steps) do if COLORS[color] == want then return l.solution[i] end end
-    return l.solution[1]
-end
-
 function Levels.isFixed(level, x, y) return Levels.read(level).fixed[x .. "," .. y] ~= nil end
 
 function Levels.flashes(level)
@@ -274,6 +265,7 @@ function Levels.flashes(level)
     return false
 end
 
+-- Puts the pieces there that stay. Where a Block has to do its work first, that isn't solved yet
 function Levels.solve(level, grid)
     for _, p in ipairs(Levels.read(level).solution) do place(grid, p) end
 end
@@ -300,7 +292,7 @@ function Levels.same(a, b)
 end
 
 -- What a hint should lead to: the answer closest to the player's board, ours if they are near none.
--- last: what this gave before, if the player has been following it. goals: only for levels with steps.
+-- last: what this gave before, if the player has been following it.
 -- Returns a table:
 --   next    the piece that comes next: { x, y, type, config }. nil if all are there
 --   there   the player's piece on that square. If it is of the same type it only has to be set as next is,
@@ -309,9 +301,11 @@ end
 --   extra   a set of "x,y": pieces of the player's that aren't part of this answer
 --   pieces  all pieces of the answer
 --   ours    is it the one in levels.lua?
---   lift    only in a level with steps: the piece that is where it does its work, to be taken off again
-function Levels.closest(level, grid, last, goals)
-    return require("game.answers").closest(level, grid, last, goals)
+--   all     are all pieces there that stay?
+--   own     has the player a way of their own beyond the map? No answer known here goes there, so none of this is of any help
+--   lift    the Block that is where it does its work, to be taken off again
+function Levels.closest(level, grid, last)
+    return require("game.answers").closest(level, grid, last)
 end
 
 return Levels

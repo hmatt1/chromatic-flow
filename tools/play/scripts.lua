@@ -596,7 +596,7 @@ function S.lessons(P)
         s.view.selected = nil; s.goals.update = function() return false end; hints(3)
     end)
     show("lift", { 0, 100, 375, 567 }, function()
-        P.knowsAll(); open("memory", P.Save.get("known")); P.wait(100); hints(3); s:_place(2, 4, "WALL", {}); s.view.selected = nil
+        P.knowsAll(); open("winner", P.Save.get("known")); P.Levels.solve(s.level, s.grid); s:_edited(); P.wait(60); hints(3); s:_place(2, 2, "WALL", {}); s.view.selected = nil
     end)
     if not only then                              -- right, and only has to run: no bulb
         P.knowsAll(); open("heartbeat", P.Save.get("known")); P.shot(30); P.Levels.solve(s.level, s.grid); s:_edited(); P.shot(60)
@@ -629,9 +629,9 @@ function S.flashes(P)
     local function age() local ring = s.goals.rings[1]; local t = s.goals.times[ring][s.goals:count(ring)]; return t and s.goals.clock - t or 0 end
     local function first() return s.goals.times[s.goals.rings[1]][1] or 0 end
     local one
-    strip("slow", "faster", false, nil, { 1, function() return age() > 1.6 end, 2,
-        function() one = first(); return s.goals.clock - one > s.goals.rings[1].within - 0.12 end, function() return first() ~= one end, 2 }, 60, 90, 260, 300)
-    strip("fast", "faster", false, last, { 1, function() return age() > 0.7 end, 2, 3, won }, 60, 90, 260, 300)
+    strip("slow", "faster", false, nil, { 1, function() return age() > 1.6 end,
+        function() one = first(); return s.goals.clock - one > s.goals.rings[1].within - 0.12 end, function() return first() ~= one end, 1 }, 60, 90, 260, 300)
+    strip("fast", "faster", false, last, { 1, function() return age() > 0.7 end, 2, won }, 60, 90, 260, 300)
 end
 
 -- The end of a chapter, moment by moment: with something next, with the last level of all, and with one that was left out
@@ -666,13 +666,9 @@ function S.finale(P)
         local level, ids = P.Levels.LIST[n], {}
         for i = 1, os.getenv("LAST") and math.max(n, n % 10 == 0 and n or n - n % 10 + 10) or n - 1 do if i ~= n then ids[#ids + 1] = P.Levels.LIST[i].id end end
         P.Save.set("solved", table.concat(ids, ",")); P.Save.set("board_level_" .. level.id, ""); P.open("level:" .. level.id)
-        if level.steps then
-            for _, p in ipairs(P.Levels.read(level).solution) do
-                P.wait(60); s:_place(p.x, p.y, p.type, {}); P.wait(160); s:_delete(p.x, p.y)
-            end
-        else
-            for _, p in ipairs(Answers.pieces(level, Answers.of(level)[tonumber(os.getenv("ANSWER") or 1)])) do s:_place(p.x, p.y, p.type, p.config) end
-        end
+        for _, p in ipairs(Answers.pieces(level, Answers.of(level)[tonumber(os.getenv("ANSWER") or 1)])) do s:_place(p.x, p.y, p.type, p.config) end
+        local p = P.Levels.read(level).lift
+        if p then P.wait(60); s:_place(p.x, p.y, p.type, {}); P.wait(80); s:_delete(p.x, p.y) end
         s.view.selected = nil
         for _ = 1, 2400 do if s.view.won then break end P.wait() end
         P.check(s.view.won ~= nil, "level " .. n)
@@ -707,11 +703,14 @@ end
 -- The two levels that remember
 function S.memory(P)
     P.knowsAll()
-    P.open("level:memory"); P.shot(80)
-    P.place("WALL", 2, 4); P.shot(144); P.remove(2, 4); P.shot(60)
-    P.place("WALL", 5, 4); P.shot(160); P.remove(5, 4); P.shot(90); P.check(P.view().won ~= nil, "48 solved")
-    P.open("level:wake"); P.shot(80); P.place("WALL", 2, 5); P.shot(200); P.remove(2, 5); P.shot(340)
-    P.check(P.view().won ~= nil, "49 solved")
+    for _, id in ipairs({ "winner", "awake" }) do
+        P.open("level:" .. id); P.shot(80)
+        local s = P.scene(); local p = P.Levels.read(s.level).lift
+        P.Levels.solve(s.level, s.grid); s:_edited(); P.shot(60)
+        P.place("WALL", p.x, p.y); P.shot(80); P.remove(p.x, p.y); P.shot(20)
+        for _ = 1, 600 do if P.view().won then break end P.wait() end
+        P.shot(90); P.check(P.view().won ~= nil, id .. " solved")
+    end
 end
 
 -- What happens when a mirror is flipped, frame by frame
@@ -732,6 +731,8 @@ local function own(chapter)
                 P.open("level:" .. level.id); P.shot(40)
                 for _, p in ipairs(P.Levels.pieces(ways[level.id])) do P.scene():_place(p.x, p.y, p.type, p.config) end
                 P.scene().view.selected = nil
+                local lift = P.Levels.read(level).lift
+                if lift then P.wait(60); P.scene():_place(lift.x, lift.y, lift.type, {}); P.wait(80); P.scene():_delete(lift.x, lift.y) end
                 for _ = 1, 80 do if not P.view().won then P.wait(30) end end
                 P.shot()
                 P.check(P.view().won ~= nil, level.id .. " solved another way")

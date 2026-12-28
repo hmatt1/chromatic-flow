@@ -317,11 +317,11 @@ describe("Sounds", function()
     end)
 
     it("every counted flash and color of a real machine is one attack, on the step in which its part fills, and nothing else is", function()
-        for _, id in ipairs({ "heartbeat", "blink", "faster", "five", "onebeam", "memory" }) do
+        for _, id in ipairs({ "heartbeat", "blink", "faster", "five", "onebeam" }) do
             local s = scene("level:" .. id); run(s, 0.2); s.goals.hold = 1e9
             local Haptics = require "game.haptics"; local play, felt = Haptics.play, {}
             Haptics.play = function(name) felt[#felt + 1] = name end
-            if id ~= "memory" then solve(s) end
+            solve(s)
             local parts, attacks, wrong, before = 0, 0, 0, {}
             for ring, m in pairs(s.goals.marks) do before[ring] = m.n end          -- of the board as it came
             local function follow(seconds)
@@ -338,8 +338,6 @@ describe("Sounds", function()
                 end
             end
             follow(12)
-            -- One color after the other, each brought about by hand
-            for _, x in ipairs(id == "memory" and { 2, 5, 2 } or {}) do s:_place(x, 4, "WALL", {}); follow(3); s:_delete(x, 4); follow(3) end
             Haptics.play = play
             assert(parts >= 2 and attacks >= 2, id .. " counted " .. parts); assert.equal(0, wrong, id)
         end

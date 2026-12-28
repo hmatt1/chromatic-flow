@@ -36,7 +36,7 @@ end
 
 return setmetatable({ needed = needed, idea = idea }, { __call = function(_, a)
     for i, level in ipairs(Levels.LIST) do
-        local flashes = level.steps ~= nil
+        local flashes = Levels.read(level).lift ~= nil
         for _, r in ipairs(Levels.read(level).rings) do flashes = flashes or r.flashes ~= nil end
         if not flashes and (a[2] == level.id or a[2] == "all" and i % tonumber(a[4] or 1) == tonumber(a[5] or 0)) then
             local out = {}

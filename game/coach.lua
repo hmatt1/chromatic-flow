@@ -66,6 +66,9 @@ local function needed(level)
     return out
 end
 
+-- Where a control is what the level is about, there is more time to find it out
+local IDEA = { turns = { mirror = true }, share = { arrow_on = true, arrow_off = true }, yourlight = { color = true }, below = { flip = true } }
+
 -- The cells of the pieces the player has put on the board, of one type or all
 local function placed(view, kind)
     local fixed, cells, any = view.level.fixed, {}, nil
@@ -87,8 +90,9 @@ local function unfed(view, key, cell)
     return intensity(view.beams[(x + dx) .. "," .. (y + dy) .. "," .. Objects.Dir.opposite(from)]) > 0.05
 end
 
--- What to teach now, or nil: { key, buttons = set of ids, cells = set of "x,y", hand, first }. hand: may a hand show it? If not,
--- the player knows how, and what comes after it waits. first: nothing was ever placed, so the hand comes sooner
+-- What to teach now, or nil: { key, buttons = set of ids, cells = set of "x,y", hand, first, idea }. hand: may a hand show it? If not,
+-- the player knows how, and what comes after it waits. first: nothing was ever placed, so the hand comes sooner. idea: it is what the
+-- level is about, so it comes later
 function Coach.next(view)
     local l, known, goals = view.level, view.known, view.goals
     if not l or not known or not goals or view.won or view.drag or view.turn or view.adjust or view.screen or view.modal or view.armed then return nil end
@@ -113,7 +117,7 @@ function Coach.next(view)
                         if selCell and selCell.type == kind then
                             local buttons = control[2]
                             if type(buttons) == "function" then buttons = buttons(selCell.config) end
-                            return { key = control[1], hand = true, buttons = buttons, cells = not buttons and { [selKey] = true } or nil }
+                            return { key = control[1], hand = true, idea = IDEA[def.id] and IDEA[def.id][control[1]], buttons = buttons, cells = not buttons and { [selKey] = true } or nil }
                         elseif not sel then
                             return { key = "select_" .. kind, cells = cells,
                                 hand = not known.select }

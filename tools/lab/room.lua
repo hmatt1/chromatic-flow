@@ -35,7 +35,7 @@ return setmetatable(Room, { __call = function(_, a)
     local r, opt = tonumber(a[3]), { boards = 4e8, secs = 3000, show = 2, waste = 1 }
     for i = 4, #a do local k, v = a[i]:match("^(%w+)=(.*)$"); opt[k] = tonumber(v) or v end
     local own = assert(Levels.get(a[2]), "which level?")
-    if own.steps then return print(("%2d %-10s %d  not for this: see the report"):format(Levels.number(own), own.id, r)) end
+    if Levels.read(own).lift then return require("lift")({ [2] = own.id, [3] = a[3] }) end
     local level = Room.around(own, r)
     if opt.give then
         level.give, level.spare = {}, nil

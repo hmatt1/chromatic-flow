@@ -374,7 +374,7 @@ function CF:_beginLevel()
         left = Levels.left(level, self.grid),
         asked = 0,               -- how often the hint button was used. The rest belongs to the hints: see CF:_hint
         edited = 0,              -- when the board was changed last
-        right = false,           -- is all there? Then it only has to run. put: in a level with steps, since when the last Block lies there
+        right = false,           -- is all there? Then it only has to run. put: since when the Block lies there that has to be taken off again
         stage = nil,             -- how far the hints are: "idea", "ways" or "piece"
         snippet = nil,           -- a small machine that plays the idea, see snippets.lua
         ways = nil,              -- the ways light has to come to the rings
@@ -476,7 +476,7 @@ end
 
 -- Hints -------------------------------------------------------------------------
 
-local TURN_OVER = 0.9    -- seconds a Block has to lie there in a level with steps; both machines have turned over after 0.65
+local TURN_OVER = 0.9    -- seconds the Block has to lie there that is taken off again; both boards that remember have turned over after 0.6
 local PATIENCE  = 16     -- a board that is right is solved by itself within 13 seconds. If not, something is odd: hints again
 
 -- One step for every tap: the idea, as a small machine of its own or as the way light has to come to the rings;
@@ -499,6 +499,13 @@ function CF:_nextHint()
     if not stage or stage == "idea" and idea ~= "back" and not snippet then return self:_showIdea() end
     l.snippet = nil
     if l.stage == "idea" and idea ~= "back" and Levels.chapterOf(l.number) == 1 then
+        l.stage, l.ways = "ways", Snippets.ways(self.level, self.grid, view.time)
+        return
+    end
+    -- With a way of the player's own out there, no answer that is known here would be of any help: the idea and the way back by turns
+    if self:_closest(l.near).own then
+        if l.stage == "ways" or idea == "back" then return self:_showIdea() end
+        self:_endHints()
         l.stage, l.ways = "ways", Snippets.ways(self.level, self.grid, view.time)
         return
     end
@@ -537,8 +544,8 @@ end
 -- last: what this gave before. Returns, as Levels.closest does:
 --   next: the piece that comes next, nil if all are there. there: the player's piece on that square, if any.
 --   from: { x, y } of a piece on the board to take for it, if the tray has none. extra: a set of "x,y", pieces that
---   aren't part of the answer. lift: in a level with steps, the piece that has to be taken off again
-function CF:_closest(last) return Levels.closest(self.level, self.grid, last, self.goals) end
+--   aren't part of the answer. lift: the Block that has done its work and has to be taken off again
+function CF:_closest(last) return Levels.closest(self.level, self.grid, last) end
 
 local function sameCells(a, b)
     for key in pairs(a) do if not b[key] then return false end end
@@ -550,6 +557,7 @@ end
 -- change, and after every tap on the bulb.
 function CF:_followHint()
     local l, view = self.view.level, self.view
+    if l.near.own then l.near, l.goal, l.show, l.picture = nil, nil, nil, nil; return end
     local near, p = l.near, l.near.next
     if l.goal and not (p and p.x == l.goal.x and p.y == l.goal.y) then l.goal = nil end         -- it is there, or there is a better way
     if l.goal then l.goal.type, l.goal.config = p.type, p.config end
@@ -573,18 +581,21 @@ end
 function CF:_checkRight()
     local l, near = self.view.level, self.view.level.near
     l.edited = self.view.time
-    local n, all = 0, Levels.read(self.level).solution
-    for key in pairs(self.grid.cells) do if not l.fixed[key] then n = n + 1 end end
-    if self.level.steps then       -- right once the last Block has done its work and is gone, not only somewhere else
-        local p = all[#all]
-        local there = Levels.same(p, self.grid:get(p.x, p.y))
-        l.right = n == 0 and l.put ~= nil and self.view.time - l.put >= TURN_OVER
-        l.put = there and (l.put or Levels.step(self.level, self.goals) == p and self.view.time) or nil
-        return
+    local n, all, lift = 0, Levels.read(self.level).solution, Levels.read(self.level).lift
+    local block = false                                    -- is the Block on the board that has to be taken off again?
+    for key, cell in pairs(self.grid.cells) do
+        if not l.fixed[key] then
+            if lift and cell.type == lift.type then block = true else n = n + 1 end
+        end
     end
     l.right = n == #all
     for _, p in ipairs(all) do l.right = l.right and Levels.same(p, self.grid:get(p.x, p.y)) end
-    if near and not near.next and not near.lift and not next(near.extra) then l.right = true end       -- another answer
+    if near and near.all and (lift or not near.next and not next(near.extra)) then l.right = true end       -- another answer
+    if lift then                   -- right once the Block has done its work and is gone, not only somewhere else
+        local all, there = l.right, Levels.same(lift, self.grid:get(lift.x, lift.y))
+        l.right = all and not block and l.put ~= nil and self.view.time - l.put >= TURN_OVER
+        l.put = all and there and (l.put or self.view.time) or nil
+    end
 end
 
 function CF:_canHint()
@@ -1184,7 +1195,9 @@ function CF:press(kind, data)
         view.pressed = data.id
         return
     elseif kind == "piece" then
-        view.pressed, view.pressedCell = "cell", data
+        local cell = self.grid:get(data.x, data.y)
+        view.pressed = "cell"
+        if not (self.level and cell and cell.type == "WALL") then view.pressedCell = data end          -- there is nothing about a Block that a tap could change
     elseif kind ~= "board" then
         view.pressed = data.id
         if data.id == "next" then play("next_down") end
