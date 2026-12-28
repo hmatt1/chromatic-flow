@@ -1,6 +1,6 @@
 -- Which answer is a player closest to? Hints lead there, instead of talking them out of their own way.
 --
--- The answers are in answers_data.lua, which is only loaded when somebody asks for the first hint.
+-- The answers are in answers_data.lua, which is only loaded when somebody needs help for the first time.
 -- tools/lab/answers.lua makes it, and has to run again after a level or a rule of light has changed.
 -- There, an answer is two signs for every piece: its square, and what it is and how it is set.
 
@@ -78,7 +78,8 @@ end
 
 -- What the known answers have of this type on a square, each once. If none has one there: what they have of it anywhere
 function Answers.at(level, x, y, type)
-    local here, all, seen, square = {}, {}, {}, (y - 1) * Levels.read(level).w + x
+    local here, all, l = {}, {}, Levels.read(level)
+    local square = x >= 1 and x <= l.w and y >= 1 and y <= l.h and (y - 1) * l.w + x or nil          -- beyond the map there is none
     for _, a in ipairs(Answers.of(level)) do
         for i = 1, #a, 2 do
             local kind = a[i + 1]
@@ -108,8 +109,7 @@ local function distance(answer, at, mine)
 end
 
 -- Does light come to the piece on this square?
-local function reached(grid, x, y)
-    local beams = Solver.compile(grid:toLayout()).beams
+local function reached(beams, x, y)
     for d, v in pairs({ N = { 0, -1 }, E = { 1, 0 }, S = { 0, 1 }, W = { -1, 0 } }) do
         local b = beams[x - v[1] .. "," .. y - v[2] .. "," .. d]
         if b and b.r + b.g + b.b > 0 then return true end
@@ -120,6 +120,8 @@ end
 -- See Levels.closest
 function Answers.closest(level, grid, last)
     local l, at, mine, extra, block, own = Levels.read(level), {}, 0, {}, nil, nil
+    local beams
+    local function light() beams = beams or Solver.compile(grid:toLayout()).beams; return beams end
     for key, cell in pairs(grid.cells) do
         if l.lift and cell.type == l.lift.type and not l.fixed[key] then block = key       -- it comes last, wherever it is
         elseif not l.fixed[key] then
@@ -128,7 +130,7 @@ function Answers.closest(level, grid, last)
             -- Beyond the map there is no part of any answer, see Levels.ROOM. But one that light comes to is a way of the player's own
             local out = x < 1 or y < 1 or x > l.w or y > l.h
             if not out then at[(y - 1) * l.w + x] = numbers[word(cell)] end
-            if out and reached(grid, x, y) then own = true else mine, extra[key] = mine + 1, true end
+            if out and (cell.type == "SOURCE" or reached(light(), x, y)) then own = true else mine, extra[key] = mine + 1, true end
         end
     end
 
@@ -157,7 +159,7 @@ function Answers.closest(level, grid, last)
     end
     near.next, near.turn = near.next or near.turn, nil
     if not near.next and open[1] then                  -- one that light reaches makes sense from what is there
-        local beams = Solver.compile(grid:toLayout()).beams
+        local beams = light()
         for _, p in ipairs(open) do
             for _, d in ipairs({ "N", "E", "S", "W" }) do
                 local b = beams[p.x .. "," .. p.y .. "," .. d]

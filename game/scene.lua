@@ -213,8 +213,22 @@ end
 
 -- The game starts. Somebody new is in the first level at once. Whoever comes back sees the title,
 -- one tap from their board.
+-- Up to build 189 some pieces of these levels belonged to the board that are the player's now, on the same squares: a board
+-- begun then would come with them where they have to go. So those begin anew, once
+local MAPS_KEY, MAPS, REBUILT = "maps", 190, { "blink", "round", "onebeam" }
+local function beginAnew()
+    if Save.get(MAPS_KEY) == MAPS then return end
+    local solved = loadSet(DONE_KEY)
+    for _, id in ipairs(REBUILT) do
+        local key = levelKey(Levels.get(id))
+        if not solved[id] and Save.get(key) then Save.set(key, "") end
+    end
+    Save.set(MAPS_KEY, MAPS)
+end
+
 function CF:start()
     self:_putAside()
+    beginAnew()
     local open = Save.get(OPEN_KEY)
     -- Someone left their own board open before it had to be earned: it waits for them, and they go on with the puzzles
     if open == "mine" and not Sandbox.isOpen(loadSet(DONE_KEY)) then
@@ -432,7 +446,7 @@ end
 function CF:_win()
     local view, id = self.view, self.level.id
     local again = self.solved[id] and not self.touched      -- opened as it was left, solved
-    if view.pressed == "hint" then self:_letGo() end         -- what was under the finger is gone
+    if view.pressed == "hint" or tostring(view.pressed):find("^tray") then self:_letGo() end         -- what was under the finger is gone
     local chapter = Levels.chapterOf(Levels.number(self.level))
     local before = Levels.solvedIn(chapter, self.solved)
     local closed = Levels.CHAPTERS[chapter + 1] and not Levels.chapterOpen(chapter + 1, self.solved)
@@ -476,8 +490,8 @@ end
 
 -- Hints -------------------------------------------------------------------------
 
-local TURN_OVER = 0.9    -- seconds the Block has to lie there that is taken off again; both boards that remember have turned over after 0.6
-local PATIENCE  = 16     -- a board that is right is solved by itself within 13 seconds. If not, something is odd: hints again
+local TURN_OVER = 0.7    -- seconds the Block has to lie there that is taken off again; both boards that remember have turned over after 0.65
+local PATIENCE  = 16     -- a board that is right is solved by itself long before. If not, something is odd: hints again
 
 -- One step for every tap: the idea, as a small machine of its own or as the way light has to come to the rings;
 -- in Bounce that way in any case; then the square that matters next; then the piece, and so on piece by piece.
@@ -502,19 +516,24 @@ function CF:_nextHint()
         l.stage, l.ways = "ways", Snippets.ways(self.level, self.grid, view.time)
         return
     end
-    -- With a way of the player's own out there, no answer that is known here would be of any help: the idea and the way back by turns
-    if self:_closest(l.near).own then
-        if l.stage == "ways" or idea == "back" then return self:_showIdea() end
-        self:_endHints()
-        l.stage, l.ways = "ways", Snippets.ways(self.level, self.grid, view.time)
-        return
+    -- With a way of the player's own out there, no answer that is known here would be of any help: the idea, and the ways to the
+    -- rings. Whoever has seen both and asks again is stuck all the same, and is led like everybody else
+    local near = self:_closest(l.near)
+    if near.own then
+        if l.stage ~= "ways" and not l.ways then
+            self:_endHints()
+            l.stage, l.ways = "ways", Snippets.ways(self.level, self.grid, view.time)
+            return
+        end
+        l.led = true; near = self:_closest(l.near)
     end
     local first = l.stage ~= "piece"
     l.stage, l.ways = "piece", nil
     if l.goal then
         l.goal.spot = nil                   -- nothing new until that one is there
     else
-        l.near = self:_closest(l.near)
+        l.near = near
+        self:_checkRight(true)              -- a Block that is there already does its work from now on
         local p = l.near.next
         if p then l.goal = { x = p.x, y = p.y, type = p.type, config = p.config, spot = first or nil, t = view.time }
         elseif not l.near.lift and not next(l.near.extra) then                       -- all is right: begin again
@@ -545,7 +564,12 @@ end
 --   next: the piece that comes next, nil if all are there. there: the player's piece on that square, if any.
 --   from: { x, y } of a piece on the board to take for it, if the tray has none. extra: a set of "x,y", pieces that
 --   aren't part of the answer. lift: the Block that has done its work and has to be taken off again
-function CF:_closest(last) return Levels.closest(self.level, self.grid, last) end
+-- own: light comes to a piece beyond the map, unless the player wants to be led in spite of it
+function CF:_closest(last)
+    local near, l = Levels.closest(self.level, self.grid, last), self.view.level
+    if not near.own then l.led = nil elseif l.led then near.own = nil end
+    return near
+end
 
 local function sameCells(a, b)
     for key in pairs(a) do if not b[key] then return false end end
@@ -557,7 +581,7 @@ end
 -- change, and after every tap on the bulb.
 function CF:_followHint()
     local l, view = self.view.level, self.view
-    if l.near.own then l.near, l.goal, l.show, l.picture = nil, nil, nil, nil; return end
+    if l.near.own then return self:_endHints() end
     local near, p = l.near, l.near.next
     if l.goal and not (p and p.x == l.goal.x and p.y == l.goal.y) then l.goal = nil end         -- it is there, or there is a better way
     if l.goal then l.goal.type, l.goal.config = p.type, p.config end
@@ -578,9 +602,9 @@ end
 
 -- Where a board is right and only has to run there is nothing to hint at. That depends on the pieces alone, not on
 -- the light, so it can't flicker. Only called when a piece has changed.
-function CF:_checkRight()
+function CF:_checkRight(asked)
     local l, near = self.view.level, self.view.level.near
-    l.edited = self.view.time
+    if not asked then l.edited = self.view.time end
     local n, all, lift = 0, Levels.read(self.level).solution, Levels.read(self.level).lift
     local block = false                                    -- is the Block on the board that has to be taken off again?
     for key, cell in pairs(self.grid.cells) do
@@ -588,9 +612,10 @@ function CF:_checkRight()
             if lift and cell.type == lift.type then block = true else n = n + 1 end
         end
     end
+    if lift and not near and n >= #all - 1 then near = self:_closest() end          -- one that is built without hints counts as well
     l.right = n == #all
     for _, p in ipairs(all) do l.right = l.right and Levels.same(p, self.grid:get(p.x, p.y)) end
-    if near and near.all and (lift or not near.next and not next(near.extra)) then l.right = true end       -- another answer
+    if near and near.all and not next(near.extra) and (lift or not near.next) then l.right = true end       -- another answer
     if lift then                   -- right once the Block has done its work and is gone, not only somewhere else
         local all, there = l.right, Levels.same(lift, self.grid:get(lift.x, lift.y))
         l.right = all and not block and l.put ~= nil and self.view.time - l.put >= TURN_OVER

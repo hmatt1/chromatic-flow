@@ -165,7 +165,7 @@ function Levels.chapterOpen(chapter, solved)
     if Levels.solvedIn(chapter - 1, solved) + Levels.goneIn(chapter - 1, solved) >= ENOUGH then return true end
     -- Never close one that somebody has been in
     for later = chapter, #Levels.CHAPTERS do
-        if Levels.solvedIn(later, solved) > 0 then return true end
+        if Levels.solvedIn(later, solved) + Levels.goneIn(later, solved) > 0 then return true end
     end
     return false
 end
@@ -177,7 +177,7 @@ function Levels.isOpen(n, solved)
     for i = (chapter - 1) * Levels.PER_CHAPTER + 1, n - 1 do
         if not solved[Levels.LIST[i].id] then before = before + 1 end
     end
-    return before < AT_ONCE
+    return before - Levels.goneIn(chapter, solved) < AT_ONCE          -- what was open stays open, whatever has taken their place
 end
 
 -- What to play after level n: the next one in its chapter, or else the first in the next

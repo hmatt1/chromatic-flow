@@ -45,7 +45,7 @@ that only somebody who looks notices, so those come first in every check.
 | V11 | A level brings at most one new piece. | · | test |
 | V12 | Help never shows the answer unless it is asked for more: first the idea on another board, then where light has to come in, then piece by piece. | ★ | test |
 | V13 | A solved level stays solved, and every board stays as it was left. | · | test |
-| V14 | A change on the board starts beats over; what a ring has already got in an order it keeps. | · | test |
+| V14 | A change on the board starts beats over. | · | test |
 | V15 | A ring shows what is missing: another color, the wrong side, too weak, or light that stays where beats are wanted. | ★ | test |
 
 ## 4. The hand
@@ -60,7 +60,7 @@ that only somebody who looks notices, so those come first in every check.
 | H7 | Dragging a piece to the tray takes it off. The tray is a bin only then. | ★ | test |
 | H8 | Nothing is lost by accident. Only a reset asks, for only that can't be taken back. | ★ | test |
 | H9 | What is new in the hand is set as the last one of its kind was, and a piece that has just been put down is selected. | · | test |
-| H10 | What is closed or fixed doesn't give under the finger. It says no, and shows why. | · | test for a Block; the rest eye |
+| H10 | What is closed or fixed doesn't give under the finger. It says no, and shows why. | · | eye |
 
 ## 5. Answers: eye, ear and hand
 | | Rule | From | Held by |
@@ -100,7 +100,7 @@ that only somebody who looks notices, so those come first in every check.
 |---|---|---|---|
 | E1 | Whoever has asked the phone for less motion has it here too. With reduced motion everything stands still that is only motion, and nothing is missing to solve a level. | · | test |
 | E2 | With Shapes, color is never the only sign. | · | test |
-| E3 | Nothing flashes more than three times a second. | · | test for every ring and glass of every level; a very full sandbox: limited by the rules of glass |
+| E3 | Nothing flashes more than three times a second. | · | test for every ring and glass of every level with rings that beat; a very full sandbox: limited by the rules of glass |
 | E4 | Switched off is off: sound, haptics. The phone on silent is silent. The game gives way to calls and to other music. | · | test, on a phone: eye |
 | E5 | 60 pictures a second on the phone, and it is there at once when it is opened. | ★ | only a phone can tell |
 | E6 | Nothing is ever lost, whatever happens to the app. | · | test |

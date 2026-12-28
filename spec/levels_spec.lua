@@ -668,6 +668,22 @@ describe("Playing levels", function()
         end
     end)
 
+    it("boards of 45 to 47 from the time when more of them was there begin anew, once, and nothing else does", function()
+        local s = new_scene("level:blink")
+        local g = Grid.new(); Levels.lay(s.level, g); Levels.solve(s.level, g)
+        local text = require("game.board").encode(g)
+        settings.board_level_blink, settings.board_level_wall, settings.solved, settings.maps = text, "1;1,1,MIRROR,NE", "first", nil
+        s:start(); assert.equal("", settings.board_level_blink); assert.equal("1;1,1,MIRROR,NE", settings.board_level_wall)
+        settings.board_level_blink = text; s:start(); assert.equal(text, settings.board_level_blink)          -- from now on it is theirs
+        settings.maps, settings.solved = nil, "blink"; s:start(); assert.equal(text, settings.board_level_blink)
+    end)
+
+    it("a level that was open stays open, though those before it have made room for new ones", function()
+        local solved = { memory = true, wake = true }
+        for n = 1, 46 do solved[Levels.LIST[n].id] = true end
+        assert.is_true(Levels.isOpen(50, solved)); solved.wake = nil; solved.memory = nil; assert.is_false(Levels.isOpen(50, solved))
+    end)
+
     it("a saved board can't bring pieces a level doesn't give", function()
         settings = nil
         local s = new_scene("level:first")

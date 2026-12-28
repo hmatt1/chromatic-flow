@@ -640,7 +640,7 @@ local function after(cell, id)
     end
     return { type = cell.type, config = to }
 end
--- Does it bring the piece closer to one of the known answers? An Orb by this side, a Light by its color, others by being right
+-- Does it bring the piece closer to one of the known answers? Only by what this control changes: a side, a color, a direction
 local function helps(piece, p, id)
     local side = id:match("^out_(%u)$")
     if side then
@@ -649,7 +649,11 @@ local function helps(piece, p, id)
         for _, f in ipairs(p.config.outputs) do b = b or f == side end
         return a == b
     end
-    return id:match("^color_") and piece.config.color == p.config.color or Levels.same(piece, p)
+    if id:match("^color_") then return piece.config.color == p.config.color end
+    if id:match("^turn_") then
+        for _, k in ipairs({ "dir", "passFace", "inputFace" }) do if p.config[k] then return piece.config[k] == p.config[k] end end
+    end
+    return Levels.same(piece, p)
 end
 -- A hand shows how, and never what: without the controls that would lead to an answer, as long as another one is left
 function harmless(view, s, cell, list)

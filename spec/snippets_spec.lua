@@ -246,16 +246,29 @@ describe("Hints", function()
         end
     end)
 
-    it("with a way of the player's own beyond the map there are only the idea and the ways to the rings, and nothing is carried away", function()
+    it("with a way of the player's own beyond the map there are the idea and the ways to the rings; who asks on is led, and nothing out there is ever carried away", function()
         local s = open("wall"); local l = s.view.level
         for _, p in ipairs(Levels.pieces("3,6 /  3,3 /  8,3 \\")) do put(s, p) end; frames(s, 0.1)
-        for n = 1, 6 do
+        for n = 1, 2 do
             hint(s); frames(s, 6)
             assert((l.snippet ~= nil) == (n % 2 == 1) and (l.ways ~= nil) == (n % 2 == 0), n)
             assert.is_nil(l.goal); assert.is_nil(l.show); assert.is_nil(l.picture); assert.is_nil(s.view.hand)
         end
-        s:_delete(8, 3); hint(s); hint(s); assert.is_not_nil(l.goal)                    -- and without it as always
-        hint(s); put(s, { x = 8, y = 3, type = "MIRROR", config = { orient = "NE" } }); assert.is_nil(l.goal); assert.is_nil(l.show)
+        for _ = 1, 6 do                                                                  -- asked again and again
+            hint(s); frames(s, 6); assert(l.goal or l.show or l.snippet or l.ways, "a bulb that shows nothing")
+            assert(not (l.show and l.show.cells["8,3"]), "takes it away")
+        end
+        s:_delete(8, 3); s:_endHints(); hint(s); hint(s); hint(s); assert.is_not_nil(l.goal)                    -- and without it as always
+        hint(s); put(s, { x = 8, y = 3, type = "MIRROR", config = { orient = "NE" } }); assert.is_nil(l.goal); assert.is_nil(l.show); assert.is_nil(l.stage)
+        s = open("yourlight"); put(s, { x = 4, y = 10, type = "SOURCE", config = { color = "B", dir = "N" } }); frames(s, 0.1)
+        assert.is_true(Levels.closest(s.level, s.grid).own)                               -- a Light needs none to come to it
+    end)
+
+    it("a Block that was put and lifted beside a piece that is one too many keeps the bulb", function()
+        local s = open("winner"); local p = Levels.read(s.level).lift
+        hint(s); hint(s); hint(s)
+        for _, q in ipairs(solution(s)) do put(s, q) end; put(s, { x = 2, y = 3, type = "MIRROR", config = { orient = "NW" } }); frames(s, 1)
+        put(s, p); frames(s, 1.2); s:_delete(p.x, p.y); frames(s, 0.1); assert(s.view.won or s:_canHint(), "no help, and it can't be won")
     end)
 
     -- A machine that ends as an answer does, turned, mirrored or stretched, gives it away. Alone the pieces say it: Lights and rings are always elsewhere
