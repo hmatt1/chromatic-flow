@@ -28,7 +28,7 @@ local settings, sounds
 local function frames(s, n) for _ = 1, n or 1 do s:update(DT) end end
 
 local function new_scene()
-    settings, sounds = { open = "mine", camera = "0,0,0" }, {}          -- all of the board is in sight
+    settings, sounds = { open = "mine", camera = "8,10,24.375" }, {}          -- squares 1 to 16 and 1 to 20 are in sight
     Screen.w, Screen.h = 390, 844
     Save.get, Save.set, Save.flush = function(k) return settings[k] end, function(k, v) settings[k] = v end, function() end
     Sounds.play = function(n) assert(Sounds.EVENTS[n], "no such sound: " .. tostring(n)); sounds[#sounds + 1] = n end
@@ -38,6 +38,11 @@ local function new_scene()
         { x = 16, y = 1, entryDir = "W", target = { r = 1, g = 0, b = 0 } },
     }
     return s
+end
+
+-- A board that ends where it can be seen, as in a level: 16 by 20 and nothing around it
+local function ends(s)
+    s.grid.room, s.cam.room = 0, 0; s.cam:setLayout(s.view.layout); s.cam:fit(); return s
 end
 
 local MIRROR = { orient = "NW" }
@@ -748,7 +753,7 @@ describe("Chromatic controls: dragging pieces", function()
 
     it("auto-pans near an edge when zoomed in, not on a fitted board", function()
         for _, zoom in ipairs({ true, false }) do
-            local s = new_scene()
+            local s = zoom and new_scene() or ends(new_scene())
             if zoom then zoomIn(s) end
             local gx, gy = s.cam:toCell(195, 388)
             put(s, gx, gy)
@@ -823,7 +828,7 @@ describe("Chromatic controls: tray", function()
 
     it("let go where it can't be, it goes back into the tray: refused by a taken square, put down over the tray", function()
         local function letGo(gx, gy)
-            local s = new_scene(); s.grid.holes = {}
+            local s = ends(new_scene()); s.grid.holes = {}
             for x = 8, 10 do for y = 8, 10 do put(s, x, y, "WALL", {}) end end
             local x, y = centre(slot(s, "ORB"))
             local ex, ey = hold(s, x, y, gx or 9, gy or 9)
@@ -1156,7 +1161,7 @@ describe("Chromatic controls: forgiveness", function()
 
     it("a finger that lets go in the tray takes the piece off, however quickly", function()
         for _, down in ipairs({ 25, 48, 58, 90 }) do for _, n in ipairs({ 0, 1, 3, 14 }) do
-            local s = pickUp(); local x, y = at(s, 5, 5), s.view.layout.dock.y + down
+            local s = ends(pickUp()); local x, y = at(s, 5, 5), s.view.layout.dock.y + down
             s:touchmoved(1, x, y); frames(s, n); s:touchreleased(1, x, y)
             assert.equal(0, count(s), down .. " " .. n)
         end end
@@ -1169,7 +1174,7 @@ describe("Chromatic controls: forgiveness", function()
         local slips, reached = 0, 0
         for _, cs in ipairs({ 30, 40, 48, 60 }) do for _, n in ipairs({ 0, 2, 20 }) do
             local function low()                                     -- zoomed in, and down to the last row
-                local s = new_scene(); s.grid.holes = {}
+                local s = ends(new_scene()); s.grid.holes = {}
                 s.cam:zoomAt(195, 380, cs, 0.01); frames(s, 5); s.cam:nudge(0, -9999); frames(s, 30)
                 local gx, gy = s.cam:toCell(195, 380); put(s, gx, gy)
                 local x, y = at(s, gx, gy); s:touchpressed(1, x, y); s:touchmoved(1, x, y - 12); frames(s, 40)
@@ -1583,6 +1588,18 @@ describe("Chromatic controls: camera", function()
         end
     end)
 
+    it("the player's own board goes on in all directions, and a double tap never leads away from where one is", function()
+        local s = new_scene(); s.grid.holes = {}
+        put(s, -7, -7); put(s, 24, 28); assert.equal(2, count(s)); put(s, -8, 1); put(s, 1, 29); assert.equal(2, count(s))
+        s.cam:place(-4, -4, 48); local gx, gy = s.cam:toCell(195, 388)
+        tap(s, 195, 388); frames(s, 5); tap(s, 195, 388); frames(s, 40); near(s.cam.homeCs, s.cam.cs)
+        assert(Layout.hit(s.view.layout.play, at(s, gx, gy)), "it went somewhere else")
+        s.cam:zoomAt(195, 388, 1, 0.01); frames(s, 5); assert.equal(s.cam.minCs, s.cam.cs)          -- all of it
+        local x0, y0 = at(s, -7, -7); local x1, y1 = at(s, 24, 28)
+        assert(Layout.hit(s.view.layout.play, x0, y0) and Layout.hit(s.view.layout.play, x1, y1), "not all of it is in sight")
+        tap(s, 195, 388); frames(s, 5); tap(s, 195, 388); frames(s, 40); near(48, s.cam.cs)
+    end)
+
     it("with reduced motion a double tap doesn't travel, it is there", function()
         local s = new_scene(); s.view.prefs.calm = true
         tap(s, 195, 388); frames(s, 5); tap(s, 195, 388); frames(s, 1)
@@ -1737,7 +1754,7 @@ describe("Chromatic: leaving", function()
     end)
 
     it("a swipe in from the left edge goes back; anything else there works as always", function()
-        local s = new_scene(); put(s, 1, 9)
+        local s = ends(new_scene()); put(s, 1, 9)
         local function swipe(y, dx, dy)
             s:touchpressed(1, 5, y)
             for i = 1, 10 do s:touchmoved(1, 5 + dx * i / 10, y + dy * i / 10); frames(s, 1) end

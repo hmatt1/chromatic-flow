@@ -9,6 +9,9 @@ local Sandbox = {}
 
 Sandbox.FROM = "mix"                     -- the level that opens it. Whoever leaves that one out gets it with any later one
 
+-- Squares around the middle of it on every side, see grid.lua: so it is 32 across and 36 down
+Sandbox.ROOM = 8
+
 function Sandbox.isOpen(solved)
     if Levels.allOpen then return true end
     for n = Levels.number(Levels.get(Sandbox.FROM)), #Levels.LIST do

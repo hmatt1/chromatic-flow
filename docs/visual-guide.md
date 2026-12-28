@@ -29,7 +29,7 @@ understands why it works. (By Astra, the game's art director.)
   board before it can be made (yellow, violet, orange) is a promise that a later level keeps. The player's own Light has red, green and blue.
 - A beam is one solid color. No white streaks or white impact flashes.
 - Two beams that run into each other head-on open like trumpets and are pressed flat against each other, each in its
-  own color. Drops of light fly off when a wave arrives there, none in between. They never overlap or mix, for by the
+  own color, and its motes are flung aside. They never overlap or mix, for by the
   rules nothing mixes there. The brighter one pushes the other back.
 - An effect takes its color from the light that caused it.
 - Light never just ends: where nothing takes it in, it spreads along the outside, on every piece and on a ring.
@@ -105,9 +105,10 @@ the beams, it is too strong.
   music. 1.2 to 2.4 s, only out of the light that is there. Nobody waits for it: the way on works from the first frame.
 - A finished chapter adds its ten rings around the way on, the last level of all the rings of every chapter. Once.
 - Beam flow: 2.6 cells/s (Style.FLOW). Never restart it on an edit.
-- A beam is a ribbon: it swells gently and stays on its axis, and the glow around it has waves of its own on each side,
-  out of step, a quarter faster than the swells. They run up on one and leave it behind, so it is never a picture that is
-  pushed along. The average width stays what it is, since width means strength.
+- A beam is even: its width is its strength and nothing else, and the light around it is a still, narrow edge. What flows are its
+  motes. It used to swell and to have waves around it, from the time when nothing else showed the flow: two things for one job,
+  and many beams side by side looked frayed. Where there are no motes (the small boards of the hints and the dial, a phone that
+  can't make them) it still swells gently, or it would stand still.
 - **A beam is made of motes** (game/energy.lua), so fine that one sees threads that flow and never a dot: lighter and darker shades of
   its own color, more of them the stronger it is, at the speed of the waves. In glass they show what a piece does: they wind around each
   other in an Orb, part in a Prism, go from the bolt into the beam in a Boost, pile up where they are held back, wind into a
@@ -163,7 +164,8 @@ the beams, it is too strong.
   tap is none, and a closed one only says no. The small turn with which it comes to rest when the screen opens is all that says so.
 - A chapter that has just opened lights up along its ring, once, on the next visit to the levels, when the circle has come to
   rest (0.24 s). Its ring is open, and can be touched, from the first frame.
-- The player's own board is seen from where it was left. The first time a square is 44 points on a phone of 390.
+- The player's own board is 32 squares across and 36 down, and there is no home on it: a double tap goes near or far where it is, never
+  away from there. It is seen from where it was left. The first time a square is 44 points on a phone of 390.
 - The sandbox comes with level 12, with the pieces of the levels that are solved. Nothing hints at it before. The next
   time on the title light goes on out of the board there, over Mirrors, to its place, and the pieces come along: once, 1.5 s.
   A new piece comes the same way.

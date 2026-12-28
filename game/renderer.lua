@@ -76,6 +76,16 @@ local function center(cam, gx, gy)
     return cam.x + (gx - 0.5) * cam.cs, cam.y + (gy - 0.5) * cam.cs
 end
 
+-- What can be seen of a board, in squares, and what is just outside of that: glows are wide. A small board is all there
+local left, right, top, bottom = 0, 0, 0, 0
+local function lookAt(cam)
+    local r, more = cam.play, 2.5
+    if not r then left, right, top, bottom = -1e9, 1e9, -1e9, 1e9; return end
+    left, right = (r.x - cam.x) / cam.cs - more, (r.x + r.w - cam.x) / cam.cs + 1 + more
+    top, bottom = (r.y - cam.y) / cam.cs - more, (r.y + r.h - cam.y) / cam.cs + 1 + more
+end
+local function away(p) return p.x < left or p.x > right or p.y < top or p.y > bottom end
+
 -- The beam arriving at a face of the piece in cell p. A target next door absorbs
 -- its light, though the solver still lists that beam in the target's cell. Neither does light
 -- arrive that has run into another beam on its way.
@@ -124,7 +134,7 @@ end
 local function drawGlowsAround(view)
     local cam, cs = view.cam, view.cam.cs
     for key, cell in pairs(view.grid.cells) do
-        if cell.type ~= "MIRROR" and cell.type ~= "WALL" then
+        if cell.type ~= "MIRROR" and cell.type ~= "WALL" and not away(parseKey(key)) then
             local p, strongest, most = parseKey(key), nil, 0.012
             for _, f in ipairs(FACES) do
                 local b = view.beams[p.out[f]]
@@ -274,6 +284,8 @@ function Renderer.drawBeams(view)
     local beams, grid, cam = view.beams, view.grid, view.cam
     if not beams then return end
     Light.draw(view)                           -- on the board, under all beams
+    lookAt(cam)
+    Style.flows(Energy.flows(view))
     local cs = cam.cs
     -- With reduced motion beams are flat: no pulses, not even ones that stand still
     local calm = view.prefs and view.prefs.calm
@@ -298,7 +310,7 @@ function Renderer.drawBeams(view)
             local I = intensity(beam)
             -- However faint: up to where it runs into another one it is there
             local p = I > 0 and parseKey(key)
-            if p and (I > 0.012 or p.met == boards) then
+            if p and (I > 0.012 or p.met == boards) and not away(p) then
                 local dx, dy = Style.dir(p.d)
                 -- The segment runs from t0 to t1 along the direction of travel,
                 -- with 0 at the cell centre.
@@ -794,6 +806,7 @@ local function flying(key, view)
     local a = not (view.prefs and view.prefs.calm) and view.anims and view.anims[key]
     return a and (math.abs(a.dx or 0) >= 0.02 or math.abs(a.dy or 0) >= 0.02)
 end
+local function unseen(key, view) return away(parseKey(key)) and not (view.anims and view.anims[key]) end
 
 function Renderer.drawPieces(view)
     -- With shapes on or reduced motion, beams are even, inside pieces too
@@ -803,12 +816,14 @@ function Renderer.drawPieces(view)
     -- cut off where the next block starts
     local late = false
     frame.on = false
+    lookAt(view.cam)
     for key, cell in pairs(view.grid.cells) do
-        if flying(key, view) then late = true
+        if unseen(key, view) then                    -- nothing to do
+        elseif flying(key, view) then late = true
         elseif isSteel(cell) then drawPiece(key, cell, view, "body") end
     end
     for key, cell in pairs(view.grid.cells) do
-        if not (late and flying(key, view)) then drawPiece(key, cell, view, isSteel(cell) and "light" or nil) end
+        if not unseen(key, view) and not (late and flying(key, view)) then drawPiece(key, cell, view, isSteel(cell) and "light" or nil) end
     end
     if not late then return drawFrame(view) end
     for key, cell in pairs(view.grid.cells) do          -- over everything else, steel too
@@ -956,6 +971,7 @@ function Renderer.update(view, dt)
     Ready.update(view, dt, Home.amount() == (view.screen and 1 or 0))
     if view.screen or view.layout.turned then return end
     Particles.update(dt)
+    Style.flows(Energy.flows(view))
     findCollisions(view)
     known = view
     Energy.update(view, dt, meeting)

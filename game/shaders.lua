@@ -97,7 +97,7 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
 -- Style's stretch() sends for it, so a whole board of beams is drawn in one go. Distances are in
 -- cells, t along the beam and y across it, from the middle of the cell the stretch belongs to.
 --
--- Light comes in waves. The beam itself swells gently, the same on both sides. The light around it has
+-- Light can come in waves; how much of them there is, see Style.flows: none where a beam is made of motes. The beam itself swells gently, the same on both sides. The light around it has
 -- waves of its own on each side, out of step, so it winds from one side to the other; they are quicker
 -- than the swells, run up on one, are highest on top of it, and leave it behind. So no wave keeps its
 -- shape on its way. All of them rise slowly and fall off steeply in front: that shows the direction
@@ -135,6 +135,7 @@ float crest(float p, float front)
 // How much wider the beam is at each edge, and how high the light around it stands there. s: where along
 // the way, counted with the flow; clock: how far that has come. After 48 cells the waves are the same, but
 // not at the same time
+uniform vec2 flows;             // how much of the swells there is, and of the waves in the light around: see Style.flows
 vec4 waves(float s, float clock)
 {
     float slow = sin(0.1308996939 * (5.0 * s + 2.5 * clock));
@@ -142,7 +143,8 @@ vec4 waves(float s, float clock)
     float p = 0.4375 * (s - 0.25 * clock) + 0.12 * slow;
     vec2 side = vec2(crest(p, 0.30 - 0.10 * slow), crest(p + 0.46 + 0.10 * slow, 0.30 + 0.10 * slow));
     vec2 light = (0.55 + 0.60 * swell) * side + 0.22 * swell;
-    return vec4(vec2(0.52 * swell - 0.195) + 0.22 * light, light);
+    light = mix(vec2(0.30), light, flows.y);
+    return vec4((vec2(0.52 * swell - 0.195) + 0.22 * light) * flows.x, light);
 }
 //WAVES>
 

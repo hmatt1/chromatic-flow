@@ -316,19 +316,20 @@ end
 -- All three come down within a moment, stay where they are and leave together, or stay for a second. The game never hears
 -- of the third, and forgets the first two. With one or two fingers, or a third that comes later, all is as ever
 local TOGETHER, TAP, HOLD, STRAY = 0.35, 0.6, 1.0, 30
--- All of it, then without the particles, then as it was before both, and all of it again
+-- Beams of threads alone, then with gentle swells, then with waves in the light around them as well, and threads again
+local COMPARED = { "threads", "swells", "waves" }
 function Measure.compare()
-    if Light.on and Energy and Energy.on then set(true, false) elseif Light.on then set(false, false) else set(true, true) end
+    for i, way in ipairs(COMPARED) do if Energy.way == way then Energy.way = COMPARED[i % #COMPARED + 1]; break end end
     Measure.said = love.timer.getTime()
 end
--- For a moment, at the top: two rings, the light of the room and the particles. Full: it is on
+-- For a moment, at the top: three rings, and which of them it is
 local function say()
     local t = Measure.said and love.timer.getTime() - Measure.said or 9
     if t > 1.5 then return end
     love.graphics.push("all"); love.graphics.origin(); love.graphics.setLineWidth(1.5)
     love.graphics.setColor(1, 1, 1, math.min(1, (1.5 - t) / 0.4))
     local x, y = love.graphics.getWidth() / 2, 58
-    love.graphics.circle(Light.on and "fill" or "line", x - 10, y, 5); love.graphics.circle(Energy and Energy.on and "fill" or "line", x + 10, y, 5)
+    for i, way in ipairs(COMPARED) do love.graphics.circle(Energy.way == way and "fill" or "line", x + (i - 2) * 20, y, 5) end
     love.graphics.pop()
 end
 

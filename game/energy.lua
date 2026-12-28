@@ -617,6 +617,17 @@ local function alive(view)
     return Energy.on and view and view.machine and view.beams and not (prefs and (prefs.calm or prefs.shapes))
 end
 
+-- Are there motes on this board now?
+function Energy.shows(view) return stage ~= nil and stage.grid == view.grid and alive(view) and true or false end
+
+-- How much its beams swell, and how much the light around them waves: see Style.flows
+Energy.WAYS = { threads = { 0, 0 }, swells = { 1, 0 }, waves = { 1, 1 } }
+Energy.way = "threads"
+function Energy.flows(view)
+    local way = Energy.WAYS[Energy.way == "threads" and not Energy.shows(view) and "swells" or Energy.way]
+    return way[1], way[2]
+end
+
 -- Before the picture, once: on an iPhone the graphics card would have to put the screen away for it and fetch it again
 local clock = { 0, 0, 0, FRONT }
 function Energy.update(view, dt, meeting)
@@ -643,6 +654,7 @@ function Energy.update(view, dt, meeting)
     mover:send("Groups", buffers.groups)
     mover:send("Motes", buffers.motes)
     mover:send("clock", clock)
+    mover:send("flows", Style.flows(Energy.flows(view)))
     love.graphics.dispatchThreadgroups(mover, s.all, 1, 1)
 end
 

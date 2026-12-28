@@ -243,6 +243,7 @@ function CF:load(screen)
         Levels.lay(self.level, self.grid)
         self.changed = Levels.fill(self.level, self.grid, self.changed and saved or nil)
     else
+        self.grid.room = Sandbox.ROOM
         Board.decode(saved, self.grid)
     end
     local layout = self:_layout(sw, sh)
@@ -1286,9 +1287,11 @@ function CF:_refuse(x, y)
 end
 
 -- With reduced motion it is simply there
--- cs: nil for back to where the board started
+-- cs: nil for back to where the board started. The player's own only gets as small as that, or it would take them away
+-- from what they have built
 function CF:_zoom(x, y, cs)
     local time = self.view.prefs.calm and 0.001 or ZOOM_TIME
+    if self.cam:isPlace() then cs = cs or self.cam.homeCs end
     if cs then self.cam:zoomAt(x, y, cs, time) else self.cam:goHome(time) end
 end
 

@@ -710,7 +710,7 @@ describe("Menus: the sandbox", function()
         end
         local s, x, y, cs = look(""); assert(cs > 43 and cs < 45, "at " .. cs); assert(math.abs(x - 8) < 0.01 and math.abs(y - 10) < 0.01)
         s, x, y, cs = look("1;6,6,ORB,NE;8,8,MIRROR,NW"); assert(cs > 43 and math.abs(x - 6.5) < 0.01 and y < 8)
-        s, x, y, cs = look("1;1,1,ORB,NE;16,20,MIRROR,NW"); assert.equal(0, cs)                    -- all of it, or something would be missing
+        s, x, y, cs = look("1;1,1,ORB,NE;16,20,MIRROR,NW"); assert(cs > 20 and cs < 24)          -- all that is built, or something would be missing
         s, x, y, cs = look("1;3,9,ORB,NE;14,9,MIRROR,NW"); assert(cs > 24 and cs < 43)
     end)
 

@@ -3055,6 +3055,7 @@ describe("Beams", function()
     end)
 
     it("no wave keeps its shape on its way, and none looks like the one before", function()
+        Style.flows(1, 1)
         local N = 16                                           -- samples in a cell
         -- How alike the light on one side (3 or 4) is, along 48 cells, at two times, one moved against the other
         local function likeness(flow, later, lag, side)
@@ -3090,9 +3091,11 @@ describe("Beams", function()
                 assert(x == 8 and y == 1 or same(lag) < 0.7, ("in step with the Light at %d, %d: %.2f"):format(x - 8, y - 1, same(lag)))
             end
         end
+        Style.flows(1, 0)
     end)
 
     it("waves leave a beam as wide as its light is strong: they never thin it out, nor make it look like a stronger one", function()
+        Style.flows(1, 1)
         local sum, count, apart, steep, gentle = 0, 0, 0, 0, 0
         for flow = 0, 383, 7.3 do
             local was
@@ -3115,6 +3118,7 @@ describe("Beams", function()
         assert(approx(sum / count, 0.082, 0.01), "wider than its light on average: " .. sum / count)
         assert(apart / count > 0.12, "both sides in step")
         assert(steep > 1.3 * gentle, "steep " .. steep .. ", gentle " .. gentle)
+        Style.flows(1, 0)
     end)
 
     it("waves are the same in the shader as without it", function()
@@ -3133,16 +3137,55 @@ describe("Beams", function()
         end end
         pair.__add, pair.__mul = each(function(p, q) return p + q end), each(function(p, q) return p * q end)
         local env = { sin = math.sin, min = math.min, vec2 = vec, vec4 = function(a, b) return { a[1], a[2], b[1], b[2] } end,
-            fract = function(x) return x % 1 end,
+            fract = function(x) return x % 1 end, mix = function(p, q, k) return p * vec(1 - k) + q * vec(k) end, flows = {},
             smoothstep = function(a, b, x) x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x) end }
         env.crest = setfenv(assert(loadstring("return function(p, front) " .. lua(crest) .. " end")), env)()
         local inShader = setfenv(assert(loadstring("return function(s, clock) " .. lua(waves) .. " end")), env)()
-        for _, flow in ipairs({ 0, 17.3, 200, 383 }) do
-            for s = 0, 2 * PERIOD, 0.07 do
+        for _, way in ipairs({ { 1, 1 }, { 1, 0 }, { 0, 0 } }) do for _, flow in ipairs({ 0, 17.3, 200, 383 }) do
+            Style.flows(way[1], way[2]); env.flows.x, env.flows.y = way[1], way[2]
+            for s = 0, 2 * PERIOD, way[1] * way[2] == 1 and 0.07 or 0.31 do
                 local here = { Style.wavesAt(s, flow) }
                 for i, v in ipairs(inShader(s, flow)) do assert(approx(v, here[i], 1e-4), "different at " .. s) end
             end
+        end end
+        Style.flows(1, 0)
+    end)
+
+    it("a beam of motes is even: its width is its strength. Without motes it swells gently, and no light waves around it", function()
+        local Energy = require "game.energy"
+        local real = Energy.shows
+        for _, motes in ipairs({ true, false }) do
+            Energy.shows = function() return motes end
+            local least, most = 9, -9
+            Style.flows(Energy.flows({}))
+            for s = 0, 47.9, 0.1 do
+                local a, b, left, right = Style.wavesAt(s, 11)
+                least, most = math.min(least, a, b), math.max(most, a, b)
+                assert(approx(left, 0.30) and approx(right, 0.30), "a wave beside it")
+            end
+            if motes then assert(approx(least, 0) and approx(most, 0)) else assert(most - least > 0.3) end
         end
+        Energy.shows = real; Style.flows(1, 0)
+    end)
+
+    it("what is far outside the screen isn't drawn, and all that can be seen is", function()
+        local view, drawn, real, beam = newView(), {}, Pieces.draw, Style.beam
+        view.grid.holes, view.grid.room = {}, 8
+        for x = -6, 22, 4 do for y = -6, 26, 4 do view.grid:place(x, y, { type = "SOURCE", config = { color = "R", dir = "E" } }) end end
+        solve(view, Solver.LAMP)
+        view.cam.play = { x = 0, y = 0, w = 200, h = 300 }; view.cam.x, view.cam.y, view.cam.cs = -40, -40, 40
+        Pieces.draw = function(_, _, cx, cy) drawn[#drawn + 1] = { cx, cy } end
+        local beams = 0; Style.beam = function(cx, cy) beams = beams + 1; assert(cx > -140 and cx < 340 and cy > -140 and cy < 440) end
+        record(); local ok, err = pcall(function() Renderer.drawBeams(view); Renderer.drawPieces(view) end)
+        Pieces.draw, Style.beam = real, beam; assert(ok, err)
+        local seen = 0
+        for _, p in ipairs(drawn) do if p[1] > -20 and p[1] < 220 and p[2] > -20 and p[2] < 320 then seen = seen + 1 end end
+        local want = 0
+        for key in pairs(view.grid.cells) do
+            local x, y = key:match("(-?%d+),(-?%d+)"); local cx, cy = -40 + (x - 0.5) * 40, -40 + (y - 0.5) * 40
+            if cx > -20 and cx < 220 and cy > -20 and cy < 320 then want = want + 1 end
+        end
+        assert.equal(want, seen); assert(want >= 2 and #drawn < 25 and beams > 5, want .. " " .. #drawn .. " " .. beams)
     end)
 
     it("the light around a beam ends softly where a piece, a mirror or a ring takes it in", function()
@@ -3299,6 +3342,7 @@ describe("Beams", function()
         Shaders.get = function(name)
             if not name:find("^beam") then return nil end
             return { name = name, send = function(_, what, d, at, size)
+                if what == "flows" then return end
                 assert.equal("stretches", what); assert.equal(0, at); assert.equal(0, size % 80)
                 from = { d = d, size = size }
             end }

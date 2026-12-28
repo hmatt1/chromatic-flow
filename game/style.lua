@@ -290,6 +290,14 @@ local function crest(p, front)
     local up, down = math.min(1, q / (1 - front)), math.max(0, (q - 1 + front) / front)
     return up * up * (1 - down * down * (3 - 2 * down))
 end
+-- How much of them there is. Where a beam is made of motes, those show the flow, and a beam is even: its width is its strength and
+-- nothing else. Without motes (a small board, a card that can't) it swells gently, or it would stand still
+local flows, told, version = { 1, 0 }, setmetatable({}, { __mode = "k" }), 0
+function Style.flows(swell, side)
+    if flows[1] ~= swell or flows[2] ~= side then flows[1], flows[2], version = swell, side, version + 1 end
+    return flows
+end
+local EVENLY = 0.30                    -- how high the light around a beam stands without waves
 function Style.wavesAt(s, flow)
     s, flow = s % SPACING, flow % AGAIN
     local slow = math.sin(math.pi / 24 * (5 * s + 2.5 * flow))
@@ -297,7 +305,8 @@ function Style.wavesAt(s, flow)
     local p = 0.4375 * (s - 0.25 * flow) + 0.12 * slow
     local left = (0.55 + 0.60 * swell) * crest(p, 0.30 - 0.10 * slow) + 0.22 * swell
     local right = (0.55 + 0.60 * swell) * crest(p + 0.46 + 0.10 * slow, 0.30 + 0.10 * slow) + 0.22 * swell
-    return 0.52 * swell - 0.195 + 0.22 * left, 0.52 * swell - 0.195 + 0.22 * right, left, right
+    left, right = EVENLY + (left - EVENLY) * flows[2], EVENLY + (right - EVENLY) * flows[2]
+    return (0.52 * swell - 0.195 + 0.22 * left) * flows[1], (0.52 * swell - 0.195 + 0.22 * right) * flows[1], left, right
 end
 
 -- For the plain way to draw a beam: its outline is a repeating texture, and sliding that along moves
@@ -311,7 +320,9 @@ local function buildSwell()
     swell = false
     if not (love.image and love.image.newImageData and love.graphics.newImage and love.graphics.newQuad) then return end
     local d, left, right = love.image.newImageData(SWELL_W, SWELL_H * (ROWS + 1)), {}, {}
+    local now, side = flows[1], flows[2]; flows[1], flows[2] = 1, 0
     for x = 0, SWELL_W - 1 do left[x], right[x] = Style.wavesAt((x + 0.5) * SPACING / SWELL_W, 0) end
+    flows[1], flows[2] = now, side
     d:mapPixel(function(x, y)
         local size = rowSwell(math.floor(y / SWELL_H))
         local v = (y % SWELL_H + 0.5) / SWELL_H * 2 - 1
@@ -386,6 +397,7 @@ end
 local function put(with, n)
     local before = love.graphics.getShader()
     with:send("stretches", numbers, 0, n * NUMBERS * 4)
+    if told[with] ~= version then with:send("flows", flows); told[with] = version end
     love.graphics.setShader(with)
     love.graphics.setColor(1, 1, 1, alphaMul)
     love.graphics.drawInstanced(square, n)

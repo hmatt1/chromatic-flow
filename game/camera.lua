@@ -296,7 +296,7 @@ end
 -- Is it clearly larger or smaller than at home, or on its way there?
 function Camera:isZoomed()
     local k = self:targetCs() / self.homeCs
-    return k > 1.15 or k < 1 / 1.15
+    return k > 1.15 or k < 1 / 1.15 and not self:isPlace()          -- from far above a place, the next thing is to go down to it
 end
 
 function Camera:targetCs()
@@ -308,10 +308,13 @@ local function nudgeAxis(pos, d, lo, hi)
     return min(pos, max(pos + d, lo))
 end
 
+-- Is there far more around the middle than a level has? Then nobody is at home there: the board is a place to be anywhere in
+function Camera:isPlace() return self.room > 4 end
+
 -- How near to the edge of the screen a piece in hand has to be to push the board along. Where the board is
 -- all there this is less than half a square, or it would move away while somebody aims at the last one
 function Camera:edgeZone(most)
-    if self.room == 0 or self.cs > self.homeCs * 1.02 then return most end
+    if self.room == 0 or self.cs > self.homeCs * 1.02 or self:isPlace() then return most end
     return min(most, self.cs * 0.30)
 end
 
