@@ -417,13 +417,16 @@ end
 -- I0, c0: brightness and colour coming in; I1, c1: going out. Both as they would be at t = 0.
 -- stop: where it runs into a beam coming the other way, if it does. to: where the light around it ends.
 local NOWHERE = 1000
-local function stretch(cx, cy, dx, dy, t0, t1, cs, I0, c0, I1, c1, flow, stop, to, hold)
+local function stretch(cx, cy, dx, dy, t0, t1, cs, I0, c0, I1, c1, flow, stop, to, hold, lens)
     local moved, soft = flow and flow % SPACING or -1, 0.7 / (cs * pixels)
     -- Room for the beam at its widest, on top of a wave, and for what is pushed out to the sides
     local widest = Style.beamWidth(math.max(I0, I1) * math.exp(-FADING * t0))
     local half = (stop and 0.9 * widest + 2.1 * (0.12 + 0.90 * widest) or 0.9 * widest) + soft
     if collecting and flow then half = half + 0.14 + 1.31 * widest end          -- and for the glow
-    numbers:setFloat(count * NUMBERS * 4, cx, cy, dx * cs, dy * cs, t0, t1, half, soft, I0, I1, moved, hold or stop or NOWHERE,
+    -- A single strip can bend inside glass. It has no meeting, so that slot describes the bend.
+    if lens then half = math.max(half, 0.26)
+    elseif hold and hold > 0 then half = math.max(half, 0.20) end
+    numbers:setFloat(count * NUMBERS * 4, cx, cy, dx * cs, dy * cs, t0, t1, half, soft, I0, I1, moved, hold or lens or stop or NOWHERE,
         c0[1], c0[2], c0[3], clock % AGAIN, c1[1], c1[2], c1[3], to)
     if not collecting then return put(hold and boosted or one, 1) end
     count = count + 1
@@ -436,12 +439,12 @@ end
 -- Draws a beam of brightness I and colour c from t0 to t1 along (dx, dy), measured in cells
 -- from (cx, cy). flow is from Style.flowAt; nil draws it without waves. I is its brightness
 -- at at, 0 unless given. stop: see stretch. to: where a piece or a ring takes the light in, if it does.
-function Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c, flow, at, stop, to)
+function Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c, flow, at, stop, to, lens)
     if t1 <= t0 then return end
     if shader then
         I = I * math.exp(FADING * (at or 0))
         -- No glow inside pieces: glass has its own
-        return stretch(cx, cy, dx, dy, t0, t1, cs, I, c, I, c, flow, stop, to or 9)
+        return stretch(cx, cy, dx, dy, t0, t1, cs, I, c, I, c, flow, stop, to or 9, nil, lens)
     end
     local width, wide = cs * Style.beamWidth(I), stop and stop - t1 < 0.01 and math.min(0.22, t1 - t0)
     plainBeam(cx, cy, dx, dy, t0, wide and t1 - wide or t1, cs, width, c, Style.beamAlpha(I), flow, at)
@@ -455,11 +458,12 @@ end
 
 -- A beam that changes on its way through a piece: brightness I0 and colour c0 coming in,
 -- measured a cell before, and I1 and c1 going out. I1 = 0 lets it fade to nothing.
--- hold: how much of it a Boost holds back, 0 to 1; nil for all other pieces
+-- hold: how much of it a Boost holds back, 0 to 1; nil for all other pieces.
+-- The shader takes -1 for the tray's clear glass, without light in it.
 function Style.beamThrough(dx, dy, t0, t1, s, I0, c0, I1, c1, flow, hold)
     c1 = I1 > 0 and c1 or c0
     if shader then
-        return stretch(0, 0, dx, dy, t0, t1, s, I0 * math.exp(-FADING), c0, I1, c1, flow, nil, 9, hold)
+        return stretch(0, 0, dx, dy, t0, t1, s, I0 * math.exp(-FADING), c0, I1, c1, flow, nil, 9, c0 == Style.crystal and -1 or hold)
     end
     plainBeam(0, 0, dx, dy, t0, math.min(0, t1), s, s * Style.beamWidth(I0), c0, Style.beamAlpha(I0), flow, -1)
     if (hold or 0) > 0.5 then                -- pressed flat, see the shader

@@ -104,28 +104,30 @@ vec2 at(in Way w, float s, uint n)
         if (w.r[7].y > 0.5 || kind == 6)                          // pressed flat, and flung aside
         {
             float left = max(0.0, len - s);
-            y += u * (0.55 + 0.45 * h) * (kind == 6 ? (0.075 + 0.50 * wide) * exp(-left / 0.045) : (0.12 + 0.90 * wide) * exp(-left / 0.085));
+            float pushed = min(0.075 + 0.50 * wide, max(0.0, 0.18 - 0.5 * wide));
+            y += u * (0.55 + 0.45 * h) * (kind == 6 ? pushed * exp(-left / 0.045) : (0.12 + 0.90 * wide) * exp(-left / 0.085));
             x = min(x, len - 0.01 - (kind == 6 ? 0.5 : 1.2) * y * y);
         }
         return from + dir * (x + mix(w.r[5].x, w.r[5].y, t) * y) + side * y;
     }
     float w0 = 0.465 * w.r[1].z * u, w1 = 0.465 * w.r[1].w * u;
     vec2 a = turned(in_), b = turned(out_);
-    if (kind == 1)                                                // wound up on its way from side to point
+    if (kind == 1 || kind == 2)                                   // Follow the two bends in beam_one, winding between them
     {
-        float round = mod((out_ - in_) * w.r[7].x, 2.0 * PI);
-        if (round < 2.2) round += 2.0 * PI;
-        float near = 0.07 + 0.16 * h;                             // in to there, straight at first; around; and out
-        float r = t < 0.5 ? mix(0.38, near, smoothstep(-0.1, 0.42, t)) : mix(near, 0.47, smoothstep(0.62, 1.05, t));
-        float way = in_ + w.r[7].x * round * smoothstep(0.17, 0.86, t);
-        vec2 q = turned(way);
-        return from + q * r + vec2(-q.y, q.x) * mix(w0, w1, t);
-    }
-    if (kind == 2)                                                // goes around in there
-    {
-        float r = mix(0.38, 0.04 + 0.21 * sqrt(h), smoothstep(-0.05, 0.28, t));
-        vec2 q = turned(in_ + w.r[7].x * 2.0 * PI * (0.9 + 0.7 * g) * max(0.0, t - 0.12));
-        return from + q * r + vec2(-q.y, q.x) * w0 * (1.0 - t);
+        float near = kind == 1 ? 0.045 + 0.09 * h : 0.05 + 0.17 * sqrt(h);
+        float r = mix(0.38, near, smoothstep(-0.10, kind == 1 ? 0.40 : 0.19, t));
+        float way = 1.77 * (1.0 - smoothstep(0.03, 0.25, r));
+        float turn = 0.0;
+        if (kind == 1)
+        {
+            r += (0.50 - near) * smoothstep(0.56, 1.07, t);
+            turn = smoothstep(0.32, 0.66, t);
+            way = mix(way, w.r[7].x - 0.24 * (1.0 - smoothstep(0.04, 0.32, r)), turn);
+        }
+        else way += (6.0 + 3.0 * g) * max(0.0, t - 0.13);
+        vec2 q = turned(in_ + way);
+        float side_ = mix(w0, w1, turn) * smoothstep(0.03, 0.23, r);
+        return from + q * r + vec2(-q.y, q.x) * side_;
     }
     if (kind == 5)                                                // from the bolt into the beam, as the light of the glass does: see the fill shader
     {
@@ -135,9 +137,10 @@ vec2 at(in Way w, float s, uint n)
     }
     if (kind == 3)                                                // bends over to its point
     {
-        vec2 p0 = a * 0.38 + vec2(-a.y, a.x) * w0, p2 = b * 0.47 + vec2(-b.y, b.x) * w1;
-        vec2 p1 = -a * 0.09 * (0.6 + 0.8 * h) + (0.07 * u) * vec2(-b.y, b.x);
-        return from + mix(mix(p0, p1, t), mix(p1, p2, t), t);
+        if (dot(a, b) < -0.5) return from + b * (s - 0.38) + vec2(-b.y, b.x) * mix(w0, w1, t);
+        float turn = clamp((s - 0.25) / 0.204, 0.0, 1.0);
+        vec2 q = b * cos(1.5708 * turn) + a * sin(1.5708 * turn);
+        return from + a * max(0.13, 0.38 - s) + b * max(0.13, s - 0.324) - q * (0.13 + mix(w0, w1, turn));
     }
     if (kind == 7)                                                // spreads
     {
@@ -238,8 +241,12 @@ vec4 position(mat4 transform_projection, vec4 corner)
     float t = clamp(own.x / shape.x, 0.0, 1.0);
     int kind = int(shape.y + 0.5);
     uint n = uint(group.z) + uint(local_) + 4099u * uint(group.y);
-    // A Prism and a Boost change the color on the way, all others at the ends
-    vec4 c = mix(c0, c1, kind == 0 ? t : smoothstep(0.25, 0.60, t));
+    // Meet in the Orb's heart. In a Prism the tail is still in the arriving
+    // beam when the head has already taken its own color.
+    float change = kind == 0 ? t : smoothstep(0.25, 0.60, t);
+    if (kind == 1) change = smoothstep(0.34, 0.55, t);
+    if (kind == 3) change = smoothstep(0.28, 0.43, t - 0.08 * (1.0 - corner.x));
+    vec4 c = mix(c0, c1, change);
     float shade = clamp(own.z, -1.0, 1.0), much = own.y * c.a;
     if (own.w > 0.0) { float left = clamp(own.w / 0.45, 0.0, 1.0); much *= left * left; }
     if (kind == 0 && chance(n, 8u) < 0.10) { much *= 0.30; shade = 0.0; }
@@ -250,12 +257,13 @@ vec4 position(mat4 transform_projection, vec4 corner)
     if (inside > 0.0)                                             // glass is bright itself, so they are lighter there
     {
         float strong = kind == 3 ? 1.0 : kind == 5 || kind == 6 ? 0.25 : 0.0;
-        own_ = mix(own_, mix(c.rgb, vec3(1.0), 0.18 + 0.30 * max(shade, 0.0) + 0.16 * strong), inside);
-        much *= mix(1.0, (1.0 + 0.9 * strong) * (kind == 9 ? 0.7 : 1.2), inside);
+        float pale = kind == 8 ? 0.18 + 0.30 * max(shade, 0.0) : 0.02 + 0.46 * max(shade, 0.0) + 0.08 * strong;
+        own_ = mix(own_, mix(c.rgb, vec3(1.0), pale), inside);
+        much *= mix(1.0, (1.0 + 0.9 * strong) * 1.2, inside);
         if (kind == 5 || kind == 9) much *= smoothstep(0.0, 0.25, t);
         much *= 1.0 - (kind == 2 || kind == 7 || kind == 8 ? smoothstep(0.55, 1.0, t) : smoothstep(0.84, 1.0, t));
     }
-    if (kind > 0) much *= smoothstep(0.0, 0.10, t);
+    if (kind > 0) much *= smoothstep(0.0, kind < 8 ? 0.046 : 0.10, t);
     // By itself it has its own color, nothing paler, and is never brighter than it was
     much *= 0.10 + 0.24 * abs(shade);
     if (own.w == 0.0) c.rgb = own_;
@@ -375,7 +383,7 @@ function Energy.waysOf(machine, grid)
     return ways
 end
 
-local LONG = { [BEAM] = 0.42, [WIND] = 0.17, [KEEP] = 0.24, [PART] = 0.12, [PASS] = 0.30, [FEED] = 0.13, [HOLD] = 0.10, [SPREAD] = 0.12, [HEART] = 0.09, [WELL] = 0.10 }     -- how long a mote is, as light in motion is
+local LONG = { [BEAM] = 0.42, [WIND] = 0.11, [KEEP] = 0.20, [PART] = 0.12, [PASS] = 0.30, [FEED] = 0.13, [HOLD] = 0.10, [SPREAD] = 0.12, [HEART] = 0.09, [WELL] = 0.10 }     -- how long a mote is, as light in motion is
 local FAINT = 0.012                  -- as the renderer: less than this isn't drawn
 local light = Style.light
 
@@ -533,7 +541,7 @@ local function write(s, w, look)
         dx, dy = DX[w.out], DY[w.out]
         x, y = x - dx * RIM, y - dy * RIM
     end
-    local spin = (w.x + w.y) % 2 == 0 and 1 or -1
+    local spin = kind == WIND and (ANGLE[w.out] - ANGLE[w.into]) % (2 * math.pi) or 0
     d:setFloat(lit.link * ROWS * 16, x, y, dx, dy, look.len, kind, Style.beamWidth(look.I0), Style.beamWidth(look.I1),
         c0[1], c0[2], c0[3], Style.beamAlpha(look.I0), c1[1], c1[2], c1[3], Style.beamAlpha(look.I1),
         look.along % 48, look.speed, lit.count, lit.news == -2 and lit.moved or lit.front == ATONCE and lit.born - 100 or lit.born, w.k0 or 0, w.k1 or 0, 0, 0,

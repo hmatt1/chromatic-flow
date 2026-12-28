@@ -40,12 +40,15 @@ understands why it works. (By Astra, the game's art director.)
 - A Block is glass that keeps light: it glows in the color of all that lands on it. Steel is a secret of the sandbox.
 - Nothing on a board breathes. Only light moves.
 - Keep every color connected to its origin, including inside glass.
+- **Lit glass.** Keep the middle deep enough to follow a strand from the bevel to the point. In an Orb the colors
+  curl together at a small bright heart. In a Prism they part at the flat side and bend to their own points.
+  The same paths show with the motes still or gone. A little light gathers just inside the far edge.
 - A beam already glows: its own edge, about 0.7 cells wide, and beyond that the light of the room. An effect next to one has
   to be clearly more than that or nobody sees it: compare pictures with and without it. Where there is no light of the room (small
   boards) the glow is 1.1 to 1.8 cells wide instead.
 - Width means strength, in proportion: what a beam is wider than the faintest one is its light. Never fake strength to
   celebrate a move.
-- **A Boost.** Power and beam can be followed with the eye: light goes through the cap, bends in the glass and leaves with the
+- **A Boost.** Power and beam can be followed with the eye: light reaches the bolt, comes from under the steel, bends in the glass and leaves with the
   beam, which is wider from there on. All other light in the glass is darker then. What holds a beam back fills the glass, still and
   bright, and presses it flat, as another beam would. Empty glass is clear, and the beam goes through as it came.
   In the tray the glass is clearer where light will go. When the glass is there and the player has done it, a glow runs along the

@@ -27,7 +27,7 @@ end
 -- Rings of vertices from the outline inwards, joined into triangles. rings: list of
 -- distances from the centre, 1 being the outline and "out" the feather outside it.
 -- shade(k, l) gives brightness and alpha; l is 1 facing the light, -1 facing away.
-local function ringMesh(pts, cx, cy, rings, shade)
+local function ringMesh(pts, cx, cy, rings, shade, lens)
     if not love.graphics.newMesh then return nil end
     local n, vertices, map = #pts / 2, {}, {}
     for _, k in ipairs(rings) do
@@ -37,7 +37,9 @@ local function ringMesh(pts, cx, cy, rings, shade)
             local nx, ny = x / len, y / len
             local v, a = shade(k, nx * LX + ny * LY)
             if k == "out" then x, y = x + nx * FEATHER, y + ny * FEATHER else x, y = x * k, y * k end
-            vertices[#vertices + 1] = { cx + x, cy + y, 0, 0, v, v, v, a }
+            -- On the body, distance and direction from the middle: the glass shader's lens.
+            local r = lens and (k == "out" and 1 or k) or 0
+            vertices[#vertices + 1] = { cx + x, cy + y, nx * r, ny * r, v, v, v, a }
         end
     end
     for r = 0, #rings - 2 do
@@ -90,7 +92,7 @@ local LAYERS = {
 local SHAPE = { __index = function(shape, name)
     local layer = LAYERS[name]
     if not layer then return nil end
-    shape[name] = ringMesh(name == "shine" and shape.plain or shape.pts, shape.cx, shape.cy, layer[1], layer[2]) or false
+    shape[name] = ringMesh(name == "shine" and shape.plain or shape.pts, shape.cx, shape.cy, layer[1], layer[2], name == "body") or false
     return shape[name]
 end }
 
@@ -110,7 +112,7 @@ function Glass.fan(x, radius, spread, at)
         local t = i / steps * 2 - 1
         local a = t * spread
         local r = radius(a)
-        for _, ring in ipairs({ { 0.62, 1 }, { 0.86, 0.66 }, { 1.05, 0 } }) do
+        for _, ring in ipairs({ { 0.38, 0.28 }, { 0.84, 1 }, { 1.02, 0 } }) do
             vertices[#vertices + 1] = { x + math.cos(a) * r * ring[1], math.sin(a) * r * ring[1], 0, 0, 1, 1, 1, at(t) * ring[2] }
         end
         if i > 0 then
@@ -169,9 +171,20 @@ end
 local function draw(mesh, s) if mesh then love.graphics.draw(mesh, 0, 0, 0, s, s) end end
 
 -- The solid part. tint is the colour of the glass. lit, if there is light inside, is
--- how strongly its edges glow with it.
-function Glass.drawBody(shape, s, tint, lit)
+-- how strongly its edges glow with it. (dx, dy) points to the far side that catches it.
+local RAY = { 0, 0, 0 }
+function Glass.drawBody(shape, s, tint, lit, dx, dy)
     Style.color(tint)
+    local shader = dx and shape.body and Shaders.get("glass")
+    if shader then
+        local before = love.graphics.getShader()
+        RAY[1], RAY[2], RAY[3] = dx, dy, lit
+        shader:send("ray", RAY)
+        love.graphics.setShader(shader)
+        draw(shape.body, s)
+        love.graphics.setShader(before)
+        return
+    end
     if shape.body then
         draw(shape.body, s)
     else
@@ -203,7 +216,7 @@ local function masked(full, up, fn, shape, s, tint, along, join, hold, flow)
     love.graphics.setShader(shader)
     shader:send("up", up)
     shader:send("level", full)
-    WORK[1], WORK[2], WORK[3], WORK[4] = join or 0, hold or 0, (flow or 0) * RUNS % (2 * math.pi), join and 1 or 0
+    WORK[1], WORK[2], WORK[3], WORK[4] = join or 0, hold or 0, (flow or 0) * RUNS % (2 * math.pi), tint == Style.crystal and 2 or join and 1 or 0
     shader:send("along", along or AHEAD)
     shader:send("work", WORK)
     fn(shape, s, tint, full)
