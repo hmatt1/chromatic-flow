@@ -100,32 +100,29 @@ vec2 at(in Way w, float s, uint n)
     vec2 from = w.r[0].xy;
     if (s < 0.0 && w.r[1].y > 0.5) { from -= s * turned(w.r[6].z); s = 0.0; }       // still in the beam it comes from
     vec2 dir = w.r[0].zw, side = vec2(-dir.y, dir.x);
-    float len = w.r[1].x, t = clamp(s / len, 0.0, 1.0), wide = mix(w.r[1].z, w.r[1].w, w.r[1].y == 4.0 ? smoothstep(0.30, 0.60, t) : t);
+    float len = w.r[1].x, t = clamp(s / len, 0.0, 1.0), wide = mix(w.r[1].z, w.r[1].w, t);
     int kind = int(w.r[1].y + 0.5);
     float h = chance(n, 6u), g = chance(n, 7u), u = lane(n, w.r[4].x + s - clock.z, clock.x);
     float in_ = w.r[6].z, out_ = w.r[6].w;
-    if (kind == 0 || kind == 4)
+    if (kind == 4)
+    {
+        float radius = carried(s - 0.38, 0.5 * w.r[1].zw, w.r[7].x);
+        return from + dir * s + side * (radius * 0.93 * u);
+    }
+    if (kind == 0)
     {
         float radius = 0.5 * wide * (1.0 + swellOf(wide) * swellAt(w.r[4].x + s - clock.z, clock.z));
         // From a piece and into one it is narrower: see throat
         vec2 lean = w.r[5].xy;
-        float trumpet = kind == 0 && lean.x > 7.0 ? opened(0.38 + s) : 1.0;
-        if (kind == 0)
-        {
-            float full = radius;
-            if (lean.x > 7.0) { radius -= throat(full, 0.38 + s, 1.0, lean.x > 8.5 ? 0.50 : 0.24); lean.x = 0.0; }
-            if (lean.y > 7.0) { radius -= throat(full, 0.38 + len - s, 0.0, lean.y > 8.5 ? 0.50 : 0.24); lean.y = 0.0; }
-        }
+        float trumpet = lean.x > 7.0 ? opened(0.38 + s) : 1.0;
+        float full = radius;
+        if (lean.x > 7.0) { radius -= throat(full, 0.38 + s, 1.0, lean.x > 8.5 ? 0.50 : 0.24); lean.x = 0.0; }
+        if (lean.y > 7.0) { radius -= throat(full, 0.38 + len - s, 0.0, lean.y > 8.5 ? 0.50 : 0.24); lean.y = 0.0; }
         float y = radius * 0.93 * u;
-        if (chance(n, 8u) < 0.10 && kind == 0 && w.r[7].y < 0.5)                    // some in the light around it, as high as that stands
+        if (chance(n, 8u) < 0.10 && w.r[7].y < 0.5)                    // some in the light around it, as high as that stands
             y = sign(u) * radius * (1.10 + 0.54 * h);
         float x = s;
-        if (kind == 4)                                           // only the part that goes on
-        {
-            float share = 1.0 - w.r[7].x * smoothstep(0.09, 0.18, s) * (1.0 - smoothstep(0.27, 0.57, s));
-            y = strand(radius * share, s - 0.38, 0.115) * 0.93 * u;
-        }
-        else if (w.r[7].y > 0.5)                                 // pressed flat, and flung aside
+        if (w.r[7].y > 0.5)                                      // pressed flat, and flung aside
         {
             float left = max(0.0, len - s);
             y += u * (0.55 + 0.45 * h) * (0.12 + 0.90 * wide) * exp(-left / 0.085) * trumpet;
@@ -179,13 +176,34 @@ vec2 at(in Way w, float s, uint n)
         vec2 q = b * cos(1.5708 * turn) + a * sin(1.5708 * turn);
         return from + a * max(0.13, 0.38 - s) + b * max(0.13, s - 0.324) - q * (0.13 + mix(w0, w1, turn));
     }
-    if (kind == 2 || kind == 5 || kind == 7)                      // slower and slower, until it rests
-        return from + a * (0.38 - 0.5 * len * t * (2.0 - t)) + vec2(-a.y, a.x) * w0 * (1.0 + 0.35 * t);
-    if (kind == 8)                                                // winds into the heart of a ring
+    if (kind == 2 || kind == 5 || kind == 7 || kind == 8)
     {
-        float r = mix(0.36, 0.02 + 0.05 * h, smoothstep(0.0, 0.85, t));
-        vec2 q = turned(in_ + (u < 0.0 ? 1.0 : -1.0) * (0.8 + 0.8 * g) * PI * smoothstep(0.30, 1.0, t));
-        return from + q * r + vec2(-q.y, q.x) * w0 * (1.0 - t);
+        vec2 across = vec2(-a.y, a.x);
+        if (len < 1.0)                                         // in a working Boost the beam takes it along
+        {
+            float distance_ = 0.5 * len * t * (2.0 - t);
+            return from + a * (0.38 - distance_) + across * (w0 + u * 0.115 * smoothstep(0.06, 0.34, distance_));
+        }
+        // Each thread keeps its side as the stream opens. Slow at the wall, turning along it in both directions.
+        float lane_ = lane(n, w.r[4].x + g * 0.25, 0.0);
+        float open = smoothstep(0.0, 0.32, t);
+        float travel = min(1.0, t / 0.67);
+        travel *= 2.0 - travel;
+        float turn = smoothstep(0.43, 1.05, t);
+        float bank = (kind == 5 || kind == 8 ? 0.264 : 0.315) - 0.053 * h;
+        float along, aside;
+        if (kind == 7)
+        {
+            along = mix(-bank, 0.08, smoothstep(0.62, 1.11, t));
+            aside = sign(lane_) * bank * mix(abs(lane_) * 0.89, 1.0, smoothstep(0.36, 0.85, t));
+        }
+        else
+        {
+            float angle = sign(lane_) * (abs(lane_) * 1.05 + (1.60 - abs(lane_) * 0.62) * turn);
+            along = -bank * cos(angle);
+            aside = bank * sin(angle) * (kind == 5 ? 0.76 : 1.0);
+        }
+        return from + a * mix(0.38, along, travel) + across * mix(w0, aside, open);
     }
     vec2 heart = -0.13 * b + 0.13 * sqrt(h) * turned(2.0 * PI * g);    // wells up in a Light
     return from + mix(heart, b * 0.44 + vec2(-b.y, b.x) * w1, t * t * (3.0 - 2.0 * t));
@@ -244,7 +262,10 @@ void computemain()
         {
             if (own.x > end) own.x = lo + mod(own.x - lo, max(0.001, end - lo));          // that stretch may be shorter than a step
             own.y = clamp(own.y + (wanted ? dt / 0.10 : -dt / 0.25), 0.0, 1.0);
-            place = vec4(at(w, min(own.x, len), n), at(w, w.r[1].y < 0.5 || w.r[1].y > 8.5 && w.r[1].y < 10.5 ? max(own.x - long_, 0.0) : own.x - long_, n));
+            // Where colors part, don't pull the new color back into the beam outside with the tail.
+            float tail = own.x - long_;
+            if (w.r[1].y == 4.0 && w.r[7].x > 0.0) tail = max(tail, min(own.x, 0.112));
+            place = vec4(at(w, min(own.x, len), n), at(w, w.r[1].y < 0.5 || w.r[1].y > 8.5 && w.r[1].y < 10.5 ? max(tail, 0.0) : tail, n));
             // Threads are lighter and darker in turn, and what the player has just brought is a little lighter as it comes
             float k = floor(6.0 * chance(n, 1u)), p = w.r[4].x + own.x - clock.z;
             float since = clock.x - w.r[4].w - (own.x - w.r[6].x) / clock.w;
@@ -278,8 +299,9 @@ vec4 position(mat4 transform_projection, vec4 corner)
     // Join on the way to the point. In a Prism the tail is still in the arriving
     // beam when the head has already taken its own color.
     float change = kind == 0 ? t : smoothstep(0.25, 0.60, t);
+    if (kind == 2 || kind == 7) change = smoothstep(0.10, 0.34, t);
     if (kind == 11) change = smoothstep(0.26, 0.52, t);           // from where they lie over each other
-    if (kind == 4 && links[row + 7].x > 0.0) change = smoothstep(0.09, 0.17, t - 0.10 * (1.0 - corner.x));
+    if (kind == 4) change = smoothstep(0.075, 0.112, own.x);
     if (kind == 6) change = smoothstep(0.03, 0.17, t);
     if (kind == 3) change = smoothstep(0.28, 0.43, t - 0.08 * (1.0 - corner.x));
     vec4 c = mix(c0, c1, change);
@@ -298,9 +320,10 @@ vec4 position(mat4 transform_projection, vec4 corner)
         much *= mix(1.0, (1.0 + 0.9 * strong) * 1.2, inside);
         if (kind == 1 || kind == 11) much *= mix(0.84, 0.42, smoothstep(0.30, 0.52, t));
         if (kind == 9 || kind == 10) much *= smoothstep(0.0, 0.25, t);
-        much *= 1.0 - (kind == 8 ? smoothstep(0.55, 1.0, t) : smoothstep(0.84, 1.0, t));
+        much *= 1.0 - smoothstep(0.84, 1.0, t);
     }
-    if (kind == 2 || kind == 5 || kind == 7) much *= 1.0 - smoothstep(0.12, 0.72, t);          // and is one with the glow
+    if (kind == 2 || kind == 5 || kind == 7 || kind == 8)
+        much *= shape.x > 1.0 ? 0.48 - 0.25 * smoothstep(0.05, 0.60, t) : 0.8 * (1.0 - smoothstep(0.13, 0.78, t));
     if (kind == 6) much *= (1.0 - t) * (1.0 - t);
     if (kind > 0) much *= smoothstep(0.0, kind < 8 || kind == 11 ? 0.046 : 0.10, t);
     // By itself it has its own color, nothing paler, and is never brighter than it was
@@ -361,6 +384,7 @@ Energy.ready = ready
 -- ── The table of the ways ────────────────────────────────────────────────────
 
 local FACES = { "N", "E", "S", "W" }
+local SIDES = { 1, 2, 3, 4 }
 local DX, DY = { 0, 1, 0, -1 }, { -1, 0, 1, 0 }
 local ANGLE = { -math.pi / 2, 0, math.pi / 2, math.pi }
 
@@ -401,7 +425,7 @@ function Energy.waysOf(machine, grid)
             local x, y = node.x + DX[f] * (n - 1), node.y + DY[f] * (n - 1)
             local ring = grid:getHole(x, y)
             w.to, w.near = ring and n - 1 - RIM or n - 0.5, ring ~= nil and n == 2
-            if ring then
+            if ring and ring.entryDir == FACES[f] then
                 ways[#ways + 1] = { key = w.key .. ">ring", kind = HEART, x = x, y = y, into = (f + 1) % 4 + 1, beam = ray.beams[n], ring = ring, along = n - 1, ray = ray }
             end
         end
@@ -453,8 +477,12 @@ local function pulse(w)
     if kind == GIVE or kind == FEED then
         local glass = Steady.glass(node.cell.glass)
         n = n + 31 * (glass.r + 2.1 * glass.g + 4.3 * glass.b)
+        if kind == FEED then
+            local at = node.exit * 3
+            if o[at - 2] + o[at - 1] + o[at] > FAINT then n = n + 100 end
+        end
     elseif kind == HOLD and not w.out then for f = w.into * 3 - 2, w.into * 3 do n = n + 13.1 * o[f] end
-    elseif kind == KEEP or kind == JOIN then for f = 1, 12 do n = n + 0.13 * f * i[f] end end
+    elseif kind == KEEP or kind == JOIN or kind == SPREAD then for f = 1, 12 do n = n + 0.13 * f * i[f] end end
     return n
 end
 
@@ -492,7 +520,8 @@ function Energy.look(w, meeting, beams)
         local I = b.r + b.g + b.b
         if I <= FAINT or beams and Goals.state(w.ring, beams) ~= "lit" or (w.ring.heart or 1) < 0.5 then return nil end          -- only what it takes in
         out.I0, out.I1, out.c0 = I, I, light(b.r, b.g, b.b)
-        out.c1, out.len, out.along = out.c0, 0.75, (w.ray.beams[1].along or 0) + w.along - RIM
+        out.c1, out.len, out.along = out.c0, 1.28, (w.ray.beams[1].along or 0) + w.along - RIM
+        out.speed = FLOW * 0.63
         return out
     end
     local i, o = Steady.light(node)
@@ -506,9 +535,9 @@ function Energy.look(w, meeting, beams)
         local before, after = r + g + b, o[to] + o[to + 1] + o[to + 2]
         local more = Power.work(glass, r, g, b)
         if after <= FAINT or more < 0.02 then return nil end
-        out.c0 = light(glass.r, glass.g, glass.b)
+        out.c0 = light(o[to], o[to + 1], o[to + 2])
         out.I0, out.I1, out.len, out.share = math.min(3, more * before), after, 0.50, 0.5
-        out.c1 = light(o[to], o[to + 1], o[to + 2])
+        out.c1 = out.c0
         return out
     end
     if kind == WELL then r, g, b = o[to], o[to + 1], o[to + 2]
@@ -561,19 +590,22 @@ function Energy.look(w, meeting, beams)
         if O <= FAINT then return nil end
         out.I1, out.c1 = O, light(o[to], o[to + 1], o[to + 2])
         out.held = select(2, Power.work(Steady.glass(node.cell.glass), r, g, b))
-        out.len, out.speed, out.share = 0.85, FLOW * (O > I and 1.5 or 1), math.min(1, O / I)
+        out.I0, out.I1 = I * math.exp(FADING * RIM), O * math.exp(-FADING * Pieces.LEAVE)
+        out.len, out.speed, out.share = RIM + Pieces.LEAVE, FLOW * (O > I and 1.5 or 1), math.min(1, O / I)
     elseif kind == HOLD then
         if o[at] + o[at + 1] + o[at + 2] > FAINT then return nil end          -- light comes out there, and stops it before
         out.len, out.speed = node.type == "SOURCE" and 0.34 or 0.62, 1.1          -- as far as it is seen, see pieces.lua
     elseif kind == FEED then
         local glass = Steady.glass(node.cell.glass)
-        out.len = 0.52
+        local exit = node.exit * 3
+        if o[exit - 2] + o[exit - 1] + o[exit] > FAINT then out.len = 0.72
+        else out.len, out.speed = 1.28, FLOW * 0.63 end
         if glass.r + glass.g + glass.b > 0.02 then out.c1 = light(glass.r, glass.g, glass.b) end
-    elseif kind == KEEP then                              -- takes on what is in there
+    elseif kind == KEEP or kind == SPREAD then             -- takes on what is in there
         local R, G, B = 0, 0, 0
-        for _, f in ipairs(node.ins) do R, G, B = R + i[f * 3 - 2], G + i[f * 3 - 1], B + i[f * 3] end
-        out.c1, out.len = light(R, G, B), 0.60
-    else out.len = 0.56 end                               -- a Block
+        for _, f in ipairs(kind == SPREAD and SIDES or node.ins) do R, G, B = R + i[f * 3 - 2], G + i[f * 3 - 1], B + i[f * 3] end
+        out.c1, out.len, out.speed = light(R, G, B), 1.28, FLOW * 0.63
+    end
     return out
 end
 
@@ -644,10 +676,11 @@ local function write(s, w, look)
         dx, dy, k0, k1, a1, bend = edge[1], edge[2], edge[3], edge[4], edge[5], edge[6]
         if w.out then wide = wide - 2 * Style.throat(wide / 2, 0) end          -- at the mouth of a Boost; on the outside of a piece nothing narrows it
     end
+    local pool = (kind == KEEP or kind == SPREAD or kind == FEED or kind == HEART) and look.len > 1
     d:setFloat(lit.link * ROWS * 16, x, y, dx, dy, look.len, kind, wide, Style.beamWidth(look.I1),
         c0[1], c0[2], c0[3], Style.beamAlpha(look.I0), c1[1], c1[2], c1[3], Style.beamAlpha(look.I1),
         look.along % 48, look.speed, lit.count, lit.news == -2 and lit.moved or lit.front == ATONCE and lit.born - 100 or lit.born, k0, k1, 0, 0,
-        lit.fill0, lit.fill1, kind == BEAM and lit.lo or w.into and ANGLE[w.into] or 0, a1, bend, look.stop and 1 or 0, look.stop and 0.15 or LONG[kind], lit.news)
+        lit.fill0, lit.fill1, kind == BEAM and lit.lo or w.into and ANGLE[w.into] or 0, a1, bend, look.stop and 1 or 0, look.stop and 0.15 or pool and 0.21 or LONG[kind], lit.news)
 end
 
 -- How many motes a way would like to have

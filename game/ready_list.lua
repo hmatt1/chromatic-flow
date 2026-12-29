@@ -28,6 +28,7 @@ local RIGHT, ACROSS = { N = "E", E = "S", S = "W", W = "N" }, { N = "S", E = "W"
 local function shape(kind, config, rank)
     Ready.make(rank, function() Pieces.shape(kind, config) end)
     for _, layer in ipairs(Glass.LAYERS) do Ready.make(rank, function() return Pieces.shape(kind, config)[layer] end) end
+    if kind == "BOOSTER" then Ready.make(rank, function() return Glass.belly(Pieces.shape(kind, config), config.exitFace) end) end
 end
 -- And once as it is on a board, with light in it: that takes its small parts, and a shader of its own
 local WHITE = { r = 1, g = 1, b = 1 }
@@ -41,6 +42,7 @@ end
 local ORB, PRISM = { outputs = { "N", "E" } }, { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" }
 local BOOSTER = { passFace = "W", exitFace = "E", feedFace = "N" }
 for _, f in ipairs(FACES) do shape("SOURCE", { dir = f }, Ready.PIECES) end
+Ready.make(Ready.PIECES, Pieces.well)
 shape("WALL", {}, Ready.PIECES)
 shape("ORB", ORB, Ready.PIECES)
 lit("ORB", ORB, { "W" }, { "N", "E" })
@@ -49,7 +51,8 @@ shape("PRISM", PRISM, Ready.PIECES)
 for i = 1, 3 do Ready.make(Ready.PIECES, function() Pieces.fan(i) end) end
 lit("PRISM", PRISM, { "W" }, { "N", "E", "S" })
 shape("BOOSTER", BOOSTER, Ready.PIECES)
-Ready.use(Ready.PIECES, function() Glass.drawFill(Pieces.shape("BOOSTER", BOOSTER), 1, Style.white, 0.5, { 0, -1 }) end)
+Ready.use(Ready.PIECES, function() Glass.drawFill(Pieces.shape("BOOSTER", BOOSTER), 1, Style.white, 0.5, "E") end)
+Ready.use(Ready.PIECES, function() Glass.ringPool(0, 0, 1, 1, 0, Style.white, 1) end)
 Ready.use(Ready.PIECES, function() Style.beamThrough(1, 0, -0.1, 0.1, 1, 1, Style.white, 1, Style.white, nil, 0) end)
 lit("BOOSTER", BOOSTER, { "W", "N" }, { "E" }, { r = 0.5, g = 0, b = 0 })
 Ready.use(Ready.PIECES, function() Snippets.finger(0, 0, 0, 1) end)

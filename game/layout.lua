@@ -163,7 +163,7 @@ end
 -- It is always at the piece itself, and never smaller than a finger needs, however small the squares are. What is
 -- around the piece steps back instead, see grip.lua. The arrows find the side with the most room, the colors are
 -- across from them. In a corner of the screen they share the part of the circle that is on it. Once they are
--- somewhere they stay there while the piece is turned and changed, and go along with it when the board is moved.
+-- somewhere they stay there while the piece is turned and changed, and go along with it when the board is moved, also over the edge.
 local FACING = { -math.pi / 2, math.pi / 2, 0, math.pi }            -- above comes first, if nothing else speaks for a side
 local ANGLE  = { N = -math.pi / 2, E = 0, S = math.pi / 2, W = math.pi }
 Layout.FRAME = 0.51                       -- half the size of the frame, in cells,
@@ -187,6 +187,12 @@ end
 
 -- How far a point is from the edge of a part of the screen, less than 0 outside
 local function depth(p, x, y) return math.min(x - p.x, p.x + p.w - x, y - p.y, p.y + p.h - y) end
+
+-- Where the middle of a piece would be if all of its square were on the screen: its arrows are on the side that is best there
+local function inside(p, cs, cx, cy)
+    local h = math.min(cs, p.w, p.h) / 2
+    return math.max(p.x + h, math.min(p.x + p.w - h, cx)), math.max(p.y + h, math.min(p.y + p.h - h, cy))
+end
 
 -- How much room there is around an arrow, less than 0 if any of it would be cut off. a: its middle
 local function arrowRoom(p, cx, cy, r, a, way)
@@ -312,20 +318,35 @@ local function choose(p, cam, grid, beams, cell, cx, cy)
     return best
 end
 
--- A mark on the frame. At the edge of the screen it moves inwards, and in a corner two of them keep out of each other's way
+-- At the edge of the screen a mark or a color is moved inwards, as far as it has to where the board came to rest. While the board moves
+-- everything goes along with the piece: over the edge as it is, and away from the edge back to its own place, never further onto the piece.
+-- at: how far from the middle of the piece it is, half: how much room it needs, now and rest: where that middle is and was, from
+-- and to: the edges
+local function needed(at, half, middle, from, to) return math.max(0, from + half - middle - at) - math.max(0, middle + at + half - to) end
+local OVER = 10                           -- a piece that is this far over the edge at rest has all of it in its own place
+local function inwards(at, half, now, rest, cs, from, to)
+    local h = math.min(cs, to - from) / 2
+    local over = math.max(0, from + h - rest, rest - to + h)
+    local held = needed(at, half, math.max(from + h, math.min(to - h, rest)), from, to) * math.max(0, 1 - over / OVER)
+    local wants = needed(at, half, now, from, to)
+    if held * wants <= 0 then return 0 end
+    return held > 0 and math.min(held, wants) or math.max(held, wants)
+end
+
+-- A mark on the frame. In a corner two of them keep out of each other's way. r: where the piece was when the board came to rest, x, y
 local CORNER = 25
-local function mark(p, g, id, face)
+local function mark(p, g, id, face, r)
     local a = ANGLE[face]
     local ux, uy = math.cos(a), math.sin(a)
     local flat = math.abs(ux) > 0.5
     local w, d = MARK_WIDE / 2 + 2.5, MARK_DEEP / 2 + 2.5
-    if g.sides and depth(p, g.x + ux * g.mark, g.y + uy * g.mark) < d then w = CORNER end
-    local mx, my = flat and d or w, flat and w or d
-    g.handles[#g.handles + 1] = { id = id, a = a, w = MARK_WIDE, d = MARK_DEEP,
-        x = math.max(p.x + mx, math.min(p.x + p.w - mx, g.x + ux * g.mark)), y = math.max(p.y + my, math.min(p.y + p.h - my, g.y + uy * g.mark)) }
+    local x, y = ux * g.mark, uy * g.mark
+    local along = flat and inwards(x, d, g.x, r.x, g.cs, p.x, p.x + p.w) or not flat and inwards(y, d, g.y, r.y, g.cs, p.y, p.y + p.h)
+    if g.sides and along ~= 0 then w = CORNER end
+    local across = flat and inwards(y, w, g.y, r.y, g.cs, p.y, p.y + p.h) or not flat and inwards(x, w, g.x, r.x, g.cs, p.x, p.x + p.w)
+    g.handles[#g.handles + 1] = { id = id, a = a, w = MARK_WIDE, d = MARK_DEEP, x = g.x + x + (flat and along or across), y = g.y + y + (flat and across or along) }
     return g.handles[#g.handles]
 end
-
 -- The grip of a piece, c being what choose() has found:
 -- x, y: its middle. cs: the size of its cell. h: from there to its frame. mark: to the middle of
 -- the marks on it. sides: is it an Orb's? r: radius of the circle the arrows are on. cw, ccw: the angles of the
@@ -333,19 +354,20 @@ end
 -- with the ids out_N/E/S/W, bolt and color_R/G/B; x, y is the middle of its mark, w and d how
 -- wide and deep that is. far: how far from the middle the outermost of all this ends.
 -- mx, my: where the four sides of an Orb meet. to: where the mark of a bolt would be on the other side
-local function makeGrip(p, cam, cell, cx, cy, c)
+-- r: where its middle was when the board came to rest
+local function makeGrip(p, cam, cell, cx, cy, c, r)
     local cs, boost = cam.cs, cell.type == "BOOSTER"
     local g = { x = cx, y = cy, cs = cs, h = Layout.frame(cs, cell.type), sides = cell.type == "ORB", handles = {} }
     g.mark = math.max(MARK_OUT, g.h + (boost and 4 or 2.5))
     g.far = g.mark + MARK_DEEP / 2
     if g.sides then
-        for _, f in ipairs({ "N", "E", "S", "W" }) do mark(p, g, "out_" .. f, f) end
+        for _, f in ipairs({ "N", "E", "S", "W" }) do mark(p, g, "out_" .. f, f, r) end
         g.mx, g.my = (g.handles[2].x + g.handles[4].x) / 2, (g.handles[1].y + g.handles[3].y) / 2
         return g
     elseif boost then
         local bolt = cell.config.feedFace
-        mark(p, g, "bolt", bolt)
-        g.to = mark(p, g, "bolt", Dir.opposite(bolt))
+        mark(p, g, "bolt", bolt, r)
+        g.to = mark(p, g, "bolt", Dir.opposite(bolt), r)
         g.handles[2] = nil
     end
     g.r = radius(cs, c.least) + c.more
@@ -356,9 +378,9 @@ local function makeGrip(p, cam, cell, cx, cy, c)
         local out, inset = c.second and g.r + SECOND or math.max(COLOR_OUT, cs * 1.04), Layout.SWATCH / 2 + INSET
         for i, id in ipairs({ "color_R", "color_G", "color_B" }) do
             local a = c.middle + (2 - i) * c.step
+            local x, y = math.cos(a) * out, math.sin(a) * out
             g.handles[i] = { id = id, a = a, w = Layout.SWATCH, d = Layout.SWATCH,
-                x = math.max(p.x + inset, math.min(p.x + p.w - inset, cx + math.cos(a) * out)),
-                y = math.max(p.y + inset, math.min(p.y + p.h - inset, cy + math.sin(a) * out)) }
+                x = cx + x + inwards(x, inset, cx, r.x, cs, p.x, p.x + p.w), y = cy + y + inwards(y, inset, cy, r.y, cs, p.y, p.y + p.h) }
         end
         g.far = math.max(g.far, out + Layout.SWATCH / 2)
     end
@@ -372,7 +394,7 @@ function Layout.along(g, h, ux, uy) return (h.x - g.x) * ux + (h.y - g.y) * uy e
 -- depends on is different. Whoever has the old one may go on using it: it isn't changed.
 -- choice: where everything is. That is looked at again only when the board has come to rest somewhere else, and
 -- then it only changes if it doesn't fit any more, or wasn't as it should be
-local kept = { piece = nil, key = nil, grid = nil, play = nil, type = nil, bolt = nil, camX = 0, camY = 0, cs = 0, restX = 0, restY = 0, restCs = 0, choice = nil, grip = nil }
+local kept = { piece = nil, key = nil, grid = nil, play = nil, type = nil, bolt = nil, camX = 0, camY = 0, cs = 0, restX = 0, restY = 0, restCs = 0, at = {}, choice = nil, grip = nil }
 
 local function stillFits(p, cam, cx, cy, c)
     if not c.plain or arrowsRoom(p, cx, cy, radius(cam.cs, c.least), c.facing, c.spread) < 0 then return false end
@@ -399,13 +421,15 @@ function Layout.gripOf(view)
     if not new and not moved and not rests and k.bolt == bolt then return k.grip end
     k.type, k.play, k.bolt, k.camX, k.camY, k.cs = cell.type, p, bolt, cam.x, cam.y, cam.cs
     local cx, cy = cam.x + (s.x - 0.5) * cam.cs, cam.y + (s.y - 0.5) * cam.cs
-    local seen = depth(p, cx, cy) >= 0
+    local ix, iy = inside(p, cam.cs, cx, cy)
+    local seen = depth(p, cx, cy) > -cam.cs / 2          -- any of it
     if new then k.choice = nil end
-    if cell.type ~= "ORB" and seen and (not k.choice or rests and not stillFits(p, cam, cx, cy, k.choice)) then
-        k.choice = choose(p, cam, grid, view.beams, cell, cx, cy)
+    if new or rests or k.at.cs ~= cam.cs then k.at.x, k.at.y, k.at.cs = cx, cy, cam.cs end
+    if cell.type ~= "ORB" and seen and (not k.choice or rests and not stillFits(p, cam, ix, iy, k.choice)) then
+        k.choice = choose(p, cam, grid, view.beams, cell, ix, iy)
     end
     if rests or new then k.restX, k.restY, k.restCs = cam.x, cam.y, cam.cs end
-    k.grip = seen and makeGrip(p, cam, cell, cx, cy, k.choice) or nil
+    k.grip = seen and makeGrip(p, cam, cell, cx, cy, k.choice, k.at) or nil
     return k.grip
 end
 

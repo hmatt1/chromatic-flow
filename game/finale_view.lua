@@ -616,8 +616,8 @@ function FinaleView.drawAnswers(view)
                 local new = FinaleView.arrival == "new"
                 if new and still then open = 1 end
                 local pool = 0.75 * now + 0.35 * k * (1 - smooth((t - score.leave) / 0.18))
-                -- Leave the inside edge of the glass visible even in white light.
-                Style.glowDot(x, y, cs * (0.7 + 0.5 * open), c, new and 0.58 * pool or pool)
+                -- Only a broad halo over the pool already in the ring, so the reflection stays clear.
+                Style.glowDot(x, y, cs * (1.05 + 0.35 * open), c, new and 0.32 * pool or 0.60 * pool)
                 if new then gather(view, a, x, y, cs, c, age, t, still, k) end
             else
                 if a.node then Pieces.flare(a.node.type, a.node.cell.config, x, y, cs, c, math.min(1, now)) end

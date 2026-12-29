@@ -3,6 +3,7 @@
 -- piece glyphs in pieces.lua, and the HUD, dock and panels in ui.lua.
 
 local Style     = require "game.style"
+local Glass     = require "game.glass"
 local Pieces    = require "game.pieces"
 local Particles = require "game.particles"
 local Goals     = require "game.goals"
@@ -480,7 +481,8 @@ local function followBeats(view)
     end
 end
 
-local GATE_AT = 0.26                       -- from the middle: where light lies that only stays
+local COUNTING = 0.93                      -- how large the pool is there, 1 up to the arc
+local LOW = 0.10                           -- from the middle: so far in, and no further, gets light that only stays
 function Renderer.drawHoles(view)
     followBeats(view)                      -- a small board has nobody else who does
     local cam, cs = view.cam, view.cam.cs
@@ -533,21 +535,19 @@ function Renderer.drawHoles(view)
         love.graphics.circle("fill", cx, cy, rad)
         Style.color(arrived, lit and 0.10 + 0.24 * heart or 0.10 * there)
         love.graphics.circle("fill", cx, cy, rad)
-        -- Light that will do runs on through the opening and ends in the middle
+        -- Light that will do pours into the heart. What only stays in a ring that wants beats spreads at the gate.
         local inside = (lit or state == "faint") and intensity(beam) or 0
         if inside > 0 then
             local dx, dy = Style.dir(hole.entryDir)
             local flow = not shapes and not calm and Style.flowAt(time * FLOW_SPEED, beam) or nil
+            -- In a ring that counts there is a thin dark line between the pool and its arcs, or one couldn't see at a glance how many are missing
+            local pooling = lit and heart == 1 and not shapes and ((hole.flashes or hole.order) and COUNTING or 1) or nil
+            if lit and heart > 0 and not shapes then Glass.ringPool(cx, cy, cs, dx, dy, arrived, heart, pooling and beam, flow, (hole.flashes or hole.order) and COUNTING) end
             love.graphics.push()
             love.graphics.translate(cx, cy)
-            -- Too weak, it doesn't get to the middle. A color that is only passing isn't
-            Style.beamThrough(dx, dy, -0.38, lit and (0.22 + GATE_AT) * heart - GATE_AT or hole.passing and 0.22 or -0.02, cs, inside * math.exp(0.15), Style.light(beam.r, beam.g, beam.b), 0, nil, flow)
+            -- Too weak, it doesn't get to the middle. A color that is only passing isn't. At the gate it spreads as far as LOW
+            Style.beamThrough(dx, dy, -0.38, lit and (0.22 + LOW) * heart - LOW or hole.passing and 0.22 or -0.02, cs, inside * math.exp(0.15), Style.light(beam.r, beam.g, beam.b), 0, lit and arrived, flow, nil, nil, nil, pooling)
             love.graphics.pop()
-            if lit and heart < 1 then               -- it gathers there, round and soft
-                local x, y = cx - dx * cs * (GATE_AT - 0.01), cy - dy * cs * (GATE_AT - 0.01)
-                Style.glowSpot(x, y, cs * 0.30, arrived, 0.40 * (1 - heart))
-                Style.pool(x, y, cs * 0.145, arrived, 1 - heart)
-            end
         end
 
         -- The ring is open where light must come in. One that wants flashes is cut into as
@@ -634,10 +634,6 @@ function Renderer.drawHoles(view)
                     Style.symbol(ch, cx + ox, cy, dotR, "line")
                 end
             end
-        elseif lit then
-            -- Filled with light, like the inside of a Light
-            Style.glowSpot(cx, cy, rad * 0.95, arrived, heart)
-            Style.glowSpot(cx, cy, rad * 0.50, Style.hot(arrived), 0.8 * heart)
         end
 
         -- Light that arrives but can't score stops at a small cross. From the wrong side it lies on the outside, see above, and the

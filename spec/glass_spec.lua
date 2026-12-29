@@ -145,6 +145,61 @@ describe("Light that rests", function()
         assert(made < 60, made .. " KB in 100 pictures")
     end)
 
+    it("pours from every inlet, only the neck in a flask, and nowhere after the beams go", function()
+        local Glass = require "game.glass"
+        local fill, directions = Glass.drawFill, {}
+        local red = { r = 1, g = 0, b = 0 }
+        local opts = { glass = red, rest = red, light = { into = { N = red, W = red }, out = {} } }
+        Glass.drawFill = function(_, _, _, _, _, pours) directions[#directions + 1] = { unpack(pours) } end
+        quiet()
+        local ok, err = pcall(function()
+            for i = 1, 2 do
+                Pieces.draw("WALL", { look = "glass" }, 0, 0, 44, opts)
+                Pieces.draw("ORB", { outputs = {} }, 0, 0, 44, opts)
+                Pieces.draw("BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" }, 0, 0, 44, opts)
+                opts.light.into = {}
+            end
+        end)
+        Glass.drawFill = fill
+        assert(ok, err)
+        assert.equal(6, #directions)
+        for i = 1, 2 do assert.same({ 1, 0, 0, 1 }, directions[i]) end
+        assert.same({ 1, 0, 0, 0 }, directions[3])
+        for i = 4, 6 do assert.same({ 0, 0, 0, 0 }, directions[i]) end
+    end)
+
+    it("knows how much of each color there is, however strong or faint all of it is", function()
+        local Glass = require "game.glass"
+        local fill, seen = Glass.drawFill, nil
+        Glass.drawFill = function(_, _, _, _, _, _, sources) seen = {}; for i = 1, 4 do seen[i] = { unpack(sources[i]) } end end
+        quiet()
+        for _, k in ipairs({ 0.02, 1, 8, 300 }) do
+            local ok, err = pcall(Pieces.draw, "WALL", { look = "glass" }, 0, 0, 44, { rest = { r = 0.7, g = 0.3, b = 0 }, light = { into = { N = { r = 0, g = k / 4, b = 0 }, W = { r = k, g = 0, b = 0 } }, out = {} } })
+            if not ok then Glass.drawFill = fill end
+            assert(ok, err)
+            for i, want in ipairs({ { 0, 0.25, 0 }, { 0, 0, 0 }, { 0, 0, 0 }, { 1, 0, 0 } }) do for c = 1, 3 do assert(math.abs(seen[i][c] - want[c]) < 1e-9, k .. ": " .. i .. ", " .. c) end end
+            assert(seen[4][4] > seen[1][4] and seen[2][4] == 0, "and the faint one has the smaller mouth")
+        end
+        Glass.drawFill = fill
+    end)
+
+    it("meets the beam outside at every size a piece has as it bounces: no gap, and no dark edge of glass between them", function()
+        local beam, begins = Style.beam, nil
+        Style.beam = function(_, _, _, _, t0) begins = t0 end
+        quiet()
+        local light = { into = { W = { r = 1, g = 0, b = 0 } }, out = {} }
+        local ok, err = pcall(function()
+            for _, scale in ipairs({ 0.5, 0.8, 1, 1.12, 1.2 }) do
+                for kind, flat in pairs({ WALL = 0.375, ORB = 0.360 }) do
+                    Pieces.draw(kind, kind == "ORB" and { outputs = {} } or { look = "glass" }, 0, 0, 44, { scale = scale, rest = { r = 1, g = 0, b = 0 }, light = light })
+                    assert(begins <= -0.38 and begins < -flat * scale, kind .. " at " .. scale .. ": " .. begins)
+                    assert(begins > -math.max(0.38, flat * scale) - 0.02, "and hardly lies over it")
+                end
+            end
+        end)
+        Style.beam = beam; assert(ok, err)
+    end)
+
     it("doesn't move: nothing of the flow gets to its shader", function()
         local g, sent = love.graphics, {}
         local real, shader, mesh = Shaders.get, { send = function(_, name) sent[name] = true end }, g.newMesh
@@ -153,9 +208,30 @@ describe("Light that rests", function()
         Shaders.get = function(name) return name == "fill" and shader or nil end
         local Glass = require "game.glass"
         local pts = {}; for i = 0, 11 do pts[i * 2 + 1], pts[i * 2 + 2] = math.cos(i * math.pi / 6), math.sin(i * math.pi / 6) end
-        local ok, err = pcall(Glass.drawFill, Glass.new(pts, 0, 0), 44, { 1, 0, 0 }, 1, { 0, -1 }, { 1, 0 }, 1, 0)
+        local ok, err = pcall(Glass.drawFill, Glass.new(pts, 0, 0), 44, { 1, 0, 0 }, 1, "E", { 1, 0, 0, 0 })
         Shaders.get, g.newMesh, g.setShader, g.getShader = real, mesh, nil, nil
-        assert(ok, err); assert.same({ up = true, along = true, level = true, work = true }, sent)
+        assert(ok, err); assert.same({ pours = true, level = true, sources = true }, sent)
+    end)
+
+    it("fills a flask across the belly but not the point, in every orientation and without shaders too", function()
+        local Glass = require "game.glass"
+        for _, exit in ipairs({ "N", "E", "S", "W" }) do
+            for _, feed in ipairs({ Style.left(exit), Style.opposite(Style.left(exit)) }) do
+                local shape = Pieces.shape("BOOSTER", { passFace = Style.opposite(exit), feedFace = feed, exitFace = exit })
+                local real, vertices = love.graphics.newMesh
+                love.graphics.newMesh = function(v) vertices = v; return { setVertexMap = function() end } end
+                local ok, err = pcall(Glass.belly, { pts = shape.pts }, exit)
+                love.graphics.newMesh = real
+                assert(ok, err)
+                local dx, dy = Style.dir(exit)
+                for _, v in ipairs(vertices) do
+                    if v[1] * dx + v[2] * dy > 0.34 then assert.equal(0, v[8]) end
+                    if v[1]^2 + v[2]^2 < 0.20^2 then assert(v[8] > 0.5) end
+                    local r = math.sqrt(v[3]^2 + v[4]^2)
+                    if v[1] * dx + v[2] * dy < 0.24 and r < 0.999 then assert(v[8] > 0.9, "full up to the edge, the neck too") end
+                end
+            end
+        end
     end)
 end)
 
@@ -249,5 +325,31 @@ describe("Light that is turned away", function()
         assert.equal(1, ways("5,5,BOOSTER,WEN;5,8,SOURCE,GN")); assert.equal(1, ways("5,5,BOOSTER,WEN,1,0,0;2,5,SOURCE,GE"))
         assert.equal(0, ways("5,5,BOOSTER,WEN,1,0,0;2,5,SOURCE,RE")); assert.equal(0, ways("5,5,ORB,E;2,5,SOURCE,GE")); assert.equal(0, ways("5,5,WALL,glass;2,5,SOURCE,GE"))
         assert.equal(0, ways("5,5,ORB,W;2,5,SOURCE,GE;8,5,SOURCE,RW"))              -- against light that comes out it sprays, outside
+    end)
+end)
+
+describe("What the shader is told about light in a piece", function()
+    it("puts it in the middle of the piece, whether it swells or not; only in a Boost the place is taken by its scale and the way out", function()
+        local graphics, data, get, style = love.graphics, love.data, Shaders.get, package.loaded["game.style"]
+        local sent, thing = nil, nil
+        thing = setmetatable({}, { __index = function() return function() return thing end end })
+        love.graphics = setmetatable({}, { __index = function() return function() return thing end end, })
+        love.graphics.getDPIScale = function() return 2 end
+        love.data = { newByteData = function() return { setFloat = function(_, _, x, y) sent = { x, y } end } end }
+        Shaders.get = function() return thing end
+        package.loaded["game.style"] = nil
+        local ok, problem = pcall(function()
+            local S = require "game.style"; S.beginFrame()
+            local c = { 0, 1, 0 }
+            for _, flow in ipairs({ false, 0, 3.7, 47.9, 100 }) do flow = flow or nil
+                S.beamThrough(1, 0, -0.38, -0.02, 44, 1, c, 0, nil, flow); assert.same({ 0, 0 }, sent)          -- too weak for a ring
+                S.beamThrough(1, 0, -0.38, 0.32, 44, 1, c, 0, c, flow); assert.same({ 0, 0 }, sent)             -- in a ring
+                S.beam(0, 0, 1, 0, -0.38, 0.3, 44, 1, c, flow, 0, nil, nil, 9); assert.same({ 0, 0 }, sent)
+                S.beamThrough(1, 0, -0.38, 0.36, 44, 1, c, 1, c, flow, 0.5, 0.8, 5); assert.same({ 0.8, 5 }, sent)
+                S.beamThrough(1, 0, -0.38, 0.36, 44, 1, c, 0, nil, flow, 1, 0.8); assert.same({ 0.8, (flow or 0) % 48 }, sent)          -- stopped: its own swell to the end
+            end
+        end)
+        love.graphics, love.data, Shaders.get, package.loaded["game.style"] = graphics, data, get, style
+        if not ok then error(problem, 0) end
     end)
 end)

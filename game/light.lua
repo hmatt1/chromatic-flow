@@ -499,7 +499,8 @@ function Light.ready()
 end
 
 -- Has the light of a board changed since its last map? The rules make new beams for a new board, and change them in place
--- while glass fills. Returns that, and whether it was the player
+-- while glass fills. Glass that fades alone changes no beam, but it gives light too. Returns that, whether it was the player, and whether
+-- it is only such glass: that is no machine that runs, so nothing gets quieter for it
 local function news(m, view)
     local n, k = view.contacts and view.contacts.n or 0, 1
     for _, b in pairs(view.beams) do
@@ -508,9 +509,15 @@ local function news(m, view)
     end
     for i, hole in ipairs(view.grid:getHoles()) do if hole.heart and hole.heart > 0.5 then n = n + 7 * i end end          -- light goes to its middle, or not
     local other = m.beams ~= view.beams
-    if not other and math.abs(n - m.last) < 1e-4 then return false end
-    m.beams, m.last = view.beams, n
-    return true, other
+    local held = 0
+    for _, cell in pairs(view.grid.cells) do
+        local g = cell.type == "BOOSTER" and Steady.glass(cell.glass)
+        if g then held = held + g.r + 1.37 * g.g + 1.71 * g.b end
+    end
+    local same = not other and math.abs(n - m.last) < 1e-4
+    if same and math.abs(held - (m.held or 0)) < 0.004 then return false end
+    m.beams, m.last, m.held = view.beams, n, held
+    return true, other, same
 end
 
 -- Two squares of the same beam that can be one light
@@ -644,10 +651,10 @@ local function prepare(name, view, small, may)
     m.view, m.small = view, small
     local now = view.time or 0
     local dt = math.max(0, math.min(0.1, now - m.time))
-    local changed, hand = news(m, view)
+    local changed, hand, fades = news(m, view)
     m.waits, m.hand = m.waits or changed, m.hand or hand
     local passed = math.max(0, now - (m.seen or now))
-    m.age, m.still = m.age + passed, changed and not hand and 0 or m.still + passed
+    m.age, m.still = m.age + passed, changed and not hand and not fades and 0 or m.still + passed
     strengthen(m, view, math.min(0.1, passed))
     m.seen = now
     if not may or not (m.waits or m.moving) or not m.hand and m.made and dt < PAUSE then return false end

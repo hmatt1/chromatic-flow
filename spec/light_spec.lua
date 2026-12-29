@@ -154,6 +154,21 @@ describe("The light in the room", function()
         assert.equal(first + 1, maps.n)           -- and that was all of it, nothing follows
     end) end)
 
+    it("goes with what a Boost holds, also when no beam is left that could change, and nothing gets quieter for that", function() with(true, function(Light, maps)
+        local view = board("1;5,5,BOOSTER,WEN;5,3,SOURCE,BS")
+        for _ = 1, 120 do run(view, 1 / 60); Light.prepare(view) end
+        view.grid:remove(5, 3)
+        view.machine = Solver.compile(view.grid:toLayout()); view.beams = view.machine.beams
+        Light.prepare(view)
+        local before, strong = maps.n, Light.state()[4]
+        for _ = 1, 60 do run(view, 1 / 60); Light.prepare(view); assert(Light.state()[4] >= strong - 1e-6, "quieter") end
+        assert(maps.n > before + 10, "it is looked at while it fades")
+        for _ = 1, 300 do run(view, 1 / 60); Light.prepare(view) end
+        local after = maps.n
+        assert.equal(nil, (next((lights(Light, view)))))
+        for _ = 1, 120 do run(view, 1 / 60); Light.prepare(view) end
+        assert.equal(after, maps.n)                -- and once it is dark nobody looks any more
+    end) end)
     it("has a new map for every second picture at most while a machine runs, and at 120 a second for every third", function() with(true, function(Light)
         for _, rate in ipairs({ 60, 120 }) do
             local view = board(Boards.chase)

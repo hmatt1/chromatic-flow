@@ -220,7 +220,7 @@ function Style.textL(str, x, cy, size, face) text(str, x, cy, size, face, 0) end
 -- Soft falloff textures. A stretched gradient is far cheaper than stacking
 -- translucent rectangles, and doesn't show bands.
 -- They are all in one picture, or LÖVE would start a new draw call whenever they take turns.
-local glows, bandEven, bandFade, spot, pool
+local glows, bandEven, bandFade, spot, pool, pour, broad
 local EVEN, FADE = 8, 64                    -- the band: an even part, then one that fades away
 local function buildGlow()
     if glows ~= nil then return end
@@ -228,7 +228,9 @@ local function buildGlow()
     if not (love.image and love.image.newImageData and love.graphics.newImage and love.graphics.newQuad) then return end
     local n, gap = 64, 2                    -- nothing in the gaps
     local at1, at2 = EVEN + FADE + gap, EVEN + FADE + n + gap * 2
-    local wide = at2 + n
+    local at3 = at2 + n + gap
+    local at4 = at3 + n + gap
+    local wide = at4 + n
     local function away(x, y)               -- from the middle of a round one, 1 at its edge
         local dx, dy = (x + 0.5) / n * 2 - 1, (y + 0.5) / n * 2 - 1
         return math.sqrt(dx * dx + dy * dy)
@@ -241,7 +243,13 @@ local function buildGlow()
             return 1, 1, 1, (1 - t) ^ 2.6 * k * k * (3 - 2 * k)
         elseif x >= at1 and x < at1 + n then
             return 1, 1, 1, math.max(0, 1 - away(x - at1, y)) ^ 2.2
-        elseif x >= at2 then                -- solid in the middle and soft outside, a little darker towards the edge
+        elseif x >= at4 or x >= at3 and x < at3 + n then  -- a beam opening into a pool, without shaders
+            local t, across = (x - (x >= at4 and at4 or at3) + 0.5) / n, math.abs((y + 0.5) / n * 2 - 1)
+            local k = t * t * (3 - 2 * t)
+            local start = x >= at4 and 0.68 or 0.25
+            local edge = math.max(0, math.min(1, (start + (1 - start) * k - across) / (0.03 + 0.94 * k)))
+            return 1, 1, 1, edge * edge * (3 - 2 * edge) * (1 - k * k)
+        elseif x >= at2 and x < at2 + n then  -- solid in the middle and soft outside, a little darker towards the edge
             local r = away(x - at2, y)
             local k = math.max(0, math.min(1, (1 - r) / 0.72))
             local v = 1 - 0.20 * math.min(1, r / 0.6)
@@ -253,6 +261,8 @@ local function buildGlow()
     bandEven = love.graphics.newQuad(EVEN / 2, 0, 1, n, wide, n)
     bandFade = love.graphics.newQuad(EVEN, 0, FADE, n, wide, n)
     spot, pool = love.graphics.newQuad(at1, 0, n, n, wide, n), love.graphics.newQuad(at2, 0, n, n, wide, n)
+    pour = love.graphics.newQuad(at3, 0, n, n, wide, n)
+    broad = love.graphics.newQuad(at4, 0, n, n, wide, n)
 end
 
 -- Glow along a horizontal or vertical segment. The caller sets the additive
@@ -432,7 +442,8 @@ local function stretch(cx, cy, dx, dy, t0, t1, cs, I0, c0, I1, c1, flow, stop, t
     local half = (stop and 0.9 * widest + 2.1 * (0.12 + 0.90 * widest) or 0.9 * widest) + soft
     if collecting and flow then half = half + 0.14 + 1.31 * widest end          -- and for the glow
     -- A single strip can bend inside glass. It has no meeting, so that slot describes the bend.
-    if lens then half = math.max(half, 0.26) end
+    if lens then half = math.max(half, (lens == 9 or lens == 10) and 0.38 or 0.26) end
+    if hold then half = math.max(half, 0.39) end
     numbers:setFloat(count * NUMBERS * 4, cx, cy, dx * cs, dy * cs, t0, t1, half, soft, I0, I1, moved, hold or lens or stop or NOWHERE,
         c0[1], c0[2], c0[3], clock % AGAIN, collecting and (out or 9) or c1[1], collecting and (into or 9) or c1[2], collecting and (long or Style.FUNNEL) or c1[3], to)
     if not collecting then return put(hold and boosted or one, 1) end
@@ -447,20 +458,25 @@ end
 -- from (cx, cy). flow is from Style.flowAt; nil draws it without swells. I is its brightness
 -- at at, 0 unless given. stop: see stretch. to: where a piece or a ring takes the light in, if it does. lens: its path in glass, see
 -- pieces.lua. rest: it finds no way out and is gone by t1, in the color of the light that rests there. out: how far behind (cx, cy) the piece is
--- that it comes out of, into: how far ahead the one it goes into, if there are any: there it gets as narrow as they are. long: how far that takes. Within a piece out or into is 0
+-- that it comes out of, into: how far ahead the one it goes into, if there are any: there it gets as narrow as they are. long: how far that takes. Within a piece
+-- out or into is 0, and long how large the glass is drawn that it pours into
 function Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c, flow, at, stop, to, lens, rest, out, into, long)
     if t1 <= t0 then return end
     if shader then
         I = I * math.exp(FADING * (at or 0))
         -- No glow inside pieces: glass has its own
-        return stretch(cx, cy, dx, dy, t0, t1, cs, I, c, I, rest or c, flow, stop, to or 9, nil, lens, out, into, long)
+        return stretch(cx, cy, dx, dy, t0, t1, cs, I, c, I, rest or c, flow, stop, (lens == 9 or lens == 10) and (long or 1) or to or 9, nil, lens, out, into, long)
     end
     local within = not to and (out or into)
     local width = within and inside(I, cs, out) or cs * Style.beamWidth(I)
-    if rest then                         -- in steps, each paler
-        local a, from = Style.beamAlpha(I * math.exp(FADING * (at or 0))), math.max(t0, t1 - 0.24)
-        plainBeam(cx, cy, dx, dy, t0, from, cs, width, c, a, flow, at)
-        for i = 0, 5 do plainBeam(cx, cy, dx, dy, from + (t1 - from) * i / 6, from + (t1 - from) * (i + 1) / 6, cs, width, c, a * (1 - (i + 0.5) / 6), flow, at) end
+    if rest then buildGlow() end
+    if rest and glows then
+        local entering = I * math.exp(-FADING * (t0 - (at or 0)))
+        local w = into and inside(entering, cs) or cs * Style.beamWidth(entering)
+        Style.color(c, Style.beamAlpha(entering))
+        local wide = w > 0.31 * cs
+        love.graphics.draw(glows, wide and broad or pour, cx + dx * t0 * cs, cy + dy * t0 * cs, math.atan2(dy, dx),
+            (t1 - t0) * cs / 64, (wide and 1.5 or 4) * w / 64, 0, 32)
         return
     end
     local wide = stop and stop - t1 < 0.01 and math.min(0.22, t1 - t0)
@@ -482,18 +498,28 @@ function Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c, flow, at, stop, to, lens, 
 end
 
 -- A beam that changes on its way through a piece: brightness I0 and colour c0 coming in,
--- measured a cell before, and I1 and c1 going out. I1 = 0 lets it fade to nothing.
+-- measured a cell before, and I1 and c1 going out. In a ring I1 = 0; c1 means it pools there, nil that it falls short. pooling: how large that pool is.
 -- hold: how much of it a Boost holds back, 0 to 1; nil for all other pieces.
--- The shader takes -1 for the tray's clear glass, without light in it.
-function Style.beamThrough(dx, dy, t0, t1, s, I0, c0, I1, c1, flow, hold)
+function Style.beamThrough(dx, dy, t0, t1, s, I0, c0, I1, c1, flow, hold, scale, leaving, pooling)
+    if not hold and c1 then return Style.beam(0, 0, dx, dy, t0, t1, s, I0, c0, flow, -1, nil, nil, pooling and 10 or 8, c1, nil, nil, pooling) end
     c1 = I1 > 0 and c1 or c0
+    scale = scale or 1
     if shader then
-        return stretch(0, 0, dx, dy, t0, t1, s, I0 * math.exp(-FADING), c0, I1, c1, flow, nil, 9, c0 == Style.crystal and -1 or hold, not hold and 900 or nil)
+        return stretch(hold and scale or 0, hold and (leaving or flow or 0) % SPACING or 0, dx, dy, t0, t1, s, I0 * math.exp(-FADING), c0, I1, c1, flow, nil, 9, hold, not hold and 900 or nil)
     end
-    local mouth = hold and hold > 0 and c0 ~= Style.crystal and -0.268 or 0          -- of the channel in a Boost: not all of it goes on
+    local mouth = hold and -0.268 * scale or 0
     plainBeam(0, 0, dx, dy, t0, math.min(mouth, t1), s, hold and inside(I0, s) or s * Style.beamWidth(I0), c0, Style.beamAlpha(I0), flow, -1)
-    if I1 > 0 and mouth < 0 then plainBeam(0, 0, dx, dy, mouth, 0, s, inside(I1 * (1 - hold), s, true), c1, Style.beamAlpha(I1), flow) end
-    if I1 > 0 then plainBeam(0, 0, dx, dy, 0, t1, s, inside(I1, s, true), c1, Style.beamAlpha(I1), flow) end
+    if I1 <= 0 then return end
+    if hold then
+        local a = s * Style.edgeOf(I0 * math.exp(-FADING * (1 + mouth)), flow, mouth) * (1 - hold)
+        local b = s * Style.edgeOf(I1 * math.exp(-FADING * t1), leaving, t1)
+        local mid = (a + b) / 2 + 0.032 * scale * s
+        love.graphics.push()
+        love.graphics.rotate(math.atan2(dy, dx))
+        Style.color(c1, Style.beamAlpha(I1))
+        love.graphics.polygon("fill", mouth * s, -a, 0, -mid, t1 * s, -b, t1 * s, b, 0, mid, mouth * s, a)
+        love.graphics.pop()
+    else plainBeam(0, 0, dx, dy, 0, t1, s, inside(I1, s, true), c1, Style.beamAlpha(I1), flow) end
 end
 
 -- One color in an Orb, from side i to point j (N, E, S, W = 1..4): which way it bends, and, looking back from the side at all points,
@@ -540,14 +566,14 @@ local LEAVES, FLATS, LOOK = { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }
 -- How wide light of this brightness opens in the glass, half of it: strong light takes more of the glass, and a faint one makes a small plume
 function Style.plume(I) return math.min(0.215, 0.055 + 0.108 * math.sqrt(I)) end
 -- Half as wide as a beam is at the opening of a piece, on a swell as well. at: -0.38 or 0.36. I: its brightness there
-function Style.edgeOf(I, flow, at)
+function Style.edgeOf(I, flow, at, open)
     local w = Style.beamWidth(I)
     local half = w / 2
     if flow and amount > 0 then
         local k = math.max(0, math.min(1, (w - 0.15) / 0.17))
         half = half * (1 + (MORE + (LESS - MORE) * k * k * (3 - 2 * k)) * Style.swellAt(at - flow, clock))
     end
-    return half - Style.throat(half, 0, at > 0)
+    return open and half or half - Style.throat(half, 0, at > 0)
 end
 -- ax, ay: towards the side it comes in at; bx, by: towards the point. half0, half1: half as wide as it comes in and as it leaves, I how bright it is there,
 -- light: its color as { r, g, b }, and times how much that is sent. last: the last way of this color

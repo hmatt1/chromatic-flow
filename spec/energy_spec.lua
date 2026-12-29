@@ -170,7 +170,7 @@ describe("Energy", function()
         local f = assert(io.open("game/energy.lua")); local src = f:read("*a"); f:close()
         assert(src:find("if (kind < 6 || kind > 8) { w0 -=", 1, true), "and the card takes nothing more off")
         -- Tails: only what begins in the glass has none before it
-        local cut = assert(src:match("w%.r%[1%]%.y < 0%.5 || (.-) %? max%(own%.x %- long_, 0%.0%)")):gsub("w%.r%[1%]%.y", "kind"):gsub("&&", "and")
+        local cut = assert(src:match("w%.r%[1%]%.y < 0%.5 || (.-) %? max%(tail, 0%.0%)")):gsub("w%.r%[1%]%.y", "kind"):gsub("&&", "and")
         for name, kind in pairs(K) do if name ~= "BEAM" then assert.equal(name == "WELL" or name == "GIVE", loadstring("local kind = ... return " .. cut)(kind)) end end
     end)
     it("two colors both go to each of two points, and gather if nothing can leave", function()
@@ -247,9 +247,21 @@ describe("Energy", function()
         local held = pass.held
         assert(math.abs(held - 2 / 3) < 0.001)
         assert.equal(light(1, 0, 0), pass.c1)
+        assert(math.abs(pass.len - 0.74) < 0.001)
         local rest = Energy.look(find(stage, K.HOLD))
         assert(math.abs(rest.share - held) < 0.001)
         assert.equal(light(0, 1, 1), rest.c1)
+    end)
+
+    it("gives only the common color to the beam, even when the pool contains others", function()
+        local view = board({ { 1, 4, "SOURCE", { color = "Y", dir = "E" } },
+            { 4, 4, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" } },
+            { 4, 2, "SOURCE", { color = "C", dir = "S" } } })
+        for _ = 1, 200 do view.machine:step(DT) end
+        local stage = Energy.newStage(view.grid); run(stage, view)
+        local give = Energy.look(find(stage, K.GIVE))
+        assert.equal(require("game.style").light(0, 1, 0), give.c0)
+        assert.equal(give.c0, give.c1)
     end)
 
     it("has more motes where there is more light", function()
@@ -260,13 +272,34 @@ describe("Energy", function()
         assert.is_true(after.lit.count / after.lit.hi > 1.15 * before.lit.count / before.lit.hi)
     end)
 
-    it("only winds into a ring that takes the light in", function()
+    it("fans out in each beam's own color and dissolves in their mix", function()
+        local light = require("game.style").light
+        for _, kind in ipairs({ "WALL", "ORB" }) do
+            local view = board({ { 2, 4, "SOURCE", { color = "R", dir = "E" } },
+                { 4, 2, "SOURCE", { color = "B", dir = "S" } },
+                { 4, 4, kind, kind == "WALL" and { look = "glass" } or { outputs = {} } } })
+            local stage = Energy.newStage(view.grid); run(stage, view)
+            local n = 0
+            for _, way in ipairs(stage.ways) do
+                if way.kind == K.SPREAD or way.kind == K.KEEP then
+                    local mote = Energy.look(way)
+                    assert.equal(way.into == 4 and light(1, 0, 0) or light(0, 0, 1), mote.c0)
+                    assert.equal(light(1, 0, 1), mote.c1)
+                    n = n + 1
+                end
+            end
+            assert.equal(2, n)
+        end
+    end)
+
+    it("only pours into a ring that takes the light in, and only from the open side", function()
         for _, right in ipairs({ true, false }) do
             local ring = { x = 6, y = 4, entryDir = "E", target = right and { r = 1, g = 0, b = 0 } or { r = 0, g = 1, b = 0 } }
-            local view = board({ { 2, 4, "SOURCE", { color = "R", dir = "E" } } }, { ring })
+            local view = board({ { 2, 4, "SOURCE", { color = "R", dir = "E" } }, { 6, 2, "SOURCE", { color = "B", dir = "S" } } }, { ring })
             local stage = Energy.newStage(view.grid); run(stage, view)
             assert.equal(right, Goals.state(ring, view.beams) == "lit")
             assert.equal(right, find(stage, K.HEART).lit ~= nil)
+            for _, w in ipairs(stage.ways) do if w.kind == K.HEART then assert.equal(4, w.into) end end
         end
     end)
 

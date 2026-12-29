@@ -479,6 +479,56 @@ describe("Chromatic controls: tapping pieces", function()
         frames(s, 30); assert.equal(below, where(s))
     end)
 
+    it("a piece that goes over the edge of the screen takes its controls along as they are, until nothing of it is left", function()
+        for _, kind in ipairs({ "ORB", "BOOSTER", "SOURCE", "PRISM" }) do for _, d in ipairs({ { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 }, { -1, 1 } }) do for _, cs in ipairs({ 32, 56 }) do
+            local s = new_scene(); s.cam.cs = cs
+            put(s, 8, 9, kind, kind == "ORB" and { outputs = { "E" } } or kind == "BOOSTER" and { passFace = "W", exitFace = "E", feedFace = "N" }
+                or kind == "SOURCE" and { color = "R", dir = "E" } or { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" })
+            s:_select(8, 9)
+            local p, h = s.view.layout.play, cs / 2
+            local x, y
+            local function to(out)          -- so many points of its square are over the edge
+                x = d[1] < 0 and p.x + h - out or d[1] > 0 and p.x + p.w - h + out or p.x + p.w / 2
+                y = d[2] < 0 and p.y + h - out or d[2] > 0 and p.y + p.h - h + out or p.y + p.h / 2
+                s.cam.x, s.cam.y = x - 7.5 * cs, y - 8.5 * cs
+                return Layout.gripOf(s.view)
+            end
+            local function shape(g)
+                local t = { ("%.2f %.2f %.3f %.3f"):format(g.x - x, g.y - y, g.cw or 0, g.ccw or 0), g.to and ("%.2f %.2f"):format(g.to.x - x, g.to.y - y) or "" }
+                for _, m in ipairs(g.handles) do t[#t + 1] = ("%s %.2f %.2f"):format(m.id, m.x - x, m.y - y) end
+                return table.concat(t, ", ")
+            end
+            local function onto(g) local n = 0; for _, m in ipairs(g.handles) do n = n + math.sqrt((m.x - x) ^ 2 + (m.y - y) ^ 2) end; return n end
+            local where = kind .. " " .. d[1] .. "," .. d[2] .. " " .. cs
+            for _, from in ipairs({ -90, 0 }) do          -- where the board came to rest before the finger moves it
+                s.cam:panEnd(); s.cam:stop(); to(from); local first = shape(to(from))
+                s.cam:panStart(x, y)
+                for _, out in ipairs({ from, from / 2, 1, 10, h - 1, h + 1, cs - 1 }) do assert.equal(first, shape(to(out)), where .. " from " .. from .. " to " .. out) end
+                assert.is_nil((to(cs + 1)))
+                assert.equal(first, shape(to(0)))
+                -- back to the middle nothing jumps when it comes to rest there, and nothing gets closer to the piece on the way
+                local far = onto(to(0)); for out = 0, -90, -2 do local now = onto(to(out)); assert(now >= far - 1e-6, where); far = now end
+                local moving = to(-90); local was = {}; for i, m in ipairs(moving.handles) do was[i] = { m.x, m.y } end
+                s.cam:panEnd(); s.cam:stop()
+                if kind == "ORB" or kind == "BOOSTER" then for i, m in ipairs(to(-90).handles) do near(was[i][1], m.x); near(was[i][2], m.y) end end
+            end
+        end end end
+    end)
+
+    it("in every level the marks of a piece on any square of the map are on the screen", function()
+        for _, phone in ipairs(Map.PHONES) do for _, level in ipairs(Levels.LIST) do
+            local s = openLevel(phone, level); local p, grid = s.view.layout.play, s.grid
+            for x = 1, grid.gridW do for y = 1, grid.gridH do if (x == 1 or y == 1 or x == grid.gridW or y == grid.gridH) and not grid:get(x, y) and not grid:getHole(x, y) then
+                for _, c in ipairs({ { "ORB", { outputs = { "E" } } }, { "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" } }, { "BOOSTER", { passFace = "S", exitFace = "N", feedFace = "W" } } }) do
+                    grid:place(x, y, { type = c[1], config = c[2] }); s.view.selected = { x = x, y = y }
+                    for _, m in ipairs(Layout.gripOf(s.view).handles) do
+                        assert(m.x >= p.x + 6.9 and m.x <= p.x + p.w - 6.9 and m.y >= p.y + 6.9 and m.y <= p.y + p.h - 6.9, ("%s level %s, %s at %d,%d: %s"):format(phone.name, level.id, c[1], x, y, m.id))
+                    end
+                    grid:remove(x, y)
+                end
+            end end end
+        end end
+    end)
     it("in every level the middle of the piece stays its own, and others react as always unless an arrow or a color is on them", function()
         local under = 0
         Map.each(openLevel, function(phone, number, s, p, g)

@@ -1110,8 +1110,8 @@ describe("Pieces carry the light that is really in them", function()
         local fill, through = Glass.drawFill, Style.beamThrough
         local function look(glass, color, flow)
             local out = {}
-            Glass.drawFill = function(_, _, tint, full, up, along, join, hold, f) out.tint, out.full, out.up, out.along, out.join, out.hold, out.flow = tint, full, up, along, join, hold, f end
-            Style.beamThrough = function(_, _, _, _, _, I0, _, I1, _, _, hold) out.into, out.out, out.pressed = I0, I1, hold end
+            Glass.drawFill = function(_, _, tint, full, exit) out.tint, out.full, out.exit = tint, full, exit end
+            Style.beamThrough = function(_, _, _, _, _, I0, _, I1, c, _, hold) out.into, out.out, out.color, out.pressed = I0, I1, c, hold end
             local out_ = Solver.through("BOOSTER", CONFIGS.BOOSTER, { W = color }, glass)
             record()
             local ok, err = pcall(Pieces.draw, "BOOSTER", CONFIGS.BOOSTER, 0, 0, 50, { glass = glass, light = color and { into = { W = color }, out = out_, flow = flow } })
@@ -1122,12 +1122,12 @@ describe("Pieces carry the light that is really in them", function()
         local red = { r = 1, g = 0, b = 0 }
         local clear, half, full, other = look({ r = 0, g = 0, b = 0 }, red, 1), look({ r = 0.5, g = 0, b = 0 }, red, 1), look({ r = 1, g = 0, b = 0 }, red, 1), look({ r = 0, g = 0, b = 1 }, red, 1)
         assert(not clear.tint and clear.pressed == 0 and approx(clear.out, clear.into), "let through as it is")
-        assert(half.join > 0.3 and half.join < full.join and full.join == 1 and full.hold == 0 and full.pressed == 0, "it joins, more and more")
-        assert(other.join == 0 and other.hold == 1 and other.out == 0, "stopped, by a color that isn't its own")
-        assert(other.tint == BLUE and full.tint == RED); assert(full.up[2] == -1 and full.along[1] == 1, "down from the neck, and on with the beam")
-        assert.is_nil(full.flow)                                                       -- light that rests stands still, always
-        -- In the tray: the way light will go, clear in the glass, and no color
-        local tray = look(nil, nil); assert(tray.join == 1 and tray.tint == Style.crystal and tray.out > 2 * tray.into, "what it is made for")
+        assert(half.out > half.into and half.out < full.out and full.pressed == 0, "it joins, more and more")
+        assert(other.pressed == 1 and other.out == 0, "stopped, by a color that isn't its own")
+        assert(other.tint == BLUE and full.tint == RED); assert.equal("E", full.exit)
+        local white = look(red, { r = 1/3, g = 1/3, b = 1/3 }, 1)
+        assert(approx(white.pressed, 2/3) and white.color == RED)
+        local tray = look(nil, nil); assert(not tray.tint and not tray.into, "no fill or beam in the tray")
         assert(not look({ r = 0, g = 0, b = 0 }, { r = 0, g = 0, b = 0.5 }, 1).tint, "not on the board: there it is as it is")
     end)
 
@@ -2126,16 +2126,17 @@ describe("Feel: what is only there to feel good", function()
         view.grid:place(2, 4, { type = "SOURCE", config = { color = "R", dir = "E" } })
         solve(view, 1.5); view.goals = Goals.new(view.grid.holes); view.machine = Solver.compile(view.grid:toLayout())
         local ON, OFF = view.beams, {}
-        local spot, through, middle, ends = Style.glowSpot, Style.beamThrough, 0, nil
+        local Glass = require "game.glass"
+        local pool, through, middle, ends = Glass.ringPool, Style.beamThrough, 0, nil
         local cx = view.cam.x + 5.5 * view.cam.cs
         local function look(beams, seconds)
             for _ = 1, math.max(1, math.floor(seconds * 60 + 0.5)) do
                 view.beams = beams; view.goals:update(beams, 1 / 60)
                 middle, ends = 0, nil
-                Style.glowSpot = function(x, _, _, _, a) if approx(x, cx, 0.01) then middle = math.max(middle, a) end end
+                Glass.ringPool = function(x, _, _, _, _, _, a) if approx(x, cx, 0.01) then middle = math.max(middle, a) end end
                 Style.beamThrough = function(_, _, _, t1) ends = t1 end
                 record(); Renderer.drawHoles(view)
-                Style.glowSpot, Style.beamThrough = spot, through
+                Glass.ringPool, Style.beamThrough = pool, through
             end
             return middle, ends, ring.heart
         end
@@ -2143,11 +2144,11 @@ describe("Feel: what is only there to feel good", function()
             for _, w in ipairs(Energy.waysOf(view.machine, view.grid)) do if w.kind == Energy.KINDS.HEART then w.beam = ON["6,4,E"]; return Energy.look(w, nil, ON) ~= nil end end
         end
         local function room() local m = { lights = {}, neutral = {}, pass = 0 }; view.beams = ON; Light.collect(m, view); return m.lights["6,4"] ~= nil end
-        local a, t = look(ON, 1); assert(a == 0 and t < -0.2, "as the board comes: " .. a); assert.is_false(motes()); assert.is_false(room())
+        local a, t = look(ON, 1); assert(a == 0 and t <= -0.10, "as the board comes: " .. a); assert.is_false(motes()); assert.is_false(room())
         look(OFF, 0.5)
         a, t = look(ON, 0.02); assert(a > 0.9 and t > 0.2, "in the first picture of a beat: " .. a); assert.is_true(motes()); assert.is_true(room()); assert.equal(1, view.goals:count(ring))
         a = look(ON, 2.6); assert(a > 0.9, "the longest beat there is")
-        a, t = look(ON, 1); assert(a == 0 and t < -0.2, "it stays: " .. a)
+        a, t = look(ON, 1); assert(a == 0 and t <= -0.10, "it stays: " .. a)
         look(OFF, 0.5); look(ON, 0.3); view.goals:reset()                              -- the player changes something while it is lit
         a = look(ON, 0.5); assert.equal(0, a)
         for _ = 1, 3 do look(OFF, 0.5); a = look(ON, 0.5); assert(a > 0.9) end
@@ -2160,6 +2161,20 @@ describe("Feel: what is only there to feel good", function()
         -- A ring that wants nothing but light has it at once, and for good
         ring.order, ring.flashes, ring.heart, ring.target = nil, nil, nil, { r = 1, g = 0, b = 0 }; view.goals = Goals.new(view.grid.holes)
         a = look(ON, 4); assert(a > 0.9)
+    end)
+
+    it("in a ring that counts the pool stays clear of the arcs that say how many are missing", function()
+        local Glass, view = require "game.glass", newView()
+        local ring, pool, size = view.grid.holes[1], Glass.ringPool, nil
+        ring.target = { r = 1, g = 0, b = 0 }; view.beams = { [ring.x .. "," .. ring.y .. "," .. ring.entryDir] = { r = 1, g = 0, b = 0 } }
+        Glass.ringPool = function(_, _, _, _, _, _, _, _, _, k) size = 0.33 * (k or 1) end
+        local function look(more) for _, k in ipairs({ "order", "flashes", "heart" }) do ring[k] = more[k] end; size = nil; record(); Renderer.drawHoles(view); return size end
+        local ok, err = pcall(function()
+            local thin = 0.38 - 0.052 / 2                                          -- where they begin
+            assert(look({}) > 0.32); assert(look({ flashes = 3, heart = 1 }) < thin - 0.04); assert(look({ order = { ring.target, { r = 0, g = 1, b = 0 } } }) < thin - 0.04)
+            assert.is_nil(look({ flashes = 3, heart = 0 }))
+        end)
+        Glass.ringPool = pool; assert(ok, err)
     end)
 
     it("with shapes on, every part of a ring with an order shows the shape of its own color", function()
@@ -2182,15 +2197,20 @@ describe("Feel: what is only there to feel good", function()
         solve(view, 2)
         for _, c in pairs(view.grid.cells) do if c.glass then c.glass.r = 0.9 end end
         local names, real = { "glowSpot", "glowDot", "core", "pool" }, {}
+        local Glass = require "game.glass"
+        local body, fill = Glass.drawBody, Glass.drawFill
         for _, n in ipairs(names) do real[n] = Style[n] end
         local function look(time)
             local seen = {}
             for _, n in ipairs(names) do Style[n] = function(x, y, r, _, a) seen[#seen + 1] = ("%s %.3f %.3f %.3f %.4f"):format(n, x, y, r, a) end end
+            Glass.drawBody = function(_, s, c, lit) seen[#seen + 1] = ("body %.3f %.3f %.3f %.3f %.4f"):format(s, c[1], c[2], c[3], lit or 0) end
+            Glass.drawFill = function(_, s, c, full, _, pours) seen[#seen + 1] = ("pool %.3f %.3f %.3f %.3f %.4f "):format(s, c[1], c[2], c[3], full) .. table.concat(pours, ",") end
             view.time = time; record(); Renderer.drawHoles(view); Renderer.drawPieces(view)
+            Glass.drawBody, Glass.drawFill = body, fill
             for _, n in ipairs(names) do Style[n] = real[n] end
             table.sort(seen); return table.concat(seen, "\n")
         end
-        local first = look(3); assert(#first > 500)
+        local first = look(3); assert(first:find("pool") and first:find("body") and first:find("glowSpot"))
         for i = 1, 9 do assert.equal(first, look(3 + i * 0.137)) end
     end)
 
@@ -3564,7 +3584,8 @@ describe("Beams", function()
             assert.equal(narrow and 0 or nil, got[17]); assert.is_nil(got[16])
             -- Without shaders by that, with them by its lens
             local f = assert(io.open("game/shaders.lua")); local src = f:read("*a"); f:close()
-            assert.equal(narrow, not src:find("if (lens != 900.0 && lens != " .. got[14] .. ".0) radius -= throat", 1, true))
+            local exceptions = assert(src:match("if %((lens != 900%.0.-)%) radius %-= throat"))
+            assert.equal(narrow, not exceptions:find("lens != " .. got[14] .. ".0", 1, true))
         end
     end)
 

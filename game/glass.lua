@@ -27,9 +27,10 @@ end
 -- Rings of vertices from the outline inwards, joined into triangles. rings: list of
 -- distances from the centre, 1 being the outline and "out" the feather outside it.
 -- shade(k, l) gives brightness and alpha; l is 1 facing the light, -1 facing away.
-local function ringMesh(pts, cx, cy, rings, shade, lens)
+local function ringMesh(pts, cx, cy, rings, shade, lens, exit)
     if not love.graphics.newMesh then return nil end
     local n, vertices, map = #pts / 2, {}, {}
+    local dx, dy = Style.dir(exit)
     for _, k in ipairs(rings) do
         for i = 1, n do
             local x, y = pts[i * 2 - 1] - cx, pts[i * 2] - cy
@@ -37,6 +38,7 @@ local function ringMesh(pts, cx, cy, rings, shade, lens)
             local nx, ny = x / len, y / len
             local v, a = shade(k, nx * LX + ny * LY)
             if k == "out" then x, y = x + nx * FEATHER, y + ny * FEATHER else x, y = x * k, y * k end
+            if exit then a = a * (1 - ease(0.245, 0.340, x * dx + y * dy)) end
             -- On the body, distance and direction from the middle: the glass shader's lens.
             local r = lens and (k == "out" and 1 or k) or 0
             vertices[#vertices + 1] = { cx + x, cy + y, nx * r, ny * r, v, v, v, a }
@@ -221,67 +223,69 @@ function Glass.drawBody(shape, s, tint, lit, dx, dy)
     end
 end
 
--- Runs fn with the fill shader set for this much light at rest in the glass, or without if there is no such shader, faded to match
-local WORK, UP, NOWHERE = { 0, 0, 0, 0 }, { 0, -1 }, { 0, 0 }
-local function masked(full, up, fn, shape, s, tint, along, join, hold, how)
-    local shader = shape.body and Shaders.get("fill")
-    if not shader then
-        local previous = Style.fade(full * full * (3 - 2 * full))
-        fn(shape, s, tint, full)
-        Style.unfade(previous)
-        return
-    end
-    local before = love.graphics.getShader()
-    love.graphics.setShader(shader)
-    shader:send("up", up or UP)
-    shader:send("along", along or NOWHERE)
-    shader:send("level", full)
-    WORK[1], WORK[2], WORK[3], WORK[4] = join or 0, hold or 0, along and 1 or 0, how
-    shader:send("work", WORK)
-    fn(shape, s, tint, full)
-    love.graphics.setShader(before)
+-- In the plain version the mesh has the color of a pool, full up to every edge and a little brighter towards the rim.
+local function poolShade(k, l)
+    local v, a = bodyShade(k, l)
+    return 0.62 + 0.52 * v, a
 end
 
-local function fillLayers(shape, s, tint, full)
-    if not shape.body then return Glass.drawBody(shape, s, tint) end
-    Style.color(tint)
-    draw(shape.body, s)
+-- In a flask the glow ends where the point begins. Bake that into the glass, so even without shaders the point stays clear.
+function Glass.belly(shape, exit)
+    if shape.belly == nil then shape.belly = ringMesh(shape.pts, 0, 0, LAYERS.body[1], poolShade, true, exit) or false end
+    return shape.belly
 end
 
-local function fillRim(shape, s, tint)
-    Style.tint(tint, 0.35, 0.9)
-    draw(shape.rim, s)
-end
-
--- Light that rests in the glass. full: how much, 0 to 1. In a Boost it is around the channel, which runs along: up points to its neck,
--- both as { x, y }. join, hold: how much of it goes on with the beam, and how much of that is turned away
-function Glass.drawFill(shape, s, tint, full, up, along, join, hold)
-    masked(full, up, fillLayers, shape, s, tint, along, join, hold, tint == Style.crystal and 2 or 1)
-end
-
--- Its colour in the rim; goes over what is inside
-function Glass.drawFillRim(shape, s, tint, full) masked(full, nil, fillRim, shape, s, tint, nil, 0, 0, 0) end
-
--- The channel through a Boost: a little light on its two walls. Points right
-function Glass.channel(from, to, half)
-    if not love.graphics.newMesh then return nil end
-    local vertices, map = {}, {}
-    for side = -1, 1, 2 do
-        for i = 0, 16 do
-            local t = (i / 16) ^ 1.5
-            local wide = half + 0.055 * math.exp(-t * (to - from) / 0.07)          -- as in the fill shader
-            local a = math.min(1, (1 - t) * 3)
-            for _, row in ipairs({ { -0.013, 0 }, { -0.003, 1 }, { 0.004, 1 }, { 0.016, 0 } }) do
-                vertices[#vertices + 1] = { from + (to - from) * t, side * (wide + row[1]), 0, 0, 1, 1, 1, a * row[2] }
-            end
-            for q = #vertices - 7, i > 0 and #vertices - 5 or -99 do
-                for _, m in ipairs({ q, q + 1, q + 4, q + 1, q + 5, q + 4 }) do map[#map + 1] = m end
-            end
+-- Light that rests in the glass. full: how much, 0 to 1. It gets paler everywhere at once. pours is how much comes from each side.
+local STILL = { 0, 0, 0, 0 }
+local EMPTY = { STILL, STILL, STILL, STILL }
+function Glass.drawFill(shape, s, tint, full, exit, pours, sources)
+    local shader = Shaders.get("fill")
+    local mesh = (exit or not shader) and Glass.belly(shape, exit) or shape.body
+    shader = mesh and shader
+    local previous = Style.fade(shader and 1 or full * full * (3 - 2 * full))
+    if mesh then
+        local before = shader and love.graphics.getShader()
+        if shader then
+            shader:send("pours", pours or STILL)
+            local src = sources or EMPTY
+            shader:send("sources", src[1], src[2], src[3], src[4])
+            shader:send("level", full)
+            love.graphics.setShader(shader)
         end
+        Style.color(tint)
+        draw(mesh, s)
+        if shader then love.graphics.setShader(before) end
+    else Glass.drawBody(shape, s, tint) end
+    Style.unfade(previous)
+end
+
+-- The heart of a ring. One opening, turned towards the light. The arc and the parts it counts sit outside this, and are always
+-- brighter: they are what is to be read. k: how large, 1 unless given, and then less bright still
+local heart
+local FROM_LEFT = { 0, 0, 0, 1 }
+local RING, SOFT = { STILL, STILL, STILL, {} }, {}
+function Glass.ringPool(x, y, s, dx, dy, tint, full, beam, flow, k)
+    for i = 1, 3 do SOFT[i] = tint[i] * (k and 0.76 or 0.88) end
+    k = k or 1
+    if not heart then
+        local pts = {}
+        for i = 0, 47 do
+            local a = i * math.pi / 24
+            pts[2*i+1], pts[2*i+2] = 0.33 * math.cos(a), 0.33 * math.sin(a)
+        end
+        heart = Glass.new(pts, 0, 0)
     end
-    local mesh = love.graphics.newMesh(vertices, "triangles", "static")
-    mesh:setVertexMap(map)
-    return mesh
+    love.graphics.push()
+    love.graphics.translate(x, y)
+    love.graphics.rotate(math.atan2(dy, dx))
+    if beam then
+        local src = RING[4]
+        local I = beam.r + beam.g + beam.b                     -- as in pieces.lua: only its color counts
+        src[1], src[2], src[3] = beam.r / I, beam.g / I, beam.b / I
+        src[4] = Style.edgeOf(I * math.exp(0.15 * 0.38), flow, -0.38, true) / k
+    end
+    Glass.drawFill(heart, s * k, SOFT, full, nil, FROM_LEFT, beam and RING)
+    love.graphics.pop()
 end
 
 -- The reflections, drawn over whatever is inside the glass. tint: the light in it, and
