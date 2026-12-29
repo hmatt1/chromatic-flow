@@ -123,37 +123,50 @@ describe("Sounds", function()
         return n, loud, by
     end
 
-    it("a machine is heard for as long as it runs: near at first, then quiet and even, and near again after a touch", function()
-        local s = scene("level:heartbeat"); run(s, 0.2); s.goals.hold = 1e9; solve(s); local t = now; run(s, 300)
-        local _, near = work(t, t + 6); assert(near >= 0.33 and near <= 0.54 + 1e-9, "near: " .. near)
-        local least, most = 1e9, 0
-        for from = t + 20, t + 290, 10 do
-            local n, loud, by = work(from, from + 10)
-            least, most = math.min(least, n), math.max(most, n)
-            assert(by.soak and by.clear and by.bloom, "all of it"); assert(loud > 0.10 and loud < 0.13, "at " .. from - t .. ": " .. loud)
+    -- As a finger does it that only taps a piece
+    local function touch(s, x, y) x, y = s.cam:cellCentre(x, y); s:touchpressed(1, x, y); run(s, 0.05); s:touchreleased(1, x, y) end
+
+    it("a machine that was touched is heard for a few rounds, more and more softly, and then it is silent, however long it runs", function()
+        for _, id in ipairs({ "heartbeat", "toomany", "five", "yours" }) do
+            local s = scene("level:" .. id); run(s, 0.2); s.goals.hold = 1e9; solve(s); local t = now; run(s, 120)
+            local n, near, by = work(t, t + 4); assert(n >= 4 and near >= 0.29 and near <= 0.54 + 1e-9, id .. " near: " .. near); assert(by.soak and by.bloom, "glass and light")
+            assert((work(t, now)) <= 30, id .. ": " .. (work(t, now)) .. " in all")
+            assert.equal(0, (work(t + 12, now)), id .. " goes on")
+            for _, node in ipairs(s.machine.nodes) do if node.type == "BOOSTER" then touch(s, node.x, node.y); break end end          -- any part of it
+            t = now; run(s, 4); local again, loud = work(t, now); assert(again >= 4 and loud > 0.29, id .. " again: " .. again .. ", " .. loud)
+            run(s, 60); assert.equal(0, (work(t + 12, now)), id)
         end
-        assert(least >= 40 and most - least <= 4, least .. " to " .. most)
-        local x, y = s.cam:cellCentre(6, 6)
-        s:touchpressed(1, x, y); run(s, 0.05); s:touchreleased(1, x, y); t = now; run(s, 3)
-        local _, again = work(t, now); assert(again > 0.3, "near again: " .. again)
     end)
 
-    it("and goes on when its level is solved, quietly, once the board has played", function()
+    it("only the machine that was touched answers, and not another one beside it", function()
+        local s, l = scene("mine"), Levels.read(Levels.get("heartbeat"))
+        for col = 0, 1 do
+            for _, set in ipairs({ l.fixed, l.solution }) do for _, p in pairs(set) do s:_place(p.x + col * 12, p.y, p.type, p.config) end end
+        end
+        local function sides(from) local left, right = 0, 0; for _, h in ipairs(heard) do if h.t > from and h.name:match("^soak") then if h.side < 0 then left = left + 1 else right = right + 1 end end end return left, right end
+        for y = 1, 12 do s:_place(10, y, "WALL", {}) end
+        s.cam:place(10.5, 5, s.cam.play.w / 22); run(s, 30); local t = now; run(s, 10); assert.equal(0, (work(t, now)))
+        touch(s, 6, 6); t = now; run(s, 6); local left, right = sides(t); assert(left >= 4 and right == 0, left .. " and " .. right)
+        run(s, 20); s:_place(6 + 12, 9, "MIRROR", { orient = "NW" }); t = now; run(s, 6)          -- lies in no light, and changes nothing
+        assert.equal(0, (work(t, now)))
+        s:_delete(4 + 12, 3); run(s, 1); s:_place(4 + 12, 3, "ORB", { outputs = { "E", "N" } }); t = now; run(s, 8); left, right = sides(t)
+        assert(left == 0 and right >= 3, left .. " and " .. right)
+    end)
+
+    it("and is silent when its level is solved and the board has played, until somebody touches it", function()
         local s = scene("level:heartbeat"); run(s, 0.2); solve(s)
         while not s.view.won do run(s, 1 / 60 + 1e-9) end
-        local t = now; run(s, s.view.won.score.length + 1.5); assert.equal(0, (work(t, now)))
-        t = now; run(s, 20); local n, loud = work(t, now); assert(n > 60 and loud < 0.13, n .. ", " .. loud)
+        local t = now; run(s, 30); assert.equal(0, (work(t, now)))
+        touch(s, 6, 6); t = now; run(s, 5); assert((work(t, now)) >= 4)
         s:_button("home"); t = now; run(s, 20); assert.equal(0, (work(t, now)))                    -- the title has a small one that runs
-        s:_button("resume"); run(s, 5); assert(work(t, now) > 10)
     end)
-
     it("is silent under a glass that asks, under a hint, and with the sound off", function()
         local s = scene("level:heartbeat"); run(s, 0.2); s.goals.hold = 1e9; solve(s); run(s, 8)
         s.view.modal = {}; local t = now; local update = s._simulate; for _ = 1, 300 do now = now + 1 / 60; Sounds.update(1 / 60); update(s, 1 / 60) end
         assert.equal(0, (work(t, now))); s.view.modal = nil
         s.view.level.snippet = {}; t = now; for _ = 1, 300 do now = now + 1 / 60; Sounds.update(1 / 60); update(s, 1 / 60) end
-        assert.equal(0, (work(t, now))); s.view.level.snippet = nil; run(s, 3); assert(work(t, now) > 5)
-        s:_togglePref("sound"); t = now; run(s, 5); assert.equal(0, (work(t, now))); s:_togglePref("sound")
+        assert.equal(0, (work(t, now))); s.view.level.snippet = nil; touch(s, 6, 6); t = now; run(s, 3); assert(work(t, now) > 3)
+        s:_togglePref("sound"); touch(s, 6, 6); t = now; run(s, 5); assert.equal(0, (work(t, now))); s:_togglePref("sound")
     end)
 
     it("a board at rest is silent, also one with Boosts and glass that only leaks", function()
@@ -165,12 +178,13 @@ describe("Sounds", function()
         run(s, 120); assert(s.grid:get(5, 5).glass.r < 0.1); assert.equal(0, #heard)
     end)
 
-    it("a machine that runs when a board is opened is heard softly from its first change, and nobody feels it", function()
+    it("a machine that runs when a board is opened is silent until somebody touches it, and nobody feels it", function()
         local s = scene("level:faster"); local t = now
         local Haptics = require "game.haptics"; local play, felt = Haptics.play, 0
         Haptics.play = function() felt = felt + 1 end; run(s, 20); Haptics.play = play
-        local n, loud = work(t, now); assert(n > 20 and loud < 0.13, n .. ", " .. loud); assert.equal(0, felt)
-        assert(heard[1].t - t > 0.6, "not what it does as it opens")
+        assert.equal(0, (work(t, now))); assert.equal(0, felt)
+        for _, node in ipairs(s.machine.nodes) do if node.type == "BOOSTER" then touch(s, node.x, node.y); break end end
+        t = now; run(s, 5); assert(work(t, now) >= 3)
     end)
 
     it("the first time that a machine of the player's goes on by itself is stronger, once in a level, and never as loud as the hand", function()
@@ -186,11 +200,11 @@ describe("Sounds", function()
         local s = scene("level:heartbeat"); run(s, 0.2); s.goals.hold = 1e9; solve(s); run(s, 5); assert(#heard > 5)
         s:focus(false); heard = {}; run(s, 10); assert.equal(0, #heard)
         put(s, 1, 1, "MIRROR", { orient = "NW" }); Sounds.play("drop", "MIRROR"); run(s, 5); assert.equal(0, #heard)
-        s:focus(true); run(s, 5); assert(#heard > 5)
+        s:focus(true); touch(s, 6, 6); run(s, 5); assert(#heard > 4)
     end)
 
     it("the first time isn't used up while nobody can hear it, nor by a beam that the player has moved", function()
-        local s = scene("level:heartbeat"); run(s, 0.7); s.goals.hold = 1e9; solve(s); s:focus(false); run(s, 6); s:focus(true); heard = {}; run(s, 10)
+        local s = scene("level:heartbeat"); run(s, 0.7); s.goals.hold = 1e9; solve(s); s:focus(false); run(s, 2); s:focus(true); heard = {}; run(s, 10)
         local n = 0; for _, h in ipairs(heard) do if (h.name:match("^soak") or h.name:match("^clear")) and h.volume > 0.37 then n = n + 1 end end
         assert.equal(1, n)
         -- Red glass is put into a faint green beam, and is washed clear after a while: that was the player
@@ -220,11 +234,12 @@ describe("Sounds", function()
     end)
 
     it("glass speaks once for each change: not while it trembles, not for the mix on the way, and not for what the hand did", function()
-        scene("mine"); Sounds.board(); Sounds.edited()
+        scene("mine"); Sounds.board(); Sounds.edited(); Sounds.forward()
         local g = { r = 0, g = 0, b = 0 }
         local node = { type = "BOOSTER", x = 3, y = 3, cell = { glass = g } }
         local machine = { nodes = { node } }
         local function step(r, gr, b, seconds, powers)
+            Sounds.forward()
             for _ = 1, math.max(1, math.floor((seconds or 0) * 60 + 0.5)) do
                 now = now + 1 / 60; Sounds.update(1 / 60); g.r, g.g, g.b = r, gr, b; Sounds.work(machine, powers, true)
             end
@@ -236,9 +251,9 @@ describe("Sounds", function()
         step(0.6, 0.4, 0, 0.1); step(0.1, 0.9, 0, 0.5); assert.equal("soak_G", said())                       -- purple or yellow for a moment
         step(0.5, 0.5, 0, 0.5); assert.equal("soak_RG", said())                                                -- but one that stays is a color
         for _ = 1, 20 do step(0.75, 0.25, 0, 0.1); step(0.74, 0.26, 0, 0.1) end; assert.equal("", said())
-        step(0.1, 0.1, 0, 0.5); assert.equal("clear_RG", said())
+        step(0.1, 0.1, 0, 0.5); assert.equal("", said())                                                       -- what runs out is not heard
         local e = { { node = node, long = 0.5 } }; step(0, 0, 1, 0.3, e); assert.equal("", said())              -- the player's
-        step(0, 0, 0, 0.3, e); assert.equal("clear_B", said())                                                   -- and then the machine's
+        step(0, 0, 0, 0.3, e); step(1, 0, 0, 0.3, e); assert.equal("soak_R", said())                                                   -- and then the machine's
     end)
 
     it("in a full sandbox there is a handful of it, the nearest first, and never a rattle", function()
@@ -249,7 +264,7 @@ describe("Sounds", function()
             s:_edited(); run(s, 0.31)
         end end
         local t = now; run(s, 30)
-        local n = work(t, now); assert(n > 60 and n <= 5 * 30 + 5, n .. " in 30 s")
+        local n = work(t, now); assert(n > 20 and n <= 5 * 30 + 5, n .. " in 30 s"); assert.equal(0, (work(t + 20, now)))
         for from = t, now - 1, 0.25 do assert((work(from, from + 1)) <= 10, "a rattle") end
     end)
 
@@ -438,7 +453,7 @@ describe("Sounds", function()
         local red, green = { r = 1, g = 0, b = 0 }, { r = 0, g = 1, b = 0 }
         local ring, blink = { order = { red, green }, target = red }, { flashes = 3, target = green }
         local goals = { rings = { ring, blink }, on = {}, marks = {} }
-        Sounds.edited()
+        Sounds.edited(); Sounds.forward()
         local function step(on, setting) now = now + 1; Sounds.update(1); goals.on[ring], goals.on[blink] = on, on; return Sounds.observe({ cells = {} }, goals, true, setting) end
         local function mark(r, target) local m = goals.marks[r] or { n = 0 }; goals.marks[r] = m; m.n, m.target = m.n + 1, target end
         step(false); assert.is_nil(step(true)); step(false); assert.is_nil(step(true)); assert.equal(0, #notes())          -- only bright
@@ -477,18 +492,18 @@ describe("Sounds", function()
         end
     end)
 
-    it("a ring that a machine lights again and again is one arrival, and for the hand no more than that; the ear has the rest, softly", function()
+    it("a ring that a machine lights again and again is one arrival, and for the hand no more than that; the ear has a few more, softer and softer", function()
         local s = scene("mine"); s.level = nil; run(s, 0.2)
         local Haptics = require "game.haptics"; local play, felt = Haptics.play, 0
         local ring = { target = { r = 1, g = 0, b = 0 } }; local two = { target = { r = 0, g = 1, b = 0 } }
         local goals = { rings = { ring, two }, on = { [ring] = false, [two] = false } }
-        Haptics.play = play; Sounds.board(); Sounds.observe(s.grid, goals, true); Sounds.edited()
+        Haptics.play = play; Sounds.board(); Sounds.observe(s.grid, goals, true); Sounds.edited(); Sounds.forward()
         for i = 1, 60 do
             now = now + 1; Sounds.update(1); goals.on[ring] = i % 2 == 1; goals.on[two] = i > 20 or i == 1
             if Sounds.observe(s.grid, goals, true) == "ring" then felt = felt + 1 end
         end
         assert.equal(1, felt); assert.equal(1.25, heard[2].pitch); assert.equal(1, heard[1].pitch)          -- both came at the same time
-        assert(#heard > 25 and #heard < 35, #heard .. " times"); assert(math.abs(heard[#heard].volume - 0.8 * 0.42 / 3) < 1e-9); assert(heard[1].volume > 1.8 * heard[3].volume)
+        assert(#heard >= 5 and #heard <= 8, #heard .. " times"); assert(math.abs(heard[#heard - 1].volume - 0.8 * 0.42 * 0.2) < 1e-9); assert(heard[1].volume > 1.8 * heard[3].volume)
         Sounds.edited(); goals.on[ring] = false; Sounds.observe(s.grid, goals, true); goals.on[ring] = true
         now = now + 1; Sounds.update(1); assert.equal("ring", Sounds.observe(s.grid, goals, true))
     end)
@@ -597,7 +612,7 @@ describe("Sounds", function()
     end)
 
     it("what light plays is in tune", function()
-        for _, name in ipairs({ "light", "light_up", "bloom", "full_R", "full_RGB", "empty_G", "empty_RB", "clear_R", "clear_GB", "hint", "unlock",
+        for _, name in ipairs({ "light", "light_up", "bloom", "full_R", "full_RGB", "empty_G", "empty_RB", "hint", "unlock",
                 "spark", "edge", "returnEdge", "bowl", "braid", "comb", "coil", "stop", "pass", "rim", "home", "homeBass", "hall", "hallBass" }) do
             for _, l in ipairs(Sounds.SPECS[name]) do
                 for _, f in ipairs(l.kind == "tone" and { l.f } or l.notes or {}) do

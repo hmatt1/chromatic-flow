@@ -1349,6 +1349,7 @@ function CF:_tapBoard(x, y)
         local px, py = self:_pieceAt(x, y)
         if px and not ring and self:_isFixed(px, py) then
             view.selected, view.lockMark = nil, { x = px, y = py, t = view.time }
+            self.listen = view.lockMark          -- it can't be moved, but its machine answers like any other
             play("reject")
         elseif view.selected then
             view.selected = nil
@@ -2197,11 +2198,12 @@ function CF:_machineHeard()
     return not (won and won.score) or view.time > won.t + won.score.length + RINGS_OUT
 end
 
+local TOUCHED = {}
 function CF:_simulate(dt)
     local view = self.view
     Sounds.from(self.cam)
-    if view.pressedCell and view.pressedCell ~= self.heeded then Sounds.forward() end          -- a finger on a piece: its machine comes nearer
-    self.heeded = view.pressedCell
+    local touched = view.pressedCell ~= self.heeded and view.pressedCell or self.listen          -- a finger on a piece: its machine answers
+    self.heeded, self.listen = view.pressedCell, nil
     if self.solverDirty then
         local old = self.machine
         self.machine = Solver.compile(self.grid:toLayout())
@@ -2210,8 +2212,10 @@ function CF:_simulate(dt)
         if view.flick then self:_aimFlick() end
         if self.byPlayer and old and not view.prefs.calm then self:_findMixes(old) end
         view.powers = self.byPlayer and Power.begin(old, self.machine, view.time) or nil
+        if self.byPlayer then Sounds.forward(self.machine, self.hand) end
         self.byPlayer = false
     end
+    if touched then TOUCHED[1] = touched; Sounds.forward(self.machine, TOUCHED) end
     self.owed = self.owed + dt
     while self.owed >= GLASS_STEP - 1e-9 do
         self.machine:step(GLASS_STEP)

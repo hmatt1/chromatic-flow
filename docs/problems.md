@@ -38,7 +38,7 @@ it looks and sounds. A new look can't save a puzzle that isn't fun.
 | | Problem | What we know | Solved when |
 |---|---|---|---|
 | 13 | **It looks like every other game with lasers.** Glowing lines on a black grid. | Judged by two critics independently: no picture would be known as this game. The genre is full and hardly noticed; Beam Time (2025) has beams that make oscillators and memory too. | Somebody who saw one picture knows the next one |
-| 14 | **Machines with a rhythm fell silent.** The owner wants no tune, but sounds that come from what one builds. | Changed on 2026-12-28: glass that changes and light that lands are heard for as long as a machine runs, softly. All notes are still one chord, A flat major, in all 50 levels. Nobody has listened for long yet. | A machine sounds like something one built, and wants to hear again |
+| 14 | **Machines with a rhythm fell silent.** The owner wants no tune, but sounds that come from what one builds. | Changed on 2026-12-28: glass that takes a color and light that lands are heard. First for as long as a machine ran: the owner found that it repeats too much. Now a machine answers a touch for a few rounds and is silent then. All notes are still one chord, A flat major, in all 50 levels. | A machine sounds like something one built, and wants to hear again |
 | 15 | **Nothing grows.** Level 45 feels like level 5. | Checked: the chapters differ only in a dark of at most 29 of 255, and the last is the grayest. Judged: solving a level is rewarded nicely, but always alike. | Each chapter is known at a glance, and the end is the high point |
 
 ## Rules that were in the way

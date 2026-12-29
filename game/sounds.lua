@@ -229,19 +229,17 @@ for name, notes in pairs(HELD) do
 end
 
 -- What a machine does to its glass, see Sounds.work. Color has soaked in: a fingernail on a small glass, dry, in the notes of what
--- it holds. It has run clear: the same glass let go of, an octave lower, without the nail
+-- it holds
 for name, notes in pairs(HELD) do
-    local soak, clear = silk { rub(2900, 3, .7, 15, .07, 27) }, silk { rub(560, 1.5, 9, 72, .10, 53) }
+    local soak = silk { rub(2900, 3, .7, 15, .07, 27) }
     local k = 1 / math.sqrt(#notes)
     for i, f in ipairs(notes) do
         local at = (i - 1) * 9
         soak[#soak + 1] = tone(2*f, 1.2, 165, .13*k, at)
         soak[#soak + 1] = tone(5.4*f, .8, 42, .035*k, at)
         soak[#soak + 1] = tone(f, 4, 215, .075*k, at + 3)
-        clear[#clear + 1] = tone(f, 9, 175, .13*k, at)
-        clear[#clear + 1] = tone(f/2, 15, 190, .055*k, at + 4)
     end
-    cues["soak_" .. name], cues["clear_" .. name] = soak, clear
+    cues["soak_" .. name] = soak
 end
 
 -- A Boost at work, while its glass changes: see Sounds.charge, which bends them and makes them louder. What joins the
@@ -523,17 +521,54 @@ local litTill, hadTarget = {}, {}                -- and when it was lit last, an
 local first = true
 local steady, brief = { 0, 0, 0, side = 0, n = 0 }, { 0, 0, 0, side = 0, n = 0 }
 
--- What goes on by itself is near for its first rounds. Then it steps back, and stays there for as long as it runs. The next touch
--- brings it forward again. A board that has just been opened or solved is in the back from the start
-local BACK = 1 / 3
-local rounds, inBack = {}, true                  -- by ring, and by what is known of a glass
-local function nearness(what)
-    local n = rounds[what] or 0
-    return inBack and BACK or n <= 3 and 1 or n <= 5 and 0.60 or BACK
+-- Sound comes from a change, and not from going on: a machine that is touched answers, is heard for a few rounds, and then it is silent,
+-- however long it runs. Whoever wants to hear it touches it again. A board that has just been opened or solved is silent from the start
+local NEAR = { 1, 1, 0.50, 0.20 }                -- how loud, round by round
+local WEAK = { __mode = "k" }
+local rounds, everyone = setmetatable({}, WEAK), false               -- how many each ring and each glass has had since the last touch. everyone: also those that aren't there
+local function another(what)
+    local n = rounds[what] or everyone and 0
+    if n then rounds[what] = n + 1 end
 end
-local function another(what) rounds[what] = (rounds[what] or 0) + 1 end
-function Sounds.forward() rounds, inBack = {}, false end
-function Sounds.stepBack() inBack = true end
+local function nearness(what) return NEAR[rounds[what] or everyone and 1 or 0] or 0 end
+
+-- A touch: cells, a list of { x, y }: only what light can get to or from there, over any number of pieces, or that sends light over it. A
+-- way counts also while it is dark, but not one where light never comes (ray.distance, see solver.lua). Without cells it is everything
+local reached = {}
+function Sounds.forward(machine, cells)
+    local at = cells and cells[1] and cells[1].x and cells
+    if not (machine and at) then rounds, everyone = setmetatable({}, WEAK), true; return end
+    for key in pairs(reached) do reached[key] = nil end
+    for _, node in ipairs(machine.nodes) do
+        for _, c in ipairs(at) do
+            if node.x == c.x and node.y == c.y then reached[node] = true end
+            for _, ray in ipairs(node.rays) do
+                local face = ray.at / 3
+                local dx, dy = face == 1 and 1 or face == 3 and -1 or 0, face == 0 and -1 or face == 2 and 1 or 0
+                local far = (c.x - node.x) * dx + (c.y - node.y) * dy
+                if ray.distance and far > 0 and far <= #ray.beams and node.x + far * dx == c.x and node.y + far * dy == c.y then reached[node] = true end
+            end
+        end
+    end
+    local more = true
+    while more do                                -- and on, both ways
+        more = false
+        for _, ray in ipairs(machine.rays) do
+            if ray.distance and ray.target and reached[ray.node] ~= reached[ray.target] then reached[ray.node], reached[ray.target], more = true, true, true end
+        end
+    end
+    for node in pairs(reached) do
+        if node.cell.glass then rounds[node.cell.glass] = 0 end
+        for _, ray in ipairs(node.rays) do
+            if not ray.target then
+                local face, far = ray.at / 3, #ray.beams - 1
+                local x, y = node.x + (face == 1 and far or face == 3 and -far or 0), node.y + (face == 0 and -far or face == 2 and far or 0)
+                for _, ring in ipairs(machine.holes) do if ring.x == x and ring.y == y then rounds[ring] = 0 end end
+            end
+        end
+    end
+end
+function Sounds.stepBack() rounds, everyone = setmetatable({}, WEAK), false end
 
 -- Where one looks from. Gently to the left and right as on the screen: at most as far as SIDE. Also returns how far it is from the
 -- middle: up to 1 is in sight
@@ -575,15 +610,13 @@ function Sounds.board()
     Sounds.charge(nil)
     last, wasLit, sung, counted, marked, litTill, hadTarget = {}, {}, {}, {}, {}, {}, {}
     first = true
-    rounds, inBack = {}, true
+    rounds, everyone = setmetatable({}, WEAK), false
     known, hands, alive, opened, edited = setmetatable({}, { __mode = "k" }), nil, false, clock, nil
 end
 
--- After every change by the player: a rhythm is heard from the start again, and so may a ring be that takes in light
-function Sounds.edited()
-    sung, edited = {}, clock
-    Sounds.forward()
-end
+-- After every change by the player: a ring that takes in light may be heard again. What runs is, if the change has to do with it: see
+-- Sounds.forward
+function Sounds.edited() sung, edited = {}, clock end
 
 -- The colors that glass is full of, as in "RB". One there is little of doesn't count, as on the glass itself
 local BITS = { "R", "G", "RG", "B", "RB", "GB", "RGB" }
@@ -600,7 +633,8 @@ local function count(goals, hear, work)
         if m.n ~= (counted[ring] or 0) then
             if hear and not ring.flashes or work and ring.flashes then
                 another(ring)
-                add(brief, ring, 0.80 * FLASH * nearness(ring), m.target)
+                local near = ring.flashes and nearness(ring) or 1          -- a part that stays is the player's doing
+                if near > 0 then add(brief, ring, 0.80 * FLASH * near, m.target) end
                 kept = kept or not ring.flashes and "mark" or nil
             end
             marked[ring] = clock
@@ -645,7 +679,7 @@ function Sounds.observe(_, goals, hear, setting, work)
                 add(steady, ring, 0.80)
             elseif work and (ring.flashes or not ring.order) and lands(goals, ring, on) then
                 another(ring)
-                add(brief, ring, 0.80 * FLASH * nearness(ring))
+                if nearness(ring) > 0 then add(brief, ring, 0.80 * FLASH * nearness(ring)) end
             end
             wasLit[ring] = on
             if on then litTill[ring], hadTarget[ring] = clock, ring.target end
@@ -668,10 +702,8 @@ end
 local FULL, CLEAR = 0.6, 0.45
 local PASSING = 0.15            -- seconds: on the way from one color to another there is a mix for a moment. That is no color of its own
 local AGAINST = 0.20            -- one glass doesn't speak twice within this
-local SLOW = 4                  -- what only leaks away is clear at no moment one could name
-local SOAK, LET_GO, MOMENT = 0.36, 0.24, 1.5     -- how loud, near; and how much more the first time
+local SOAK, MOMENT = 0.36, 1.5  -- how loud, near; and how much more the first time
 local A_SECOND, IN_STORE, TOGETHER = 5, 5, 2     -- so many at most, in the long run, in a burst, and in one picture
-local KEPT = 1.5                -- of these only color that soaks in gets the last ones, so in a crowd that is what one hears
 local BY_HAND = 2.5             -- seconds it takes at most until glass has done what a change of its beam makes it do
 local store, storedAt, looked = IN_STORE, 0, nil          -- looked: the last edit that was seen here
 
@@ -688,35 +720,34 @@ local function share(a, b)
     return false
 end
 
--- What is known of a glass: key: the colors it is full of, "" if clear; was: those before; hand: until when what it does is the
+-- What is known of a glass: key: the colors it is full of, "" if clear; hand: until when what it does is the
 -- player's doing; mine: the same for a beam through it that an edit has changed: that is heard, but it is no machine that goes on by itself
 local function meet(node)
     local g = node.cell.glass
-    local k = { key = "", was = "", hand = -100, high = -100, spoke = -100, mine = -100, side = 0, far = 0 }
-    if g.r + g.g + g.b > FULL then k.key, k.high = colorsOf(g, ""), clock end
+    local k = { key = "", times = 0, hand = -100, spoke = -100, mine = -100, side = 0, far = 0 }
+    if g.r + g.g + g.b > FULL then k.key = colorsOf(g, "") end
     known[g] = k
     return k
 end
 
--- "soak_" or "clear_" if it has just changed
+-- "soak" if a color has just come to fill it, "clear" if it has run out. Only the first is heard: it is what the machine has done
 local function turned(k, g)
     local much = g.r + g.g + g.b
     if much > FULL then
         local key = colorsOf(g, k.key)
-        k.high = clock
         if key == k.key then k.next = nil; return end
         if k.next ~= key then
             k.next, k.since = key, clock
             k.wait = share(k.key, key) and PASSING or 0
         end
         if clock - k.since < k.wait then return end
-        k.key, k.was, k.next = key, k.key, nil
-        return "soak_"
+        k.key, k.next = key, nil
+        return "soak"
     end
     k.next = nil
     if much < CLEAR and k.key ~= "" then
-        k.key, k.was = "", k.key
-        return clock - k.high < SLOW and "clear_" or nil
+        k.key = ""
+        return "clear"
     end
 end
 
@@ -746,9 +777,11 @@ function Sounds.work(machine, powers, hear, own)
             local what = turned(k, g)
             if what and clock < k.hand then
                 if #k.key < 2 then k.hand = -100 end          -- it is there. What comes next is the machine's
+            elseif what == "clear" then k.mine = -100          -- a beam that was moved has done its work
             elseif what and clock - opened >= SETTLES then
                 k.byHand, k.mine = clock < k.mine, -100          -- only the first thing it does after that
-                k.what, k.x, k.y = what, node.x, node.y
+                another(g)
+                k.glass, k.x, k.y = g, node.x, node.y
                 k.side, k.far = whereIs(node.x, node.y)
                 n = n + 1
                 local at = n                                  -- the nearest first
@@ -767,12 +800,14 @@ function Sounds.work(machine, powers, hear, own)
         due[i] = nil
         local away = math.max(0, k.far - 1)                   -- out of sight
         local cost = 1 + 2 * math.min(1, away)
-        local soaks, strong = k.what == "soak_", moment and i == 1 and not k.byHand
-        if soaks then another(k) end
-        if hear and i <= TOGETHER and (strong or store >= cost + (soaks and 0 or KEPT) and clock - k.spoke >= AGAINST) then
+        local near = nearness(k.glass)
+        local strong = moment and i == 1 and not k.byHand and near > 0
+        k.glass = nil                                         -- or it would never be let go of
+        if hear and near > 0 and i <= TOGETHER and (strong or store >= cost and clock - k.spoke >= AGAINST) then
             local voice = (k.x * 3 + k.y * 5) % 7             -- the same square always has the same one, and those of a small machine differ
-            local gain = strong and SOAK * MOMENT or (soaks and SOAK or LET_GO) * together / (1 + away) * nearness(k)
-            if fire("work", k, k.what .. (soaks and k.key or k.was), 1 + (voice - 3) * 0.004, gain, 0, 2, k.side, voice % 3 + 1) then
+            k.times = k.times + 1                             -- and is struck a little differently every time, as real glass is
+            local gain = strong and SOAK * MOMENT or SOAK * together / (1 + away) * near * VARY[(k.times * 2 + voice) % #VARY + 1]
+            if fire("work", k, "soak_" .. k.key, 1 + (voice - 3) * 0.004, gain, 0, 2, k.side, (voice + k.times) % 3 + 1) then
                 store, k.spoke, alive = math.max(0, store - cost), clock, alive or strong
             end
         end

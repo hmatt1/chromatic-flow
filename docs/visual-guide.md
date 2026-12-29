@@ -54,7 +54,7 @@ understands why it works. (By Astra, the game's art director.)
   wider from there on. Another color piles up just inside the way in, in its own color, pressed flat, with a dark line before the dyed glass and nothing of it behind.
   A mix is sorted there: what is held back lies on both sides in the color of that part alone, and what goes on leaves between them, thin at first.
   In the tray the glass is clearer where light will go: down the neck, and through the belly. When the glass is there and the player has done it, a glow runs along the
-  new beam once (15 cells/s). It is heard and felt as long as the glass takes, winding up or leaning on it. What a machine does to its Boosts is heard softly, as glass and light, for as long as it runs, and the first time it goes on by itself is a moment (A3).
+  new beam once (15 cells/s). It is heard and felt as long as the glass takes, winding up or leaning on it. What a machine does to its Boosts is heard for a few rounds after a touch, as glass and light, and then it is silent, and the first time it goes on by itself is a moment (A3).
 - Amber warns, and says "not here". Pink-red is only for what is lost for good, a reset or an empty board, not for
   putting a piece back.
 - Red is a triangle, green a square, blue a circle, for whoever turns on Shapes.
