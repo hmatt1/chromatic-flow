@@ -73,11 +73,18 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
         float stream = smoothstep(-0.02, 0.22, way) * (1.0 - smoothstep(0.72, 1.12, way)) * step(0.0, q.x);
         float gone = 0.5 * (q.x * q.x - q.y * q.y);          // and how far along it
         float run = 0.5 + 0.5 * sin(44.0 * gone - work.z + 2.0 * way);
-        vec2 plain = mix(vec2(0.44, 0.50), vec2(0.36, 0.56), join);
+        // One body of dye, shaded across the glass by the room. Only the
+        // lower curve catches a bright band, even when the glass only remembers.
+        float r = length(texture_coords);
+        float down = at.y + 0.35 * at.x;
+        float arc = smoothstep(0.48, 0.87, r) * (1.0 - smoothstep(0.86, 0.99, r));
+        float low = smoothstep(-0.02, 0.25, down);
+        float lit = 0.54 - 0.15 * smoothstep(-0.28, 0.18, down) + arc * 0.58 * low + 0.48 * smoothstep(0.93, 1.0, r);
+        lit += 0.32 * (1.0 - smoothstep(0.0, 0.10, abs(d - front + 0.07))) * (1.0 - smoothstep(0.50, 0.66, front));
         // It lights up around a beam that goes through, and is dark where another one is pressed against it
         float beside = exp(-v * v / 0.022) * smoothstep(-0.30, 0.10, u);
-        float lit = max(plain.x + plain.y * edge + 0.24 * join * beside, join * stream * (0.55 + 0.22 * run));
-        lit *= 1.0 - 0.60 * hold * exp(-max(0.0, u + 0.10 + 1.1 * v * v) / 0.030) * (1.0 - smoothstep(0.16, 0.24, abs(v)));
+        lit = max(lit + 0.21 * join * beside, join * stream * (0.58 + 0.24 * run));
+        lit *= 1.0 - 0.68 * smoothstep(0.0, 0.42, hold) * exp(-max(0.0, u + 0.055 + 2.10 * v * v) / 0.035) * (1.0 - smoothstep(0.17, 0.24, abs(v)));
         if (work.w > 1.5) lit = 0.16 + 0.40 * edge + 0.62 * smoothstep(0.02, 0.36, v) * (1.0 - smoothstep(0.06, 0.17, abs(u)));  // clear glass in the tray: light comes down the neck
         color.rgb *= lit;
     }
@@ -169,7 +176,8 @@ vec4 position(mat4 transform_projection, vec4 vertex_position)
     float moving = step(0.0, power.z);              // 0 for an even beam
     path = vec3(mix(size.x, size.y, vertex_position.x), mix(-size.z, size.z, vertex_position.y), size.w);
 #if MANY == 1 && !defined(WORK)
-    if (power.w == 1.0) path.x += 0.14 * vertex_position.x;  // room to wind past the middle
+    if (power.w == 1.0) path.x += 0.20 * vertex_position.x;  // room to wind past the middle
+    if (power.w == 2.0) path.x -= 0.20 * (1.0 - vertex_position.x);
 #endif
     destination = vec4(to.rgb, power.w);
     VaryingColor.rgb *= from.rgb;
@@ -185,6 +193,18 @@ vec4 position(mat4 transform_projection, vec4 vertex_position)
 #endif
 
 #ifdef PIXEL
+#if MANY == 1
+//OPTICS<
+float curl(float r) { return 2.76 * (1.0 - smoothstep(0.024, 0.296, r)); }
+float throat(float r) { return 0.12 + 0.88 * smoothstep(0.022, 0.34, r); }
+// Even a beam wider than the piece must fit around the other strands,
+// then regain its full width where it meets the beam on the board.
+float strand(float w, float t, float room)
+{
+    return w - 0.88 * max(0.0, w - room) * (1.0 - smoothstep(0.16, 0.35, abs(t)));
+}
+//OPTICS>
+#endif
 #ifdef WORK
 uniform vec3 held;             // the color of what a Boost holds back
 #endif
@@ -196,14 +216,14 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
     float lens = destination.w;
     if (lens < 3.0)
     {
-        // Unwind the Orb to find the strand. A turn through 2 atan(a), still
-        // straight at the bevel, tight at the heart. Same curve in energy.lua.
+        // Unwind the Orb to find the strand. Each turns half a circle on
+        // its way in; the mix opens out only as it approaches the point.
         float r = length(path.xy);
-        float a = lens == 1.0 ? 1.15 * (1.0 - smoothstep(0.028, 0.25, r))
-                              : -0.12 * (1.0 - smoothstep(0.04, 0.32, r));
-        vec2 turn = vec2(1.0 - a*a, 2.0 * a) / (1.0 + a*a);
+        float a = curl(r);
+        vec2 turn = vec2(cos(a), sin(a));
         t = dot(path.xy, turn);
-        across = dot(path.xy, vec2(-turn.y, turn.x)) / mix(0.42, 1.0, smoothstep(0.0, 0.24, r));
+        float scale = lens == 1.0 ? smoothstep(0.0, 0.20, r) : throat(r);
+        across = dot(path.xy, vec2(-turn.y, turn.x)) / max(0.08, scale);
     }
     else if (lens == 4.0 || lens == 5.0)
     {
@@ -214,11 +234,12 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
     }
 #endif
 #ifdef WORK
-    // What a Boost strengthens gets wider on its way through. What it holds back stays at the way in: it spreads there in its own
-    // color, pressed flat against the glass, and what is let through goes on between it, as thin as its share, and grows from there
-    float hold = max(0.0, destination.w), left = -0.10 - 1.1 * path.y * path.y - t;
-    float sorted = smoothstep(-0.265, -0.225, t) * smoothstep(0.0, 0.12, hold);
-    float k = smoothstep(-0.13, 0.13, t);
+    // A Boost parts the beam as it crosses the bevel. Only its share goes
+    // through the hollow, opening out again as the glass feeds it.
+    float hold = max(0.0, destination.w), pressure = smoothstep(0.0, 0.26, hold);
+    float part = smoothstep(-0.29, -0.242, t);
+    float sorted = part * pressure;
+    float k = smoothstep(-0.11, 0.19, t);
 #else
     float k = smoothstep(-0.22, 0.22, t);           // from what comes in to what goes out
 #endif
@@ -229,9 +250,12 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
 
     float y = abs(across);
 #ifdef WORK
-    float full = 0.5 * (0.065 + strength.x * fade.x), goes = step(0.0011, strength.y);      // as much as is drawn of a beam outside
+    float full = radius, goes = step(0.0011, strength.y);      // as much as is drawn of a beam outside
     radius *= mix(1.0, 1.0 - hold, sorted * (1.0 - k));
-    float pile = full + smoothstep(0.0, 0.33, hold) * max(0.0, 0.183 - full) * (1.0 - smoothstep(0.05, 0.17, left));
+    radius = strand(radius, t, 0.17);
+#elif MANY == 1
+    if (lens < 3.0) radius = strand(radius, t, 0.105);
+    if (lens == 8.0) radius += 0.11 * smoothstep(-0.33, -0.045, t);
 #endif
     float edge = y - radius;
 #if MANY > 1
@@ -247,14 +271,27 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
         edge = max((edge - bell) / sqrt(1.0 + 178.0 * bell * bell), face - left);
     }
 #endif
-    float inside = clamp(0.5 - edge / (2.0 * path.z), 0.0, 1.0);
+    float soft = path.z;
+#if MANY == 1 && !defined(WORK)
+    if (lens < 3.0) soft = max(soft, 0.55 * fwidth(across));
+#endif
+    float inside = clamp(0.5 - edge / (2.0 * soft), 0.0, 1.0);
 
 #ifdef WORK
-    // A hair of glass between what goes on and what stays
-    float rest = smoothstep(0.0, 0.12, hold) * clamp(0.5 - max(y - pile, -left) / (2.0 * path.z), 0.0, 1.0);
-    rest *= mix(1.0, smoothstep(0.0, 0.030, edge), sorted * goes);
-    inside *= mix(1.0, goes, smoothstep(0.0, 0.12, hold));
-    vec3 stays = mix(color.rgb, held, sorted);
+    // The rest fans out against the curve. Dense at the front, it tapers
+    // back into the arriving beam, one sweep on each side of what goes on.
+    float left = -0.055 - 2.10 * min(0.0625, y * y) - t;
+    float fan = smoothstep(-0.335, -0.13, t);
+    float spread = y - full - 0.24 * fan * fan;
+    float tail = 1.0 - smoothstep(-path.z, path.z + 0.07 * fan, spread);
+    float rest = mix(tail * (1.0 - 0.17 * fan), 1.0, smoothstep(-0.268, -0.166, t));
+    float reach = max(0.225, full + 0.065);
+    reach = mix(reach, 0.225, smoothstep(-0.36, -0.19, t));
+    rest *= pressure * smoothstep(-path.z, path.z, left) * (1.0 - smoothstep(reach - 0.062, reach, y));
+    rest *= mix(1.0, smoothstep(-0.006, 0.018, edge), sorted * goes);
+    inside *= mix(1.0, goes, pressure);
+    vec3 stays = mix(color.rgb, held, part);
+    stays = mix(stays, vec3(1.0), sorted * 0.15 * (1.0 - smoothstep(0.0, 0.025, left)));
     color.rgb = mix(stays, mix(color.rgb, destination.rgb, max(k, sorted)), inside / max(0.001, max(inside, rest)));
     k *= step(rest, inside);
 #else
@@ -270,21 +307,28 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
     // catches the light and the middle is clear enough to see the motes.
 #ifdef WORK
     float depth = smoothstep(-0.28, -0.15, t) * (1.0 - smoothstep(0.18, 0.36, t)) * (1.0 - hold) * step(0.0, destination.w);
+    depth *= step(rest, inside);
     inside = max(inside, 0.30 * depth * (1.0 - smoothstep(0.0, 0.052, edge)));
     inside = max(inside, rest);
-    color.rgb = mix(color.rgb, vec3(1.0), rest * sorted * 0.22 * (1.0 - smoothstep(0.0, 0.03, abs(left))));
 #else
-    float depth = lens < 8.0 ? 1.0 - smoothstep(0.18, 0.32, abs(t)) : 0.0;
+    float depth = lens <= 8.0 ? 1.0 - smoothstep(0.18, 0.32, abs(t)) : 0.0;
     inside = max(inside, depth * 0.32 * (1.0 - smoothstep(0.0, 0.078, edge)));
-    if (lens < 3.0) inside *= smoothstep(0.0, 0.085, lens == 1.0 ? -t : t);
+    if (lens < 3.0) inside *= smoothstep(0.0, 0.068, lens == 1.0 ? -t : t);
     if (lens == 6.0) inside *= smoothstep(-0.13, 0.09, t);
     if (lens == 7.0)
     {
         float d = smoothstep(-0.38, -0.02, t);
         inside = mix(inside, 1.0 - smoothstep(0.0, 0.26, y), d) * (1.0 - d*d);
     }
+    if (lens == 8.0)
+    {
+        // The neck opens into the belly. Its light spreads out and soaks
+        // into the glass before it can cross the beam.
+        inside *= 1.0 - smoothstep(-0.31, -0.06, t + 3.0 * y * y);
+        depth = smoothstep(-0.44, -0.26, t);
+    }
 #endif
-    float edgeLight = smoothstep(0.34, 0.91, y / radius);
+    float edgeLight = smoothstep(0.34, 0.91, y / max(0.001, radius));
     inside *= 1.0 - depth * (0.34 - 0.32 * edgeLight);
     color.rgb = mix(color.rgb, vec3(1.0), depth * 0.31 * edgeLight);
 #endif
@@ -300,8 +344,9 @@ CODE.beam_one = "#define MANY 1\n" .. CODE.beam
 CODE.beam_boost = "#define WORK\n" .. CODE.beam_one           -- inside a Boost
 CODE.beam = "#define MANY " .. Shaders.MANY .. "\n" .. CODE.beam
 
--- The swells alone, and how much of them there is to see in the thickness, for whoever follows them: see energy.lua
+-- The motes in energy.lua follow the same swells and bends as the light.
 Shaders.WAVES = CODE.beam:match("//WAVES<(.-)//WAVES>")
+Shaders.OPTICS = CODE.beam:match("//OPTICS<(.-)//OPTICS>")
 Shaders.SWELL = assert(CODE.beam:match("float radius = 0%.5 %* width %* %(1%.0 %+ (.-) %* wave%.x%)"))
 
 -- One that belongs to somebody else, see finale_view.lua. Compiled with all the others

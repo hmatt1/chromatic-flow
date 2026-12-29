@@ -50,7 +50,7 @@ local SHARED = [[
 // One way, see write(). 0: where it begins, which way. 1: length, kind, width at both ends. 2, 3: color and how solid, at both
 // ends. 4: how far the light has come, speed, motes, when it began. 5: slope of a Mirror at both ends, when it ended (0: it
 // hasn't), how long they fly on. 6: from and to where new ones come; side it comes in, point it leaves by, or of a beam, from and
-// to where it can be seen. 7: turn, is it pressed against another beam, how long a mote is; 1: the player has just brought this
+// to where it can be seen. 7: turn or share held back, is it pressed against another beam, how long a mote is; 1: the player has just brought this
 // light, -1: it was there before anybody looked, -2: another stretch of it can be seen since it began
 readonly buffer Links { vec4 links[]; };
 // Which motes belong to which way: where they are, the way, the number of the first, when they were given to it
@@ -66,6 +66,7 @@ buffer Motes { vec4 motes[]; };
 uniform vec4 clock;          // now, the time since the last picture, how far the flow has come, speed of the front
 
 //WAVES//
+//OPTICS//
 
 float swellOf(float width) { return //SWELL//; }
 
@@ -96,16 +97,27 @@ vec2 at(in Way w, float s, uint n)
     float in_ = w.r[6].z, out_ = w.r[6].w;
     if (kind == 0 || kind == 4 || kind == 6)
     {
-        float y = 0.5 * wide * (1.0 + swellOf(wide) * swellAt(w.r[4].x + s - clock.z, clock.z)) * 0.93 * u;
+        float radius = 0.5 * wide * (1.0 + swellOf(wide) * swellAt(w.r[4].x + s - clock.z, clock.z));
+        float y = radius * 0.93 * u;
         if (chance(n, 8u) < 0.10 && kind == 0 && w.r[7].y < 0.5)                    // some in the light around it, as high as that stands
             y = sign(u) * wide * (0.55 + 0.27 * h);
         float x = s;
-        if (w.r[7].y > 0.5 || kind == 6)                          // pressed flat, and flung aside
+        if (kind == 4)                                           // only the part that goes on, between the two folds
+        {
+            float share = 1.0 - w.r[7].x * smoothstep(0.09, 0.18, s) * (1.0 - smoothstep(0.27, 0.57, s));
+            y = strand(radius * share, s - 0.38, 0.17) * 0.93 * u;
+        }
+        else if (kind == 6)                                      // fan out, then travel along the curved front
+        {
+            float open = smoothstep(0.10, 0.36, s);
+            y = mix(y, sign(u) * (0.08 + 0.12 * h), open);
+            x = min(x, 0.32 - 2.10 * y * y - 0.035 * g);
+        }
+        else if (w.r[7].y > 0.5)                                 // pressed flat, and flung aside
         {
             float left = max(0.0, len - s);
-            float pushed = min(0.075 + 0.50 * wide, max(0.0, 0.18 - 0.5 * wide));
-            y += u * (0.55 + 0.45 * h) * (kind == 6 ? pushed * exp(-left / 0.045) : (0.12 + 0.90 * wide) * exp(-left / 0.085));
-            x = min(x, len - 0.01 - (kind == 6 ? 0.5 : 1.2) * y * y);
+            y += u * (0.55 + 0.45 * h) * (0.12 + 0.90 * wide) * exp(-left / 0.085);
+            x = min(x, len - 0.01 - 1.2 * y * y);
         }
         return from + dir * (x + mix(w.r[5].x, w.r[5].y, t) * y) + side * y;
     }
@@ -113,19 +125,20 @@ vec2 at(in Way w, float s, uint n)
     vec2 a = turned(in_), b = turned(out_);
     if (kind == 1 || kind == 2)                                   // Follow the two bends in beam_one, winding between them
     {
-        float near = kind == 1 ? 0.045 + 0.09 * h : 0.05 + 0.17 * sqrt(h);
-        float r = mix(0.38, near, smoothstep(-0.10, kind == 1 ? 0.40 : 0.19, t));
-        float way = 1.77 * (1.0 - smoothstep(0.03, 0.25, r));
-        float turn = 0.0;
+        float near = kind == 1 ? 0.02 + 0.05 * h : 0.05 + 0.17 * sqrt(h);
+        float r = mix(0.38, near, smoothstep(-0.08, kind == 1 ? 0.50 : 0.21, t));
+        float turn = 0.0, way = 0.0;
         if (kind == 1)
         {
-            r += (0.50 - near) * smoothstep(0.56, 1.07, t);
-            turn = smoothstep(0.32, 0.66, t);
-            way = mix(way, w.r[7].x - 0.24 * (1.0 - smoothstep(0.04, 0.32, r)), turn);
+            r += (0.45 - near) * smoothstep(0.55, 1.08, t);
+            turn = smoothstep(0.43, 0.64, t);
+            float spin = w.r[7].x > PI ? w.r[7].x - 2.0 * PI : w.r[7].x;
+            way = spin * turn;
         }
-        else way += (6.0 + 3.0 * g) * max(0.0, t - 0.13);
-        vec2 q = turned(in_ + way);
-        float side_ = mix(w0, w1, turn) * smoothstep(0.03, 0.23, r);
+        else way = (6.0 + 3.0 * g) * max(0.0, t - 0.13);
+        vec2 q = turned(in_ + curl(r) + way);
+        float side_ = 0.93 * u * mix(strand(0.5 * w.r[1].z, r, 0.105) * smoothstep(0.0, 0.20, r),
+                                     strand(0.5 * w.r[1].w, r, 0.105) * throat(r), turn);
         return from + q * r + vec2(-q.y, q.x) * side_;
     }
     if (kind == 5)                                                // from the neck into the beam, as the light of the glass does: see the fill shader
@@ -243,7 +256,9 @@ vec4 position(mat4 transform_projection, vec4 corner)
     // Meet in the Orb's heart. In a Prism the tail is still in the arriving
     // beam when the head has already taken its own color.
     float change = kind == 0 ? t : smoothstep(0.25, 0.60, t);
-    if (kind == 1) change = smoothstep(0.34, 0.55, t);
+    if (kind == 1) change = smoothstep(0.42, 0.60, t);
+    if (kind == 4 && links[row + 7].x > 0.0) change = smoothstep(0.10, 0.23, t - 0.10 * (1.0 - corner.x));
+    if (kind == 6) change = smoothstep(0.21, 0.39, t);
     if (kind == 3) change = smoothstep(0.28, 0.43, t - 0.08 * (1.0 - corner.x));
     vec4 c = mix(c0, c1, change);
     float shade = clamp(own.z, -1.0, 1.0), much = own.y * c.a;
@@ -259,6 +274,8 @@ vec4 position(mat4 transform_projection, vec4 corner)
         float pale = kind == 8 ? 0.18 + 0.30 * max(shade, 0.0) : 0.02 + 0.46 * max(shade, 0.0) + 0.08 * strong;
         own_ = mix(own_, mix(c.rgb, vec3(1.0), pale), inside);
         much *= mix(1.0, (1.0 + 0.9 * strong) * 1.2, inside);
+        if (kind == 1) much *= mix(0.84, 0.42, smoothstep(0.30, 0.52, t));
+        if (kind == 6) much *= 0.32;
         if (kind == 5 || kind == 9) much *= smoothstep(0.0, 0.25, t);
         much *= 1.0 - (kind == 2 || kind == 7 || kind == 8 ? smoothstep(0.55, 1.0, t) : smoothstep(0.84, 1.0, t));
     }
@@ -406,7 +423,7 @@ end
 local out = {}
 function Energy.look(w, meeting, beams)
     local kind, node = w.kind, w.node
-    out.stop, out.share, out.len, out.speed = nil, 1, nil, FLOW
+    out.stop, out.held, out.share, out.len, out.speed = nil, nil, 1, nil, FLOW
     if kind == BEAM then
         local b = w.ray.beams[1]
         local I = b.r + b.g + b.b
@@ -477,13 +494,16 @@ function Energy.look(w, meeting, beams)
             local glass = node.cell.glass
             local hr, hg, hb = Power.heldBack(glass, r, g, b)
             out.c1 = light(hr, hg, hb)
-            out.share, out.len, out.speed = (hr + hg + hb) / I, 0.28, 0.8
+            out.share, out.len, out.speed = (hr + hg + hb) / I, 0.36, 0.8
             return out
         end
         if O <= FAINT then return nil end
         out.I1, out.c1 = O, light(o[to], o[to + 1], o[to + 2])
         if kind == WIND then out.len, out.speed, out.share = 1.35, 2.2, 1 / #node.outs
-        else out.len, out.speed, out.share = 0.85, FLOW * (O > I and 1.5 or 1), math.min(1, O / I) end
+        else
+            out.held = select(2, Power.work(node.cell.glass, r, g, b))
+            out.len, out.speed, out.share = 0.85, FLOW * (O > I and 1.5 or 1), math.min(1, O / I)
+        end
     elseif kind == KEEP then                              -- takes on what is in there
         local R, G, B = 0, 0, 0
         for _, f in ipairs(node.ins) do R, G, B = R + i[f * 3 - 2], G + i[f * 3 - 1], B + i[f * 3] end
@@ -544,7 +564,7 @@ local function write(s, w, look)
         dx, dy = DX[w.out], DY[w.out]
         x, y = x - dx * RIM, y - dy * RIM
     end
-    local spin = kind == WIND and (ANGLE[w.out] - ANGLE[w.into]) % (2 * math.pi) or 0
+    local spin = kind == WIND and (ANGLE[w.out] - ANGLE[w.into]) % (2 * math.pi) or look.held or 0
     d:setFloat(lit.link * ROWS * 16, x, y, dx, dy, look.len, kind, Style.beamWidth(look.I0), Style.beamWidth(look.I1),
         c0[1], c0[2], c0[3], Style.beamAlpha(look.I0), c1[1], c1[2], c1[3], Style.beamAlpha(look.I1),
         look.along % 48, look.speed, lit.count, lit.news == -2 and lit.moved or lit.front == ATONCE and lit.born - 100 or lit.born, w.k0 or 0, w.k1 or 0, 0, 0,

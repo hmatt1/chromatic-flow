@@ -140,7 +140,7 @@ describe("Energy", function()
         assert.equal(3, n)
     end)
 
-    it("shows the power of a Boost joining the beam, or the beam held back by another color, never both", function()
+    it("shows a single color joining the beam or being held back by another color", function()
         local function boost(color)
             local view = board({ { 1, 4, "SOURCE", { color = "R", dir = "E" } }, { 4, 4, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" } }, { 4, 2, "SOURCE", { color = color, dir = "S" } } })
             for _ = 1, 200 do view.machine:step(DT) end
@@ -151,6 +151,22 @@ describe("Energy", function()
         assert.is_true(feeds); assert.is_false(holds)
         feeds, holds = boost("B")
         assert.is_false(feeds); assert.is_true(holds)
+    end)
+
+    it("parts white at red glass: the red stream makes room for the two thirds held back in cyan", function()
+        local light = require("game.style").light
+        local view = board({ { 1, 4, "SOURCE", { color = "W", dir = "E" } },
+            { 4, 4, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" } },
+            { 4, 2, "SOURCE", { color = "R", dir = "S" } } })
+        for _ = 1, 200 do view.machine:step(DT) end
+        local stage = Energy.newStage(view.grid); run(stage, view)
+        local pass = Energy.look(find(stage, K.PASS))
+        local held = pass.held
+        assert(math.abs(held - 2 / 3) < 0.001)
+        assert.equal(light(1, 0, 0), pass.c1)
+        local rest = Energy.look(find(stage, K.HOLD))
+        assert(math.abs(rest.share - held) < 0.001)
+        assert.equal(light(0, 1, 1), rest.c1)
     end)
 
     it("has more motes where there is more light", function()

@@ -411,7 +411,7 @@ local function stretch(cx, cy, dx, dy, t0, t1, cs, I0, c0, I1, c1, flow, stop, t
     if collecting and flow then half = half + 0.14 + 1.31 * widest end          -- and for the glow
     -- A single strip can bend inside glass. It has no meeting, so that slot describes the bend.
     if lens then half = math.max(half, 0.26)
-    elseif hold and hold > 0 then half = math.max(half, 0.20) end
+    elseif hold and hold > 0 then half = math.max(half, 0.23) end
     numbers:setFloat(count * NUMBERS * 4, cx, cy, dx * cs, dy * cs, t0, t1, half, soft, I0, I1, moved, hold or lens or stop or NOWHERE,
         c0[1], c0[2], c0[3], clock % AGAIN, c1[1], c1[2], c1[3], to)
     if not collecting then return put(hold and boosted or one, 1) end

@@ -1293,7 +1293,11 @@ describe("Glass pieces", function()
             Style.color = function(c, a) now = c; return set(c, a) end
             record()
             line = love.graphics.line
-            love.graphics.line = function(x0, y0, x1, ...) if x0 == x1 and x0 < 0 then stays = now end return line(x0, y0, x1, ...) end
+            love.graphics.line = function(...)
+                local x0, y0, _, _, front, _, _, _, x1, y1 = ...
+                if x1 and x0 == x1 and y0 < 0 and y1 > 0 and x0 < front and front < 0 then stays = now end
+                return line(...)
+            end
             local ok, err = pcall(Pieces.draw, "BOOSTER", config, 0, 0, 1, { glass = glass, light = { into = { W = color }, out = out, flow = 0 } })
             Style.color, love.graphics.line = set, line
             assert(ok, err); assert.equal(log.push, log.pop)

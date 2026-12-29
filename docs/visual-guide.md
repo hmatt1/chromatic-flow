@@ -40,8 +40,9 @@ understands why it works. (By Astra, the game's art director.)
 - A Block is glass that keeps light: it glows in the color of all that lands on it. In the sandbox a tap turns it to steel, and back.
 - Nothing on a board breathes. Only light moves.
 - Keep every color connected to its origin, including inside glass.
-- **Lit glass.** Keep the middle deep enough to follow a strand from the bevel to the point. In an Orb the colors
-  curl together at a small bright heart. In a Prism they part at the flat side and bend to their own points.
+- **Lit glass.** Keep the middle deep enough to follow a strand from the bevel to the point. In an Orb each color
+  winds in on its own. They meet in the middle and the mix winds out, opening to its full width at each point.
+  In a Prism they part at the flat side and bend to their own points.
   The same paths show with the motes still or gone. A little light gathers just inside the far edge.
 - A beam already glows: its own edge, about 0.7 cells wide, and beyond that the light of the room. An effect next to one has
   to be clearly more than that or nobody sees it: compare pictures with and without it. Where there is no light of the room (small
@@ -50,9 +51,10 @@ understands why it works. (By Astra, the game's art director.)
   celebrate a move.
 - **A Boost** is a flask that light dyes. No sign says so, the glass does. Its neck, with a flat mouth, takes the color; the beam goes in at the flat
   side of the belly and straight on to the point. What it holds is the color of the glass, all through, as clear without light as with it, and it
-  soaks in from the neck. Empty glass is clear, and the beam goes through as it came. The same color pours through: the glass lights up around the beam, which is
-  wider from there on. Another color piles up just inside the way in, in its own color, pressed flat, with a dark line before the dyed glass and nothing of it behind.
-  A mix is sorted there: what is held back lies on both sides in the color of that part alone, and what goes on leaves between them, thin at first.
+  soaks in from the neck. Even when the glass only remembers, it is one body of color, deeper below, with light gathered along the lower curve and rim.
+  Empty glass is clear, and the beam goes through as it came. The same color pours through: the glass lights up around the beam, which is
+  wider from there on. Another color fans out just inside the way in, dense against the curve, thinning back into the beam. None of it gets past.
+  A mix parts there: what is held back stays in one sweep of its own color on either side, and what goes on leaves between them, thin at first.
   In the tray the glass is clearer where light will go: down the neck, and through the belly. When the glass is there and the player has done it, a glow runs along the
   new beam once (15 cells/s). It is heard and felt as long as the glass takes, winding up or leaning on it. What a machine does to its Boosts is heard for a few rounds after a touch, as glass and light, and then it is silent, and the first time it goes on by itself is a moment (A3).
 - Amber warns, and says "not here". Pink-red is only for what is lost for good, a reset or an empty board, not for

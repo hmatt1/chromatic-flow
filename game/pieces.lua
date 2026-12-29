@@ -73,7 +73,7 @@ local function release() if turned ~= 0 then love.graphics.pop() end end
 -- centre. Matches the beam outside, swells included, so it reads as one.
 -- from: where it was as bright as `beam` says
 -- Optical paths of beam_one in shaders.lua. Without shaders each is a straight strip.
-local WIND, UNWIND, AHEAD, LEFT, RIGHT, WELL, SPREAD_IN = 1, 2, 3, 4, 5, 6, 7
+local WIND, UNWIND, AHEAD, LEFT, RIGHT, WELL, SPREAD_IN, DYE = 1, 2, 3, 4, 5, 6, 7, 8
 local function run(dx, dy, t0, t1, s, beam, flow, from, lens)
     hold()
     local previous = shining()
@@ -479,9 +479,8 @@ function DRAW.MIRROR(config, s, o)
     end
 end
 
--- An orb adds up the light on its flat sides and shares it between its points. In use,
--- the beams melt into a pool in the middle, in the colour they make together and only as
--- bright as they are. Without a point nothing gets out of it, and the glass glows in what it holds.
+-- An Orb winds the light from its flat sides together, then unwinds the mix
+-- to its points. With no point nothing gets out, and the glass glows in what it holds.
 function DRAW.ORB(config, s, o)
     local outs, ins, light, lit = config.outputs or NONE, Objects.orbInputs(config), o.light, nil
     local shape = orb(config)
@@ -504,8 +503,7 @@ function DRAW.ORB(config, s, o)
     end
     if lit then
         local total, previous = intensity(lit) * math.max(1, #outs), shining()
-        Style.pool(0, 0, s * 0.155, hue(lit), 1 - math.exp(-3.2 * total))
-        Style.core(0, 0, s * 0.09, hue(lit), 1 - math.exp(-2 * total))
+        Style.pool(0, 0, s * 0.117, hue(lit), 1 - math.exp(-3.2 * total))
         Style.unfade(previous)
     end
     shine(shape, s, light, lit)
@@ -595,15 +593,15 @@ local function drawNeck(face, s, light)
     local beam = light and light.into[face]
     local dx, dy = Style.dir(face)
     facet(face, s, NECK_TOP, NECK_HALF - 0.012, light)
-    if beam then run(-dx, -dy, -math.max(NECK_TOP, MEET / scaled), -0.06, s, beam, moved(light, beam, -1), -1, SPREAD_IN) end
+    if beam then run(-dx, -dy, -math.max(NECK_TOP, MEET / scaled), -0.06, s, beam, moved(light, beam, -1), -1, DYE) end
 end
 
 -- The glass has the color it holds, all of it, with light or without. A beam of that color goes on, the glass lights up around it, and
--- it leaves wider. What the glass holds back stays at the way in, in its own color, pressed flat against the glass: of a mix only
+-- it leaves wider. What the glass holds back spreads along the curve at the way in, in its own color: of a mix only
 -- that part, and the rest goes on.
 -- glass: how full it is of each colour, 1 in all being full
 local PROMISE = 0.42
-local FRONT = 0.10                          -- how far before the middle that ends, as in the beam shader
+local FRONT = 0.075                         -- front of the curved stroke without shaders
 local UP = { N = { 0, -1 }, E = { 1, 0 }, S = { 0, 1 }, W = { -1, 0 } }
 
 function DRAW.BOOSTER(config, s, o)
@@ -643,10 +641,12 @@ function DRAW.BOOSTER(config, s, o)
             Style.beamThrough(dx, dy, -MEET / scaled, LEAVE / scaled, s, intensity(arriving), hue(arriving), out and intensity(out) or 0, out and hue(out), moved(light, arriving, -1), held)
         else                                            -- the same, plainer
             Style.beamThrough(dx, dy, -MEET / scaled, -FRONT, s, intensity(arriving), hue(arriving), 0, nil, moved(light, arriving, -1), 0)
-            local x, y, half = -dx * (FRONT + 0.045) * s, -dy * (FRONT + 0.045) * s, 0.18 * s
-            Style.color(stays, held)
-            love.graphics.setLineWidth(0.09 * s)
-            love.graphics.line(x - dy * half, y + dx * half, x + dy * half, y - dx * half)
+            love.graphics.push()
+            love.graphics.rotate(ANGLE[exit])
+            Style.color(stays, math.min(1, 1.8 * held) * Style.beamAlpha(intensity(arriving)))
+            love.graphics.setLineWidth(0.10 * s)
+            love.graphics.line(-0.19 * s, -0.17 * s, -0.14 * s, -0.09 * s, -0.125 * s, 0, -0.14 * s, 0.09 * s, -0.19 * s, 0.17 * s)
+            love.graphics.pop()
             if out then Style.beam(0, 0, dx, dy, -FRONT - 0.09, LEAVE / scaled, s, intensity(out), hue(out), moved(light, out)) end
         end
         Style.unfade(previous)
