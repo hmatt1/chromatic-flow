@@ -7,7 +7,7 @@ local SPEED = require("game.objects").Rules.SPEED
 local Sounds = {}
 
 Sounds.PEAK = 0.16
-local MAX_AT_ONCE = { hand = 3, note = 5, run = 9, home = 3, reward = 1 }
+local MAX_AT_ONCE = { hand = 3, note = 5, run = 9, home = 3, reward = 1, work = 5 }
 Sounds.MAX_AT_ONCE = MAX_AT_ONCE
 
 -- A flat, C, E flat. Pure 4:5:6, with the octave below kept for the box itself.
@@ -228,6 +228,22 @@ for name, notes in pairs(HELD) do
     cues["full_" .. name], cues["empty_" .. name] = full, empty
 end
 
+-- What a machine does to its glass, see Sounds.work. Color has soaked in: a fingernail on a small glass, dry, in the notes of what
+-- it holds. It has run clear: the same glass let go of, an octave lower, without the nail
+for name, notes in pairs(HELD) do
+    local soak, clear = silk { rub(2900, 3, .7, 15, .07, 27) }, silk { rub(560, 1.5, 9, 72, .10, 53) }
+    local k = 1 / math.sqrt(#notes)
+    for i, f in ipairs(notes) do
+        local at = (i - 1) * 9
+        soak[#soak + 1] = tone(2*f, 1.2, 165, .13*k, at)
+        soak[#soak + 1] = tone(5.4*f, .8, 42, .035*k, at)
+        soak[#soak + 1] = tone(f, 4, 215, .075*k, at + 3)
+        clear[#clear + 1] = tone(f, 9, 175, .13*k, at)
+        clear[#clear + 1] = tone(f/2, 15, 190, .055*k, at + 4)
+    end
+    cues["soak_" .. name], cues["clear_" .. name] = soak, clear
+end
+
 -- A Boost at work, while its glass changes: see Sounds.charge, which bends them and makes them louder. What joins the
 -- beam is a string that is wound up; what holds it back leans on it, low and dull, and then lies there. Long enough for the slowest
 -- glass of a level, also when they are bent up to blue, which makes them shorter
@@ -237,7 +253,8 @@ cues.charge = silk {
 cues.press = silk { tone(R/2, 12, 2940, .16, 0, 2200), tone(R, 16, 420, .045, 0, 120), rub(330, 1.6, 14, 420, .19, 44, 0, 190, 380) }
 cues.held = silk { tone(R/2, 3, 190, .16), tone(R, 2, 58, .05), rub(300, 1.3, 2, 88, .24, 71) }
 
-Sounds.TAKES = { mirror = 3, glass = 3, steel = 3, touch = 3, pawl = 4, mirror_up = 2, glass_up = 2, steel_up = 2 }
+Sounds.TAKES = { mirror = 3, glass = 3, steel = 3, touch = 3, pawl = 4, mirror_up = 2, glass_up = 2, steel_up = 2,
+    soak_R = 3, soak_G = 3, soak_B = 3 }
 
 -- event = cue (false: by material), pitch, volume, seconds before it may sound again,
 -- importance (a sound takes the place of a lesser one, or of the oldest like it), whether it varies a little
@@ -295,6 +312,7 @@ local bank, ready = {}, false
 local playing, last = {}, {}
 local ending = {}                               -- replaced: silent now, stopped next frame
 local volume, clock, turn = 1, 0, 0
+local paused = false                            -- another app is in front: a machine may run on for a moment, but nobody hears it
 
 function Sounds.init()
     if ready then return true end
@@ -308,6 +326,7 @@ function Sounds.init()
                 print("no sound: " .. name .. ": " .. tostring(source))
                 return false
             end
+            source:setRelative(true)
             made[name][take] = source
         end
     end
@@ -335,6 +354,12 @@ function Sounds.stop()
             list[i] = nil
         end
     end
+end
+
+-- on: until it is taken back nothing begins to sound, and what does is over
+function Sounds.pause(on)
+    if on and not paused then Sounds.stop() end
+    paused = on
 end
 
 function Sounds.setVolume(v)
@@ -370,8 +395,9 @@ function Sounds.update(dt)
     end
 end
 
-local function fire(group, key, cue, pitch, gain, gap, importance)
-    if not ready or volume == 0 or gain <= 0 or clock - (last[key] or -100) < gap then return false end
+-- side: how far to the left or right, 0 or nil: in the middle. take: which one, or else they take turns
+local function fire(group, key, cue, pitch, gain, gap, importance, side, take)
+    if not ready or paused or volume == 0 or gain <= 0 or clock - (last[key] or -100) < gap then return false end
     local count, least, sum = 0, nil, 0
     tidy(playing)
     tidy(ending)
@@ -401,11 +427,13 @@ local function fire(group, key, cue, pitch, gain, gap, importance)
         end
     end
     local takes = bank[cue]
-    takes.turn = takes.turn % #takes + 1
-    local source = takes[takes.turn]
+    if not take then takes.turn = takes.turn % #takes + 1 end
+    local source = takes[take and (take - 1) % #takes + 1 or takes.turn]
     local copy = source:isPlaying()
     if copy then source = source:clone() end
     for i = #ending, 1, -1 do if ending[i].source == source then table.remove(ending, i) end end
+    side = side or 0
+    source:setPosition(side, 0, side == 0 and 0 or -math.sqrt(1 - side * side))        -- always as near, so never softer
     source:setPitch(pitch)
     source:setVolume(gain * volume)
     source:play()
@@ -490,15 +518,40 @@ end
 local JOIN = 0.30                               -- how loud rings that are lit already join a new one
 local FLASH = 0.42                              -- how loud a flash is, compared to a ring lighting up
 
-local wasLit, sung, counted, flashes = {}, {}, {}, {}     -- by ring. sung: since the last change; counted: Goals.marks, as far as they were heard
+local wasLit, sung, counted, marked = {}, {}, {}, {}      -- by ring. sung: since the last change; counted: Goals.marks, as far as they were heard, and when
+local litTill, hadTarget = {}, {}                -- and when it was lit last, and in which color
 local first = true
-local steady, brief = { 0, 0, 0 }, { 0, 0, 0 }
+local steady, brief = { 0, 0, 0, side = 0, n = 0 }, { 0, 0, 0, side = 0, n = 0 }
 
--- A flashing ring steps back once its rhythm is clear
-local function flashGain(n) return n <= 3 and 1 or n <= 5 and 0.60 or n <= 8 and 0.30 or 0 end
+-- What goes on by itself is near for its first rounds. Then it steps back, and stays there for as long as it runs. The next touch
+-- brings it forward again. A board that has just been opened or solved is in the back from the start
+local BACK = 1 / 3
+local rounds, inBack = {}, true                  -- by ring, and by what is known of a glass
+local function nearness(what)
+    local n = rounds[what] or 0
+    return inBack and BACK or n <= 3 and 1 or n <= 5 and 0.60 or BACK
+end
+local function another(what) rounds[what] = (rounds[what] or 0) + 1 end
+function Sounds.forward() rounds, inBack = {}, false end
+function Sounds.stepBack() inBack = true end
+
+-- Where one looks from. Gently to the left and right as on the screen: at most as far as SIDE. Also returns how far it is from the
+-- middle: up to 1 is in sight
+local SIDE = 0.30
+local cam
+function Sounds.from(camera) cam = camera end
+local function whereIs(x, y)
+    if not cam or not x then return 0, 0 end
+    local p, sx, sy = cam.play, cam:cellCentre(x, y)
+    local dx, dy = (sx - p.x) / p.w * 2 - 1, (sy - p.y) / p.h * 2 - 1
+    return math.max(-1, math.min(1, dx)) * SIDE, math.max(math.abs(dx), math.abs(dy))
+end
 
 -- Adds the notes of a color to a chord: equally much sound for one color as for a mix
-local function add(chord, t, gain)
+-- chord.side, chord.n: where its rings are, added up, and how many
+local function add(chord, ring, gain, target)
+    local t = target or ring.target
+    chord.side, chord.n = chord.side + whereIs(ring.x, ring.y), chord.n + 1
     local length = math.sqrt(t.r ^ 2 + t.g ^ 2 + t.b ^ 2)
     for i = 1, 3 do chord[i] = math.max(chord[i], gain * t[CHANNELS[i]] / length) end
 end
@@ -507,23 +560,29 @@ local function sing(chord, limit, gap)
     local sum = chord[1] ^ 2 + chord[2] ^ 2 + chord[3] ^ 2
     if sum == 0 then return end
     local k = math.min(1, limit / math.sqrt(sum))        -- more rings sound richer, not louder
+    local side = chord.side / chord.n                    -- and from the middle of them
+    chord.side, chord.n = 0, 0
     for i = 1, 3 do
-        if chord[i] > 0 then fire("note", "note" .. i, "bloom", RATIO[i], chord[i] * k, gap, 3) end
+        if chord[i] > 0 then fire("note", "note" .. i, "bloom", RATIO[i], chord[i] * k, gap, 3, side) end
         chord[i] = 0
     end
 end
 
 -- Another board is open, or this one was reset: what is lit now is not news. What still sounds
 -- may ring out, like the chord of a level that was solved.
+local known, hands, alive, opened, edited        -- see Sounds.work
 function Sounds.board()
     Sounds.charge(nil)
-    last, wasLit, sung, counted, flashes = {}, {}, {}, {}, {}
+    last, wasLit, sung, counted, marked, litTill, hadTarget = {}, {}, {}, {}, {}, {}, {}
     first = true
+    rounds, inBack = {}, true
+    known, hands, alive, opened, edited = setmetatable({}, { __mode = "k" }), nil, false, clock, nil
 end
 
--- After every change by the player: a rhythm may be heard from the start again, and so may a ring that takes in light
+-- After every change by the player: a rhythm is heard from the start again, and so may a ring be that takes in light
 function Sounds.edited()
-    flashes, sung = {}, {}
+    sung, edited = {}, clock
+    Sounds.forward()
 end
 
 -- The colors that glass is full of, as in "RB". One there is little of doesn't count, as on the glass itself
@@ -535,26 +594,44 @@ end
 
 -- What counts one by one is heard as it fills its part of the ring, and only then: not whatever else is bright for a moment.
 -- Returns "mark" if that part is there to stay
-local function count(goals, hear)
+local function count(goals, hear, work)
     local kept
     for ring, m in pairs(goals.marks or {}) do
-        if hear and m.n ~= (counted[ring] or 0) then
-            flashes[ring] = (flashes[ring] or 0) + 1
-            add(brief, m.target, 0.80 * FLASH * flashGain(flashes[ring]))
-            kept = kept or not ring.flashes and "mark" or nil
+        if m.n ~= (counted[ring] or 0) then
+            if hear and not ring.flashes or work and ring.flashes then
+                another(ring)
+                add(brief, ring, 0.80 * FLASH * nearness(ring), m.target)
+                kept = kept or not ring.flashes and "mark" or nil
+            end
+            marked[ring] = clock
         end
         counted[ring] = m.n
     end
     return kept
 end
 
+-- Light lands on a ring because the machine sent it there: again on one that is lit from time to time, and on one that wants
+-- beats and has them all, so it doesn't count them any more
+local DARK = 0.10                                -- seconds without light, or it only flickered
+local SETTLES = 0.6                              -- after a board has been opened, and after a change: what it does until then isn't its own doing
+local function lands(goals, ring, on)
+    if not on or marked[ring] == clock or clock - (opened or -100) < SETTLES then return false end
+    local dark = wasLit[ring] == false and clock - (litTill[ring] or -100) >= DARK
+    if not ring.flashes then return dark end
+    local times = goals.times and goals.times[ring]
+    if not times or #times < ring.flashes then return false end
+    return dark or ring.order ~= nil and hadTarget[ring] ~= nil and hadTarget[ring] ~= ring.target
+end
+
 -- After every step of the machine. goals: of a level, or nil. hear: false to only keep up. setting: a piece is still being
--- turned, so what it lights up is heard later; what counts is there to be seen, and heard with it.
+-- turned, so what it lights up is heard later; what counts is there to be seen, and heard with it. work: may the machine be
+-- heard that goes on by itself? As hear, if it isn't said.
 -- Returns what of it can be felt: "ring" if one has just lit up to stay, or "mark"
-function Sounds.observe(_, goals, hear, setting)
-    hear = hear and not first
+function Sounds.observe(_, goals, hear, setting, work)
+    if work == nil then work = hear end
+    hear, work = hear and not first, work and not first
     local news = false
-    local kept = goals and count(goals, hear)
+    local kept = goals and count(goals, hear, work)
     if setting then
         sing(brief, 0.42, 0.10)
         return kept
@@ -562,18 +639,20 @@ function Sounds.observe(_, goals, hear, setting)
     if goals then
         for _, ring in ipairs(goals.rings) do
             local on = goals.on[ring] == true
-            if not ring.flashes and not ring.order then
-                -- Once for every change: a machine that lets go of it and lights it again says nothing new
-                if hear and on and wasLit[ring] == false and not sung[ring] then
-                    news, sung[ring] = true, true
-                    add(steady, ring.target, 0.80)
-                end
+            local arrives = not ring.flashes and not ring.order and hear and on and wasLit[ring] == false and not sung[ring]
+            if arrives then                                  -- once for every change by the player
+                news, sung[ring] = true, true
+                add(steady, ring, 0.80)
+            elseif work and (ring.flashes or not ring.order) and lands(goals, ring, on) then
+                another(ring)
+                add(brief, ring, 0.80 * FLASH * nearness(ring))
             end
             wasLit[ring] = on
+            if on then litTill[ring], hadTarget[ring] = clock, ring.target end
         end
         if news then
             for _, ring in ipairs(goals.rings) do
-                if not ring.flashes and wasLit[ring] then add(steady, ring.target, 0.80 * JOIN) end
+                if not ring.flashes and wasLit[ring] then add(steady, ring, 0.80 * JOIN) end
             end
         end
         sing(steady, 0.90, 0.22)
@@ -581,6 +660,123 @@ function Sounds.observe(_, goals, hear, setting)
     end
     first = false
     return news and "ring" or kept
+end
+
+-- ── Glass that changes by itself ─────────────────────────────────────────────
+
+-- Hardly any glass in a machine that beats runs quite dry: in the levels it goes from full down to 0.3 or 0.4 and fills again
+local FULL, CLEAR = 0.6, 0.45
+local PASSING = 0.15            -- seconds: on the way from one color to another there is a mix for a moment. That is no color of its own
+local AGAINST = 0.20            -- one glass doesn't speak twice within this
+local SLOW = 4                  -- what only leaks away is clear at no moment one could name
+local SOAK, LET_GO, MOMENT = 0.36, 0.24, 1.5     -- how loud, near; and how much more the first time
+local A_SECOND, IN_STORE, TOGETHER = 5, 5, 2     -- so many at most, in the long run, in a burst, and in one picture
+local KEPT = 1.5                -- of these only color that soaks in gets the last ones, so in a crowd that is what one hears
+local BY_HAND = 2.5             -- seconds it takes at most until glass has done what a change of its beam makes it do
+local store, storedAt, looked = IN_STORE, 0, nil          -- looked: the last edit that was seen here
+
+-- The colors in it, as Sounds.held, but one that is there has to go further before it doesn't count, and a new one has to come further
+local function colorsOf(g, old)
+    local top, key = math.max(g.r, g.g, g.b), 0
+    if g.r > top * (old:find("R", 1, true) and 0.22 or 0.38) then key = key + 1 end
+    if g.g > top * (old:find("G", 1, true) and 0.22 or 0.38) then key = key + 2 end
+    if g.b > top * (old:find("B", 1, true) and 0.22 or 0.38) then key = key + 4 end
+    return BITS[key]
+end
+local function share(a, b)
+    for i = 1, #a do if b:find(a:sub(i, i), 1, true) then return true end end
+    return false
+end
+
+-- What is known of a glass: key: the colors it is full of, "" if clear; was: those before; hand: until when what it does is the
+-- player's doing; mine: the same for a beam through it that an edit has changed: that is heard, but it is no machine that goes on by itself
+local function meet(node)
+    local g = node.cell.glass
+    local k = { key = "", was = "", hand = -100, high = -100, spoke = -100, mine = -100, side = 0, far = 0 }
+    if g.r + g.g + g.b > FULL then k.key, k.high = colorsOf(g, ""), clock end
+    known[g] = k
+    return k
+end
+
+-- "soak_" or "clear_" if it has just changed
+local function turned(k, g)
+    local much = g.r + g.g + g.b
+    if much > FULL then
+        local key = colorsOf(g, k.key)
+        k.high = clock
+        if key == k.key then k.next = nil; return end
+        if k.next ~= key then
+            k.next, k.since = key, clock
+            k.wait = share(k.key, key) and PASSING or 0
+        end
+        if clock - k.since < k.wait then return end
+        k.key, k.was, k.next = key, k.key, nil
+        return "soak_"
+    end
+    k.next = nil
+    if much < CLEAR and k.key ~= "" then
+        k.key, k.was = "", k.key
+        return clock - k.high < SLOW and "clear_" or nil
+    end
+end
+
+-- Once in every picture, after the machine has run. powers: what the player has just done to its Boosts, see power.lua: that is
+-- heard already. hear: false to only keep up. own: is it a level, and has the player changed something in it?
+local due = {}
+function Sounds.work(machine, powers, hear, own)
+    if not known then Sounds.board() end
+    if powers ~= hands then
+        hands = powers
+        for _, e in ipairs(powers or {}) do
+            local k = known[e.node.cell.glass] or meet(e.node)
+            k.hand = clock + e.long + 0.15
+        end
+    end
+    local n = 0
+    for _, node in ipairs(machine.nodes) do
+        if node.type == "BOOSTER" then
+            local g = node.cell.glass
+            local k = known[g] or meet(node)
+            if node.i then
+                local at = node.pass * 3
+                local beam = node.i[at - 2] + node.i[at - 1] + node.i[at]
+                if edited ~= looked and math.abs(beam - (k.beam or 0)) > 0.02 then k.mine = clock + BY_HAND end
+                k.beam = beam
+            end
+            local what = turned(k, g)
+            if what and clock < k.hand then
+                if #k.key < 2 then k.hand = -100 end          -- it is there. What comes next is the machine's
+            elseif what and clock - opened >= SETTLES then
+                k.byHand, k.mine = clock < k.mine, -100          -- only the first thing it does after that
+                k.what, k.x, k.y = what, node.x, node.y
+                k.side, k.far = whereIs(node.x, node.y)
+                n = n + 1
+                local at = n                                  -- the nearest first
+                while at > 1 and due[at - 1].far > k.far do due[at] = due[at - 1]; at = at - 1 end
+                due[at] = k
+            end
+        end
+    end
+    looked = edited
+    store = math.min(IN_STORE, store + (clock - storedAt) * A_SECOND)
+    storedAt = clock
+    local moment = n > 0 and own and not alive and edited and clock - edited >= SETTLES
+    local together = 1 / math.sqrt(math.max(1, math.min(n, TOGETHER)))
+    for i = 1, n do
+        local k = due[i]
+        due[i] = nil
+        local away = math.max(0, k.far - 1)                   -- out of sight
+        local cost = 1 + 2 * math.min(1, away)
+        local soaks, strong = k.what == "soak_", moment and i == 1 and not k.byHand
+        if soaks then another(k) end
+        if hear and i <= TOGETHER and (strong or store >= cost + (soaks and 0 or KEPT) and clock - k.spoke >= AGAINST) then
+            local voice = (k.x * 3 + k.y * 5) % 7             -- the same square always has the same one, and those of a small machine differ
+            local gain = strong and SOAK * MOMENT or (soaks and SOAK or LET_GO) * together / (1 + away) * nearness(k)
+            if fire("work", k, k.what .. (soaks and k.key or k.was), 1 + (voice - 3) * 0.004, gain, 0, 2, k.side, voice % 3 + 1) then
+                store, k.spoke, alive = math.max(0, store - cost), clock, alive or strong
+            end
+        end
+    end
 end
 
 return Sounds

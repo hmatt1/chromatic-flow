@@ -21,6 +21,12 @@ function Power.work(glass, r, g, b)
     return more / I, less / I
 end
 
+-- What of it is held back, color by color: what lies at the way in, and never the color of the whole beam
+function Power.heldBack(glass, r, g, b)
+    local kr, kg, kb = Objects.boostGains(glass)
+    return r * math.max(0, 1 - kr), g * math.max(0, 1 - kg), b * math.max(0, 1 - kb)
+end
+
 local function much(g) return g.r + g.g + g.b end
 local function workOf(node, glass)
     local i, at = node.i, node.pass * 3

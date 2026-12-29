@@ -2,13 +2,13 @@
 --
 -- Players see a number, a board and a few pieces, and nothing else: the board has to say what
 -- it wants, and trying things out has to show how it works. learn is for us: the one thing
--- this level is there for. If a level has none, it shouldn't be here. What the first hint
+-- this level is there for, a new idea or a known one with a twist. If a level has none, it shouldn't be here. What the first hint
 -- of a level shows is in snippets.lua. name is only for talking about a level; it is never shown.
 --
--- Exactly the pieces of one answer make a level a blank to fill in. Where the board alone sees to
--- it that the idea is needed, spare Mirrors (two, one changes next to nothing) let players find a
--- way of their own. The first level about something stays tight, and so does one where a Mirror
--- would get around the idea; tools/lab/main.lua lesson tells.
+-- Spare pieces are there for another idea, or as a trap. If they only allow the same idea with a
+-- detour, leave them out (V4 in docs/rules.md; many levels still have such ones). The first level
+-- about something stays tight, and so does one where a Mirror would get around the idea;
+-- tools/lab/main.lua lesson tells.
 --
 -- Chapters are about ideas, not pieces:
 --   Bounce   where can a beam go?

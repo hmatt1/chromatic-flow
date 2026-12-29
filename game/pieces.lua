@@ -143,8 +143,10 @@ local function edge(distance) return distance ^ -14 end
 
 -- A round body, drawn out into a point for each face in outs and then cut flat where
 -- light goes in. cuts: how far from the centre each flat side is
+-- neck: a face where the glass goes on as a straight neck, up to NECK_TOP
 local REACH = math.cos(math.pi / 2 - SLOPE)
-local function build(round, cuts, outs)
+local NECK_TOP, NECK_HALF = 0.440, 0.150
+local function build(round, cuts, outs, neck)
     local pts, plain = {}, {}
     for i = 0, 119 do
         local a = i * math.pi / 60
@@ -166,6 +168,14 @@ local function build(round, cuts, outs)
             if c > 0.01 then flat = flat + edge(cut / c) end
         end
         r = nearest(edge(r) + flat)
+        if neck then
+            local dx, dy = Style.dir(neck)
+            local c = x * dx + y * dy
+            if c > 0.3 then
+                local up = nearest(edge(NECK_TOP / c) + edge(NECK_HALF / math.max(0.001, math.sqrt(math.max(0, 1 - c * c)))))
+                r = (r ^ 24 + up ^ 24) ^ (1 / 24)
+            end
+        end
         local body = nearest(edge(round) + flat)
         plain[#plain + 1] = x * body
         plain[#plain + 1] = y * body
@@ -193,7 +203,7 @@ end
 
 local function tube(pass, feed, exit)
     local key = BIT[pass] * 16 + BIT[feed]
-    tubes[key] = tubes[key] or build(ROUND, { [pass] = CUT, [feed] = CUT }, { exit })
+    tubes[key] = tubes[key] or build(ROUND, { [pass] = CUT }, { exit }, feed)
     return tubes[key]
 end
 
@@ -579,99 +589,21 @@ function DRAW.PRISM(config, s, o)
     shine(shape, s, light, beam)
 end
 
--- Where a booster's power goes in: a steel cap that hugs the shoulder of the glass, so
--- it can't be mistaken for the part the beam goes through. These are in the booster's
--- own directions: u runs along the beam, v towards the power.
-local CAP_TOP, CAP_HALF, CAP_FOOT = 0.475, 0.245, 0.172
-local function capFoot(u) return CAP_FOOT + 0.040 * (1 - (u / CAP_HALF) ^ 2) end
-local cap
-local function buildCap()
-    if cap ~= nil then return end
-    cap = false
-    if not love.graphics.newMesh then return end
-    local n, soft, vertices, map = 28, 0.012, {}, {}
-    for i = -1, n + 1 do
-        local t = math.max(0, math.min(1, i / n))
-        local u = (t * 2 - 1) * CAP_HALF
-        local out = (i < 0 and -soft) or (i > n and soft) or 0
-        -- Brushed steel: a broad shine, a thinner one, and a dark far edge
-        local k = 0.66 + 0.36 * math.exp(-((t - 0.30) / 0.16) ^ 2) + 0.17 * math.exp(-((t - 0.80) / 0.10) ^ 2)
-            - 0.24 * math.exp(-((t - 1) / 0.10) ^ 2)
-        local foot = capFoot(u)
-        for row, v in ipairs({ foot - soft, foot, CAP_TOP - 0.020, CAP_TOP, CAP_TOP + soft }) do
-            local rise = math.max(0, math.min(1, (v - CAP_FOOT) / (CAP_TOP - CAP_FOOT)))
-            local x = u * (1 - 0.25 * rise ^ 0.7) + out
-            local b = k * (row <= 2 and 0.80 or 1) * (row >= 4 and 1.35 or 1)
-            local a = (out ~= 0 or row == 1 or row == 5) and 0 or 1
-            vertices[#vertices + 1] = { x, v, 0, 0, math.min(1, 0.74 * b), math.min(1, 0.80 * b), math.min(1, 0.92 * b), a }
-        end
-    end
-    for i = 0, n + 1 do
-        for row = 1, 4 do
-            local q = i * 5 + row
-            for _, index in ipairs({ q, q + 1, q + 5, q + 1, q + 6, q + 5 }) do map[#map + 1] = index end
-        end
-    end
-    cap = love.graphics.newMesh(vertices, "triangles", "static")
-    cap:setVertexMap(map)
-end
-
-function Pieces.bolt(cx, cy, k)
-    love.graphics.polygon("fill", cx + k * 0.036, cy - k * 0.108, cx - k * 0.078, cy + k * 0.022, cx + k * 0.020, cy + k * 0.022)
-    love.graphics.polygon("fill", cx - k * 0.036, cy + k * 0.108, cx + k * 0.078, cy - k * 0.022, cx - k * 0.020, cy - k * 0.022)
-end
-
-local function drawCap(face, exit, s, light)
-    buildCap()
-    local dx, dy = Style.dir(face)
-    local ex, ey = Style.dir(exit)
-    local side = (dx * -ey + dy * ex) > 0 and s or -s
-    love.graphics.push()
-    love.graphics.rotate(ANGLE[exit])
-    love.graphics.scale(s, side)
-    -- Its shadow on the glass
-    Style.color(Style.black, 0.40)
-    love.graphics.setLineWidth(0.035)
+-- The side that dyes a Boost: the glass goes on there as the neck of a flask, open at its flat end, and light spreads
+-- from it into the belly. The beam goes in at the belly itself
+local function drawNeck(face, s, light)
     local beam = light and light.into[face]
-    if beam then
-        -- No shadow in the middle, where light goes through
-        love.graphics.line(-CAP_HALF, CAP_FOOT - 0.010, -0.15, capFoot(0.15) - 0.012, -0.075, capFoot(0.075) - 0.012)
-        love.graphics.line(CAP_HALF, CAP_FOOT - 0.010, 0.15, capFoot(0.15) - 0.012, 0.075, capFoot(0.075) - 0.012)
-    else
-        love.graphics.line(-CAP_HALF, CAP_FOOT - 0.010, -0.12, capFoot(0.12) - 0.012, 0, capFoot(0) - 0.012,
-            0.12, capFoot(0.12) - 0.012, CAP_HALF, CAP_FOOT - 0.010)
-    end
-    if light then Style.color(Style.steel_off) else Style.color(Style.white) end
-    if cap then
-        love.graphics.draw(cap)
-    else
-        love.graphics.polygon("fill", -CAP_HALF, CAP_FOOT, CAP_HALF, CAP_FOOT, CAP_HALF * 0.75, CAP_TOP, -CAP_HALF * 0.75, CAP_TOP)
-    end
-    love.graphics.pop()
-    -- The bolt stays upright whichever way the piece is turned
-    local x, y = dx * s * 0.340, dy * s * 0.340
-    if beam then
-        Style.color(Style.bg)
-        Pieces.bolt(x, y, s * 1.42)
-        Style.glowSpot(x, y, s * 0.25, hue(beam), 0.25 + 0.40 * Style.beamAlpha(intensity(beam)))
-        Style.color(hue(beam))
-        Pieces.bolt(x, y, s * 1.02)
-        Style.color(Style.hot(hue(beam)))
-        Pieces.bolt(x, y, s * 0.55)
-    else
-        -- Cut into the steel, so its lower edge catches the light
-        Style.color(Style.white, light and 0.25 or 0.55)
-        Pieces.bolt(x, y + s * 0.012, s)
-        Style.color(Style.bg)
-        Pieces.bolt(x, y, s)
-    end
+    local dx, dy = Style.dir(face)
+    facet(face, s, NECK_TOP, NECK_HALF - 0.012, light)
+    if beam then run(-dx, -dy, -math.max(NECK_TOP, MEET / scaled), -0.06, s, beam, moved(light, beam, -1), -1, SPREAD_IN) end
 end
 
--- Light from the bolt pours out from under the steel and spreads to the far side, and the beam washes it
--- back out again. What strengthens the beam can be followed with the eye: it comes down from the bolt, bends, and goes out
--- with it, and from there on the beam is wider. What holds it back stands in its way, and presses it flat.
+-- The glass has the color it holds, all of it, with light or without. A beam of that color goes on, the glass lights up around it, and
+-- it leaves wider. What the glass holds back stays at the way in, in its own color, pressed flat against the glass: of a mix only
+-- that part, and the rest goes on.
 -- glass: how full it is of each colour, 1 in all being full
 local PROMISE = 0.42
+local FRONT = 0.10                          -- how far before the middle that ends, as in the beam shader
 local UP = { N = { 0, -1 }, E = { 1, 0 }, S = { 0, 1 }, W = { -1, 0 } }
 
 function DRAW.BOOSTER(config, s, o)
@@ -684,26 +616,39 @@ function DRAW.BOOSTER(config, s, o)
     lost(shape, exit, s, light)
     lost(shape, Style.opposite(feedFace), s, light)
     Glass.drawBody(shape, s, light and Style.crystal_off or Style.crystal)
-    local join, held = 0, 0
+    local join, held, stays = 0, 0, nil
     if full > 0.005 then
         if arriving then join, held = Power.work(glass, arriving.r, arriving.g, arriving.b) end
+        if held > 0 then stays = Style.light(Power.heldBack(glass, arriving.r, arriving.g, arriving.b)) end
         Glass.drawFill(shape, s, hue(glass), full, UP[feedFace], UP[exit], math.min(1, join / 1.4), held, light and light.flow or 0)
     end
     if not light and full <= 0.005 then
-        -- In the tray and in the hand it shows what it is made for: the glass is clearer where the light will go, in from the
-        -- bolt, and on with a beam that is wider when it leaves
+        -- In the tray and in the hand it shows what it is made for: the glass is clearer where the light will go, down the
+        -- neck, and straight through with a beam that is wider when it leaves
         local previous = Style.fade(PROMISE)
         Glass.drawFill(shape, s, Style.crystal, 1, UP[feedFace], UP[exit], 1, 0, 0)
         hold()
-        Style.beamThrough(dx, dy, -CUT, 0.24, s, 0.45, Style.crystal, 3.2, Style.crystal, nil, 0)          -- the point begins there
+        Style.beamThrough(dx, dy, -CUT, 0.28, s, 0.7, Style.crystal, 1.9, Style.crystal, nil, 0)
         release()
         Style.unfade(previous)
     end
+    drawNeck(feedFace, s, light)
     facet(pass, s, CUT, CUT_HALF, light)
     if arriving then
         hold()
         local previous = shining()
-        Style.beamThrough(dx, dy, -MEET / scaled, LEAVE / scaled, s, intensity(arriving), hue(arriving), out and intensity(out) or 0, out and hue(out), moved(light, arriving, -1), held)
+        local shader = Shaders.get("beam") and Shaders.get("beam_one") and Shaders.get("beam_boost")
+        if shader then shader:send("held", stays or hue(arriving)) end
+        if shader or held < 0.05 then
+            Style.beamThrough(dx, dy, -MEET / scaled, LEAVE / scaled, s, intensity(arriving), hue(arriving), out and intensity(out) or 0, out and hue(out), moved(light, arriving, -1), held)
+        else                                            -- the same, plainer
+            Style.beamThrough(dx, dy, -MEET / scaled, -FRONT, s, intensity(arriving), hue(arriving), 0, nil, moved(light, arriving, -1), 0)
+            local x, y, half = -dx * (FRONT + 0.045) * s, -dy * (FRONT + 0.045) * s, 0.18 * s
+            Style.color(stays, held)
+            love.graphics.setLineWidth(0.09 * s)
+            love.graphics.line(x - dy * half, y + dx * half, x + dy * half, y - dx * half)
+            if out then Style.beam(0, 0, dx, dy, -FRONT - 0.09, LEAVE / scaled, s, intensity(out), hue(out), moved(light, out)) end
+        end
         Style.unfade(previous)
         release()
     end
@@ -715,7 +660,6 @@ function DRAW.BOOSTER(config, s, o)
         local bx, by = Style.dir(feedFace)
         stamp(-bx * s * 0.17, -by * s * 0.17, s, glass)
     end
-    drawCap(feedFace, exit, s, light)
 end
 
 -- ── Blocks ───────────────────────────────────────────────────────────────────

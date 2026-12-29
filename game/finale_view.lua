@@ -738,7 +738,7 @@ end
 -- After the very last level: the rings of the other four chapters rise over the way on, arch after arch, each ring in the
 -- light the player has brought to it, like a window of glass. It stands for a moment, and then the board is there again
 local ALL_AT, ALL_STAYS, ALL_GOES, ALL_APART = 0.40, 1.35, 0.70, 0.12
-local ARCHES, NEAREST, FURTHEST, SPAN = 4, 91, 200, 0.44 * math.pi      -- the first is outermost, and as wide as the screen. The chapter just solved is there, see drawCrown
+local ARCHES, NEAREST, FURTHEST, SPAN = #Levels.CHAPTERS - 1, 91, 200, 0.44 * math.pi      -- the first is outermost, and as wide as the screen. The chapter just solved is there, see drawCrown
 local function drawAll(view, x, y)
     if not won.last or not runs(view) then return end
     local wide, arch = math.min(FURTHEST, (math.min(x, view.layout.sw - x) - 6) / 1.10), 0

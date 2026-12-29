@@ -263,10 +263,9 @@ describe("The light in the room", function()
         assert(near(look(), full, 0.01), "with reduced motion nothing flies")
     end) end)
 
-    it("runs along the outside of joined steel in one line, and never over the cap of a Boost", function() with(true, function(Light)
-        local meshes, caps, drawn = {}, {}, {}
+    it("runs along the outside of joined steel in one line", function() with(true, function(Light)
+        local meshes, drawn = {}, {}
         local thing = setmetatable({}, { __index = function() return function() end end })
-        thing.send = function(_, name, v) if name == "cap" then caps[#caps + 1] = v[1] .. "," .. v[2] end end
         love.graphics.newShader = function() return thing end
         love.graphics.newMesh = function(v) return { v = v, setVertexMap = function(self, map) self.map = map end } end
         love.graphics.draw = function(mesh, x, y) if x then drawn[#drawn + 1] = { mesh, x, y } end end
@@ -289,10 +288,6 @@ describe("The light in the room", function()
         end
         -- The way around: 2.73 above, 0.73 at each end, 1 below on each side, 1 + 0.73 + 1 for the leg; six round corners take 0.25 off
         assert(near(length, 8.67, 0.03), "all around it is " .. length)
-        view = board("1;2,1,SOURCE,RE;4,5,BOOSTER,WEN;6,5,BOOSTER,WES;8,5,WALL,glass")
-        Own.prepare(view); caps = {}; Own.edges(view)
-        local all = " " .. table.concat(caps, " ") .. " "
-        assert(all:find(" 0,-1 ", 1, true) and all:find(" 0,1 ", 1, true), all)
     end) end)
 
     it("leaves a card that can't do it alone, and the game is as it was", function()

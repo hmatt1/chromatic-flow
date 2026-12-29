@@ -1149,6 +1149,64 @@ describe("Room around a puzzle", function()
         assert.is_not_nil(play(level, g, 2)); assert.equal(0, Levels.left(level, g).MIRROR)
     end)
 
+    it("where the order counts, hints follow what the glass holds: the step, then the next one, and the answer last", function()
+        local level = { id = "steps", steps = { { "3,5 /", "3,2 B" } }, map = [[
+            .    .    .    .    .    .    .
+            W>   .    +WS  @ES  .    ?\   .
+            .    .    @N   /    .    .    .
+            .    .    .    .    .    *Bv  .
+            B>   .    .    .    .    .    .
+            .    .    .    .    .    .    .
+        ]] }
+        local g = Grid.new(); Levels.lay(level, g)
+        local function at() local n = Levels.closest(level, g); return n.next and n.next.x .. "," .. n.next.y or "nothing", n end
+        assert.is_nil(play(level, g, 2)); assert.equal(1, Levels.step(level, g)); assert.equal("3,5", (at()))
+        -- The Mirror in the corner looks like the answer, and is only the end of it: it has to come from there
+        g:place(6, 2, { type = "MIRROR", config = { orient = "NE" } }); assert.is_nil(play(level, g, 4))
+        local next, near = at(); assert.equal("3,5", next); assert.same({ x = 6, y = 2 }, near.from); assert(near.extra["6,2"]); assert(not near.all)
+        g:remove(6, 2); g:place(3, 5, { type = "MIRROR", config = { orient = "NE" } }); assert.equal("MIRROR", select(2, at()).there.type)          -- there, but set wrong
+        g:remove(3, 5); g:place(3, 5, { type = "MIRROR", config = { orient = "NW" } })
+        next, near = at(); assert.equal("nothing", next); assert.is_true(near.waits)
+        assert.is_nil(play(level, g, 1)); assert.equal(2, Levels.step(level, g))
+        next, near = at(); assert.equal("6,2", next); assert.same({ x = 3, y = 5 }, near.from)
+        assert.equal("6,2", Levels.closest(level, g, near).next.x .. "," .. Levels.closest(level, g, near).next.y)
+        g:remove(3, 5); assert.is_nil(play(level, g, 20)); assert.equal(2, Levels.step(level, g))          -- it remembers
+        g:place(6, 2, { type = "MIRROR", config = { orient = "NE" } }); assert(play(level, g, 5)); assert(Levels.closest(level, g).all)
+    end)
+    it("a level where the order counts keeps its bulb until the glass is right, leads through it, and can be left and reset", function()
+        -- In the place of another level, for the scene opens only those there are
+        local first, read = Levels.get("corner"), Levels.read
+        local lock = { id = "corner", steps = { { "3,6 /", "3,2 R" }, { "2,4 /", "7,3 B" } }, map = [[
+            .    .    .    .    Gv   .    .    .    .
+            .    W>   +WSG @ES  +NW  .    .    .    .
+            .    #    @N   /    .    W>   +WSG @ES  ?\
+            .    .    .    .    +WN  .    @N   /    .
+            .    .    .    .    .    .    .    .    *Bv
+            R>   .    .    .    .    .    .    .    .
+            .    B^   .    .    .    .    .    .    .
+        ]] }
+        Levels.read = function(level) return read(level == first and lock or level) end
+        first.steps = lock.steps
+        local ok, e = pcall(function()
+            local s = new_scene("level:corner"); s.view.known = { place = true, select = true, mirror = true }; frames(s, 1)
+            local l = s.view.level
+            local function goal() return l.goal and l.goal.x .. "," .. l.goal.y or l.stage end
+            local function set(x, y, orient) for key in pairs(s.grid.cells) do if not l.fixed[key] then local a, b = key:match("(%d+),(%d+)"); s:_delete(tonumber(a), tonumber(b)) end end; s:_place(x, y, "MIRROR", { orient = orient }) end
+            set(9, 3, "NE"); frames(s, 3); assert.is_nil(s.view.won); assert.is_true(s.view.canHint)          -- it looks like the answer
+            for _ = 1, 3 do s:_hint() end assert.equal("3,6", goal())
+            set(2, 4, "NW"); frames(s, 1.5); assert.equal(1, l.step); assert.equal("3,6", goal())          -- blue first opens nothing
+            set(3, 6, "NW"); frames(s, 1.5); assert.equal(2, l.step); s:_hint(); assert.equal("2,4", goal())
+            s:_reset(); l = s.view.level; frames(s, 0.5); assert.equal(1, l.step); assert.is_true(s.view.canHint)
+            set(3, 6, "NW"); frames(s, 1.5); set(2, 4, "NW"); frames(s, 1.5); assert.equal(3, l.step)
+            -- Left and opened again: the glass still has it, and only the end is missing
+            s:_open("level:mix"); s:_open("level:corner"); l = s.view.level; frames(s, 0.5); assert.equal(3, l.step); assert.is_nil(s.view.won)
+            for _ = 1, 3 do s:_hint() end assert.equal("9,3", goal())
+            set(9, 3, "NE"); frames(s, 3); assert.is_not_nil(s.view.won); frames(s, 1)
+        end)
+        Levels.read, first.steps = read, nil
+        package.loaded["game.answers"] = nil          -- it keeps what it has read
+        assert(ok, e)
+    end)
     it("small boards show the map, and more only if something stands out there; their light is the same", function()
         local level = Levels.get("order"); local l = Levels.read(level)
         local mini = Mini.ofLevel(level)

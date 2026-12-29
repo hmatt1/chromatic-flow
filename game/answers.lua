@@ -117,9 +117,35 @@ local function reached(beams, x, y)
     return false
 end
 
+-- A level in which the order counts has steps, each a piece that has to do its work somewhere before it goes on: { "3,5 /", "3,2 B" } is
+-- a Mirror on 3,5 until the glass of the Boost on 3,2 is blue. What the glass holds tells how far somebody is, not what they have done, so it is
+-- right whatever they try, and also for a board that was left. Returns the number of the step that is next, one more than there are if all are done
+local HOLDS = 0.6
+function Answers.step(level, grid)
+    for i = #level.steps, 1, -1 do
+        local key, color = level.steps[i][2]:match("^(%S+) (%u)$")
+        local cell = grid.cells[key]
+        if cell and cell.glass and cell.glass[color:lower()] > HOLDS then return i + 1 end
+    end
+    return 1
+end
+
+-- The next step, as Levels.closest has it. A piece that lies where it belongs has only to do its work: then there is nothing next
+local function closestStep(level, grid, step)
+    local p, extra = Levels.pieces(level.steps[step][1])[1], {}
+    local there, l = grid.cells[p.x .. "," .. p.y], Levels.read(level)
+    local near = { ours = true, pieces = { p }, extra = extra, step = step }          -- no answer: that comes after the last step
+    for key in pairs(grid.cells) do if not l.fixed[key] and key ~= p.x .. "," .. p.y then extra[key] = true end end
+    if Levels.same(p, there) then near.waits = true; return near end
+    near.next, near.there = p, there
+    near.from = Answers.spare(level, grid, near)
+    return near
+end
+
 -- See Levels.closest
 function Answers.closest(level, grid, last)
-    local l, at, mine, extra, block, own = Levels.read(level), {}, 0, {}, nil, nil
+    local step = level.steps and Answers.step(level, grid)
+    if step and level.steps[step] then return closestStep(level, grid, step) end    local l, at, mine, extra, block, own = Levels.read(level), {}, 0, {}, nil, nil
     local beams
     local function light() beams = beams or Solver.compile(grid:toLayout()).beams; return beams end
     for key, cell in pairs(grid.cells) do
@@ -145,7 +171,7 @@ function Answers.closest(level, grid, last)
     -- A piece that takes several taps to set may look like another answer on the way
     if last and last.answer and last.answer ~= best and distance(last.answer, at, mine) <= least + 1 then best = last.answer end
 
-    local near = { answer = best, ours = best.ours or false, pieces = Answers.pieces(level, best), extra = extra, own = own }
+    local near = { answer = best, ours = best.ours or false, pieces = Answers.pieces(level, best), extra = extra, own = own, step = step }
     local open = {}
     for _, p in ipairs(near.pieces) do
         local key = p.x .. "," .. p.y

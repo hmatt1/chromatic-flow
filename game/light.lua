@@ -214,7 +214,6 @@ varying LOVE_HIGHP_OR_MEDIUMP vec3 light;
 #ifdef VERTEX
 uniform sampler2D map;
 uniform LOVE_HIGHP_OR_MEDIUMP vec3 piece;       // its middle, and how much of the light it catches. As a color that couldn't be more than 1
-uniform vec2 cap;                               // the side on which steel lies over this edge, as on a Boost, or 0, 0
 
 vec4 position(mat4 transform_projection, vec4 vertex_position)
 {
@@ -223,7 +222,7 @@ vec4 position(mat4 transform_projection, vec4 vertex_position)
     vec2 at = piece.xy + vertex_position.xy + 0.10 * way;
     vec4 here = textureLod(map, spot(at), 0.0);
     float facing = clamp((textureLod(map, spot(at - 0.2 * way), 0.0).a - textureLod(map, spot(at + 0.2 * way), 0.0).a) / 0.36, 0.0, 1.0);
-    light = room(here) * facing * facing * smoothstep(0.0, 0.15, VertexColor.a) * piece.z * (1.0 - smoothstep(0.12, 0.17, dot(vertex_position.xy, cap)));
+    light = room(here) * facing * facing * smoothstep(0.0, 0.15, VertexColor.a) * piece.z;
     light /= 1.0 + 1.2 * max(light.r, max(light.g, light.b));
     return transform_projection * vertex_position;
 }
@@ -708,7 +707,7 @@ end
 
 -- How much of the light around it an edge catches
 local GLASS, MIRROR, STEEL = 18, 18, 16
-local PIECE, CAP, NONE = { 0, 0, 0 }, { 0, 0 }, { 0, 0 }
+local PIECE = { 0, 0, 0 }
 local function edge(shader, mesh, p, a)
     PIECE[1], PIECE[2], PIECE[3] = p.x - 0.5, p.y - 0.5, a
     shader:send("piece", PIECE)
@@ -750,18 +749,13 @@ end
 function Light.edges(view)
     local m, seen, cam = mapOf(view), detail(view), view.cam
     if not m or seen <= 0 or #m.neutral == 0 then return end
-    local shader, r, capped = begin(m, cam, onEdge), cam.play, false
-    shader:send("cap", NONE)
+    local shader, r = begin(m, cam, onEdge), cam.play
     for _, key in ipairs(m.neutral) do
         local cell, p = view.grid.cells[key], place(key)
         local x, y = cam.x + (p.x - 0.5) * cam.cs, cam.y + (p.y - 0.5) * cam.cs
         local there = cell and not (r and (x < r.x - cam.cs or x > r.x + r.w + cam.cs or y < r.y - cam.cs or y > r.y + r.h + cam.cs))
         local a = there and caught(m, view, key, p) or 0
         a = a > 0 and a * m.shown * seen * Grip.dim(view, p.x, p.y) * Style.faded() or 0
-        local boost = a > 0 and cell.type == "BOOSTER"                                    -- its steel lies over the glass
-        if boost then CAP[1], CAP[2] = Style.dir(cell.config.feedFace); shader:send("cap", CAP)
-        elseif capped then shader:send("cap", NONE) end
-        capped = boost
         if a <= 0 then                                                                    -- nothing
         elseif cell.type == "MIRROR" then
             local k = (cell.config.orient == "NW" or cell.config.orient == "SE") and 2 or -2
@@ -793,7 +787,7 @@ local function use()
     love.graphics.draw(square)
     love.graphics.pop()
     shader = begin(m, NOWHERE, onEdge)
-    shader:send("piece", PIECE); shader:send("cap", NONE)
+    shader:send("piece", PIECE)
     love.graphics.draw(edges.steel)
     local glass = Pieces.shape("WALL")
     if glass and glass.rim then love.graphics.draw(glass.rim) end

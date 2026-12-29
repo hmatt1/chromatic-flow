@@ -22,7 +22,7 @@ understands why it works. (By Astra, the game's art director.)
 - What is around a selected piece steps back, as far as its controls go and softly beyond: pieces and slabs to 0.28,
   rings to 0.30, lines to a quarter. Light never does, nor what is lit in a ring: it is the answer. No plate, no
   circle. Not for what has no controls, nor while something is in the hand or a hint shows.
-- The two arrows take the side with the most room: of a Boost across from its bolt, of a Light with its colors
+- The two arrows take the side with the most room: of a Boost across from its neck, of a Light with its colors
   across from them and none on its beam, red first. There they stay while the piece is turned. At the edge of
   the screen everything moves inwards, nothing is cut off. Under an arrow or a color no other piece takes the tap.
 - A Light can have any color a ring can. All are equally strong: a white one gives a third of each color. A color that is on the
@@ -48,19 +48,22 @@ understands why it works. (By Astra, the game's art director.)
   boards) the glow is 1.1 to 1.8 cells wide instead.
 - Width means strength, in proportion: what a beam is wider than the faintest one is its light. Never fake strength to
   celebrate a move.
-- **A Boost.** Power and beam can be followed with the eye: light reaches the bolt, comes from under the steel, bends in the glass and leaves with the
-  beam, which is wider from there on. All other light in the glass is darker then. What holds a beam back fills the glass, still and
-  bright, and presses it flat, as another beam would. Empty glass is clear, and the beam goes through as it came.
-  In the tray the glass is clearer where light will go. When the glass is there and the player has done it, a glow runs along the
-  new beam once (15 cells/s). It is heard and felt as long as the glass takes, winding up or leaning on it. What machines do is silent.
+- **A Boost** is a flask that light dyes. No sign says so, the glass does. Its neck, with a flat mouth, takes the color; the beam goes in at the flat
+  side of the belly and straight on to the point. What it holds is the color of the glass, all through, as clear without light as with it, and it
+  soaks in from the neck. Empty glass is clear, and the beam goes through as it came. The same color pours through: the glass lights up around the beam, which is
+  wider from there on. Another color piles up just inside the way in, in its own color, pressed flat, with a dark line before the dyed glass and nothing of it behind.
+  A mix is sorted there: what is held back lies on both sides in the color of that part alone, and what goes on leaves between them, thin at first.
+  In the tray the glass is clearer where light will go: down the neck, and through the belly. When the glass is there and the player has done it, a glow runs along the
+  new beam once (15 cells/s). It is heard and felt as long as the glass takes, winding up or leaning on it. What a machine does to its Boosts is heard softly, as glass and light, for as long as it runs, and the first time it goes on by itself is a moment (A3).
 - Amber warns, and says "not here". Pink-red is only for what is lost for good, a reset or an empty board, not for
   putting a piece back.
 - Red is a triangle, green a square, blue a circle, for whoever turns on Shapes.
 
 ## The light in the room (game/light.lua)
 Beams and lit glass shine on the board around them, and what has no light of its own catches some on the edge that faces it.
-So the board is a place, and a piece stands in it. It is the quietest thing there is: if you look at it instead of
-the beams, it is too strong.
+So the board is a place, and a piece stands in it. It may be what one remembers of this game: how strong it is and how far it goes is
+open, and the numbers below are only how it is now. The limit is reading: one still sees at a glance where every beam goes, what
+a ring wants and what is too weak.
 
 - **Only light that is there.** From beams as far as they go, glass and rings that are lit. Never from arrows, wanted colors, hints,
   a selection, sparks or a glow that runs along a beam. It changes in the same picture as the light.
@@ -115,7 +118,7 @@ the beams, it is too strong.
   can't make them, a board seen from far away) it still swells gently, or it would stand still. Between 32 and 20 points a square one goes softly over into the other.
 - **A beam is made of motes** (game/energy.lua), so fine that one sees threads that flow and never a dot: lighter and darker shades of
   its own color, more of them the stronger it is, at the speed of the flow. In glass they show what a piece does: they wind around each
-  other in an Orb, part in a Prism, go from the bolt into the beam in a Boost, pile up where they are held back, wind into a
+  other in an Orb, part in a Prism, go from the neck into the beam in a Boost, pile up where they are held back, wind into a
   ring. The light itself still changes at once. What was on its way when the player took its way comes apart like a wisp, thinner from the
   first picture on, and the last of it is gone after 0.45 s: that is the only thing that remembers. It never looks like a beam, and where
   there is light of another color now nothing of the old one stays. Only what is on the screen has motes, as many as in a
@@ -176,7 +179,7 @@ the beams, it is too strong.
   time on the title light goes on out of the board there, over Mirrors, to its place, and the pieces come along: once, 1.5 s.
   A new piece comes the same way.
 - Familiar signs stay where a new one would only slow people down: back, the gear, the bulb, two arrows in a
-  circle, the can, the lock, the loudspeaker. The bulb has a screw of the steel a Boost's cap is made of, and is lit as
+  circle, the can, the lock, the loudspeaker. The bulb has a screw of steel, and is lit as
   long as what it brought is there. It rings for the first hint; the next ones are a touch, and asking for the same again is silent.
 - What is on the board as a level comes belongs to the board, and stands on a slab. What is the player's is in the tray, all of it:
   a piece that is there already doesn't look as if it could be moved.
@@ -193,8 +196,8 @@ the beams, it is too strong.
 - Touch targets are at least 44 points and never overlap. Icons are 24.
 - Around the puzzle of a level are two more squares on every side, for a way of one's own; only level 4 has none, where that
   would lead around its idea. They are board like the rest.
-- Every chapter has its own dark, in its levels only (Style.setChapter). It is never lighter than the
-  usual one. Menus and the sandbox have the usual one.
+- Every chapter has a world of its own, in its levels only, which one knows at a glance (L1). It may be lighter than the usual dark, as
+  long as nothing is harder to read. Now it is only a dark of its own (Style.setChapter). Menus and the sandbox have the usual one.
 - Nobody waits. A tap acts when the finger lifts, and the new screen takes the next one in its first
   frame. Only a finger that was down before does nothing there.
 - Coming takes 0.12 s, going, a switch and another chapter 0.10 s, a button let go 0.08 s: 1-(1-t)^3 both
@@ -212,7 +215,7 @@ the beams, it is too strong.
   piece of the tray picked, 4.5 s for everything else, and 10 s where the control is what the level is about. In levels 1 to 5
   it also comes to whoever gets nowhere for 8 s, however much they tap and whatever they knew before: it brings a piece, then it taps
   one, and a Mirror leans under it the way it would turn. Until then nothing points: corners only mark what is selected.
-- Dots run where light is wanted, into a ring or a bolt, always the way light would go.
+- Dots run where light is wanted, into a ring or the neck of a Boost, always the way light would go.
 - Dots from a piece in hand are what the light will do if it is let go of here, in its color, worked out by the rules, for every
   piece alike. No light, no dots. A piece that lies there has none: its light says it.
 - What the board shows already, or what needs nothing from the player, isn't shown again.

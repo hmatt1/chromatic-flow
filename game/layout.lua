@@ -61,7 +61,7 @@ local function menus(L)
     L.chapters = {}
     local middle = math.min(144, 2 * (r * 0.809 - 26))
     L.middle = around(cx, y, middle, middle, "middle")
-    for i = 1, #Levels.CHAPTERS do L.chapters[i] = around(cx + (i - 3) * 48, h * 0.86, 48, 56, "chapter_" .. i) end
+    for i = 1, #Levels.CHAPTERS do L.chapters[i] = around(cx + (i - (#Levels.CHAPTERS + 1) / 2) * 48, h * 0.86, 48, 56, "chapter_" .. i) end
 
     -- A little below the middle, where a thumb is
     local ids = toggles()

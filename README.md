@@ -53,6 +53,8 @@ Windows.
 | `spec/own_ways.lua` | For each level with spare pieces, an answer that isn't ours; the tests play them |
 | `docs/vision.md` | Where the game is going |
 | `docs/visual-guide.md` | How it looks and moves, and what it never does |
+| `docs/problems.md` | What is wrong right now, the most important first |
+| `docs/ideas.md` | What we are trying out, what came of it, and what is on the shelf |
 
 ## License
 

@@ -16,6 +16,7 @@
 -- The player gets exactly the pieces of the solution, unless level.give says otherwise.
 -- level.spare is what they get on top of that, as in { MIRROR = 2 }: room to build a way of their own.
 -- All of it is in the tray: what is on the board as a level comes belongs to the board.
+-- level.steps is for a level in which the order counts: what has to be done before the solution is one, see Answers.step.
 -- Around the map there are squares as good as any other, Levels.ROOM of them on every side: to push the board
 -- about, and to build a little further out. A level opens on its map, so most of them are out of sight then.
 
@@ -25,7 +26,7 @@ local Board   = require "game.board"
 local List    = require "game.levels"
 local Dir     = Objects.Dir
 
-local Levels = { LIST = List.LEVELS, CHAPTERS = List.CHAPTERS }
+local Levels = { LIST = List.LEVELS, CHAPTERS = List.CHAPTERS, TRIAL = List.TRIAL }          -- TRIAL: the chapter of game/trial.lua, if it is there
 
 local WAY = { ["^"] = "N", [">"] = "E", v = "S", ["<"] = "W" }
 local COLORS = {
@@ -161,7 +162,7 @@ function Levels.goneIn(chapter, solved)
     return n
 end
 function Levels.chapterOpen(chapter, solved)
-    if Levels.allOpen or chapter == 1 then return true end
+    if Levels.allOpen or chapter == 1 or chapter == Levels.TRIAL then return true end
     if Levels.solvedIn(chapter - 1, solved) + Levels.goneIn(chapter - 1, solved) >= ENOUGH then return true end
     -- Never close one that somebody has been in
     for later = chapter, #Levels.CHAPTERS do
@@ -173,6 +174,7 @@ end
 function Levels.isOpen(n, solved)
     if Levels.allOpen or solved[Levels.LIST[n].id] then return true end
     local chapter, before = Levels.chapterOf(n), 0
+    if chapter == Levels.TRIAL then return true end
     if not Levels.chapterOpen(chapter, solved) then return false end
     for i = (chapter - 1) * Levels.PER_CHAPTER + 1, n - 1 do
         if not solved[Levels.LIST[i].id] then before = before + 1 end
@@ -304,8 +306,12 @@ end
 --   all     are all pieces there that stay?
 --   own     has the player a way of their own beyond the map? No answer known here goes there, so none of this is of any help
 --   lift    the Block that is where it does its work, to be taken off again
+--   step    in a level where the order counts (level.steps): which step is next. waits: its piece is there, and has to do its work
 function Levels.closest(level, grid, last)
     return require("game.answers").closest(level, grid, last)
 end
+
+-- In a level where the order counts: which of its steps is next, see Answers.step
+function Levels.step(level, grid) return require("game.answers").step(level, grid) end
 
 return Levels

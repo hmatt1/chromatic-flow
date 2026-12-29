@@ -11,7 +11,8 @@ The feeling: calm and curious, then proud.
 3. **"Oh, that's how it works!"** Players find out for themselves, and an answer of their own counts.
 4. **Playing with light feels good by itself.** It answers at once. Nothing makes players wait.
 5. **Few things, each one right.** Everything has a purpose, or it isn't there: every shape, color,
-   sound, tap and movement. Even a switch belongs to this world.
+   sound, tap and movement. Even a switch belongs to this world. Wonder is a purpose too, if it comes
+   from the light and the board.
 
 To try an idea: What is it for? What would players miss without it? Could something that is there
 already do it?

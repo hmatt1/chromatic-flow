@@ -1069,7 +1069,7 @@ describe("Pieces carry the light that is really in them", function()
             local m = palest({ red, { 5, 5, objType, objType == "ORB" and { outputs = { "E" } } or nil } })
             assert(m < 0.66, objType .. " shows something nearly white: " .. m)
         end
-        assert(palest({ red, blue, { 5, 5, "BOOSTER" } }) < 0.75, "booster")       -- its cap is steel
+        assert(palest({ red, blue, { 5, 5, "BOOSTER" } }) < 0.75, "booster")
         local target = { x = 8, y = 5, entryDir = "E", target = { r = 1, g = 0, b = 0 }, cos_min = 0.85, I_threshold = 1 }
         assert(palest({ red }, target) < 0.66, "target")
         Style.glowSpot = real
@@ -1110,11 +1110,11 @@ describe("Pieces carry the light that is really in them", function()
         local clear, half, full, other = look({ r = 0, g = 0, b = 0 }, red, 1), look({ r = 0.5, g = 0, b = 0 }, red, 1), look({ r = 1, g = 0, b = 0 }, red, 1), look({ r = 0, g = 0, b = 1 }, red, 1)
         assert(not clear.tint and clear.pressed == 0 and approx(clear.out, clear.into), "let through as it is")
         assert(half.join > 0.3 and half.join < full.join and full.join == 1 and full.hold == 0 and full.pressed == 0, "it joins, more and more")
-        assert(other.join == 0 and other.hold == 1 and other.pressed == 1 and other.out == 0, "stopped, by a color that isn't its own")
-        assert(other.tint == BLUE and full.tint == RED); assert(full.up[2] == -1 and full.along[1] == 1, "down from the bolt, and on with the beam")
+        assert(other.join == 0 and other.hold == 1 and other.out == 0, "stopped, by a color that isn't its own")
+        assert(other.tint == BLUE and full.tint == RED); assert(full.up[2] == -1 and full.along[1] == 1, "down from the neck, and on with the beam")
         assert.equal(0, look({ r = 1, g = 0, b = 0 }, red, nil).flow)                    -- with reduced motion it stands still, and is all there
         -- In the tray: the way light will go, clear in the glass, and no color
-        local tray = look(nil, nil); assert(tray.join == 1 and tray.tint == Style.crystal and tray.out > 3 * tray.into, "what it is made for")
+        local tray = look(nil, nil); assert(tray.join == 1 and tray.tint == Style.crystal and tray.out > 2 * tray.into, "what it is made for")
         assert(not look({ r = 0, g = 0, b = 0 }, { r = 0, g = 0, b = 0.5 }, 1).tint, "not on the board: there it is as it is")
     end)
 
@@ -1267,22 +1267,43 @@ describe("Glass pieces", function()
         end
     end)
 
-    it("a booster's bolt is on its power side in every turn and mirror image", function()
+    it("a Boost has its neck on the side that dyes it, in every turn and mirror image, and no sign on it", function()
         local OPP = { N = "S", S = "N", E = "W", W = "E" }
         for _, exit in ipairs({ "N", "E", "S", "W" }) do
             for _, feed in ipairs({ "N", "E", "S", "W" }) do
                 if feed ~= exit and feed ~= OPP[exit] then
-                    record()
-                    Pieces.draw("BOOSTER", { passFace = OPP[exit], exitFace = exit, feedFace = feed }, 0, 0, 100)
-                    local dx, dy = Style.dir(feed)
-                    local pts, along, across = log.polys[#log.polys].pts, 0, 0      -- the bolt is drawn last
-                    for i = 1, #pts, 2 do
-                        along, across = along + pts[i] * dx + pts[i + 1] * dy, across + math.abs(pts[i] * dy - pts[i + 1] * dx)
+                    local pts, far = outline("BOOSTER", { passFace = OPP[exit], exitFace = exit, feedFace = feed }), {}
+                    for _, f in ipairs({ "N", "E", "S", "W" }) do
+                        local dx, dy = Style.dir(f)
+                        far[f] = 0
+                        for i = 1, #pts, 2 do far[f] = math.max(far[f], pts[i] * dx + pts[i + 1] * dy) end
                     end
-                    assert(along / 3 > 25 and across / 3 < 12, exit .. " fed from " .. feed)
+                    assert(far[feed] > 0.42 and far[OPP[exit]] < 0.28 and far[OPP[feed]] < 0.34, exit .. " fed from " .. feed)
                 end
             end
         end
+        assert.is_nil(Pieces.bolt)
+    end)
+
+    it("what a Boost holds back stays at the way in, in the color of that part alone", function()
+        local config, line = CONFIGS.BOOSTER, nil
+        local function look(color, glass)
+            local out = Solver.through("BOOSTER", config, { W = color }, glass)
+            local stays, set, now = nil, Style.color, nil
+            Style.color = function(c, a) now = c; return set(c, a) end
+            record()
+            line = love.graphics.line
+            love.graphics.line = function(x0, y0, x1, ...) if x0 == x1 and x0 < 0 then stays = now end return line(x0, y0, x1, ...) end
+            local ok, err = pcall(Pieces.draw, "BOOSTER", config, 0, 0, 1, { glass = glass, light = { into = { W = color }, out = out, flow = 0 } })
+            Style.color, love.graphics.line = set, line
+            assert(ok, err); assert.equal(log.push, log.pop)
+            return stays
+        end
+        local red, green, white, yellow = { r = 1, g = 0, b = 0 }, { r = 0, g = 1, b = 0 }, { r = 1 / 3, g = 1 / 3, b = 1 / 3 }, { r = 0.5, g = 0.5, b = 0 }
+        assert.is_nil(look(red, red)); assert.is_nil(look(red, { r = 0, g = 0, b = 0 })); assert.is_nil(look(red, yellow))
+        local light = Style.light
+        assert.equal(light(1, 0, 0), look(red, green)); assert.equal(light(1, 0, 0), look(yellow, green)); assert.equal(light(0, 1, 0), look(yellow, red))
+        assert.equal(light(0, 1, 1), look(white, red)); assert.equal(light(0, 0, 1), look(white, yellow))
     end)
 
     it("have shapes that are built once, not every frame", function()

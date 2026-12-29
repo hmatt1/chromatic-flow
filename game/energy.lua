@@ -17,6 +17,7 @@
 -- Not with reduced motion, not with Shapes on, which have to be read, and not on a card that can't: then beams are as they are without.
 
 local Goals   = require "game.goals"
+local Power   = require "game.power"
 local Shaders = require "game.shaders"
 local Style   = require "game.style"
 
@@ -127,9 +128,9 @@ vec2 at(in Way w, float s, uint n)
         float side_ = mix(w0, w1, turn) * smoothstep(0.03, 0.23, r);
         return from + q * r + vec2(-q.y, q.x) * side_;
     }
-    if (kind == 5)                                                // from the bolt into the beam, as the light of the glass does: see the fill shader
+    if (kind == 5)                                                // from the neck into the beam, as the light of the glass does: see the fill shader
     {
-        float c = 0.046 * (0.12 + 0.76 * (0.5 + 0.5 * u)), g0 = 0.5 * (c * c / 0.042 - 0.042), g1 = 0.5 * (0.25 - c * c / 0.25);
+        float c = 0.046 * (0.12 + 0.76 * (0.5 + 0.5 * u)), g0 = 0.5 * (c * c / 0.144 - 0.144), g1 = 0.5 * (0.25 - c * c / 0.25);
         float gone = mix(g0, g1, t), x = sqrt(gone + sqrt(gone * gone + c * c));
         return from + b * (x - 0.105) + a * (c / x - 0.005);
     }
@@ -450,7 +451,7 @@ function Energy.look(w, meeting, beams)
         local p = node.pass * 3 - 2
         local before, after = i[p] + i[p + 1] + i[p + 2], o[to] + o[to + 1] + o[to + 2]
         if after <= FAINT or after < before * 1.02 then return nil end
-        out.I0, out.I1, out.len = math.min(3, after - before), after, 0.62
+        out.I0, out.I1, out.len = math.min(3, after - before), after, 0.70
         out.c1 = light(o[to], o[to + 1], o[to + 2])
         return out
     end
@@ -471,8 +472,12 @@ function Energy.look(w, meeting, beams)
     if to then
         local O = o[to] + o[to + 1] + o[to + 2]
         if kind == HOLD then                              -- what the glass doesn't let through
-            if O > 0.97 * I then return nil end
-            out.share, out.len, out.speed = 1 - O / I, 0.36, 0.8
+            if select(2, Power.work(node.cell.glass, r, g, b)) < 0.03 then return nil end
+            -- In its own color, as far as the glass lets it in: see the beam shader
+            local glass = node.cell.glass
+            local hr, hg, hb = Power.heldBack(glass, r, g, b)
+            out.c1 = light(hr, hg, hb)
+            out.share, out.len, out.speed = (hr + hg + hb) / I, 0.28, 0.8
             return out
         end
         if O <= FAINT then return nil end

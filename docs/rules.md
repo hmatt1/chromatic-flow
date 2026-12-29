@@ -1,7 +1,8 @@
 # The rules of this game
 
 Everything that has to be true everywhere, in one place, so that it can be checked. Why is in `pillars.md`, how it looks in
-`visual-guide.md`. If a rule and the game differ, one of them is wrong: decide which, and change it.
+`visual-guide.md`. If a rule and the game differ, one of them is wrong: decide which, and change it. L1, V1, V4, V6, V10, A3, A4 and A8 were changed on
+2026-12-28 because they held the game back, and W1 to W5 are new. The game doesn't follow them everywhere yet: what is missing is in `problems.md`.
 
 **From**: ★ the owner said it; · it follows from that, or was decided on the way. **Held by**: *test* fails if it is broken; *eye* means
 that only somebody who looks notices, so those come first in every check. A number belongs to its rule for good: new ones go on counting.
@@ -9,7 +10,7 @@ that only somebody who looks notices, so those come first in every check. A numb
 ## 1. Light: the same everywhere
 | | Rule | From | Held by |
 |---|---|---|---|
-| L1 | Color is light and means something. What isn't light has no color, unless it says which light is meant (a ring that waits, a point of a Prism, a color to choose). Exceptions: amber warns "not here", pink-red "this is lost for good", and every chapter has a dark of its own, so faint that it is never taken for light. | ★ | eye |
+| L1 | Color is light and means something. What isn't light has no color, unless it says which light is meant (a ring that waits, a point of a Prism, a color to choose). Exceptions: amber warns "not here", pink-red "this is lost for good", and every chapter has a world of its own, which one knows at a glance. That is never taken for light, and no beam, ring or control is harder to read in it. | ★ | eye |
 | L2 | Light is instant. Only glass takes time, and only glass remembers. | ★ | test |
 | L3 | Colors mix in an Orb and nowhere else. Beams cross without touching. Where two run into each other, both end. | · | test; the glow around them too, but on small boards: eye |
 | L4 | A beam is one solid color, at most a little paler. White only for white light. At the front of the light that runs when a level is solved it is paler. | ★ | test on the board |
@@ -34,16 +35,16 @@ that only somebody who looks notices, so those come first in every check. A numb
 ## 3. Levels
 | | Rule | From | Held by |
 |---|---|---|---|
-| V1 | Every level teaches one thing that no other level teaches. If it has none, it isn't there. The last one of a chapter is the exception: see V10. | ★ | eye (audits) |
+| V1 | Every level asks something that no other level asks: a new idea, or one the player knows with a consequence they haven't seen. If it has none, it isn't there. An idea that is worth a level comes back. The last one of a chapter is the exception: see V10. | ★ | eye (audits) |
 | V2 | The board says what it wants. Nothing explains a level before it is played. | ★ | test that nothing is asked; if it can be read: eye, players |
 | V3 | What is on the board belongs to the board. All that is the player's is in the tray. | ★ | test |
-| V4 | An answer of one's own counts. There is room for it, except where a piece or an idea is met for the first time. | ★ | test; one answer only: 1, 3, 21, 31, 33 |
+| V4 | An answer of one's own counts, whatever it is. Spare pieces are there for another idea, or as a trap. If they only allow the same idea with a detour, there are none, and none where a piece or an idea is met for the first time. | ★ | test; one answer only: 1, 3, 21, 31, 33 |
 | V5 | The player builds a real part of it: not one last piece in a finished machine. | ★ | test: at least two pieces, four in Logic; one only in 1, 3, 11, 12, 16, 21, 31, 34, where something is met; that it is a real part: eye |
-| V6 | No way around the idea. Every piece of our answer is needed. | · | search in tools/lab, test |
+| V6 | No way around is easier than the idea. One that is as clever as ours stays in, and we are glad of it. Every piece of our answer is needed. | ★ | search in tools/lab, test |
 | V7 | A color that is on the board before it can be made is a promise that a later level keeps: there the player makes it. | · | test |
 | V8 | A level is won when its rings have what they want, at once. Nothing makes players wait but the beat of their own machine, and that is counted no more often than it takes to see it. | ★ | test: at most 5 s after the last piece, for our answers |
 | V9 | Three unsolved levels are open, a chapter opens with 8 of 10: being stuck is fine, being locked out isn't. | ★ | test |
-| V10 | The last level of a chapter is its high point and brings its ideas together. | · | eye |
+| V10 | The last level of a chapter is its high point: it does something with its ideas that players didn't think possible. It is the one they tell others about. | ★ | eye |
 | V11 | A level brings at most one new piece. | · | test |
 | V12 | Help never shows the answer unless it is asked for more: first the idea on another board, then where light has to come in, then piece by piece. | ★ | test |
 | V13 | A solved level stays solved, what is open stays open, and every board stays as it was left. An update takes nothing away. | · | test |
@@ -60,7 +61,7 @@ that only somebody who looks notices, so those come first in every check. A numb
 | H3 | The answer to a finger is there in the next picture. | ★ | test |
 | H4 | What shows under a piece in hand is what happens if it is let go of. | ★ | test |
 | H5 | Controls are at the piece itself, always the same way, never somewhere else. | ★ | test |
-| H6 | A tap does one thing for each piece: Mirror flips, Boost sends its bolt across, Orb opens a side, Prism and Light turn, and in the sandbox a Block is steel or glass. A Mirror and a Block do it at once, for there is only one thing to them (on a solved board a Mirror waits for a second tap, so a stray one takes no win away); the others have to be selected first, and one just put down is. Whatever a piece can do besides has its own mark. | ★ | test |
+| H6 | A tap does one thing for each piece: Mirror flips, Boost sends its neck across, Orb opens a side, Prism and Light turn, and in the sandbox a Block is steel or glass. A Mirror and a Block do it at once, for there is only one thing to them (on a solved board a Mirror waits for a second tap, so a stray one takes no win away); the others have to be selected first, and one just put down is. Whatever a piece can do besides has its own mark. | ★ | test |
 | H7 | Dragging a piece to the tray takes it off. The tray is a bin only then. | ★ | test |
 | H8 | Nothing is lost by accident. Only a reset asks, for only that takes more than one piece. | ★ | test |
 | H9 | What is new in the hand is set as the last one of its kind was, and a piece that has just been put down is selected. | · | test |
@@ -71,12 +72,12 @@ that only somebody who looks notices, so those come first in every check. A numb
 |---|---|---|---|
 | A1 | One event, one answer: seen, heard and felt in the same moment, once. | · | test for sounds and haptics; with the picture: eye |
 | A2 | Every effect does a job that nothing else does. If two do the same, one goes. | ★ | eye |
-| A3 | Only what the player does is answered. What a machine does by itself isn't news. | · | test |
-| A4 | The end of a level is the strongest moment, and nothing before it is as strong. The way on is then what one sees first, and wants to be pressed. | ★ | test for haptics; eye |
+| A3 | Only what the player does is answered. So is the first time in a level that a machine they built runs or remembers by itself: once, seen, heard and felt. After that there is no effect for it and nothing in the hand, but it is heard for as long as it runs: the sound of what happens on the board, glass and light, never a tune of ours and never a signal. | ★ | test for effects, the hand and how it is heard; that first time is only heard so far, not yet seen or felt; if it stays lovely: ear |
+| A4 | The end of a level is as big as what was solved: a small one is quick and quiet, the last one of a chapter fills the room. A discovery on the way may be stronger. The way on is then what one sees first, and wants to be pressed. | ★ | test for haptics; eye |
 | A5 | It is made of what the player has built: another answer, another piece of music. | ★ | test |
 | A6 | Nobody waits for an effect. The next touch always works. | ★ | test |
 | A7 | Nothing makes the board darker to celebrate. The light in the room steps back a little for the light that runs. | · | eye |
-| A8 | Nothing moves or hums just because it is there. Only light moves. | ★ | test for boards; menus: eye |
+| A8 | Nothing moves just because it is there. Only light moves. What is heard is the sound of what happens on the board, glass and light, never a tune of ours, and it never covers the answer to a finger. | ★ | test for boards; menus: eye |
 | A9 | A piece sounds and feels like what it is made of. Every sound was made for this game. | · | test |
 
 ## 6. Screens and words
@@ -111,6 +112,18 @@ that only somebody who looks notices, so those come first in every check. A numb
 | E7 | It is made for the iPhone, upright, in one look. No other device decides how it is. | ★ | eye |
 | E8 | No ads, no account, no internet: it is all there, and works anywhere. | ★ | test that nothing in the game can reach a network |
 
+## 9. Wonder
+What the game is for. All other rules keep mistakes away; a level can follow every one of them and still bore everybody. These ask for more, and only somebody who plays can say if
+they hold: watch five people who don't know the game, and say nothing. How many of them it takes is a first guess.
+
+| | Rule | From | Held by |
+|---|---|---|---|
+| W1 | In the first two minutes light does something one didn't expect: they stop, say something, or do it again. | ★ | watching: 4 of 5 |
+| W2 | In most levels the first idea fails, and failing is interesting: they try something else and don't reach for the bulb. | ★ | watching |
+| W3 | Playing with light is fun without a goal: they go on when nothing asks them to. | ★ | watching: 3 of 5, on a solved board or in the sandbox |
+| W4 | Every chapter has a moment one wants to show: the next day they tell of it without looking. | ★ | asking: 3 of 5 |
+| W5 | One builds one's own: the last level of a chapter is solved in ways that look different. | ★ | comparing boards: at least 2 of 5 |
+
 ## Never
 Text that explains. Tutorials that have to be sat through. Shaking the screen. Stopping time. Decoration in a quiet moment. Hiding or dimming a working machine to
 celebrate it. Waiting. A timer, a score, stars, lives. Undo (the owner's decision: there is nothing a level can lose).
@@ -119,4 +132,5 @@ celebrate it. Waiting. A timer, a score, stars, lives. Undo (the owner's decisio
 1. `lua spec/run_tests.lua`, and every play script on both sizes.
 2. Every rule that is held by **eye**, for every level and every screen, by somebody who didn't build it. Write down where it is broken,
    not that it is fine.
-3. Whatever breaks a rule becomes a test, if it can. A rule moves from *eye* to *test*, never the other way.
+3. The rules of wonder with people who play, before a chapter counts as done.
+4. Whatever breaks a rule becomes a test, if it can. A rule moves from *eye* to *test*, never the other way.

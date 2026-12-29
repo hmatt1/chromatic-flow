@@ -61,7 +61,7 @@ for i, c in ipairs({
 end
 -- chapter: nil for the menus and the sandbox
 function Style.setChapter(chapter)
-    local d = DARK[chapter or 0]
+    local d = DARK[chapter or 0] or DARK[0]
     Style.bg, Style.board, Style.slab, Style.grid = d[1], d[2], d[3], d[4]
 end
 

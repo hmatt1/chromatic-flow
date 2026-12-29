@@ -320,6 +320,7 @@ function CF:load(screen)
     if Renderer.enter and not self.opening then Renderer.enter(self.view) end
     self.view.known = self.known
     Sounds.init()
+    Sounds.pause(false)
     Sounds.board()
     Haptics.cancel()
     Sounds.setVolume(soundOn and 1 or 0)
@@ -518,7 +519,8 @@ function CF:_nextHint()
     local idea, stage, snippet, ways = Snippets.OF[self.level.id], l.stage, l.snippet, l.ways
     if not stage or stage == "idea" and idea ~= "back" and not snippet then return self:_showIdea() end
     l.snippet = nil
-    if l.stage == "idea" and idea ~= "back" and Levels.chapterOf(l.number) == 1 then
+    local chapter = Levels.chapterOf(l.number)
+    if l.stage == "idea" and idea ~= "back" and (chapter == 1 or chapter == Levels.TRIAL) then
         l.stage, l.ways = "ways", Snippets.ways(self.level, self.grid, view.time)
         return
     end
@@ -599,7 +601,9 @@ function CF:_followHint()
         if there and there.type == p.type then l.picture = { from = there, to = p }
         elseif there then l.show = { key = "room", cells = { [p.x .. "," .. p.y] = true }, at = view.time }
         elseif near.from then l.show = { key = "bring", cells = { [near.from.x .. "," .. near.from.y] = true }, to = p, at = view.time } end
-    elseif not p and next(near.extra) then l.show = { key = "back", cells = near.extra, at = view.time } end
+    elseif not p and next(near.extra) then          -- where a step only has to do its work, not before it had the time to
+        l.show = { key = "back", cells = near.extra, at = view.time + (near.waits and TURN_OVER or 0) }
+    end
     -- The same as before goes on as it was
     local now = l.show
     if was and now and was.key == now.key and sameCells(was.cells, now.cells)
@@ -627,6 +631,21 @@ function CF:_checkRight(asked)
         l.right = all and not block and l.put ~= nil and self.view.time - l.put >= TURN_OVER
         l.put = all and there and (l.put or self.view.time) or nil
     end
+    -- Where the order counts, the pieces alone don't say it: the glass has to hold what the last step was for
+    if self.level.steps and Levels.step(self.level, self.grid) <= #self.level.steps then l.right = false end
+end
+
+-- In a level where the order counts it is the glass that says how far somebody is, and it changes a moment after the piece: then hints go on
+function CF:_watchSteps()
+    local l = self.view.level
+    local step = Levels.step(self.level, self.grid)
+    if step == l.step then return end
+    l.step = step
+    self:_checkRight(true)
+    if l.near then
+        l.near = self:_closest(l.near)
+        self:_followHint()
+    end
 end
 
 function CF:_canHint()
@@ -647,11 +666,12 @@ end
 -- Another app takes over: a call, a notification. This is the last chance to save.
 function CF:focus(focused)
     if focused then
+        Sounds.pause(false)
         if self.view and self.view.prefs then self.view.prefs.calm = calmly() end          -- it may have been changed in the phone's settings meanwhile
         return
     end
     self:_letGo()
-    Sounds.stop()
+    Sounds.pause(true)
     Haptics.stop()
     self:_flush()
 end
@@ -2169,8 +2189,19 @@ end
 
 -- Simulation --------------------------------------------------------------------------
 
+-- May a machine be heard that goes on by itself? Not over what a solved board plays, nor under something that is shown
+local RINGS_OUT = 1.6            -- seconds, for the last note of it
+function CF:_machineHeard()
+    local view, won = self.view, self.view.won
+    if view.modal or view.level and view.level.snippet then return false end
+    return not (won and won.score) or view.time > won.t + won.score.length + RINGS_OUT
+end
+
 function CF:_simulate(dt)
     local view = self.view
+    Sounds.from(self.cam)
+    if view.pressedCell and view.pressedCell ~= self.heeded then Sounds.forward() end          -- a finger on a piece: its machine comes nearer
+    self.heeded = view.pressedCell
     if self.solverDirty then
         local old = self.machine
         self.machine = Solver.compile(self.grid:toLayout())
@@ -2189,10 +2220,11 @@ function CF:_simulate(dt)
         local won = self.level and self.goals:update(view.beams, GLASS_STEP, not (view.drag or setting), self.machine)
         -- What comes of turning a piece is heard once it is let go of. One that is only held changes nothing
         if setting then Haptics.waiting() end
-        local answer = Sounds.observe(self.grid, self.goals, self.touched and not won and not view.won, setting)
+        local answer = Sounds.observe(self.grid, self.goals, self.touched and not won and not view.won, setting, not won and self:_machineHeard())
         if answer then Haptics.play(answer) end
-        if won then self:_win() end
+        if won then self:_win(); Sounds.stepBack() end
     end
+    Sounds.work(self.machine, view.powers, self:_machineHeard(), self.level ~= nil and self.touched)
     if view.powers and not view.powers.quiet then self:_feelPower() end
     self:_foresee()
 end
@@ -2251,6 +2283,7 @@ function CF:update(dt)
 
     if not frozen then
         self:_simulate(math.min(dt, MAX_SIM_STEP))
+        if self.level and self.level.steps and not view.won then self:_watchSteps() end
         self:_perform()
         Layout.makeRoom(view, step)
     end

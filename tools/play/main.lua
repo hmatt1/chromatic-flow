@@ -9,6 +9,8 @@ package.path = repo .. "/?.lua;" .. here .. "/?.lua;" .. package.path
 love.window.setMode = function() return true end
 love.window.hasFocus = function() return true end
 
+-- $env:TRIAL = 1: with the chapter of game/trial.lua as well. The scripts only know the 50
+if not os.getenv("TRIAL") then package.preload["game.trial"] = function() return { install = function() end } end end
 assert(loadfile(repo .. "/main.lua"))()
 local Screen, Save, Scene = require "game.screen", require "game.save", require "game.scene"
 -- $env:PLAY_SCALE = 2: as many pixels for a point as an iPhone SE has. The window is that much larger then
