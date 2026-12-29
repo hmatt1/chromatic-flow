@@ -90,9 +90,9 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
         vec3 hue = sum / max(max(sum.r, max(sum.g, sum.b)), 0.0001);
         hue = vec3(0.14 + 0.86 * hue.r, min(1.0, 0.14 + 0.78 * hue.g + 0.28 * hue.b * (1.0 - hue.g) + 0.08 * hue.r * hue.g * hue.b), 0.18 + 0.82 * hue.b);
         own = 1.0 - own;
-        color.rgb = mix(hue, color.rgb, own.x * own.y * own.z * own.w) * deep;
-        // White has no color to show how deep it is: it takes the tone of the glass where it is quieter.
-        color.rgb += vec3(-0.24, -0.02, 0.20) * (1.0 - deep) * smoothstep(0.80, 0.95, min(color.r, min(color.g, color.b)) / deep);
+        color.rgb = mix(hue, color.rgb, own.x * own.y * own.z * own.w);
+        // Less of white is gray, and no light is gray: where it is quieter it stays nearly as bright
+        color.rgb *= mix(deep, 1.0, 0.62 * smoothstep(0.80, 0.95, min(color.r, min(color.g, color.b))));
         // Until it is full it rises from the way in and from the wall across
         color.a *= mix(smoothstep(0.0, 1.0, level), sqrt(level), max(stream, bank));
         return color;
@@ -104,9 +104,7 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
     vec2 clear = (1.0 - paths.xy) * (1.0 - paths.zw);
     float spread = 1.0 - clear.x * clear.y;
     float lit = 0.68 + 0.12 * spread + 0.06 * min(1.0, dot(paths, wall)) + 0.14 * low * smoothstep(0.50, 0.95, r);
-    lit = min(1.0, lit);
-    float white = smoothstep(0.80, 0.95, min(color.r, min(color.g, color.b)));
-    color.rgb = color.rgb * lit + vec3(-0.24, -0.02, 0.20) * (1.0 - lit) * white;
+    color.rgb *= mix(min(1.0, lit), 1.0, 0.62 * smoothstep(0.80, 0.95, min(color.r, min(color.g, color.b))));
     color.a *= mix(smoothstep(0.0, 1.0, level), sqrt(level), spread);
     return color;
 }

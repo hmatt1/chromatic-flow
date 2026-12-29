@@ -58,7 +58,7 @@ understands why it works. (By Astra, the game's art director.)
     fans out, slows and dissolves. It collects against the far wall and along the rim. **A full pool fills the glass completely**, up to every
     edge and corner, also beside the way in: no dark space is left. That light flows in and collects is shown by more light on top of the pool, never by
     darkness beside it: the stream is brighter, the wall across the brightest, and the quietest place still has two thirds of that. Depth comes from soft
-    shades, rim and shine. White has the cool tone of the glass where it is quieter, or it would be a tile. Until it is full (a tenth of a second or two, or with hardly any
+    shades, rim and shine. White is white, without a tint: where it is quieter it stays nearly as bright, for less of it would be gray. Until it is full (a tenth of a second or two, or with hardly any
     light) it rises from the way in and the wall across. With several, each color is its own at its mouth, a faint one at a small one, and from the middle on they are what
     they make together, added up as in an Orb with a point: brightest where they lie over each other, never brown or gray, and no border around it. When nothing more comes in
     A ring takes light into its heart this way, as far as it can go. It is full too, but its arcs are always brighter, and in one that counts there is a thin dark
