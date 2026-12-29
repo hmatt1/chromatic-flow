@@ -40,8 +40,9 @@ understands why it works. (By Astra, the game's art director.)
 - A Block is glass that keeps light: it glows in the color of all that lands on it. In the sandbox a tap turns it to steel, and back.
 - Nothing on a board breathes. Only light moves.
 - Keep every color connected to its origin, including inside glass.
-- **Lit glass.** Keep the middle deep enough to follow a strand from the bevel to the point. In an Orb each color
-  winds in on its own. They meet in the middle and the mix winds out, opening to its full width at each point.
+- **Lit glass.** Keep the middle deep enough to follow a strand from the bevel to the point. In an Orb light goes straight
+  across or bends once toward its point. The colors run side by side, each as wide as its share, and become one before
+  they leave. For several points the river parts. With no way out the light gathers in a still pool of the mix.
   In a Prism they part at the flat side and bend to their own points.
   The same paths show with the motes still or gone. A little light gathers just inside the far edge.
 - A beam already glows: its own edge, about 0.7 cells wide, and beyond that the light of the room. An effect next to one has
@@ -119,8 +120,8 @@ a ring wants and what is too weak.
   motes. No waves: two things for one job, and many beams side by side looked frayed. Where there are no motes (the small boards of the hints and the dial, a phone that
   can't make them, a board seen from far away) it still swells gently, or it would stand still. Between 32 and 20 points a square one goes softly over into the other.
 - **A beam is made of motes** (game/energy.lua), so fine that one sees threads that flow and never a dot: lighter and darker shades of
-  its own color, more of them the stronger it is, at the speed of the flow. In glass they show what a piece does: they wind around each
-  other in an Orb, part in a Prism, go from the neck into the beam in a Boost, pile up where they are held back, wind into a
+  its own color, more of them the stronger it is, at the speed of the flow. In glass they show what a piece does: they join on
+  the way to each point in an Orb, part in a Prism, go from the neck into the beam in a Boost, pile up where they are held back, wind into a
   ring. The light itself still changes at once. What was on its way when the player took its way comes apart like a wisp, thinner from the
   first picture on, and the last of it is gone after 0.45 s: that is the only thing that remembers. It never looks like a beam, and where
   there is light of another color now nothing of the old one stays. Only what is on the screen has motes, as many as in a

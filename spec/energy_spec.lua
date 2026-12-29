@@ -104,7 +104,7 @@ describe("Energy", function()
                     local far = #w.ray.beams
                     assert.equal(t.x, w.x + d[1] * far); assert.equal(t.y, w.y + d[2] * far)
                     assert.equal(t.type == "MIRROR" and far or far - Energy.RIM, w.to)          -- up to the glass, or onto the slash
-                elseif w.kind == K.WIND or w.kind == K.PART or w.kind == K.PASS then
+                elseif w.kind == K.JOIN or w.kind == K.PART or w.kind == K.PASS then
                     assert.equal(w.node, w.ray.target)                                       -- fed by a beam that arrives there
                     local leaves = false
                     for _, ray in ipairs(w.node.rays) do leaves = leaves or ray.at / 3 + 1 == w.out end
@@ -112,6 +112,56 @@ describe("Energy", function()
                 end
             end
         end
+    end)
+
+    it("keeps the three colors in order until they leave as white and reverses the lanes at a fork", function()
+        local Style = require "game.style"
+        for _, split in ipairs({ false, true }) do
+            local view = board({ { 3, 4, "SOURCE", { color = "R", dir = "E" } },
+                { 4, 4, "ORB", { outputs = split and { "N", "E", "S" } or { "E" } } } })
+            if not split then
+                view.grid:place(4, 3, { type = "SOURCE", config = { color = "G", dir = "S" } })
+                view.grid:place(4, 5, { type = "SOURCE", config = { color = "B", dir = "N" } })
+                view = viewOf(view.grid)
+            end
+            local count = 0
+            for _, way in ipairs(Energy.waysOf(view.machine, view.grid)) do
+                if way.kind == K.JOIN then
+                    local l = Energy.look(way)
+                    local side = split and way.out - 2 or way.into == 4 and 0 or way.into - 2
+                    assert.equal(side, l.bend)
+                    assert(math.abs((split and l.start or l.finish) - side * 2 / 3) < 0.001)
+                    assert(math.abs((split and l.share or l.part) - 1 / 3) < 0.001)
+                    assert.equal(split and Style.light(1, 0, 0) or Style.light(1, 1, 1), l.c1)
+                    assert.equal(Style.FLOW, l.speed)
+                    count = count + 1
+                end
+            end
+            assert.equal(3, count)
+        end
+    end)
+
+    it("takes two bends instead of crossing adjacent streams, and gathers if nothing can leave", function()
+        local view = board({ { 3, 4, "SOURCE", { color = "R", dir = "E" } },
+            { 4, 3, "SOURCE", { color = "G", dir = "S" } }, { 4, 4, "ORB", { outputs = { "S", "E" } } } })
+        local paths = 0
+        for _, w in ipairs(Energy.waysOf(view.machine, view.grid)) do
+            if w.kind == K.JOIN then
+                local l = Energy.look(w)
+                if l then assert(l.bend ~= 0 and l.part == 1); paths = paths + 1 end
+            end
+        end
+        assert.equal(2, paths)
+        -- One faint light is visible on the way in, but not after the split.
+        view.grid:remove(4, 3)
+        local weak, pools = Solver.compile(view.grid:toLayout(), 0.02), 0
+        for _, w in ipairs(Energy.waysOf(weak, view.grid)) do
+            if w.kind == K.JOIN then
+                local kept = Energy.look(w)
+                if kept then assert.equal(K.KEEP, kept.kind); pools = pools + 1 end
+            end
+        end
+        assert.equal(1, pools)
     end)
 
     it("at a Mirror each mote turns at its own place on the slash", function()

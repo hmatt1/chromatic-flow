@@ -73,7 +73,7 @@ local function release() if turned ~= 0 then love.graphics.pop() end end
 -- centre. Matches the beam outside, swells included, so it reads as one.
 -- from: where it was as bright as `beam` says
 -- Optical paths of beam_one in shaders.lua. Without shaders each is a straight strip.
-local WIND, UNWIND, AHEAD, LEFT, RIGHT, WELL, SPREAD_IN, DYE = 1, 2, 3, 4, 5, 6, 7, 8
+local AHEAD, LEFT, RIGHT, WELL, SPREAD_IN, DYE = 3, 4, 5, 6, 7, 8
 local function run(dx, dy, t0, t1, s, beam, flow, from, lens)
     hold()
     local previous = shining()
@@ -479,8 +479,40 @@ function DRAW.MIRROR(config, s, o)
     end
 end
 
--- An Orb winds the light from its flat sides together, then unwinds the mix
--- to its points. With no point nothing gets out, and the glass glows in what it holds.
+-- Each stream keeps its side of the river. The same division seen backwards
+-- lets a beam fan out to two or three points.
+local incoming, outgoing = {}, {}
+local INDEX = { N = 1, E = 2, S = 3, W = 4 }
+local function river(s, light, ins, outs)
+    for i = 1, 4 do incoming[i], outgoing[i] = 0, 0 end
+    for _, f in ipairs(ins) do if light.into[f] then incoming[INDEX[f]] = intensity(light.into[f]) end end
+    for _, f in ipairs(outs) do if light.out[f] then outgoing[INDEX[f]] = intensity(light.out[f]) end end
+    local previous = shining()
+    hold()
+    for j = 1, 4 do
+        if outgoing[j] > 0 then
+            local f = FACES[j]
+            local dx, dy = Style.dir(f)
+            local out = light.out[f]
+            for i = 1, 4 do
+                if incoming[i] > 0 then
+                    local beam = light.into[FACES[i]]
+                    local bend, start, split, finish, share = Style.riverPath(i, j, incoming, outgoing)
+                    if bend then
+                        Style.river(dx, dy, -MEET / scaled, LEAVE / scaled, s, incoming[i], hue(beam), outgoing[j], hue(out),
+                            moved(light, beam, -1), moved(light, out), bend, start, split, finish, share)
+                    end
+                end
+            end
+        end
+    end
+    release()
+    Style.unfade(previous)
+    if not Style.meetingMoves() then
+        for _, f in ipairs(outs) do beamOut(f, s, 0.16, light) end
+    end
+end
+
 function DRAW.ORB(config, s, o)
     local outs, ins, light, lit = config.outputs or NONE, Objects.orbInputs(config), o.light, nil
     local shape = orb(config)
@@ -488,7 +520,7 @@ function DRAW.ORB(config, s, o)
         lit = lit or light and light.out[f]
         lost(shape, f, s, light)
     end
-    local kept = #outs == 0
+    local kept = not lit
     local all, dx, dy = held(light, ins)
     if kept then
         lit = all
@@ -496,16 +528,15 @@ function DRAW.ORB(config, s, o)
     end
     body(shape, s, light, lit, dx, dy)
     for _, f in ipairs(ins) do facet(f, s, CUT, CUT_HALF, light) end
-    for _, f in ipairs(ins) do beamIn(f, s, 0, light, WIND) end
-    for _, f in ipairs(outs) do
-        beamOut(f, s, 0, light, UNWIND)
-        tip(f, s, light)
-    end
-    if lit then
-        local total, previous = intensity(lit) * math.max(1, #outs), shining()
-        Style.pool(0, 0, s * 0.117, hue(lit), 1 - math.exp(-3.2 * total))
+    if kept and lit then
+        local previous = shining()
+        Style.pool(0, 0, s * 0.36, hue(lit), 0.70 * (1 - math.exp(-3.2 * intensity(lit))))
         Style.unfade(previous)
+        for _, f in ipairs(ins) do beamIn(f, s, 0.085, light, SPREAD_IN) end
+    elseif lit then
+        river(s, light, ins, outs)
     end
+    for _, f in ipairs(outs) do tip(f, s, light) end
     shine(shape, s, light, lit)
     if kept and lit and Pieces.shapes then stamp(0, 0, s, lit) end          -- no beam that leaves could show them
 end

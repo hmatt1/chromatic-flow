@@ -149,6 +149,49 @@ varying LOVE_HIGHP_OR_MEDIUMP vec4 strength;
 varying LOVE_HIGHP_OR_MEDIUMP vec4 destination;
 varying LOVE_HIGHP_OR_MEDIUMP vec3 wave;        // how much wider it is; how high the light beside it stands; does it move at all?
 
+#if MANY == 1
+//OPTICS<
+// A wide beam fits inside glass, then regains its width at the edge.
+float strand(float w, float t, float room)
+{
+    return w - 0.88 * max(0.0, w - room) * (1.0 - smoothstep(0.16, 0.35, abs(t)));
+}
+// In the frame of the exit. Each edge of a lane (or mote in it) has its
+// own quarter ellipse tangent to both banks. Across is straight through.
+vec2 river(float t, float bend, vec2 ends, vec2 banks, vec2 shares, vec2 radii)
+{
+    float enter = max(0.0, 1.0 - t / 0.25);
+    float leave = max(0.0, (t - 0.625) / 0.375);
+    if (bend == 0.0)
+    {
+        return vec2(mix(ends.x, ends.y, t), mix(banks.x, banks.y, smoothstep(0.20, 0.57, t)));
+    }
+    float a = clamp((t - 0.25) / 0.375, 0.0, 1.0) * 1.57079633;
+    vec2 corner = vec2(0.125, 0.206);
+    if (shares.y == 1.0) corner = shares.x == 1.0 ? vec2(min(0.20, radii.x + radii.y)) : corner.yx;
+    if (shares.x < 1.0 && shares.y < 1.0) corner = vec2(0.115);
+    corner.y *= bend;
+    vec2 p = corner + (vec2(bend * banks.x, banks.y) - corner) * vec2(cos(a), sin(a));
+    p.y -= enter * (bend * ends.x + corner.y);
+    p.x += leave * (ends.y - corner.x);
+    return p;
+}
+vec2 riverRadii(float t, vec2 radii)
+{
+    vec2 room = smoothstep(vec2(0.0), vec2(0.24), vec2(t, 1.0 - t));
+    return mix(radii, min(radii, vec2(0.108, 0.158)), room);
+}
+//OPTICS>
+//JOIN<
+float joined(float t, vec2 shares)
+{
+    // Two adjacent inlets meet sooner, where their two bends touch.
+    if (shares.y == 1.0) return smoothstep(0.28, 0.60, t);
+    return smoothstep(shares.x < 1.0 ? 0.44 : 0.60, 0.94, t);
+}
+//JOIN>
+#endif
+
 #ifdef VERTEX
 // Five for each stretch: the middle of its cell, and a cell's length the way it goes; t from and to, half
 // its height, softness of the edge; brightness coming in and going out, how far the swells have moved
@@ -175,12 +218,28 @@ vec4 position(mat4 transform_projection, vec4 vertex_position)
     vec4 place = stretches[i], size = stretches[i + 1], power = stretches[i + 2], from = stretches[i + 3], to = stretches[i + 4];
     float moving = step(0.0, power.z);              // 0 for an even beam
     path = vec3(mix(size.x, size.y, vertex_position.x), mix(-size.z, size.z, vertex_position.y), size.w);
-#if MANY == 1 && !defined(WORK)
-    if (power.w == 1.0) path.x += 0.20 * vertex_position.x;  // room to wind past the middle
-    if (power.w == 2.0) path.x -= 0.20 * (1.0 - vertex_position.x);
-#endif
     destination = vec4(to.rgb, power.w);
     VaryingColor.rgb *= from.rgb;
+#if MANY == 1 && !defined(WORK)
+    if (power.w < 3.0)
+    {
+        float t = vertex_position.x, side = 2.0 * vertex_position.y - 1.0;
+        vec2 I = power.xy * exp(-0.15 * size.xy);
+        vec2 width = 0.065 + 0.095 * I;
+        vec2 swell = moving * vec2(swellAt(size.x - power.z, from.w), swellAt(size.y - to.w, from.w));
+        vec2 radii = 0.5 * width * (1.0 + mix(vec2(0.72), vec2(0.38), smoothstep(0.15, 0.32, width)) * swell);
+        radii = riverRadii(t, radii);
+        vec2 halfWidth = radii * size.zw;
+        vec2 banks = radii * place.xy + side * (halfWidth + 0.014);
+        vec2 p = river(t, power.w - 1.0, size.xy, banks, size.zw, radii);
+        float r = mix(halfWidth.x, halfWidth.y, smoothstep(0.25, 0.625, t));
+        path = vec3(t, side * (r + 0.014), r);
+        strength = vec4(min(vec2(1.0), 1.12 * pow(I, vec2(0.55))), size.zw);
+        wave = vec3(0.0);
+        vertex_position.xy = place.zw * p.x + vec2(-place.w, place.z) * p.y;
+        return transform_projection * vertex_position;
+    }
+#endif
     wave = moving * vec3(swellAt(path.x - power.z, from.w), 0.30, 1.0);
     // At a piece the light around a beam comes up out of the glass, and goes down into it
     wave.y *= max(1.0 - step(0.0, size.x), smoothstep(0.0, 0.45, path.x)) * (1.0 - smoothstep(to.w - 0.40, to.w, path.x));
@@ -193,18 +252,6 @@ vec4 position(mat4 transform_projection, vec4 vertex_position)
 #endif
 
 #ifdef PIXEL
-#if MANY == 1
-//OPTICS<
-float curl(float r) { return 2.76 * (1.0 - smoothstep(0.024, 0.296, r)); }
-float throat(float r) { return 0.12 + 0.88 * smoothstep(0.022, 0.34, r); }
-// Even a beam wider than the piece must fit around the other strands,
-// then regain its full width where it meets the beam on the board.
-float strand(float w, float t, float room)
-{
-    return w - 0.88 * max(0.0, w - room) * (1.0 - smoothstep(0.16, 0.35, abs(t)));
-}
-//OPTICS>
-#endif
 #ifdef WORK
 uniform vec3 held;             // the color of what a Boost holds back
 #endif
@@ -216,14 +263,17 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
     float lens = destination.w;
     if (lens < 3.0)
     {
-        // Unwind the Orb to find the strand. Each turns half a circle on
-        // its way in; the mix opens out only as it approaches the point.
-        float r = length(path.xy);
-        float a = curl(r);
-        vec2 turn = vec2(cos(a), sin(a));
-        t = dot(path.xy, turn);
-        float scale = lens == 1.0 ? smoothstep(0.0, 0.20, r) : throat(r);
-        across = dot(path.xy, vec2(-turn.y, turn.x)) / max(0.08, scale);
+        float join = joined(t, strength.zw);
+        float soft = min(0.014, 0.6 * fwidth(across));
+        float deep = smoothstep(0.13, 0.31, t) * (1.0 - smoothstep(0.71, 0.94, t));
+        // Let neighbouring lanes touch through the soft edge in the glass.
+        float overlap = 0.006 * max(deep, 1.0 - mix(strength.z, strength.w, t));
+        float inside = 1.0 - smoothstep(-soft, soft, abs(across) - path.z - overlap);
+        float edge = smoothstep(0.42, 0.98, abs(across) / path.z);
+        color.rgb = mix(color.rgb, destination.rgb, join);
+        color.rgb = mix(color.rgb, vec3(1.0), 0.19 * deep * edge);
+        color.a *= mix(strength.x, strength.y, smoothstep(0.23, 0.74, t)) * inside * (1.0 - 0.21 * deep * (1.0 - edge));
+        return color;
     }
     else if (lens == 4.0 || lens == 5.0)
     {
@@ -254,7 +304,6 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
     radius *= mix(1.0, 1.0 - hold, sorted * (1.0 - k));
     radius = strand(radius, t, 0.17);
 #elif MANY == 1
-    if (lens < 3.0) radius = strand(radius, t, 0.105);
     if (lens == 8.0) radius += 0.11 * smoothstep(-0.33, -0.045, t);
 #endif
     float edge = y - radius;
@@ -272,9 +321,6 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
     }
 #endif
     float soft = path.z;
-#if MANY == 1 && !defined(WORK)
-    if (lens < 3.0) soft = max(soft, 0.55 * fwidth(across));
-#endif
     float inside = clamp(0.5 - edge / (2.0 * soft), 0.0, 1.0);
 
 #ifdef WORK
@@ -313,7 +359,6 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
 #else
     float depth = lens <= 8.0 ? 1.0 - smoothstep(0.18, 0.32, abs(t)) : 0.0;
     inside = max(inside, depth * 0.32 * (1.0 - smoothstep(0.0, 0.078, edge)));
-    if (lens < 3.0) inside *= smoothstep(0.0, 0.068, lens == 1.0 ? -t : t);
     if (lens == 6.0) inside *= smoothstep(-0.13, 0.09, t);
     if (lens == 7.0)
     {
@@ -347,6 +392,7 @@ CODE.beam = "#define MANY " .. Shaders.MANY .. "\n" .. CODE.beam
 -- The motes in energy.lua follow the same swells and bends as the light.
 Shaders.WAVES = CODE.beam:match("//WAVES<(.-)//WAVES>")
 Shaders.OPTICS = CODE.beam:match("//OPTICS<(.-)//OPTICS>")
+Shaders.JOIN = CODE.beam:match("//JOIN<(.-)//JOIN>")
 Shaders.SWELL = assert(CODE.beam:match("float radius = 0%.5 %* width %* %(1%.0 %+ (.-) %* wave%.x%)"))
 
 -- One that belongs to somebody else, see finale_view.lua. Compiled with all the others

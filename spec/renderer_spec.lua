@@ -1010,7 +1010,7 @@ describe("Pieces carry the light that is really in them", function()
 
     it("light in a piece stays with the beam outside while the piece gives or turns", function()
         local inputs = { into = { W = { r = 1, g = 0, b = 0 } }, out = { E = { r = 1, g = 0, b = 0 } }, hit = {}, time = 0, effects = 1 }
-        local beam, through = Style.beam, Style.beamThrough
+        local beam, through, river = Style.beam, Style.beamThrough, Style.river
         for _, kind in ipairs({ { "ORB", { outputs = { "E" } } }, { "BOOSTER", CONFIGS.BOOSTER }, { "PRISM", CONFIGS.PRISM } }) do
             for _, scale in ipairs({ 1, 0.92, 1.12 }) do
                 for _, angle in ipairs({ 0, -math.pi / 2, 0.3 }) do
@@ -1026,9 +1026,9 @@ describe("Pieces carry the light that is really in them", function()
                         if dx ~= 0 then first, last = math.min(first, t0 * dx * at[#at][2]), math.max(last, t1 * dx * at[#at][2]) end
                     end
                     Style.beam = function(_, _, dx, dy, t0, t1) note(dx, dy, t0, t1) end
-                    Style.beamThrough = note
+                    Style.beamThrough, Style.river = note, note
                     local ok, err = pcall(Pieces.draw, kind[1], kind[2], 0, 0, 1, { light = inputs, scale = scale, angle = angle, glass = { r = 0, g = 0, b = 0 } })
-                    Style.beam, Style.beamThrough = beam, through
+                    Style.beam, Style.beamThrough, Style.river = beam, through, river
                     assert(ok, err); assert.equal(1, #at)
                     -- It comes in 0.38 cells before the middle, where the beam outside ends, and goes out as far as ever
                     assert(approx(first, -0.38), kind[1] .. " " .. scale .. ": a slit at " .. first)
@@ -3076,7 +3076,7 @@ describe("Beams", function()
     -- t0, t1, flow, where = "board", "piece" or "ring" }
     local PERIOD = 48
     local function everyStretch(view)
-        local all, where, at, beam, through = {}, nil, { { 0, 0 } }, Style.beam, Style.beamThrough
+        local all, where, at, beam, through, river = {}, nil, { { 0, 0 } }, Style.beam, Style.beamThrough, Style.river
         local function add(cx, cy, dx, dy, t0, t1, flow)
             local cam, o = view.cam, at[#at]
             all[#all + 1] = { x = (cx + o[1] - cam.x) / cam.cs + 0.5, y = (cy + o[2] - cam.y) / cam.cs + 0.5,
@@ -3089,12 +3089,18 @@ describe("Beams", function()
         g.translate = function(x, y) local o = at[#at]; o[1], o[2] = o[1] + x, o[2] + y end
         Style.beam = function(cx, cy, dx, dy, t0, t1, _, _, _, flow) add(cx, cy, dx, dy, t0, t1, flow) end
         Style.beamThrough = function(dx, dy, t0, t1, _, _, _, _, _, flow) add(0, 0, dx, dy, t0, t1, flow) end
+        Style.river = function(dx, dy, t0, t1, _, _, _, _, _, flow, leaving, bend)
+            local ix, iy = dx, dy
+            if bend ~= 0 then ix, iy = bend * dy, -bend * dx end
+            add(0, 0, ix, iy, t0, 0, flow)
+            add(0, 0, dx, dy, 0, t1, leaving)
+        end
         local ok, err = pcall(function()
             where = "board"; Renderer.drawBeams(view)
             where = "ring"; Renderer.drawHoles(view)
             where = "piece"; Renderer.drawPieces(view)
         end)
-        Style.beam, Style.beamThrough = beam, through
+        Style.beam, Style.beamThrough, Style.river = beam, through, river
         assert(ok, err)
         return all
     end
@@ -3393,6 +3399,24 @@ describe("Beams", function()
         assert(ok, err)
         return draws
     end
+
+    it("an Orb sends each inlet straight or round one corner, in order and in proportion, to the same mixed point", function()
+        local r, g, orange = { r = 2, g = 0, b = 0 }, { r = 0, g = 1, b = 0 }, { r = 2, g = 1, b = 0 }
+        record()
+        local paths = sent(function()
+            Pieces.draw("ORB", { outputs = { "E" } }, 0, 0, 44, { light = { into = { N = g, W = r }, out = { E = orange } } })
+        end)
+        assert.equal(2, #paths)
+        local top, across = paths[1], paths[2]
+        assert.equal(0, top[12]); assert.equal(1, across[12])
+        assert(approx(top[8], 1 / 3) and approx(across[8], 2 / 3))
+        assert(approx(top[2] - top[8], -1) and approx(top[2] + top[8], across[2] - across[8]) and approx(across[2] + across[8], 1))
+        for _, path in ipairs(paths) do
+            assert(path.one and path[3] == 44 and path[4] == 0)
+            assert.equal(3, path[10])
+            for c = 1, 3 do assert.equal(Style.light(2, 1, 0)[c], path[16 + c]) end
+        end
+    end)
 
     it("several boards in one frame: each is drawn by itself, in its own place, and no mesh is written to", function()
         local _, a = stretches("1;2,5,SOURCE,RE;6,5,ORB,E;9,5,SOURCE,GN")

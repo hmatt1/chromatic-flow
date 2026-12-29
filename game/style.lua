@@ -461,6 +461,58 @@ function Style.beamThrough(dx, dy, t0, t1, s, I0, c0, I1, c1, flow, hold)
     if I1 > 0 then plainBeam(0, 0, dx, dy, 0, t1, s, s * Style.beamWidth(I1), c1, Style.beamAlpha(I1), flow) end
 end
 
+-- Looking out of an Orb along face f (N, E, S, W = 1..4), where across
+-- the beam does side g belong? Centre in radii, half-width in radii.
+-- At a fork look back up the stream instead, and reverse the centre.
+local function lane(f, g, light)
+    local left, ahead, right = light[(f + 2) % 4 + 1], light[(f + 1) % 4 + 1], light[f % 4 + 1]
+    local total = left + ahead + right
+    local share = light[g] / total
+    local side = 2 - (g - f) % 4
+    if side == 0 then return (left - right) / total, share, side end
+    return side * (1 - share), share, side
+end
+
+function Style.riverPath(i, j, incoming, outgoing)
+    local start, split = lane(i, j, outgoing)
+    local finish, share, bend = lane(j, i, incoming)
+    -- Adjacent inlets and adjacent points: two bends touch and carry
+    -- the mix on, rather than crossing two more streams through them.
+    if split < 1 and share < 1 and incoming[(i + 1) % 4 + 1] == 0 then
+        if bend == 0 then return nil end
+        return bend, 0, 1, 0, 1
+    end
+    return bend, -start, split, finish, share
+end
+
+-- One strip from inlet to point. In place of the origin and strip height
+-- send the two lanes; beam_one bends the vertices, not the picture.
+function Style.river(dx, dy, t0, t1, s, I0, c0, I1, c1, flow, leaving, bend, start, split, finish, share)
+    if shader then
+        numbers:setFloat(0, start, finish, dx * s, dy * s, t0, t1, split, share,
+            I0 * math.exp(-FADING), I1, flow and flow % SPACING or -1, bend + 1,
+            c0[1], c0[2], c0[3], clock % AGAIN, c1[1], c1[2], c1[3], leaving and leaving % SPACING or -1)
+        return put(one, 1)
+    end
+    -- A plain stroke up to the join. Pieces draws the mixed end once.
+    local a = s * math.min(0.108, 0.5 * Style.beamWidth(I0 * math.exp(-FADING)))
+    local b = s * math.min(0.158, 0.5 * Style.beamWidth(I1))
+    local x, y = a * start, b * finish
+    love.graphics.push()
+    love.graphics.rotate(math.atan2(dy, dx))
+    Style.color(c0, Style.beamAlpha(I0))
+    love.graphics.setLineWidth(a * split + b * share)
+    if bend == 0 then
+        love.graphics.line(t0 * s, x, -0.20 * s, x, 0.04 * s, y, 0.18 * s, y)
+    else
+        local u, v = bend * x, bend * (split < 1 and 0.125 or 0.205) * s
+        local w = 0.14 * s
+        love.graphics.line(u, -bend * t0 * s, u, v, u + 0.076 * (w - u), y + 0.617 * (v - y),
+            u + 0.293 * (w - u), y + 0.293 * (v - y), u + 0.617 * (w - u), y + 0.076 * (v - y), w, y, 0.18 * s, y)
+    end
+    love.graphics.pop()
+end
+
 -- Round glow; same blend-mode rule as glowLine
 function Style.glowDot(cx, cy, radius, c, a)
     buildGlow()
