@@ -477,7 +477,7 @@ Levels.LEVELS = {
 
 -- Twice the same crossing, a strong beam and a faint one, both red. The one ring is on the way of the strong one, the other on
 -- the way of the faint one. An Orb adds the two up, a Boost makes the one that goes through it three times as strong: the wrong
--- way round the rings are 70 and 61 % full, the right way 166 and 107. No spare pieces: there is one answer
+-- way round the rings are 71 and 62 % full, the right way 166 and 107. No spare pieces: there is one answer
 { id = "sum", name = "Add or multiply", bright = 1.1,
   learn = "An Orb adds light up. A Boost makes more of one beam, and a little on the bolt is enough.",
   map = [[
@@ -492,8 +492,8 @@ Levels.LEVELS = {
     .    .    .    R^   .    .    .
   ]] },
 
-{ id = "wash", name = "Wash it out", spare = { MIRROR = 1 },
-  learn = "Another color holds the beam back, and the beam washes the glass clear.",
+{ id = "wash", name = "Let it fade", spare = { MIRROR = 1 },
+  learn = "Another color holds the beam back, but only as long as it shines on the glass: what is left in there fades by itself.",
   map = [[
     .    .    .    Bv   .    .    .
     .    .    .    .    .    .    .
@@ -598,25 +598,26 @@ Levels.LEVELS = {
   ]] },
 
 -- It beats as it comes, but too slowly, and the ring forgets. Two Lights stand beside their Boosts and shine away from them: every
--- cut makes the way shorter, the light stronger and the beat faster, 3.3 s, about 2.7 with one, 2.0 with both. One isn't enough.
--- With other lengths a cut can bring the machine to rest: whoever moves something here has to try them all
-{ id = "faster", name = "Faster", spare = { MIRROR = 2 }, flashes = 2, within = 2.5,
+-- cut makes the way shorter, the light stronger and the beat faster, 2.1 s, 1.8 or 2.0 with one, 1.5 with both. One isn't enough.
+-- 2.1 s is as slow as such a circle gets, for light that rests fades by itself: with either way two squares longer it comes to rest.
+-- Whoever moves something here has to try them all
+{ id = "faster", name = "Faster", spare = { MIRROR = 2 }, flashes = 2, within = 1.65,
   learn = "The shorter the way of a beam, the stronger it is, and the faster it makes a machine.",
   map = [[
-    .    .    .    .    .    .    /    \    .    .
-    .    .    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .    .    .
-    .    .    .    .    *R^~ .    ?/   ?\   .    .
-    R>   .    .    +WS  @EN  .    +NW  G^   .    .
-    .    .    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .    .    .
-    .    .    .    \    .    .    +EN  ?\   .    \
-    .    .    .    .    .    .    B>   ?/   .    /
-    .    .    .    .    .    .    .    .    .    .
+    .    .    .    /    \    .    .    .    .
+    .    .    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .    .    .
+    .    .    *R^~ ?/   ?\   .    .    .    .
+    R>   +WS  @EN  +NW  G^   .    .    .    .
+    .    \    .    +EN  ?\   .    .    \    .
+    .    .    .    B>   ?/   .    .    /    .
+    .    .    .    .    .    .    .    .    .
   ]] },
 
 -- Four beams cross in four squares, and there are four Boosts. Whichever way round, they come to rest, and only two answers beat:
--- three Boosts, with the Mirror in the place of one of the red ones. Two flashes: of 212630 random games one was won by four on their
+-- three Boosts, with the Mirror in the place of one of the red ones. Two flashes: of 1.5 million random games 28 were won by four on their
 -- way to rest, and that isn't worth 1.4 s of waiting for everybody
 { id = "toomany", name = "One too many", spare = { BOOSTER = 1 }, flashes = 2,
   learn = "Four that hold each other back come to rest. One less, and they beat.",
@@ -643,24 +644,23 @@ Levels.LEVELS = {
   ]] },
 
 -- The circle only keeps time for the beam on the right, once the player has closed it. Behind the second Boost that one is red for
--- 0.96 s and blue for 0.96, over and over. The change takes 0.17 s, 0.1 of it look purple, and it never goes dark
+-- 1.00 s and blue for 1.00, over and over. The change takes 0.15 s, 0.08 of it look purple, and it never goes dark
 -- (tools/lab/main.lua blink blink). Three things do that. The beam is always both colors, so there is light at every moment.
--- Green joins blue on its way to the bolt: it lets nothing through itself, but pushes the old red out of the glass. And
--- the lengths make both last as long: whoever moves something here has to measure again
+-- Green joins red on its way to the bolt, and its turn is before red: it lets nothing through itself, but it stops blue that is still in
+-- the beam, so red is there at once when it comes. (With blue it would keep blue going far too long.) And the lengths make both last as
+-- long: whoever moves something here has to measure again
 { id = "blink", name = "Red, blue, red, blue", flashes = 2,
   learn = "What beats on the bolts of a beam makes it change its color in time.",
   map = [[
-    .    .    .    .    .    .    *RB^~ .
-    .    .    .    .    .    .    .    .
     .    .    .    .    .    .    .    .
     .    Rv   .    .    .    .    .    .
-    .    ?+NE .    \    .    .    .    .
-    .    ?@ES .    .    .    .    ?+SW .
-    B>   .    +WS  @NE  .    @E   ?+SW .
-    G>   +WN  @NE  .    .    /    .    .
-    .    .    .    .    .    .    .    .
-    .    .    B>   .    .    .    ?@N  .
+    .    ?+NE .    .    \    .    *RB^~ .
+    .    ?@ES .    .    .    @E   ?+SW .
+    .    .    B>   +WS  @NE  .    ?+SW .
+    G>   +WN  .    @NE  .    /    .    .
+    .    .    .    .    B>   .    ?@N  .
     .    .    .    .    .    .    R^   .
+    .    .    .    .    .    .    .    .
   ]] },
 
 -- The red Light on the bolt holds green back for good. Only where green joins it does yellow let it through. Without that
@@ -696,7 +696,8 @@ Levels.LEVELS = {
   ]] },
 
 -- Red goes through the one and holds green back in the other. There is only one square where a Block can stop it, and green has to
--- pass there on its way to the ring, which is right behind it: so the Block has to come off again, and by then green has to hold red back
+-- pass there on its way to the ring, which is right behind it: so the Block has to come off again, and by then green has to hold red back.
+-- Glass alone forgets within a second. The two together don't, for the one that has won keeps the other from ever filling its glass again
 { id = "winner", name = "It remembers", spare = { MIRROR = 2 },
   learn = "Two that hold each other back remember: who has won stays, also when what helped it is gone.",
   map = [[
@@ -707,7 +708,7 @@ Levels.LEVELS = {
     .    .    .    .    .
   ]] },
 
--- The same two below, and above them a circle of three that has only two of its lights. Green is the third: it gets there on the one
+-- The same two below, which remember as in the last level, and above them a circle of three that has only two of its lights. Green is the third: it gets there on the one
 -- square where the Block was. No free square on the way of any light into its
 -- Boost: with one there, another Boost makes a circle with the lower two, and nothing has to be remembered
 { id = "awake", name = "Wake it up", spare = { MIRROR = 1 }, flashes = 2,

@@ -168,7 +168,7 @@ more = { bright = 2, acts = { "move 5,2 7,3", "move 2,3 5,2" }, map = [[
     .    .    .    B>   @E   .    .    *B>!
     .    +WN  .    .    .    .    .    .   ]] },
 
--- Another color in the glass holds the beam back. Without it, the beam washes it clear
+-- Another color in the glass holds the beam back. Take it away, and what is left in the glass fades by itself
 wash = { acts = { "take 4,1" }, hold = 1.7, map = [[
     G>   .    .    \    .    .    .
     B>   .    .    +WNG .    .    *B>   ]] },

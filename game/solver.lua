@@ -130,7 +130,7 @@ function Solver.compile(layout, lamp)
         for _, face in ipairs(exits(node.cell)) do
             local f = INDEX[face]
             local dx, dy = Dir.toVector(face)
-            local ray = { node = node, at = (f - 1) * 3, beams = {}, fade = {} }
+            local ray = { node = node, at = (f - 1) * 3, beams = {}, fade = {}, key = node.x .. "," .. node.y .. "," .. face }
             local x, y, n = node.x, node.y, 0
             while true do
                 ray.beams[n + 1] = { r = 0, g = 0, b = 0 }
@@ -319,9 +319,8 @@ function Machine:step(dt)
     for n = 1, #nodes do
         local node = nodes[n]
         if node.type == "BOOSTER" then
-            local i, side, beam = node.i, node.feed * 3, node.pass * 3
-            Objects.fillGlass(node.cell.glass, i[side - 2], i[side - 1], i[side],
-                i[beam - 2] + i[beam - 1] + i[beam], dt)
+            local i, side = node.i, node.feed * 3
+            Objects.fillGlass(node.cell.glass, i[side - 2], i[side - 1], i[side], dt)
         end
     end
     return self:light()

@@ -47,8 +47,8 @@ describe("Power", function()
         local more, less = work(1, 0, 0, 1, 0, 0); assert(math.abs(more - 2) < 1e-9 and less == 0, "three times as strong")
         more, less = work(0, 0, 1, 1, 0, 0); assert(more == 0 and less == 1, "stopped")
         more, less = work(0, 0, 0, 1, 1, 0); assert(more == 0 and less == 0, "let through")
-        more, less = work(1 / 3, 1 / 3, 1 / 3, 1, 0, 0); assert(more < 1e-9 and less < 1e-9, "white does neither")
-        more, less = work(1, 0, 0, 1, 1, 0); assert(more > 0.9 and less == 0.5, "red joins yellow, and green is held back")
+        more, less = work(1 / 3, 1 / 3, 1 / 3, 1, 0, 0); assert(math.abs(more - 2) < 1e-9 and less < 1e-9, "white carries all there is")
+        more, less = work(1, 0, 0, 1, 1, 0); assert(math.abs(more - 1) < 1e-9 and less == 0.5, "red joins yellow, and green is held back")
         more, less = work(1, 0, 0, 0, 0, 0); assert(more == 0 and less == 0, "no beam")
     end)
 
@@ -61,7 +61,7 @@ describe("Power", function()
             assert.equal(c[2], powers.lead.kind); assert.equal(1, powers.lead.p)
             assert(took <= powers.lead.long + 0.03 and took > powers.lead.long * 0.3, c[2] .. " took " .. took .. ", not " .. powers.lead.long)
         end
-        -- And when that light is gone, the beam washes the glass clear
+        -- And when that light is gone, what rests in the glass fades
         local g = board(BEAM); light("R")(g)
         local powers, m = change(g, 2, function() g:remove(6, 2) end)
         assert.equal("empty", powers.lead.kind); finish(powers, m, g); assert.equal("empty", powers.lead.kind)

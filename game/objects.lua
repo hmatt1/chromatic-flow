@@ -76,34 +76,26 @@ end
 
 -- ── Boosters ─────────────────────────────────────────────────────────────────
 
--- Side light fills the glass, the beam washes it clear, and it leaks very slowly.
--- FILL is this much stronger than WASH, so a side light a sixth as bright as the beam is
--- enough to keep the glass full. That leaves machines room for longer beams and for
--- light tapped off along the way: at 4 times, a rhythm stopped with three bulbs on it.
--- Much more would make a booster just on or off. Per second, for light of brightness 1.
+-- Light that comes in at the neck has no way out: it rests, and the glass is full of it. Light that rests fades by itself, unless more
+-- comes in. Nothing else takes it away: whether a beam goes through, or presses against it, makes no difference. So a Boost alone
+-- forgets in half a second, and what remembers is light that feeds itself.
+-- FILL is this much stronger than FADE, so a fifth of one light's worth is enough to keep the glass full. That leaves machines room for
+-- longer beams and for light tapped off along the way. Much more would make a Boost just on or off. Per second, for light of brightness 1.
 -- SPEED: glass is the only thing that takes time, so this alone says how fast everything happens. All that has to do
 -- with it is in real seconds and follows from here
+-- FADE can be from 0.66 to 0.78 of SPEED. Slower, and some machines stand still or 42 is solved as it comes; quicker, and 45 breaks: see
+-- .opencode/work/lab-ideas/fade.lua
 Objects.SPEED = 2.5
-Objects.WASH = 0.60 * Objects.SPEED
-Objects.FILL = 6 * Objects.WASH
-Objects.LEAK = 0.02 * Objects.SPEED
--- Stronger light than this changes glass no faster. No level gets there, but in the sandbox a small circle of very
--- strong beams would flash more than three times a second, and that is dangerous for some people
-Objects.ENOUGH = 3
+Objects.FADE = 0.72 * Objects.SPEED
+Objects.FILL = 3.6 * Objects.SPEED
+-- A machine built for it can beat faster than an eye should see: steady.lua keeps that out of the picture
 -- A step of the glass: one for each picture, so nothing jumps
 Objects.STEP = 1 / 60
 
--- glass: how full it is of each colour, 1 in all being full. r, g, b: side light.
--- beam: brightness of the beam coming in. Exact for any dt while those stay the same.
-function Objects.fillGlass(glass, r, g, b, beam, dt)
-    local most = math.max(beam, r + g + b)
-    if most > Objects.ENOUGH then
-        local k = Objects.ENOUGH / most
-        r, g, b, beam = r * k, g * k, b * k, beam * k
-    end
-    local out = Objects.WASH * beam + Objects.LEAK
-    local keep = math.exp(-out * dt)
-    local add = Objects.FILL * (1 - keep) / out
+-- glass: how full it is of each colour, 1 in all being full. r, g, b: the light at its neck. Exact for any dt while that stays the same.
+function Objects.fillGlass(glass, r, g, b, dt)
+    local keep = math.exp(-Objects.FADE * dt)
+    local add = Objects.FILL * (1 - keep) / Objects.FADE
     r = glass.r * keep + r * add
     g = glass.g * keep + g * add
     b = glass.b * keep + b * add
@@ -118,18 +110,16 @@ local function smooth(x)
     return x * x * (3 - 2 * x)
 end
 
--- How much one colour of the beam is multiplied by: its own colour in the glass
--- strengthens it, up to 3 times, and the others weaken it, down to nothing. Equal
--- amounts of all three cancel out, so white does neither.
-local function gain(own, other1, other2)
-    local x = own - (other1 + other2) / 2
-    if x >= 0 then return 1 + 2 * smooth(x) end
-    return 1 - smooth(-2 * x)
-end
-
+-- How much each colour of the beam is multiplied by. Light that rests in the glass carries its own colours along, up to 3 times as strong, and
+-- stops the others. Of a mix the colour there is most of counts in full and the others by their share of it: white carries all three.
+-- The fuller the glass, the more; clear glass does nothing
 function Objects.boostGains(glass)
     local r, g, b = glass.r, glass.g, glass.b
-    return gain(r, g, b), gain(g, b, r), gain(b, r, g)
+    local top = math.max(r, g, b)
+    if top <= 0 then return 1, 1, 1 end
+    local full = smooth(r + g + b)
+    local k = 3 * full / top
+    return 1 - full + k * r, 1 - full + k * g, 1 - full + k * b
 end
 
 -- Glass can only carry so much light. Up to half the limit nothing changes; above that
@@ -150,5 +140,5 @@ return {
     limit       = Objects.limit,
     BRIGHTEST   = Objects.BRIGHTEST,
     MIRROR_REDIRECT = MIRROR_REDIRECT,
-    Rules = Objects,        -- FILL, WASH and LEAK
+    Rules = Objects,        -- FILL, FADE and the like
 }

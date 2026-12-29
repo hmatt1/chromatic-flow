@@ -37,12 +37,11 @@ end
 local LONGEST, STILL = 90, 0.0015                 -- steps; and less than this in one of them is no change
 local after = { r = 0, g = 0, b = 0 }
 local function foresee(node)
-    local g, i, side, pass = node.cell.glass, node.i, node.feed * 3, node.pass * 3
+    local g, i, side, n = node.cell.glass, node.i, node.feed * 3, 0
     after.r, after.g, after.b = g.r, g.g, g.b
-    local beam, n = i[pass - 2] + i[pass - 1] + i[pass], 0
     for k = 1, LONGEST do
         local r, gr, b = after.r, after.g, after.b
-        Rules.fillGlass(after, i[side - 2], i[side - 1], i[side], beam, Rules.STEP)
+        Rules.fillGlass(after, i[side - 2], i[side - 1], i[side], Rules.STEP)
         if math.abs(after.r - r) + math.abs(after.g - gr) + math.abs(after.b - b) < STILL then break end
         n = k
     end

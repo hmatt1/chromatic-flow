@@ -704,8 +704,7 @@ local PASSING = 0.15            -- seconds: on the way from one color to another
 local AGAINST = 0.20            -- one glass doesn't speak twice within this
 local SOAK, MOMENT = 0.36, 1.5  -- how loud, near; and how much more the first time
 local A_SECOND, IN_STORE, TOGETHER = 5, 5, 2     -- so many at most, in the long run, in a burst, and in one picture
-local BY_HAND = 2.5             -- seconds it takes at most until glass has done what a change of its beam makes it do
-local store, storedAt, looked = IN_STORE, 0, nil          -- looked: the last edit that was seen here
+local store, storedAt = IN_STORE, 0
 
 -- The colors in it, as Sounds.held, but one that is there has to go further before it doesn't count, and a new one has to come further
 local function colorsOf(g, old)
@@ -721,10 +720,10 @@ local function share(a, b)
 end
 
 -- What is known of a glass: key: the colors it is full of, "" if clear; hand: until when what it does is the
--- player's doing; mine: the same for a beam through it that an edit has changed: that is heard, but it is no machine that goes on by itself
+-- player's doing
 local function meet(node)
     local g = node.cell.glass
-    local k = { key = "", times = 0, hand = -100, spoke = -100, mine = -100, side = 0, far = 0 }
+    local k = { key = "", times = 0, hand = -100, spoke = -100, side = 0, far = 0 }
     if g.r + g.g + g.b > FULL then k.key = colorsOf(g, "") end
     known[g] = k
     return k
@@ -768,18 +767,10 @@ function Sounds.work(machine, powers, hear, own)
         if node.type == "BOOSTER" then
             local g = node.cell.glass
             local k = known[g] or meet(node)
-            if node.i then
-                local at = node.pass * 3
-                local beam = node.i[at - 2] + node.i[at - 1] + node.i[at]
-                if edited ~= looked and math.abs(beam - (k.beam or 0)) > 0.02 then k.mine = clock + BY_HAND end
-                k.beam = beam
-            end
             local what = turned(k, g)
             if what and clock < k.hand then
                 if #k.key < 2 then k.hand = -100 end          -- it is there. What comes next is the machine's
-            elseif what == "clear" then k.mine = -100          -- a beam that was moved has done its work
-            elseif what and clock - opened >= SETTLES then
-                k.byHand, k.mine = clock < k.mine, -100          -- only the first thing it does after that
+            elseif what == "soak" and clock - opened >= SETTLES then
                 another(g)
                 k.glass, k.x, k.y = g, node.x, node.y
                 k.side, k.far = whereIs(node.x, node.y)
@@ -790,7 +781,6 @@ function Sounds.work(machine, powers, hear, own)
             end
         end
     end
-    looked = edited
     store = math.min(IN_STORE, store + (clock - storedAt) * A_SECOND)
     storedAt = clock
     local moment = n > 0 and own and not alive and edited and clock - edited >= SETTLES
@@ -801,7 +791,7 @@ function Sounds.work(machine, powers, hear, own)
         local away = math.max(0, k.far - 1)                   -- out of sight
         local cost = 1 + 2 * math.min(1, away)
         local near = nearness(k.glass)
-        local strong = moment and i == 1 and not k.byHand and near > 0
+        local strong = moment and i == 1 and near > 0
         k.glass = nil                                         -- or it would never be let go of
         if hear and near > 0 and i <= TOGETHER and (strong or store >= cost and clock - k.spoke >= AGAINST) then
             local voice = (k.x * 3 + k.y * 5) % 7             -- the same square always has the same one, and those of a small machine differ

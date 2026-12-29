@@ -50,9 +50,6 @@ local function option(p)                       -- a piece of the game as one of 
     error("what is a " .. p.type .. "?")
 end
 
-local function smooth(x) if x >= 1 then return 1 end return x * x * (3 - 2 * x) end
-local function gain(own, p, q) local x = own - (p + q) / 2; if x >= 0 then return 1 + 2 * smooth(x) end return 1 - smooth(-2 * x) end
-
 local Back = {}
 
 -- Calls found(text) for every answer, written as Levels.pieces reads it. Returns whether that is all of them, and
@@ -141,7 +138,7 @@ function Back.search(level, nodes, found)
         for i = 1, #rings do least = min(least, ok(rings[i])); if least == 0 then return 0 end end
         return least
     end
-    local glass = {}
+    local glass, full = {}, {}
     local function won()
         for i = #lamps, 1, -1 do lamps[i] = nil end
         for i = #boosts, 1, -1 do boosts[i] = nil end
@@ -157,15 +154,15 @@ function Back.search(level, nodes, found)
             local change = 0
             for i = 1, #boosts do
                 local c, n = boosts[i], i * 3 - 2
-                local side, beam = c * 4 + (B[c] + 2) % 4, c * 4 + (A[c] + 2) % 4
-                local k = Rules.FILL / (Rules.WASH * (R[beam] + G[beam] + L[beam]) + Rules.LEAK)
+                local side, k = c * 4 + (B[c] + 2) % 4, Rules.FILL / Rules.FADE
                 local r, g, b = R[side] * k, G[side] * k, L[side] * k
                 local sum, step = math.max(1, r + g + b), round < 8 and 1 or 0.5
                 r, g, b = (r / sum - glass[n]) * step, (g / sum - glass[n + 1]) * step, (b / sum - glass[n + 2]) * step
                 change = change + math.abs(r) + math.abs(g) + math.abs(b)
                 r, g, b = glass[n] + r, glass[n + 1] + g, glass[n + 2] + b
                 glass[n], glass[n + 1], glass[n + 2] = r, g, b
-                gr[c], gg[c], gl[c] = gain(r, g, b), gain(g, r, b), gain(b, r, g)
+                full.r, full.g, full.b = r, g, b
+                gr[c], gg[c], gl[c] = Objects.boostGains(full)
             end
             if change < 0.004 then still = true; break end
             light()

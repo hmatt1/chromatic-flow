@@ -587,10 +587,11 @@ describe("Playing levels", function()
         end
         for glass = 0, 3 do
             local won, slow = beat("", glass); assert(not won, "solved as it comes")
-            for _, one in ipairs({ "8,4 \\  7,4 /", "8,3 \\  7,3 /", "8,2 \\  7,2 /", "8,9 /  8,8 \\", "9,9 /  9,8 \\" }) do
-                local w, t = beat(one, glass); assert(not w, one .. " is enough"); assert(t < slow - 0.1, one .. " isn't faster")
+            -- by: how much faster at least. Close to where it comes to rest a round is nearly as long as it can be, so a little shorter changes little
+            for one, by in pairs({ ["5,6 \\  4,6 /"] = 0.3, ["5,4 \\  4,4 /"] = 0.1, ["5,3 \\  4,3 /"] = 0.1, ["5,2 \\  4,2 /"] = 0, ["5,9 /  5,8 \\"] = 0.1, ["7,9 /  7,8 \\"] = 0 }) do
+                local w, t = beat(one, glass); assert(not w, one .. " is enough"); assert(t < slow - by, one .. " isn't faster")
             end
-            local w, fast = beat("8,4 \\  7,4 /  8,9 /  8,8 \\", glass); assert(w); assert(fast < 0.7 * slow, fast .. " s after " .. slow)
+            local w, fast = beat("5,6 \\  4,6 /  5,9 /  5,8 \\", glass); assert(w); assert(fast < 0.7 * slow, fast .. " s after " .. slow)
         end
     end)
 

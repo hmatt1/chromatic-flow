@@ -1743,7 +1743,7 @@ describe("Chromatic simulation", function()
         local s = new_scene()
         s.grid:place(5, 5, { type = "BOOSTER", config = { passFace = "W", exitFace = "E", feedFace = "N" }, glass = { r = 0.6, g = 0, b = 0 } })
         dragTo(s, 5, 5, 9, 9)
-        near(0.6, s.grid:get(9, 9).glass.r, 0.05)
+        local left = s.grid:get(9, 9).glass.r; assert(left > 0.1 and left < 0.6, "it goes on fading on the way: " .. left)
     end)
 
     it("hands one reused view to the renderer, with a clamped step", function()

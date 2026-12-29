@@ -118,6 +118,8 @@ local spec_files = _G.SPEC_FILE and { _G.SPEC_FILE } or {
     "spec/power_spec.lua",
     "spec/ready_spec.lua",
     "spec/renderer_spec.lua",
+    "spec/glass_spec.lua",
+    "spec/steady_spec.lua",
     "spec/energy_spec.lua",
     "spec/light_spec.lua",
 }

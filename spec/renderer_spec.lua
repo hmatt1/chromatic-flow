@@ -187,19 +187,24 @@ describe("Boosters", function()
     local BOOST = { feedFace = "N", passFace = "W", exitFace = "E" }
     local function beam(r, g, b) return { r = r, g = g, b = b } end
     local function through(light, glass) return Solver.through("BOOSTER", BOOST, { W = light }, glass).E or beam(0, 0, 0) end
-    -- Glass after `time` seconds of side light with a beam of brightness I going through, at a speed of 1
-    local function filled(side, I, time, glass)
+    -- Glass after `time` seconds of light at its neck, at a speed of 1
+    local function filled(side, time, glass)
         glass = glass or beam(0, 0, 0)
-        for _ = 1, time / SPEED / STEP do Objects.fillGlass(glass, side.r, side.g, side.b, I, STEP) end
+        for _ = 1, time / SPEED / STEP do Objects.fillGlass(glass, side.r, side.g, side.b, STEP) end
         return glass
     end
     local CLEAR = beam(0, 0, 0)
 
-    it("clear glass and white glass change nothing", function()
-        for _, glass in ipairs({ CLEAR, beam(1 / 3, 1 / 3, 1 / 3) }) do
-            local out = through(beam(1, 0.5, 0.2), glass)
-            assert(approx(out.r, 1) and approx(out.g, 0.5) and approx(out.b, 0.2))
+    it("clear glass changes nothing, and white carries every color along", function()
+        for k, glass in pairs({ CLEAR, [3] = beam(1 / 3, 1 / 3, 1 / 3) }) do
+            local out = through(beam(0.5, 0.3, 0.1), glass)
+            assert(approx(out.r, 0.5 * k) and approx(out.g, 0.3 * k) and approx(out.b, 0.1 * k))
         end
+    end)
+
+    it("of a mix every color in it goes on, each by its share, and what isn't in it stays", function()
+        local out = through(beam(0.5, 0.5, 0.5), beam(0.5, 0.5, 0)); assert(approx(out.r, 1.5) and approx(out.g, 1.5) and approx(out.b, 0))
+        out = through(beam(0.5, 0.5, 0.5), beam(2 / 3, 1 / 3, 0)); assert(approx(out.r, 1.5) and approx(out.g, 0.75) and approx(out.b, 0))
     end)
 
     it("its own color makes a beam up to 3 times brighter, another one weakens it to nothing", function()
@@ -219,28 +224,36 @@ describe("Boosters", function()
     end)
 
     it("fills with side light, faster when it is brighter", function()
-        local dim, bright = filled(beam(0.05, 0, 0), 0, 1), filled(beam(0.2, 0, 0), 0, 1)
+        local dim, bright = filled(beam(0.02, 0, 0), 1), filled(beam(0.08, 0, 0), 1)
         assert(dim.r > 0 and bright.r > dim.r * 3 and bright.g == 0)
-        local full = filled(beam(5, 0, 0), 0, 5)
+        local full = filled(beam(5, 0, 0), 5)
         assert(approx(full.r, 1), "and no fuller than full")
     end)
 
     it("full glass takes on a new color", function()
-        local g = filled(beam(0, 1.3, 0), 1.3, 4, beam(1, 0, 0))
+        local g = filled(beam(0, 1.3, 0), 4, beam(1, 0, 0))
         assert(g.g > 0.9 and g.r < 0.05)
     end)
 
-    it("the beam washes it clear, faster when it is brighter; with no beam it drains very slowly", function()
-        local slow, fast = filled(CLEAR, 0.5, 1, beam(1, 0, 0)), filled(CLEAR, 2, 1, beam(1, 0, 0))
-        assert(fast.r < slow.r and slow.r < 0.9)
-        assert(filled(CLEAR, 0, 10, beam(1, 0, 0)).r > 0.75)
-        CLEAR = beam(0, 0, 0)
+    it("light that rests fades by itself in half a second, whether a beam goes through, presses against it or isn't there", function()
+        local left
+        for _, color in ipairs({ "", "R", "G", "W" }) do for _, lamp in ipairs({ 0.5, 1.5, 8 }) do
+            local cell = { type = "BOOSTER", config = BOOST, glass = beam(1, 0, 0) }
+            local m = Solver.compile({ cells = { ["5,5"] = cell, ["3,5"] = color ~= "" and { type = "SOURCE", config = { color = color, dir = "E" } } or nil }, gridW = 9, gridH = 9 }, lamp)
+            for _ = 1, 0.5 / STEP do m:step(STEP) end
+            left = left or cell.glass.r; assert(approx(left, cell.glass.r), color .. lamp); assert(left > 0.3 and left < 0.5, "after half a second " .. left)
+            for _ = 1, 2 / STEP do m:step(STEP) end; assert(cell.glass.r < 0.02)
+        end end
+    end)
+
+    it("a fifth of one light's worth at the neck keeps it full for good", function()
+        assert(approx(filled(beam(Objects.Rules.FADE / Objects.Rules.FILL, 0, 0), 60, beam(1, 0, 0)).r, 1)); assert(filled(beam(0.1, 0, 0), 60, beam(1, 0, 0)).r < 0.55)
     end)
 
     it("fills the same whatever the frame rate", function()
         local a, b = beam(0, 0, 0), beam(0, 0, 0)
-        for _ = 1, 10 do Objects.fillGlass(a, 0.1, 0.05, 0, 1, 0.1) end
-        for _ = 1, 100 do Objects.fillGlass(b, 0.1, 0.05, 0, 1, 0.01) end
+        for _ = 1, 10 do Objects.fillGlass(a, 0.04, 0.02, 0, 0.1) end
+        for _ = 1, 100 do Objects.fillGlass(b, 0.04, 0.02, 0, 0.01) end
         assert(approx(a.r, b.r) and approx(a.g, b.g))
     end)
 
@@ -292,15 +305,15 @@ describe("Machines", function()
 
     -- Three in a circle, each weakening the next. `far` is how far away the lights are.
     local function beat(far, step)
-        local m = compile({ [(4 - far) .. ",6"] = src("R", "E"), ["4,6"] = boost("W", "S", "E"),
-            ["7," .. (6 - far)] = src("G", "S"), ["7,6"] = boost("N", "W", "S"),
-            [(7 + far) .. ",9"] = src("B", "W"), ["7,9"] = boost("E", "N", "W"), ["4,9"] = mirror("SW") })
+        local m = compile({ [(5 - far) .. ",6"] = src("R", "E"), ["5,6"] = boost("W", "S", "E"),
+            ["8," .. (6 - far)] = src("G", "S"), ["8,6"] = boost("N", "W", "S"),
+            [(8 + far) .. ",9"] = src("B", "W"), ["8,9"] = boost("E", "N", "W"), ["5,9"] = mirror("SW") })
         step = step or STEP
         run(m, 60, step)
         local low, high, first, last, n, was = 9, 0, nil, nil, 0, nil
         for i = 1, 120 / SPEED / step do
             m:step(step)
-            local now = Solver.intensity(m.beams["4,6,E"])
+            local now = Solver.intensity(m.beams["5,6,E"])
             low, high = math.min(low, now), math.max(high, now)
             if was and was < 0.4 and now >= 0.4 then
                 n, last = n + 1, i * step
@@ -315,7 +328,7 @@ describe("Machines", function()
         local near, low, high = beat(1)
         assert(low < 0.1 and high > 0.7, "it should swing all the way")
         assert(near > 1.5 / SPEED and near < 8 / SPEED and near > 1 / 3, "a beat every " .. near .. " s")          -- never more than three flashes a second
-        assert(beat(3) > near * 1.2)
+        assert(beat(2) > near and beat(3) > beat(2) and beat(4) > near * 1.2)
         assert(math.abs(beat(1, STEP / 2) - near) < near * 0.04, "same beat at a finer step")
     end)
 
@@ -325,14 +338,14 @@ describe("Machines", function()
             ["6,5"] = mirror("NE"), ["6,6"] = mirror("NW"), ["4,6"] = mirror("NE") })
         run(m, 30)
         local I = Solver.intensity(m.beams["5,5,E"])
-        assert(I > 4.5 and I <= Objects.BRIGHTEST, "brightness " .. I)
+        assert(I > 4 and I <= Objects.BRIGHTEST, "brightness " .. I)
         assert(m.settled)
     end)
 
-    it("no circle flashes more than three times a second, however strong its light is", function()
+    it("the circles of the levels don't flash more than twice a second, however strong their light is", function()
         local Goals, Grid, Levels = require "game.goals", require "game.grid", require "game.level_book"
-        for _, lamp in ipairs({ 1.5, 6, 12, 40 }) do
-            local g, level = Grid.new(), Levels.get("heartbeat"); Levels.lay(level, g); Levels.solve(level, g)
+        for _, lamp in ipairs({ 1.5, 4, Objects.BRIGHTEST }) do for _, id in ipairs({ "heartbeat", "toomany" }) do
+            local g, level = Grid.new(), Levels.get(id); Levels.lay(level, g); Levels.solve(level, g)
             local m, step, was, n = Solver.compile(g:toLayout(), lamp), Objects.Rules.STEP, nil, 0
             for k = 1, 12 / step do
                 m:step(step)
@@ -341,7 +354,7 @@ describe("Machines", function()
                 was = on
             end
             assert(n / 8 < 2, n / 8)
-        end
+        end end
     end)
 
     it("random boards stay within the limits and always settle", function()
@@ -497,10 +510,10 @@ describe("Whole machines", function()
         run(m, 90)
         local red, low, high = flashes(m, 8, 2, 120)
         assert(high > 0.4 and low < high * 0.03, "red should go dark between flashes")
-        local blue
-        blue, low, high = flashes(m, 7, 19, 120)
-        assert(high > 0.25 and low < high * 0.03, "blue should go dark between flashes")
-        assert(math.abs(blue / red - 2) < 0.01, "ratio " .. blue / red)
+        local green
+        green, low, high = flashes(m, 7, 13, 120)
+        assert(high > 0.25 and low < high * 0.03, "green should go dark between flashes")
+        assert(math.abs(green / red - 2) < 0.01, "ratio " .. green / red)
     end)
 
     it("half time finds its beat from any start", function()
@@ -517,7 +530,7 @@ describe("Whole machines", function()
             local m = Solver.compile(g:toLayout())
             run(m, 90)
             local red = flashes(m, 8, 2, 60)
-            assert(math.abs(flashes(m, 7, 19, 60) / red - 2) < 0.05)
+            assert(math.abs(flashes(m, 7, 13, 60) / red - 2) < 0.05)
         end
     end)
 
@@ -1112,7 +1125,7 @@ describe("Pieces carry the light that is really in them", function()
         assert(half.join > 0.3 and half.join < full.join and full.join == 1 and full.hold == 0 and full.pressed == 0, "it joins, more and more")
         assert(other.join == 0 and other.hold == 1 and other.out == 0, "stopped, by a color that isn't its own")
         assert(other.tint == BLUE and full.tint == RED); assert(full.up[2] == -1 and full.along[1] == 1, "down from the neck, and on with the beam")
-        assert.equal(0, look({ r = 1, g = 0, b = 0 }, red, nil).flow)                    -- with reduced motion it stands still, and is all there
+        assert.is_nil(full.flow)                                                       -- light that rests stands still, always
         -- In the tray: the way light will go, clear in the glass, and no color
         local tray = look(nil, nil); assert(tray.join == 1 and tray.tint == Style.crystal and tray.out > 2 * tray.into, "what it is made for")
         assert(not look({ r = 0, g = 0, b = 0 }, { r = 0, g = 0, b = 0.5 }, 1).tint, "not on the board: there it is as it is")
@@ -1285,21 +1298,15 @@ describe("Glass pieces", function()
         assert.is_nil(Pieces.bolt)
     end)
 
-    it("what a Boost holds back stays at the way in, in the color of that part alone", function()
-        local config, line = CONFIGS.BOOSTER, nil
+    it("what a Boost turns away runs along its outside at the way in, in the color of that part alone", function()
+        local config = CONFIGS.BOOSTER
         local function look(color, glass)
             local out = Solver.through("BOOSTER", config, { W = color }, glass)
-            local stays, set, now = nil, Style.color, nil
-            Style.color = function(c, a) now = c; return set(c, a) end
+            local stays, lose = nil, Pieces.lose
+            Pieces.lose = function(_, face, _, beam) assert.equal("W", face); stays = Style.light(beam.r, beam.g, beam.b) end
             record()
-            line = love.graphics.line
-            love.graphics.line = function(...)
-                local x0, y0, _, _, front, _, _, _, x1, y1 = ...
-                if x1 and x0 == x1 and y0 < 0 and y1 > 0 and x0 < front and front < 0 then stays = now end
-                return line(...)
-            end
             local ok, err = pcall(Pieces.draw, "BOOSTER", config, 0, 0, 1, { glass = glass, light = { into = { W = color }, out = out, flow = 0 } })
-            Style.color, love.graphics.line = set, line
+            Pieces.lose = lose
             assert(ok, err); assert.equal(log.push, log.pop)
             return stays
         end
@@ -1378,12 +1385,12 @@ describe("Blocks", function()
         local GLASS = {}
         local view = board({ 5, 5, "WALL", GLASS }, { 6, 5 }, { 3, 5, "SOURCE", CONFIGS.SOURCE }, { 5, 3, "SOURCE", { color = "G", dir = "S" } })
         local shown = {}
-        local real = Glass.drawBody
-        Glass.drawBody = function(shape, s, tint, lit) if lit == 1 then shown[#shown + 1] = tint end; return real(shape, s, tint, lit) end
+        local real = Glass.drawFill
+        Glass.drawFill = function(shape, s, tint, full) if full == 1 then shown[#shown + 1] = tint end; return real(shape, s, tint, full) end
         assert.equal(0, joins(view)["6,5"])
         shown = {}
         record(); Renderer.drawPieces(view)
-        Glass.drawBody = real
+        Glass.drawFill = real
         assert.equal(1, #shown)
         assert.equal(Style.light(1, 1, 0), shown[1])
         for face in pairs({ E = 1, S = 1 }) do assert(not view.beams["5,5," .. face], "it still stops light") end

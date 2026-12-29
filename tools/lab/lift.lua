@@ -11,7 +11,8 @@ local Goals, Solver = require "game.goals", require "game.solver"
 local Rules = require("game.objects").Rules
 local STEP, SPEED = Rules.STEP, Rules.SPEED
 
-local Lift = { WAIT = 7.5 / SPEED, THERE = 3 / SPEED, AFTER = 25 / SPEED }           -- seconds
+-- Seconds: until all is at rest, for the glass to turn over (of what was in it a tenth is left by then), and for the answer
+local Lift = { WAIT = 7.5 / SPEED, THERE = 3 / SPEED, AFTER = 25 / SPEED }
 
 -- Runs cells for some time. block: a square with a Block on it meanwhile. Returns when it was solved, or nil
 function Lift.play(l, cells, secs, block)

@@ -73,11 +73,12 @@ local function release() if turned ~= 0 then love.graphics.pop() end end
 -- centre. Matches the beam outside, swells included, so it reads as one.
 -- from: where it was as bright as `beam` says
 -- Optical paths of beam_one in shaders.lua. Without shaders each is a straight strip.
-local AHEAD, LEFT, RIGHT, WELL, SPREAD_IN, DYE = 3, 4, 5, 6, 7, 8
-local function run(dx, dy, t0, t1, s, beam, flow, from, lens)
+local AHEAD, LEFT, RIGHT, WELL, REST = 3, 4, 5, 6, 7
+-- rest: the color of the light that has come to rest where this one ends
+local function run(dx, dy, t0, t1, s, beam, flow, from, lens, rest)
     hold()
     local previous = shining()
-    Style.beam(0, 0, dx, dy, t0, t1, s, intensity(beam), hue(beam), flow, from, nil, nil, lens)
+    Style.beam(0, 0, dx, dy, t0, t1, s, intensity(beam), hue(beam), flow, from, nil, nil, lens, rest)
     Style.unfade(previous)
     release()
 end
@@ -92,11 +93,11 @@ Pieces.LEAVE = LEAVE
 local function moved(light, beam, from) return light.flow and Style.flowAt(light.flow, beam, from) end
 
 -- Light coming in at a face, as far as `reach` from the centre
-local function beamIn(face, s, reach, light, lens)
+local function beamIn(face, s, reach, light, lens, rest)
     local beam = light and light.into[face]
     if beam then
         local dx, dy = Style.dir(face)
-        run(-dx, -dy, -MEET / scaled, -reach, s, beam, moved(light, beam, -1), -1, lens)
+        run(-dx, -dy, -MEET / scaled, -reach, s, beam, moved(light, beam, -1), -1, lens, rest)
     end
     return beam
 end
@@ -253,10 +254,11 @@ end
 -- The flat side where light goes in: a bevel cut into the edge of the glass, which takes
 -- the colour of the light coming through it.
 local bevels = {}
-local function facet(face, s, at, half, light)
+-- c: another color, where only a part of it is seen there
+local function facet(face, s, at, half, light, c)
     local dx, dy = Style.dir(face)
     local beam = light and light.into[face]
-    if beam then Style.tint(hue(beam), 0.24, 0.45 + 0.35 * Style.beamAlpha(intensity(beam)))
+    if beam then Style.tint(c or hue(beam), 0.24, 0.45 + 0.35 * Style.beamAlpha(intensity(beam)))
     else ink(light, nil, light and 0.72 or 0.95) end
     local key = at * 1000 + half
     if bevels[key] == nil then bevels[key] = Glass.bevel(at, half) or false end
@@ -277,11 +279,14 @@ local function splash(face, s, beam)
     Style.core(dx * s * 0.375, dy * s * 0.375, s * 0.24, c, strength)
 end
 
--- Light that lands where glass takes none in, on a round side or on a point: its color spreads along
--- the outside and is lost in the dark. It never just ends. A crescent along an outline, thickest
--- where the light lands, coming from (dx, dy).
-local LOST_WIDE, LOST_LONG, LOST = 0.18, math.rad(165) * 0.30, 0.70
-local function crescent(pts, dx, dy)
+-- Light that is turned away: it lands where glass takes none in, on a round side or on a point, or the light that rests in a Boost doesn't
+-- carry it along. It never just ends, and it is never a solid thing: brightest where it lands, coming from (dx, dy), it runs thin along the
+-- outline of the glass to both sides and is gone.
+-- How far it goes to each side, in cells; how far it stands off the glass, there and beside it; how strong it is. A shape can have its own,
+-- as `turned`. At the mouth of a Boost it tells the player something. Around a Light it must never look as if that shone in this color
+local TURNED_AWAY = { long = 0.80, wide = 0.23, thin = 0.16, much = 0.95 }
+local ON_A_LIGHT = { long = 0.42, wide = 0.19, thin = 0.11, much = 0.75 }
+local function crescent(pts, dx, dy, look)
     if not love.graphics.newMesh then return false end
     local n, nearest, best = #pts / 2, 1, math.huge
     local function at(i)
@@ -294,35 +299,49 @@ local function crescent(pts, dx, dy)
         if px * dx + py * dy > 0 and off < best then nearest, best = i, off end
     end
     local vertices, map = {}, {}
-    local function add(i, u)
+    -- s: how far it has come from where the light lands; long: how far it goes on that side
+    local function add(i, s, long)
         local px, py = at(i)
         local ax, ay = at(i - 1)
         local bx, by = at(i + 1)
         local len = math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
         local nx, ny = (by - ay) / len, (ax - bx) / len           -- away from the glass
-        local k = math.cos(u * math.pi / 2)
-        for _, row in ipairs({ { -0.02, 1 }, { 0.012, 1 }, { 0.45 * LOST_WIDE * k, 0.55 }, { LOST_WIDE * k + 0.012, 0 } }) do
+        local ends = math.max(0, math.min(1, (long - s) / 0.17))
+        local k = (1 - math.min(1, s / look.long) ^ 1.8) ^ 1.6 * ends * ends * (3 - 2 * ends)
+        local beside = math.min(1, math.abs(px * dy - py * dx) / 0.11)           -- the beam itself keeps its color up to the glass
+        k = k * (0.30 + 0.70 * beside * beside * (3 - 2 * beside))
+        local wide = (look.thin + (look.wide - look.thin) * math.exp(-(s / 0.17) ^ 2)) * (0.35 + 0.65 * k)
+        for _, row in ipairs({ { -0.040, 0 }, { -0.010, 0.85 }, { 0.016, 1 }, { 0.016 + 0.30 * wide, 0.74 }, { 0.016 + 0.62 * wide, 0.30 }, { 0.016 + wide, 0 } }) do
             vertices[#vertices + 1] = { px + nx * row[1], py + ny * row[1], 0, 0, 1, 1, 1, row[2] * k }
         end
         local v = #vertices
-        if v > 4 then
-            for q = v - 7, v - 5 do for _, m in ipairs({ q, q + 1, q + 4, q + 1, q + 5, q + 4 }) do map[#map + 1] = m end end
+        if v > 6 then
+            for q = v - 11, v - 7 do for _, m in ipairs({ q, q + 1, q + 6, q + 1, q + 7, q + 6 }) do map[#map + 1] = m end end
         end
     end
-    -- From one end of it to the other
-    local first, far = nearest, 0
-    local function step(i)
+    -- To both sides as far as it goes, but not into a corner, as at the neck of a Boost: it would lie over itself there
+    local function reach(step)
+        local i, long, corner, wx, wy = nearest, 0, 0, nil, nil
+        while long < look.long do
+            local ax, ay = at(i)
+            local bx, by = at(i + step)
+            local vx, vy = bx - ax, by - ay
+            local turn = wx and step * math.atan2(wx * vy - wy * vx, wx * vx + wy * vy) or 0
+            corner = corner - math.min(0, turn)
+            if corner > 0.5 then break end
+            i, long, wx, wy = i + step, long + math.sqrt(vx * vx + vy * vy), vx, vy
+        end
+        return i, long
+    end
+    local from, before = reach(-1)
+    local to, after = reach(1)
+    local u = -before
+    for i = from, to do
         local ax, ay = at(i)
         local bx, by = at(i + 1)
-        return math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
+        add(i, math.abs(u), u < 0 and before or after)
+        u = u + math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
     end
-    while far < LOST_LONG / 2 do first = first - 1; far = far + step(first) end
-    local i, u = first, -far
-    while u < LOST_LONG / 2 do
-        add(i, math.max(-1, u / LOST_LONG * 2))
-        u, i = u + step(i), i + 1
-    end
-    add(i, 1)
     local mesh = love.graphics.newMesh(vertices, "triangles", "static")
     mesh:setVertexMap(map)
     return mesh
@@ -331,11 +350,66 @@ end
 -- On the outline of a shape, { pts }, around the origin. face: the side the light comes from.
 -- Goes under the shape
 function Pieces.lose(shape, face, s, beam)
+    local mesh = Pieces.outside(shape, face)
+    if not mesh then return end
+    Style.color(hue(beam), (shape.turned or TURNED_AWAY).much * Style.beamAlpha(intensity(beam)))
+    love.graphics.draw(mesh, 0, 0, 0, s, s)
+end
+function Pieces.outside(shape, face)
     shape.lost = shape.lost or {}
-    if shape.lost[face] == nil then shape.lost[face] = crescent(shape.pts, Style.dir(face)) end
-    if not shape.lost[face] then return end
-    Style.color(hue(beam), LOST * Style.beamAlpha(intensity(beam)))
-    love.graphics.draw(shape.lost[face], 0, 0, 0, s, s)
+    local dx, dy = Style.dir(face)
+    if shape.lost[face] == nil then shape.lost[face] = crescent(shape.pts, dx, dy, shape.turned or TURNED_AWAY) end
+    return shape.lost[face]
+end
+
+-- The same outside in six numbers, for the motes that run along it (energy.lua): how far from the middle light lands, how far it is flat to
+-- the sides there, and for the left and the right side which way it goes on from there (0: straight aside, more: away from the light)
+-- and how much it bends
+function Pieces.along(shape, face)
+    shape.along = shape.along or {}
+    local out = shape.along[face]
+    if out then return out end
+    local pts, dx, dy = shape.pts, Style.dir(face)
+    local n, start, best = #pts / 2, 1, math.huge
+    local function at(i)
+        i = (i - 1) % n * 2
+        local x, y = pts[i + 1], pts[i + 2]
+        return x * dx + y * dy, x * dy - y * dx           -- towards the light, and aside
+    end
+    for i = 1, n do
+        local far, off = at(i)
+        if far > 0 and math.abs(off) < best then start, best = i, math.abs(off) end
+    end
+    out = { (at(start)), 1 }
+    local sides = {}
+    for side = 1, 2 do                                      -- which way it goes, from point to point
+        local step, list, s = side == 1 and 1 or -1, {}, 0
+        local i, far, off = start, at(start)
+        while s < 0.46 do
+            local f, o = at(i + step)
+            local len = math.sqrt((f - far) ^ 2 + (o - off) ^ 2)
+            list[#list + 1] = { s + len / 2, math.atan2(far - f, math.abs(o) - math.abs(off)) }
+            i, far, off, s = i + step, f, o, s + len
+        end
+        sides[side] = list
+        local flat = 0
+        for _, p in ipairs(list) do if math.abs(p[2]) < 0.06 then flat = p[1] else break end end
+        out[2] = math.min(out[2], flat)
+    end
+    for side, list in ipairs(sides) do                      -- the line through the rest
+        local count, sx, sy, sxx, sxy = 0, 0, 0, 0, 0
+        for _, p in ipairs(list) do
+            local x = p[1] - out[2]
+            if x > 0.02 then count, sx, sy, sxx, sxy = count + 1, sx + x, sy + p[2], sxx + x * x, sxy + x * p[2] end
+        end
+        local bend = (count * sxy - sx * sy) / (count * sxx - sx * sx)
+        out[side * 2 + 1], out[side * 2 + 2] = (sy - bend * sx) / count, bend
+    end
+    -- The left side is the one that side = (-y, x) of the way to the light points to
+    local _, off = at(start + 3)
+    if off < 0 then out[3], out[4], out[5], out[6] = out[5], out[6], out[3], out[4] end
+    shape.along[face] = out
+    return out
 end
 
 local function lost(shape, face, s, light)
@@ -373,7 +447,10 @@ end
 local emitters = {}
 local BACK, BALL, NOSE_AT, NOSE = -0.13, 0.30, 0.44, 0.035       -- see hull
 local function emitter(face)
-    emitters[face] = emitters[face] or hull(face, BACK, BALL, NOSE_AT, NOSE)
+    if not emitters[face] then
+        emitters[face] = hull(face, BACK, BALL, NOSE_AT, NOSE)
+        emitters[face].turned = ON_A_LIGHT
+    end
     return emitters[face]
 end
 
@@ -513,6 +590,36 @@ local function river(s, light, ins, outs)
     end
 end
 
+-- Light that found no way out rests in the glass: { r, g, b }, 1 in all being full. The board remembers it for each piece and lets it
+-- fade, see renderer.lua. Without a board it is as full as the light that comes in would make it
+local RESTS = {}
+local function resting(o, all)
+    if o.rest or not all then return o.rest end
+    local I = intensity(all)
+    local k = math.min(1, I * Objects.Rules.FILL / Objects.Rules.FADE) / I
+    RESTS.r, RESTS.g, RESTS.b = all.r * k, all.g * k, all.b * k
+    return RESTS
+end
+-- The glass of a Block, or of a mixer without a way out, aglow with what rests in it. Returns that color, if there is any
+local function glow(shape, s, light, rest)
+    local full = rest and math.min(1, intensity(rest)) or 0
+    local much = full * full * (3 - 2 * full)
+    if much > 0.01 then Style.glowSpot(0, 0, s * 0.85, hue(rest), 0.40 * much) end
+    Glass.drawBody(shape, s, light and Style.crystal_off or Style.crystal)
+    if much <= 0.01 then return nil, 0 end
+    Glass.drawFill(shape, s, hue(rest), full)
+    if not Shaders.get("fill") then Style.pool(0, 0, s * 0.36, hue(rest), 0.45 * much) end
+    return hue(rest), much
+end
+-- The shapes of it, as long as in a Boost
+local function stampRest(s, o, all)
+    local rest = all or o.rest and intensity(o.rest) > 0.3 and o.rest
+    if rest and Pieces.shapes then stamp(0, 0, s, rest) end
+end
+local function glint(shape, s, light, c, much)
+    Glass.drawShine(shape, s, c, (light and 0.55 or 0.95) + (light and 0.40 or 0) * much, much)
+end
+
 function DRAW.ORB(config, s, o)
     local outs, ins, light, lit = config.outputs or NONE, Objects.orbInputs(config), o.light, nil
     local shape = orb(config)
@@ -520,25 +627,16 @@ function DRAW.ORB(config, s, o)
         lit = lit or light and light.out[f]
         lost(shape, f, s, light)
     end
-    local kept = not lit
     local all, dx, dy = held(light, ins)
-    if kept then
-        lit = all
-        if lit then Style.glowSpot(0, 0, s * 0.85, hue(lit), 0.45 * (1 - math.exp(-2 * intensity(lit)))) end      -- as a Block does
-    end
-    body(shape, s, light, lit, dx, dy)
+    local c, much
+    if lit then body(shape, s, light, lit, dx, dy) else c, much = glow(shape, s, light, resting(o, all)) end
     for _, f in ipairs(ins) do facet(f, s, CUT, CUT_HALF, light) end
-    if kept and lit then
-        local previous = shining()
-        Style.pool(0, 0, s * 0.36, hue(lit), 0.70 * (1 - math.exp(-3.2 * intensity(lit))))
-        Style.unfade(previous)
-        for _, f in ipairs(ins) do beamIn(f, s, 0.085, light, SPREAD_IN) end
-    elseif lit then
-        river(s, light, ins, outs)
-    end
+    if lit then river(s, light, ins, outs)
+    elseif c then for _, f in ipairs(ins) do beamIn(f, s, 0.03, light, REST, c) end end
     for _, f in ipairs(outs) do tip(f, s, light) end
-    shine(shape, s, light, lit)
-    if kept and lit and Pieces.shapes then stamp(0, 0, s, lit) end          -- no beam that leaves could show them
+    if lit then return shine(shape, s, light, lit) end
+    glint(shape, s, light, c, much)
+    stampRest(s, o, all)                                          -- no beam that leaves could show them
 end
 
 -- Half a disc of glass with its flat side to the light. The beam parts at
@@ -618,75 +716,77 @@ function DRAW.PRISM(config, s, o)
     shine(shape, s, light, beam)
 end
 
--- The side that dyes a Boost: the glass goes on there as the neck of a flask, open at its flat end, and light spreads
--- from it into the belly. The beam goes in at the belly itself
-local function drawNeck(face, s, light)
-    local beam = light and light.into[face]
-    local dx, dy = Style.dir(face)
-    facet(face, s, NECK_TOP, NECK_HALF - 0.012, light)
-    if beam then run(-dx, -dy, -math.max(NECK_TOP, MEET / scaled), -0.06, s, beam, moved(light, beam, -1), -1, DYE) end
-end
-
--- The glass has the color it holds, all of it, with light or without. A beam of that color goes on, the glass lights up around it, and
--- it leaves wider. What the glass holds back spreads along the curve at the way in, in its own color: of a mix only
--- that part, and the rest goes on.
+-- Two layers of glass: a clear channel straight from the flat side to the point, and around it the glass that the neck fills. What comes
+-- down the neck can't get to the point, so it runs up to the channel and comes to rest around it. A beam runs through the channel. If its
+-- color rests around it, the glass gives to it and it gets wider. If not it is turned away at the mouth: of a mix only that part, in
+-- its own color, and the rest goes on.
 -- glass: how full it is of each colour, 1 in all being full
 local PROMISE = 0.42
-local FRONT = 0.075                         -- front of the curved stroke without shaders
+local CHANNEL = 0.090                       -- half as wide as it is, see the fill shader
 local UP = { N = { 0, -1 }, E = { 1, 0 }, S = { 0, 1 }, W = { -1, 0 } }
+local walls
+local TURNED = {}
 
 function DRAW.BOOSTER(config, s, o)
     local light, glass = o.light, o.glass
     local pass, feedFace, exit = config.passFace or "W", config.feedFace or "N", config.exitFace or "E"
     local dx, dy = Style.dir(exit)
-    local out, arriving = light and light.out[exit], light and light.into[pass]
+    local out, arriving, feeding = light and light.out[exit], light and light.into[pass], light and light.into[feedFace]
     local full = glass and math.min(1, intensity(glass)) or 0
     local shape = tube(pass, feedFace, exit)
     lost(shape, exit, s, light)
     lost(shape, Style.opposite(feedFace), s, light)
-    Glass.drawBody(shape, s, light and Style.crystal_off or Style.crystal)
     local join, held, stays = 0, 0, nil
-    if full > 0.005 then
-        if arriving then join, held = Power.work(glass, arriving.r, arriving.g, arriving.b) end
-        if held > 0 then stays = Style.light(Power.heldBack(glass, arriving.r, arriving.g, arriving.b)) end
-        Glass.drawFill(shape, s, hue(glass), full, UP[feedFace], UP[exit], math.min(1, join / 1.4), held, light and light.flow or 0)
+    if full > 0.005 and arriving then
+        join, held = Power.work(glass, arriving.r, arriving.g, arriving.b)
+        if held > 0.02 then
+            TURNED.r, TURNED.g, TURNED.b = Power.heldBack(glass, arriving.r, arriving.g, arriving.b)
+            stays = hue(TURNED)
+        end
     end
-    if not light and full <= 0.005 then
+    Glass.drawBody(shape, s, light and Style.crystal_off or Style.crystal)
+    if full > 0.005 then
+        Glass.drawFill(shape, s, hue(glass), full, UP[feedFace], UP[exit], math.min(1, join / 1.4), held)
+        if not Shaders.get("fill") then                 -- the channel, plainer
+            Style.rgb(0.16, 0.18, 0.22, 0.75)
+            love.graphics.push()
+            love.graphics.rotate(ANGLE[exit])
+            love.graphics.rectangle("fill", -CUT * s, -CHANNEL * s, (CUT + 0.33) * s, 2 * CHANNEL * s)
+            love.graphics.pop()
+        end
+    elseif not light then
         -- In the tray and in the hand it shows what it is made for: the glass is clearer where the light will go, down the
         -- neck, and straight through with a beam that is wider when it leaves
         local previous = Style.fade(PROMISE)
-        Glass.drawFill(shape, s, Style.crystal, 1, UP[feedFace], UP[exit], 1, 0, 0)
+        Glass.drawFill(shape, s, Style.crystal, 1, UP[feedFace], UP[exit], 1, 0)
         hold()
         Style.beamThrough(dx, dy, -CUT, 0.28, s, 0.7, Style.crystal, 1.9, Style.crystal, nil, 0)
         release()
         Style.unfade(previous)
     end
-    drawNeck(feedFace, s, light)
-    facet(pass, s, CUT, CUT_HALF, light)
+    if walls == nil then walls = Glass.channel(-CUT, 0.38, CHANNEL) or false end
+    if walls then
+        Style.color(light and Style.silver or Style.white, 0.22 - 0.10 * full)
+        love.graphics.draw(walls, 0, 0, ANGLE[exit], s, s)
+    end
+    facet(feedFace, s, NECK_TOP, NECK_HALF - 0.012, light)
+    if feeding then
+        local ux, uy = Style.dir(feedFace)
+        run(-ux, -uy, -math.max(NECK_TOP, MEET / scaled), -CHANNEL, s, feeding, moved(light, feeding, -1), -1, REST, hue(full > 0.005 and glass or feeding))
+    end
+    facet(pass, s, CUT, CUT_HALF, light, stays)
     if arriving then
         hold()
         local previous = shining()
-        local shader = Shaders.get("beam") and Shaders.get("beam_one") and Shaders.get("beam_boost")
-        if shader then shader:send("held", stays or hue(arriving)) end
-        if shader or held < 0.05 then
-            Style.beamThrough(dx, dy, -MEET / scaled, LEAVE / scaled, s, intensity(arriving), hue(arriving), out and intensity(out) or 0, out and hue(out), moved(light, arriving, -1), held)
-        else                                            -- the same, plainer
-            Style.beamThrough(dx, dy, -MEET / scaled, -FRONT, s, intensity(arriving), hue(arriving), 0, nil, moved(light, arriving, -1), 0)
-            love.graphics.push()
-            love.graphics.rotate(ANGLE[exit])
-            Style.color(stays, math.min(1, 1.8 * held) * Style.beamAlpha(intensity(arriving)))
-            love.graphics.setLineWidth(0.10 * s)
-            love.graphics.line(-0.19 * s, -0.17 * s, -0.14 * s, -0.09 * s, -0.125 * s, 0, -0.14 * s, 0.09 * s, -0.19 * s, 0.17 * s)
-            love.graphics.pop()
-            if out then Style.beam(0, 0, dx, dy, -FRONT - 0.09, LEAVE / scaled, s, intensity(out), hue(out), moved(light, out)) end
-        end
+        Style.beamThrough(dx, dy, -MEET / scaled, LEAVE / scaled, s, intensity(arriving), hue(arriving), out and intensity(out) or 0, out and hue(out), moved(light, arriving, -1), held)
         Style.unfade(previous)
         release()
+        if stays then Pieces.lose(shape, pass, s, TURNED) end       -- over the glass: its edge shines with it
     end
     if out then tip(exit, s, light) else tip(exit, s, light, light and Style.asleep or Style.glyph, 1 - 0.65 * full) end
-    -- The glass reflects the beam, and the light it holds as far as that has spread
-    Glass.drawShine(shape, s, arriving and hue(arriving), light and 0.60 or 0.95)
-    if full > 0.005 then Glass.drawFillRim(shape, s, hue(glass), full, UP[feedFace]) end
+    -- The glass reflects what runs through it
+    Glass.drawShine(shape, s, out and hue(out), light and 0.60 or 0.95)
+    if full > 0.005 then Glass.drawFillRim(shape, s, hue(glass), full) end
     if Pieces.shapes and full > 0.3 then
         local bx, by = Style.dir(feedFace)
         stamp(-bx * s * 0.17, -by * s * 0.17, s, glass)
@@ -823,8 +923,7 @@ local function strokes(list, c, a, width)
     for _, pts in ipairs(list) do love.graphics.line(pts) end
 end
 
--- A block of frosted glass: it stops light, and glows in the colour of all the light hitting it,
--- brighter the more there is
+-- A block of glass: light finds no way out of it and comes to rest, and all of it glows in the color of what lands on it
 local pane
 local function block()
     if not pane then
@@ -840,23 +939,14 @@ local function block()
     end
     return pane
 end
-local function drawPane(s, light)
+local function drawPane(s, o)
     block()
-    local all, dx, dy = held(light, FACES)
-    local lit = all and 1 - math.exp(-2 * intensity(all)) or 0
-    local c = all and hue(all)
-    if lit > 0.01 then Style.glowSpot(0, 0, s * 0.85, c, 0.45 * lit) end
-    Glass.drawBody(pane, s, light and Style.crystal_off or Style.crystal)
-    if lit > 0.01 then
-        local previous = Style.fade(lit)
-        Glass.drawBody(pane, s, c, 1, dx, dy)
-        Style.unfade(previous)
-        for _, f in ipairs(FACES) do beamIn(f, s, 0, light, SPREAD_IN) end
-        Glass.drawShine(pane, s, c, 0.95)
-        if Pieces.shapes and lit > 0.15 then stamp(0, 0, s * 1.3, all) end
-    else
-        Glass.drawShine(pane, s, nil, light and 0.55 or 0.95)
-    end
+    local light = o.light
+    local all = held(light, FACES)
+    local c, much = glow(pane, s, light, resting(o, all))
+    if c then for _, f in ipairs(FACES) do beamIn(f, s, 0.10, light, REST, c) end end
+    glint(pane, s, light, c, much)
+    stampRest(s * 1.3, o, all)
 end
 
 -- What the heat shader is told, kept to be used again
@@ -867,7 +957,7 @@ for i = 1, 6 do SPOTS[i], TINTS[i] = { 0, 0, 0 }, { 0, 0, 0 } end
 -- heat: where light lands on this block and the ones joined to it, { x, y, beam }
 function DRAW.WALL(config, s, o)
     local light = o.light
-    if config.look ~= "steel" then return drawPane(s, light) end
+    if config.look ~= "steel" then return drawPane(s, o) end
     local pl = plate(o.joins or 0)
     love.graphics.push()
     love.graphics.scale(s)
@@ -926,7 +1016,7 @@ function DRAW.WALL(config, s, o)
 end
 
 -- Expects alpha blending and smooth lines, which Renderer.draw sets once.
--- opts: alpha, scale, angle, glass { r, g, b } (see DRAW.BOOSTER),
+-- opts: alpha, scale, angle, glass { r, g, b } (see DRAW.BOOSTER), rest { r, g, b } (see resting),
 --       light { into = {face->beam}, out = {face->beam}, flow = how far all swells have moved, or nil },
 --       dim: how much there is to see of the piece itself, but not of the beams in it; joins, heat, part (see DRAW.WALL)
 function Pieces.draw(objType, config, cx, cy, size, opts)

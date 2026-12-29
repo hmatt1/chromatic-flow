@@ -5,7 +5,8 @@ local F = { N = 1, E = 2, S = 3, W = 4 }
 S.F = F
 local ACROSS = { 3, 4, 1, 2 }
 local DECAY = math.exp(-0.15)
-local LAMP, LIGHTS = 1.5, require("game.objects").LIGHTS
+local Objects = require "game.objects"
+local LAMP, LIGHTS, FULL = 1.5, Objects.LIGHTS, Objects.Rules.FILL / Objects.Rules.FADE
 -- piece: { t="M", k=1|2 } {t="O", out={..}, on={bool x4}} {t="P", into=, r=,g=,b=} {t="L", d=, c="R"} {t="#"}  ring {t="*"}
 local SL, BS = { 4, 3, 2, 1 }, { 2, 1, 4, 3 }          -- by face entered: face left
 function S.new(w, h) return { w = w, h = h, c = {}, lamps = {}, n = 0 } end
@@ -60,8 +61,6 @@ function S.once(b)
   end
   return lit
 end
-local function smooth(x) if x >= 1 then return 1 end return x * x * (3 - 2 * x) end
-local function gain(o, a, b) local x = o - (a + b) / 2; if x >= 0 then return 1 + 2 * smooth(x) end return 1 - smooth(-2 * x) end
 -- Boosts: find the glass that no longer changes, from clear glass
 function S.trace(b)
   local bs = {}
@@ -73,14 +72,13 @@ function S.trace(b)
     local change = 0
     for _, q in ipairs(bs) do
       local cell, p = q[1], q[2]
-      local side, beam = lit[cell * 4 + ACROSS[p.feed] - 1], lit[cell * 4 + ACROSS[p.pass] - 1]
-      local r, g, bl = 0, 0, 0
+      local side, glass = lit[cell * 4 + ACROSS[p.feed] - 1], { r = 0, g = 0, b = 0 }
       if side then
         local sum = side[1] + side[2] + side[3]
-        local k = math.min(1, 3.6 * sum / (0.6 * (beam and beam[1] + beam[2] + beam[3] or 0) + 0.02)) / sum
-        r, g, bl = side[1] * k, side[2] * k, side[3] * k
+        local k = math.min(1, FULL * sum) / sum
+        glass.r, glass.g, glass.b = side[1] * k, side[2] * k, side[3] * k
       end
-      local x, y, z = gain(r, g, bl), gain(g, r, bl), gain(bl, r, g)
+      local x, y, z = Objects.boostGains(glass)
       change = change + math.abs(x - p.gr) + math.abs(y - p.gg) + math.abs(z - p.gb)
       p.gr, p.gg, p.gb = x, y, z
     end

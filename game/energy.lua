@@ -17,8 +17,10 @@
 -- Not with reduced motion, not with Shapes on, which have to be read, and not on a card that can't: then beams are as they are without.
 
 local Goals   = require "game.goals"
+local Pieces  = require "game.pieces"
 local Power   = require "game.power"
 local Shaders = require "game.shaders"
+local Steady  = require "game.steady"
 local Style   = require "game.style"
 
 local Energy = { on = true, strength = 1 }
@@ -38,8 +40,10 @@ local RIM = 0.38                     -- how far from its middle a piece takes ov
 Energy.RIM = RIM
 
 -- What a way is
-local BEAM, JOIN, KEEP, PART, PASS, FEED, HOLD, SPREAD, HEART, WELL = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9
-Energy.KINDS = { BEAM = BEAM, JOIN = JOIN, KEEP = KEEP, PART = PART, PASS = PASS, FEED = FEED, HOLD = HOLD, SPREAD = SPREAD, HEART = HEART, WELL = WELL }
+-- KEEP, SPREAD, FEED: light that finds no way out, in an Orb, in a Block and from the neck of a Boost. GIVE: what the glass of a Boost gives
+-- to the beam. HOLD: light that is turned away, there or on the outside of any glass
+local BEAM, JOIN, KEEP, PART, PASS, FEED, HOLD, SPREAD, HEART, WELL, GIVE = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
+Energy.KINDS = { BEAM = BEAM, JOIN = JOIN, KEEP = KEEP, PART = PART, PASS = PASS, FEED = FEED, HOLD = HOLD, SPREAD = SPREAD, HEART = HEART, WELL = WELL, GIVE = GIVE }
 
 -- ── On the graphics card ─────────────────────────────────────────────────────
 
@@ -52,7 +56,8 @@ local SHARED = [[
 // hasn't), how long they fly on. 6: from and to where new ones come; side it comes in, point it leaves by, or of a beam, from and
 // to where it can be seen. 7: turn or share held back, is it pressed against another beam, how long a mote is; 1: the player has just brought this
 // light, -1: it was there before anybody looked, -2: another stretch of it can be seen since it began.
-// For a river 0.zw and 5.xy give its two lane centres and their shares of the width.
+// For a river 0.zw and 5.xy give its two lane centres and their shares of the width. For light that is turned away 0.zw, 5.xy, 6.w and 7.x are
+// the outside of the glass: see Pieces.along.
 readonly buffer Links { vec4 links[]; };
 // Which motes belong to which way: where they are, the way, the number of the first, when they were given to it
 readonly buffer Groups { vec4 groups[]; };
@@ -96,23 +101,17 @@ vec2 at(in Way w, float s, uint n)
     int kind = int(w.r[1].y + 0.5);
     float h = chance(n, 6u), g = chance(n, 7u), u = lane(n, w.r[4].x + s - clock.z, clock.x);
     float in_ = w.r[6].z, out_ = w.r[6].w;
-    if (kind == 0 || kind == 4 || kind == 6)
+    if (kind == 0 || kind == 4)
     {
         float radius = 0.5 * wide * (1.0 + swellOf(wide) * swellAt(w.r[4].x + s - clock.z, clock.z));
         float y = radius * 0.93 * u;
         if (chance(n, 8u) < 0.10 && kind == 0 && w.r[7].y < 0.5)                    // some in the light around it, as high as that stands
             y = sign(u) * wide * (0.55 + 0.27 * h);
         float x = s;
-        if (kind == 4)                                           // only the part that goes on, between the two folds
+        if (kind == 4)                                           // only the part that goes on
         {
             float share = 1.0 - w.r[7].x * smoothstep(0.09, 0.18, s) * (1.0 - smoothstep(0.27, 0.57, s));
-            y = strand(radius * share, s - 0.38, 0.17) * 0.93 * u;
-        }
-        else if (kind == 6)                                      // fan out, then travel along the curved front
-        {
-            float open = smoothstep(0.10, 0.36, s);
-            y = mix(y, sign(u) * (0.08 + 0.12 * h), open);
-            x = min(x, 0.32 - 2.10 * y * y - 0.035 * g);
+            y = strand(radius * share, s - 0.38, 0.115) * 0.93 * u;
         }
         else if (w.r[7].y > 0.5)                                 // pressed flat, and flung aside
         {
@@ -131,11 +130,22 @@ vec2 at(in Way w, float s, uint n)
         vec2 p = river(t, w.r[7].x, vec2(-0.38, 0.38), banks, w.r[5].xy, radii);
         return from + b * p.x + vec2(-b.y, b.x) * p.y;
     }
-    if (kind == 5)                                                // from the neck into the beam, as the light of the glass does: see the fill shader
+    if (kind == 6)                                                // turned away: aside, and along the outside of the glass
     {
-        float c = 0.046 * (0.12 + 0.76 * (0.5 + 0.5 * u)), g0 = 0.5 * (c * c / 0.144 - 0.144), g1 = 0.5 * (0.25 - c * c / 0.25);
-        float gone = mix(g0, g1, t), x = sqrt(gone + sqrt(gone * gone + c * c));
-        return from + b * (x - 0.105) + a * (c / x - 0.005);
+        float side = u < 0.0 ? -1.0 : 1.0, before = max(0.05, 0.38 - w.r[0].z), k = smoothstep(0.02, 0.30, t);
+        vec2 way = side < 0.0 ? w.r[5].xy : vec2(w.r[6].w, w.r[7].x);
+        float aside = abs(w0) + 0.80 * len * k * t * (0.65 + 0.35 * g), over = max(0.0, aside - w.r[0].w), half_ = 0.5 * way.y * over;
+        float go = way.x + half_, off = mix(before, 0.012 + 0.14 * len * h * (0.4 + t), smoothstep(0.0, 0.34, t));
+        over *= 1.0 - half_ * half_ / 6.0;
+        vec2 b_ = side * vec2(-a.y, a.x), n_ = a * cos(go + half_) + b_ * sin(go + half_);
+        if (aside <= w.r[0].w) n_ = a;
+        return from + a * (w.r[0].z - sin(go) * over) + b_ * (min(aside, w.r[0].w) + cos(go) * over) + n_ * off;
+    }
+    if (kind == 10)                                               // out of the glass, into the beam that takes it along
+    {
+        float side = u < 0.0 ? -1.0 : 1.0, begins = mix(-0.17, 0.10, g);
+        vec2 b_ = vec2(-b.y, b.x);
+        return from + b * mix(begins, 0.42, t * (0.45 + 0.55 * t)) + b_ * mix(side * (0.11 + 0.06 * h), w1, smoothstep(0.0, 0.70, t));
     }
     if (kind == 3)                                                // bends over to its point
     {
@@ -144,12 +154,8 @@ vec2 at(in Way w, float s, uint n)
         vec2 q = b * cos(1.5708 * turn) + a * sin(1.5708 * turn);
         return from + a * max(0.13, 0.38 - s) + b * max(0.13, s - 0.324) - q * (0.13 + mix(w0, w1, turn));
     }
-    if (kind == 2 || kind == 7)                                   // spreads into a pool
-    {
-        float far = 1.0 - (1.0 - t) * (1.0 - t);
-        vec2 to = vec2(-a.y, a.x) * 0.52 * (g - 0.5) - a * 0.30 * (h - 0.35);
-        return from + mix(a * 0.38 + vec2(-a.y, a.x) * w0, to, far);
-    }
+    if (kind == 2 || kind == 5 || kind == 7)                      // slower and slower, until it rests
+        return from + a * (0.38 - 0.5 * len * t * (2.0 - t)) + vec2(-a.y, a.x) * w0 * (1.0 + 0.35 * t);
     if (kind == 8)                                                // winds into the heart of a ring
     {
         float r = mix(0.36, 0.02 + 0.05 * h, smoothstep(0.0, 0.85, t));
@@ -212,7 +218,7 @@ void computemain()
         {
             if (own.x > end) own.x = lo + mod(own.x - lo, max(0.001, end - lo));          // that stretch may be shorter than a step
             own.y = clamp(own.y + (wanted ? dt / 0.10 : -dt / 0.25), 0.0, 1.0);
-            place = vec4(at(w, min(own.x, len), n), at(w, w.r[1].y < 0.5 || w.r[1].y > 8.5 || w.r[1].y == 5.0 ? max(own.x - long_, 0.0) : own.x - long_, n));
+            place = vec4(at(w, min(own.x, len), n), at(w, w.r[1].y < 0.5 || w.r[1].y > 8.5 ? max(own.x - long_, 0.0) : own.x - long_, n));
             // Threads are lighter and darker in turn, and what the player has just brought is a little lighter as it comes
             float k = floor(6.0 * chance(n, 1u)), p = w.r[4].x + own.x - clock.z;
             float since = clock.x - w.r[4].w - (own.x - w.r[6].x) / clock.w;
@@ -248,8 +254,8 @@ vec4 position(mat4 transform_projection, vec4 corner)
     // beam when the head has already taken its own color.
     float change = kind == 0 ? t : smoothstep(0.25, 0.60, t);
     if (kind == 1) change = joined(t - 0.07 * (1.0 - corner.x), links[row + 5].xy);
-    if (kind == 4 && links[row + 7].x > 0.0) change = smoothstep(0.10, 0.23, t - 0.10 * (1.0 - corner.x));
-    if (kind == 6) change = smoothstep(0.21, 0.39, t);
+    if (kind == 4 && links[row + 7].x > 0.0) change = smoothstep(0.09, 0.17, t - 0.10 * (1.0 - corner.x));
+    if (kind == 6) change = smoothstep(0.03, 0.17, t);
     if (kind == 3) change = smoothstep(0.28, 0.43, t - 0.08 * (1.0 - corner.x));
     vec4 c = mix(c0, c1, change);
     float shade = clamp(own.z, -1.0, 1.0), much = own.y * c.a;
@@ -258,18 +264,19 @@ vec4 position(mat4 transform_projection, vec4 corner)
     // Lighter and darker, always of its own color. White has hardly any darker: that would be gray
     float gray = min(c.r, min(c.g, c.b)) / max(c.r, max(c.g, c.b));
     vec3 own_ = shade > 0.0 ? mix(c.rgb, vec3(1.0), 0.50 * shade) : c.rgb * (1.0 + mix(0.55, 0.22, gray) * shade);
-    float inside = kind == 0 ? 0.0 : kind == 4 ? 0.35 : kind == 5 || kind == 9 ? 1.0 : smoothstep(0.05, 0.30, t);
+    float inside = kind == 0 || kind == 6 ? 0.0 : kind == 4 || kind == 10 ? 0.35 : kind == 9 ? 1.0 : smoothstep(0.05, 0.30, t);
     if (inside > 0.0)                                             // glass is bright itself, so they are lighter there
     {
-        float strong = kind == 3 ? 1.0 : kind == 5 || kind == 6 ? 0.25 : 0.0;
+        float strong = kind == 3 ? 1.0 : 0.0;
         float pale = kind == 8 ? 0.18 + 0.30 * max(shade, 0.0) : 0.02 + 0.46 * max(shade, 0.0) + 0.08 * strong;
         own_ = mix(own_, mix(c.rgb, vec3(1.0), pale), inside);
         much *= mix(1.0, (1.0 + 0.9 * strong) * 1.2, inside);
         if (kind == 1) much *= mix(0.84, 0.42, smoothstep(0.30, 0.52, t));
-        if (kind == 6) much *= 0.32;
-        if (kind == 5 || kind == 9) much *= smoothstep(0.0, 0.25, t);
-        much *= 1.0 - (kind == 2 || kind == 7 || kind == 8 ? smoothstep(0.55, 1.0, t) : smoothstep(0.84, 1.0, t));
+        if (kind >= 9) much *= smoothstep(0.0, 0.25, t);
+        much *= 1.0 - (kind == 8 ? smoothstep(0.55, 1.0, t) : smoothstep(0.84, 1.0, t));
     }
+    if (kind == 2 || kind == 5 || kind == 7) much *= 1.0 - smoothstep(0.12, 0.72, t);          // and is one with the glow
+    if (kind == 6) much *= (1.0 - t) * (1.0 - t);
     if (kind > 0) much *= smoothstep(0.0, kind < 8 ? 0.046 : 0.10, t);
     // By itself it has its own color, nothing paler, and is never brighter than it was
     much *= 0.10 + 0.24 * abs(shade);
@@ -380,17 +387,25 @@ function Energy.waysOf(machine, grid)
         elseif kind == "PRISM" and come[node.into] then
             for c = 1, 3 do add(PART, node.into, node.outs[c]); ways[#ways].c = c end
         elseif kind == "BOOSTER" then
-            if come[node.pass] then add(PASS, node.pass, node.exit); add(HOLD, node.pass, node.exit) end
-            add(FEED, node.feed, node.exit)
+            if come[node.pass] then add(PASS, node.pass, node.exit); add(HOLD, node.pass, node.exit); add(GIVE, node.pass, node.exit) end
+            if come[node.feed] then add(FEED, node.feed) end
         elseif kind == "SOURCE" then add(WELL, nil, node.outs[1])
         elseif kind == "WALL" and node.cell.config.look ~= "steel" then
             for into = 1, 4 do if come[into] then add(SPREAD, into) end end
+        end
+        if kind ~= "MIRROR" and kind ~= "WALL" then                   -- and what comes where the glass takes nothing in
+            local takes = kind == "ORB" and node.ins or kind == "PRISM" and { node.into } or kind == "BOOSTER" and { node.pass, node.feed } or {}
+            for into = 1, 4 do
+                local lands = come[into] ~= nil
+                for _, f in ipairs(takes) do if f == into then lands = false end end
+                if lands then add(HOLD, into) end
+            end
         end
     end
     return ways
 end
 
-local LONG = { [BEAM] = 0.42, [JOIN] = 0.09, [KEEP] = 0.12, [PART] = 0.12, [PASS] = 0.30, [FEED] = 0.13, [HOLD] = 0.10, [SPREAD] = 0.12, [HEART] = 0.09, [WELL] = 0.10 }     -- how long a mote is, as light in motion is
+local LONG = { [BEAM] = 0.42, [JOIN] = 0.09, [KEEP] = 0.12, [PART] = 0.12, [PASS] = 0.30, [FEED] = 0.13, [HOLD] = 0.10, [SPREAD] = 0.12, [HEART] = 0.09, [WELL] = 0.10, [GIVE] = 0.12 }     -- how long a mote is, as light in motion is
 local FAINT = 0.012                  -- as the renderer: less than this isn't drawn
 local INLET = FAINT * math.exp(-FADING)  -- the renderer reads the incoming beam one cell earlier
 local light = Style.light
@@ -400,12 +415,13 @@ local function pulse(w)
     local kind, node = w.kind, w.node
     local b = kind == BEAM and w.ray.beams[1] or w.beam
     if b then return b.r + 2.1 * b.g + 4.3 * b.b end
-    local i, o, n = node.i, node.o, 0
+    local n, i, o = 0, Steady.light(node)
     if w.into then local at = w.into * 3; n = i[at - 2] + 2.1 * i[at - 1] + 4.3 * i[at] end
     if w.out then local at = w.out * 3; n = n + 9.7 * (o[at - 2] + 2.1 * o[at - 1] + 4.3 * o[at]) end
-    if kind == FEED then
-        local glass, at = node.cell.glass, node.pass * 3
-        n = n + 31 * (glass.r + 2.1 * glass.g + 4.3 * glass.b) + 5.9 * (i[at - 2] + i[at - 1] + i[at])
+    if kind == GIVE or kind == FEED then
+        local glass = Steady.glass(node.cell.glass)
+        n = n + 31 * (glass.r + 2.1 * glass.g + 4.3 * glass.b)
+    elseif kind == HOLD and not w.out then for f = w.into * 3 - 2, w.into * 3 do n = n + 13.1 * o[f] end
     elseif kind == KEEP or kind == JOIN then for f = 1, 12 do n = n + 0.13 * f * i[f] end end
     return n
 end
@@ -447,20 +463,19 @@ function Energy.look(w, meeting, beams)
         out.c1, out.len, out.along = out.c0, 0.75, (w.ray.beams[1].along or 0) + w.along - RIM
         return out
     end
-    local i, o = node.i, node.o
+    local i, o = Steady.light(node)
     local at, to = w.into and w.into * 3 - 2, w.out and w.out * 3 - 2
     local r, g, b = 0, 0, 0
     if at then r, g, b = i[at], i[at + 1], i[at + 2] end
-    if kind == FEED then
-        local glass = node.cell.glass
-        local full = glass.r + glass.g + glass.b
-        if full < 0.02 then return nil end
-        out.c0 = light(glass.r, glass.g, glass.b); out.c1 = out.c0
+    if kind == GIVE then
+        local glass = Steady.glass(node.cell.glass)
+        if glass.r + glass.g + glass.b < 0.02 then return nil end
         -- As much of it as joins the beam
-        local p = node.pass * 3 - 2
-        local before, after = i[p] + i[p + 1] + i[p + 2], o[to] + o[to + 1] + o[to + 2]
-        if after <= FAINT or after < before * 1.02 then return nil end
-        out.I0, out.I1, out.len = math.min(3, after - before), after, 0.70
+        local before, after = r + g + b, o[to] + o[to + 1] + o[to + 2]
+        local more = Power.work(glass, r, g, b)
+        if after <= FAINT or more < 0.02 then return nil end
+        out.c0 = light(glass.r, glass.g, glass.b)
+        out.I0, out.I1, out.len, out.share = math.min(3, more * before), after, 0.50, 0.5
         out.c1 = light(o[to], o[to + 1], o[to + 2])
         return out
     end
@@ -499,24 +514,29 @@ function Energy.look(w, meeting, beams)
     end
     if to then
         local O = o[to] + o[to + 1] + o[to + 2]
-        if kind == HOLD then                              -- what the glass doesn't let through
-            if select(2, Power.work(node.cell.glass, r, g, b)) < 0.03 then return nil end
-            -- In its own color, as far as the glass lets it in: see the beam shader
-            local glass = node.cell.glass
-            local hr, hg, hb = Power.heldBack(glass, r, g, b)
+        if kind == HOLD then                              -- what the glass doesn't carry along
+            if select(2, Power.work(Steady.glass(node.cell.glass), r, g, b)) < 0.03 then return nil end
+            local hr, hg, hb = Power.heldBack(Steady.glass(node.cell.glass), r, g, b)          -- in its own color
             out.c1 = light(hr, hg, hb)
-            out.share, out.len, out.speed = (hr + hg + hb) / I, 0.36, 0.8
+            out.share, out.len, out.speed = (hr + hg + hb) / I, 0.62, 1.1
             return out
         end
         if O <= FAINT then return nil end
         out.I1, out.c1 = O, light(o[to], o[to + 1], o[to + 2])
-        out.held = select(2, Power.work(node.cell.glass, r, g, b))
+        out.held = select(2, Power.work(Steady.glass(node.cell.glass), r, g, b))
         out.len, out.speed, out.share = 0.85, FLOW * (O > I and 1.5 or 1), math.min(1, O / I)
+    elseif kind == HOLD then
+        if o[at] + o[at + 1] + o[at + 2] > FAINT then return nil end          -- light comes out there, and stops it before
+        out.len, out.speed = node.type == "SOURCE" and 0.34 or 0.62, 1.1          -- as far as it is seen, see pieces.lua
+    elseif kind == FEED then
+        local glass = Steady.glass(node.cell.glass)
+        out.len = 0.52
+        if glass.r + glass.g + glass.b > 0.02 then out.c1 = light(glass.r, glass.g, glass.b) end
     elseif kind == KEEP then                              -- takes on what is in there
         local R, G, B = 0, 0, 0
         for _, f in ipairs(node.ins) do R, G, B = R + i[f * 3 - 2], G + i[f * 3 - 1], B + i[f * 3] end
-        out.c1, out.len = light(R, G, B), 0.52
-    else out.len, out.speed = 0.70, 1.1 end               -- a Block
+        out.c1, out.len = light(R, G, B), 0.60
+    else out.len = 0.56 end                               -- a Block
     return out
 end
 
@@ -571,14 +591,21 @@ local function write(s, w, look)
         x, y = x + dx * w.from, y + dy * w.from
     elseif kind == JOIN then
         dx, dy, k0, k1, bend = look.start, look.finish, look.share, look.part, look.bend
-    elseif kind == PASS or kind == HOLD then
+    elseif kind == PASS then
         dx, dy = DX[w.out], DY[w.out]
         x, y = x - dx * RIM, y - dy * RIM
+    end
+    local a1 = kind == BEAM and lit.hi or w.out and ANGLE[w.out] or 0
+    if kind == HOLD then
+        local cell, face = w.node.cell, FACES[w.into]
+        w.edge = w.edge or Pieces.along(Pieces.shape(cell.type, cell.config), face)
+        local edge = w.edge
+        dx, dy, k0, k1, a1, bend = edge[1], edge[2], edge[3], edge[4], edge[5], edge[6]
     end
     d:setFloat(lit.link * ROWS * 16, x, y, dx, dy, look.len, kind, Style.beamWidth(look.I0), Style.beamWidth(look.I1),
         c0[1], c0[2], c0[3], Style.beamAlpha(look.I0), c1[1], c1[2], c1[3], Style.beamAlpha(look.I1),
         look.along % 48, look.speed, lit.count, lit.news == -2 and lit.moved or lit.front == ATONCE and lit.born - 100 or lit.born, k0, k1, 0, 0,
-        lit.fill0, lit.fill1, kind == BEAM and lit.lo or w.into and ANGLE[w.into] or 0, kind == BEAM and lit.hi or w.out and ANGLE[w.out] or 0, bend, look.stop and 1 or 0, look.stop and 0.15 or LONG[kind], lit.news)
+        lit.fill0, lit.fill1, kind == BEAM and lit.lo or w.into and ANGLE[w.into] or 0, a1, bend, look.stop and 1 or 0, look.stop and 0.15 or LONG[kind], lit.news)
 end
 
 -- How many motes a way would like to have

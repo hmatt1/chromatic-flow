@@ -27,7 +27,7 @@ that only somebody who looks notices, so those come first in every check. A numb
 | P1 | Flat side: light goes in. Point: light comes out. Round: nothing happens there. | ★ | test, how it looks: eye |
 | P2 | A piece shows what it does and what it holds. No signs on it that have to be learned. | ★ | eye |
 | P3 | A Mirror reflects on both sides. A Prism always splits: it is never a Mirror in disguise. | ★ | test |
-| P4 | An Orb adds up and shares. A Boost makes more of one beam, or holds it back. | ★ | test |
+| P4 | One law for all glass. Light goes in at a flat side and looks for a way out, a point. Without one it **comes to rest**, and the glass lights up (a Block, an Orb without points, the neck of a Boost). Colors that share a way out become one (Orb); where each has its own they part (Prism). Light that rests carries its own colors along, up to three times as strong, and stops the others (Boost); it fades by itself in half a second, unless more comes in. What can't get in or go on spreads over the surface and fades, and is never a solid thing. | ★ | test for what light does; its three looks (flowing, resting, turned away), the same in every piece: eye |
 | P5 | Each piece behaves the same in every level. No level changes a rule. Only in the sandbox a tap turns a Block to steel and back to glass. | · | eye |
 | P6 | Glass is clear and deep: one sees light go in, do its work and come out. It never becomes a bright blob. | ★ | eye |
 | P7 | A beam that is made stronger, or held back, is seen at a glance, at the size of a level. | ★ | eye |
@@ -105,7 +105,7 @@ that only somebody who looks notices, so those come first in every check. A numb
 |---|---|---|---|
 | E1 | Whoever has asked the phone for less motion has it here too. With reduced motion everything stands still that is only motion, and nothing is missing to solve a level. | · | test |
 | E2 | With Shapes, color is never the only sign. | · | test |
-| E3 | Nothing flashes more than three times a second. | · | test for every ring and glass of every level with rings that beat; a very full sandbox: limited by the rules of glass |
+| E3 | Nothing flashes more than three times a second. | · | test for every ring and glass of every level with rings that beat. A machine of the player's own may beat as fast as it likes: what beats too quickly is **shown** as one even glow (`steady.lua`), and goes on beating for the rules: test |
 | E4 | Switched off is off: sound, haptics. The phone on silent is silent. The game gives way to calls and to other music. | · | test, on a phone: eye |
 | E5 | 60 pictures a second on the phone, and it is there at once when it is opened. | ★ | only a phone can tell |
 | E6 | Nothing is ever lost, whatever happens to the app. | · | test |

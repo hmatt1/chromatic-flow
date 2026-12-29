@@ -16,6 +16,7 @@ local Mini      = require "game.miniature"
 local Modal     = require "game.modal"
 local Snippets  = require "game.snippets"
 local Light     = require "game.light"
+local Steady    = require "game.steady"
 local W         = require "game.widgets"
 local Energy    = require "game.energy"
 local FinaleView = require "game.finale_view"
@@ -421,7 +422,7 @@ end
 
 local GATE = { E = math.pi, S = -math.pi / 2, W = 0, N = math.pi / 2 }
 
-local RIM = { pts = {} }                   -- the outside of a ring, for light that lands on it
+local RIM = { pts = {}, turned = { long = 0.44, wide = 0.187, thin = 0.143, much = 0.90 } }                   -- the outside of a ring, for light that lands on it
 for i = 0, 71 do
     RIM.pts[i * 2 + 1], RIM.pts[i * 2 + 2] = 0.40 * math.cos(i * math.pi / 36), 0.40 * math.sin(i * math.pi / 36)
 end
@@ -785,6 +786,31 @@ end
 
 local frame = { on = false, x = 0, y = 0, half = 0 }          -- the corners around the selected piece
 
+-- Light that finds no way out rests, in a Block and in a mixer without a point, and fades by itself as it does in a Boost: by the same
+-- numbers. That is only a picture, the rules don't know it. Each piece has its own, and pieces that are new on a board have none, so
+-- nothing is left when it is opened or reset. What is there as a board comes up is simply there.
+local rests = setmetatable({}, { __mode = "k" })          -- by piece: r, g, b, and when that was
+local came = setmetatable({}, { __mode = "k" })           -- by all pieces of a board: when it was seen first
+local function restOf(cell, cells, light, now)
+    local kind, r, g, b = cell.type, 0, 0, 0
+    came[cells] = came[cells] or now
+    if kind ~= "ORB" and kind ~= "WALL" then return nil end
+    if isSteel(cell) or kind == "ORB" and #(cell.config.outputs or {}) > 0 then rests[cell] = nil; return nil end          -- there is a way out, or no glass
+    for _, f in ipairs(kind == "ORB" and Objects.orbInputs(cell.config) or FACES) do
+        local beam = light.into[f]
+        if beam then r, g, b = r + beam.r, g + beam.g, b + beam.b end
+    end
+    local rest = rests[cell]
+    if not rest then
+        if r + g + b <= 0 then return nil end
+        rest = { r = 0, g = 0, b = 0, t = came[cells] == now and -math.huge or now - Objects.Rules.STEP }
+        rests[cell] = rest
+    end
+    if now ~= rest.t then Objects.fillGlass(rest, r, g, b, now > rest.t and math.min(9, now - rest.t) or 9); rest.t = now end
+    if r + g + b <= 0 and rest.r + rest.g + rest.b < 0.01 then rests[cell] = nil; return nil end
+    return rest
+end
+
 -- part: for a steel block, "body" or "light"; nil for everything else
 local function drawPiece(key, cell, view, part)
     local cam, cs = view.cam, view.cam.cs
@@ -806,14 +832,15 @@ local function drawPiece(key, cell, view, part)
     if held and not lifted then scale = scale * 0.92 end
 
     local o = pieceOpts
-    o.scale, o.alpha, o.glass = scale, lifted and 0.25 or 1, cell.glass
-    o.angle, o.light = a and a.angle, nil
+    o.scale, o.alpha, o.glass = scale, lifted and 0.25 or 1, Steady.glass(cell.glass)
+    o.angle, o.light, o.rest = a and a.angle, nil, nil
     if view.turn and view.turn.x == p.x and view.turn.y == p.y then o.angle = view.turn.angle end
     if hand and hand.tilt and hand.x == p.x and hand.y == p.y then o.angle = (o.angle or 0) + hand.tilt end
     o.part, o.joins, o.heat, o.dim = part, nil, nil, Grip.dim(view, p.x, p.y)
     if part then o.joins, o.heat = joinsOf(key, p, view) end
     if view.beams and not lifted then
         o.light = lightIn(p, view)
+        o.rest = restOf(cell, view.grid.cells, o.light, view.time or 0)
     end
     local selected = view.selected and view.selected.x == p.x and view.selected.y == p.y and not view.drag
     Pieces.draw(cell.type, cell.config, cx, cy, cs, o)
@@ -937,7 +964,7 @@ function Renderer.drawHeld(view)
     local size = heldSize(view)
     Style.glowSpot(d.x, d.y, size * 0.95, Style.white, 0.16)
     Pieces.draw(d.type, d.config, d.x, d.y, size, {
-        scale = 1 - Snippets.LESS * (view.bin or 0), glass = d.glass,
+        scale = 1 - Snippets.LESS * (view.bin or 0), glass = Steady.glass(d.glass),
     })
 end
 

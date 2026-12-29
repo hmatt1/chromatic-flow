@@ -88,7 +88,7 @@ Trial.LEVELS = {
   ]] },
 
 { id = "g_remember", name = "It remembers", idea = "keep",
-  learn = "White light that shines on its own glass keeps the last color it was shown.",
+  learn = "Glass alone forgets. White light that shines on its own glass keeps filling it with the last color it was shown.",
   first = "The Mirror in the corner leads the beam to the ring. It is white.",
   steps = { { "3,5 /", "3,2 B" } },
   map = [[
@@ -101,7 +101,7 @@ Trial.LEVELS = {
   ]] },
 
 { id = "g_lock", name = "The lock", idea = "lock",
-  learn = "What one glass remembers can open the way to another.",
+  learn = "What light remembers that feeds its own glass can open the way to another.",
   first = "Show it blue, as before. But green stands in the way, and it comes out green.",
   steps = { { "3,6 /", "3,2 R" }, { "2,4 /", "7,3 B" } },
   map = [[
@@ -120,7 +120,7 @@ Trial.LEVELS = {
   map = three() },
 
 { id = "g_stays", name = "It stays", idea = "keep", flashes = 2,
-  learn = "Glass that remembers turns a beat into light that stays, and the machine goes on.",
+  learn = "Light that feeds its own glass remembers, and turns a beat into light that stays, and the machine goes on.",
   first = "Dye white with the beat. Then it blinks as well.",
   map = [[
     .    .    .    *R^~ .    Gv   .    .

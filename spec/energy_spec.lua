@@ -190,12 +190,13 @@ describe("Energy", function()
         assert.equal(3, n)
     end)
 
-    it("shows a single color joining the beam or being held back by another color", function()
+    it("shows glass giving to a beam of its color, or turning away another one", function()
         local function boost(color)
             local view = board({ { 1, 4, "SOURCE", { color = "R", dir = "E" } }, { 4, 4, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" } }, { 4, 2, "SOURCE", { color = color, dir = "S" } } })
             for _ = 1, 200 do view.machine:step(DT) end
             local stage = Energy.newStage(view.grid); run(stage, view)
-            return find(stage, K.FEED).lit ~= nil, find(stage, K.HOLD).lit ~= nil
+            assert.is_true(find(stage, K.FEED).lit ~= nil)                      -- down the neck, whatever the beam does
+            return find(stage, K.GIVE).lit ~= nil, find(stage, K.HOLD).lit ~= nil
         end
         local feeds, holds = boost("R")
         assert.is_true(feeds); assert.is_false(holds)

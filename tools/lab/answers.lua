@@ -1,7 +1,9 @@
--- luajit tools/lab/main.lua answers [most per level=2000] [only=id,id] [dry]
+-- luajit tools/lab/main.lua answers [most per level=2000] [only=id,id] [dry] [secs=900] [to=file] [thin]
 -- Makes game/answers_data.lua: the answers hints can lead to. Run it again after a map, a tray or a rule of light
 -- has changed; the specs say so. only: for these levels, the others stay as they are in the file. All of them take
 -- about two and a half hours: 3/4 for round, 1/2 each for onebeam, faster and takeout, 1/4 for blink. The same levels always give the same file.
+-- secs: no longer than that for the search of one machine; what it has found by then is kept, and the next run may find others.
+-- to: writes there instead. thin: looks for none, and only keeps those in the file that still win.
 --
 -- Where they come from: back.lua finds all answers of a level that stands still. For machines it is the search in
 -- machines.lua, and where that would take too long, a walk from our answers to others.
@@ -59,17 +61,25 @@ local function good(level, pieces)
 end
 
 -- Every answer there is, as text, and how many boards that took. all: is none missing?
-local function find(level)
+local function find(level, secs, thin)
     local list, seen = {}, {}
     local function add(text) if not seen[text] then seen[text] = true; list[#list + 1] = text end end
     local l = Levels.read(level)
+    if thin then
+        for i, a in ipairs(Answers.of(level)) do
+            local parts = {}
+            for k, p in ipairs(Answers.pieces(level, a)) do parts[k] = ("%d,%d %s"):format(p.x, p.y, require("machines").find(p).s) end
+            if i > 1 then add(table.concat(parts, "  ")) end
+        end
+        return list, false
+    end
     if Levels.flashes(level) or l.lift then
         local M = require "machines"
         local function found(pieces) add(M.write(pieces)); return true end
         if l.lift then
             local bag, Lift = M.bag(level), require "lift"
             bag["#"] = nil
-            local info = M.search(level, bag, { nodes = 1e12, secs = 1e9, waste = 2, seed = 0, each = 1, boosts = 0,
+            local info = M.search(level, bag, { nodes = 1e12, secs = secs, waste = 2, seed = 0, each = 1, boosts = 0,
                 run = function(cells) return (Lift.run(l, cells)) end }, found)
             return list, info.complete
         end
@@ -87,7 +97,7 @@ local function find(level)
             end
             return list, false
         end
-        local info = M.search(level, M.bag(level), { nodes = 1e12, secs = 1e9, waste = 1, seed = 0, each = 1, boosts = 0 }, found)
+        local info = M.search(level, M.bag(level), { nodes = 1e12, secs = secs, waste = 1, seed = 0, each = 1, boosts = 0 }, found)
         return list, info.complete
     end
     return list, (require("back").search(level, BOARDS, add))
@@ -122,9 +132,10 @@ local function choose(list, most)
 end
 
 return function(a)
-    local most, only, dry = tonumber(a[2]) or 2000, nil, false
+    local most, only, dry, thin, secs, to = tonumber(a[2]) or 2000, nil, false, false, 1e9, "game/answers_data.lua"
     for i = 2, #a do
-        if a[i] == "dry" then dry = true end
+        if a[i] == "dry" then dry = true elseif a[i] == "thin" then thin = true end
+        secs, to = tonumber(a[i]:match("^secs=(.+)$")) or secs, a[i]:match("^to=(.+)$") or to
         if a[i]:match("^only=") then only = "," .. a[i]:sub(6) .. "," end
     end
     local ok, kept = pcall(require, "game.answers_data")
@@ -138,7 +149,7 @@ return function(a)
             end
         else
             local started = os.clock()
-            local found, all = find(level)
+            local found, all = find(level, secs, thin)
             local ours, list, seen = Answers.write(level, Levels.read(level).solution), {}, {}
             local function sorted(text)                -- the pieces of an answer in one order, however it was found
                 local parts = {}
@@ -170,7 +181,7 @@ return function(a)
         .. table.concat(lines, "\n") .. "\n}\n"
     print(("%d answers, %.1f KB"):format(total, #text / 1024))
     if not dry then
-        local f = assert(io.open("game/answers_data.lua", "wb"))
+        local f = assert(io.open(to, "wb"))
         f:write(text); f:close()
     end
 end

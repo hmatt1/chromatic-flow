@@ -6,6 +6,7 @@ local Solver   = require "game.solver"
 local Board    = require "game.board"
 local Levels   = require "game.level_book"
 local Goals    = require "game.goals"
+local Steady   = require "game.steady"
 local TurnArrow = require "game.turn_arrow"
 local Layout   = require "game.layout"
 local Camera   = require "game.camera"
@@ -278,6 +279,8 @@ function CF:load(screen)
     self.byPlayer       = false  -- is it because the player changed something? See CF:_findMixes
     self.machine        = nil    -- the board as compiled by the solver
     self.owed           = 0      -- time the glass hasn't caught up with yet
+    self.steady         = Steady.new()
+    self.ahead          = Steady.new()      -- the same for what would be, see _foresee
     self.lastSnapSound  = -1
     self.goals          = self.level and Goals.new(self.grid.holes) or nil
     self.swipe          = nil    -- a finger that came in from the left edge
@@ -2074,7 +2077,7 @@ end
 -- What the light will do if the piece in hand is let go of here. Worked out by the same rules as everything else, on a board
 -- that has it there, so it is true for every piece, also for one that light comes to from two sides or that is taken from its
 -- own beam. Glass that changes meanwhile is the same in both. view.foreseen: { x, y, beams }, see Renderer.drawGuides
-function CF:_foresee()
+function CF:_foresee(dt)
     local view, drag = self.view, self.view.drag
     local c, f = drag and drag.valid and not drag.overTrash and drag.cell, view.foreseen
     if not c then
@@ -2082,7 +2085,7 @@ function CF:_foresee()
         return
     end
     if f and f.drag == drag and f.now == self.machine and f.x == c.x and f.y == c.y then
-        if f.machine.changes then f.machine:light() end
+        if f.machine.changes then f.machine:light(); self.ahead:show(f.machine, dt or 0, true) end
         return
     end
     local layout, cells = self.grid:toLayout(), {}
@@ -2228,9 +2231,10 @@ function CF:_simulate(dt)
         if answer then Haptics.play(answer) end
         if won then self:_win(); Sounds.stepBack() end
     end
+    self.steady:show(self.machine, dt)
     Sounds.work(self.machine, view.powers, self:_machineHeard(), self.level ~= nil and self.touched)
     if view.powers and not view.powers.quiet then self:_feelPower() end
-    self:_foresee()
+    self:_foresee(dt)
 end
 
 -- What the player has just done to a Boost is heard and felt while the glass changes, and when it is there. Only once it is let

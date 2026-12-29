@@ -11,7 +11,7 @@
 -- light, the room's reflections on unlit glass, and the interface.
 --
 -- Light is never broken off: wherever a colour shows, it can be followed back to where it
--- came in. So glass fills from the side its light enters by, and empties back to it.
+-- came in. Light that has come to rest in glass is the exception: it is everywhere in it, and gets paler everywhere at once.
 --
 -- Colour is never the only cue. Each colour of light also has a shape: red is a
 -- triangle, green a square and blue a circle.
@@ -410,8 +410,7 @@ local function stretch(cx, cy, dx, dy, t0, t1, cs, I0, c0, I1, c1, flow, stop, t
     local half = (stop and 0.9 * widest + 2.1 * (0.12 + 0.90 * widest) or 0.9 * widest) + soft
     if collecting and flow then half = half + 0.14 + 1.31 * widest end          -- and for the glow
     -- A single strip can bend inside glass. It has no meeting, so that slot describes the bend.
-    if lens then half = math.max(half, 0.26)
-    elseif hold and hold > 0 then half = math.max(half, 0.23) end
+    if lens then half = math.max(half, 0.26) end
     numbers:setFloat(count * NUMBERS * 4, cx, cy, dx * cs, dy * cs, t0, t1, half, soft, I0, I1, moved, hold or lens or stop or NOWHERE,
         c0[1], c0[2], c0[3], clock % AGAIN, c1[1], c1[2], c1[3], to)
     if not collecting then return put(hold and boosted or one, 1) end
@@ -424,13 +423,20 @@ end
 
 -- Draws a beam of brightness I and colour c from t0 to t1 along (dx, dy), measured in cells
 -- from (cx, cy). flow is from Style.flowAt; nil draws it without swells. I is its brightness
--- at at, 0 unless given. stop: see stretch. to: where a piece or a ring takes the light in, if it does.
-function Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c, flow, at, stop, to, lens)
+-- at at, 0 unless given. stop: see stretch. to: where a piece or a ring takes the light in, if it does. lens: its path in glass, see
+-- pieces.lua. rest: it finds no way out and is gone by t1, in the color of the light that rests there
+function Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c, flow, at, stop, to, lens, rest)
     if t1 <= t0 then return end
     if shader then
         I = I * math.exp(FADING * (at or 0))
         -- No glow inside pieces: glass has its own
-        return stretch(cx, cy, dx, dy, t0, t1, cs, I, c, I, c, flow, stop, to or 9, nil, lens)
+        return stretch(cx, cy, dx, dy, t0, t1, cs, I, c, I, rest or c, flow, stop, to or 9, nil, lens)
+    end
+    if rest then                         -- in steps, each paler
+        local a, from = Style.beamAlpha(I * math.exp(FADING * (at or 0))), math.max(t0, t1 - 0.24)
+        plainBeam(cx, cy, dx, dy, t0, from, cs, cs * Style.beamWidth(I), c, a, flow, at)
+        for i = 0, 5 do plainBeam(cx, cy, dx, dy, from + (t1 - from) * i / 6, from + (t1 - from) * (i + 1) / 6, cs, cs * Style.beamWidth(I), c, a * (1 - (i + 0.5) / 6), flow, at) end
+        return
     end
     local width, wide = cs * Style.beamWidth(I), stop and stop - t1 < 0.01 and math.min(0.22, t1 - t0)
     plainBeam(cx, cy, dx, dy, t0, wide and t1 - wide or t1, cs, width, c, Style.beamAlpha(I), flow, at)
@@ -451,13 +457,9 @@ function Style.beamThrough(dx, dy, t0, t1, s, I0, c0, I1, c1, flow, hold)
     if shader then
         return stretch(0, 0, dx, dy, t0, t1, s, I0 * math.exp(-FADING), c0, I1, c1, flow, nil, 9, c0 == Style.crystal and -1 or hold)
     end
-    plainBeam(0, 0, dx, dy, t0, math.min(0, t1), s, s * Style.beamWidth(I0), c0, Style.beamAlpha(I0), flow, -1)
-    if (hold or 0) > 0.5 then                -- pressed flat, see the shader
-        local half = s * (0.075 + Style.beamWidth(I0)) * hold
-        Style.color(c0, Style.beamAlpha(I0))
-        love.graphics.setLineWidth(s * 0.05)
-        love.graphics.line(-dx * s * 0.03 - dy * half, -dy * s * 0.03 + dx * half, -dx * s * 0.03 + dy * half, -dy * s * 0.03 - dx * half)
-    end
+    local mouth = hold and hold > 0 and c0 ~= Style.crystal and -0.268 or 0          -- of the channel in a Boost: not all of it goes on
+    plainBeam(0, 0, dx, dy, t0, math.min(mouth, t1), s, s * Style.beamWidth(I0), c0, Style.beamAlpha(I0), flow, -1)
+    if I1 > 0 and mouth < 0 then plainBeam(0, 0, dx, dy, mouth, 0, s, s * Style.beamWidth(I1 * (1 - hold)), c1, Style.beamAlpha(I1), flow) end
     if I1 > 0 then plainBeam(0, 0, dx, dy, 0, t1, s, s * Style.beamWidth(I1), c1, Style.beamAlpha(I1), flow) end
 end
 

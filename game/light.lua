@@ -18,6 +18,7 @@ local Style   = require "game.style"
 local Pieces  = require "game.pieces"
 local Goals   = require "game.goals"
 local Grip    = require "game.grip"
+local Steady  = require "game.steady"
 
 local Light = { on = true, made = 0 }     -- made: how many maps so far
 
@@ -340,7 +341,7 @@ function Light.collect(m, view)
         local p, kind = place(key), cell.type
         local x, y, b, I = p.x - 0.5, p.y - 0.5, nil, nil
         if kind == "BOOSTER" then                                   -- what it holds, where it holds it
-            b = cell.glass
+            b = Steady.glass(cell.glass)
             I = b and math.min(1, sum(b)) or 0
             if I > 0.02 then
                 local dx, dy = Style.dir(cell.config.feedFace)

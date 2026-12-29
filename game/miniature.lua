@@ -10,6 +10,7 @@ local Goals  = require "game.goals"
 local Grid   = require "game.grid"
 local Levels = require "game.level_book"
 local Solver = require "game.solver"
+local Steady = require "game.steady"
 
 local Mini = {}
 
@@ -103,6 +104,8 @@ function Mini.step(mini, dt)
         mini.goals:update(mini.beams, STEP)
         mini.owed = mini.owed - STEP
     end
+    mini.steady = mini.steady or Steady.new()
+    mini.steady:show(mini.machine, dt)
 end
 function Mini.run(mini, dt)
     mini.time = mini.time + dt

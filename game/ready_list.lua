@@ -55,7 +55,11 @@ Ready.use(Ready.PIECES, function() Snippets.finger(0, 0, 0, 1) end)
 
 -- All the other ways they can be set
 for _, f in ipairs(FACES) do
-    for _, feed in ipairs({ RIGHT[f], ACROSS[RIGHT[f]] }) do shape("BOOSTER", { passFace = f, exitFace = ACROSS[f], feedFace = feed }, Ready.REST) end
+    for _, feed in ipairs({ RIGHT[f], ACROSS[RIGHT[f]] }) do
+        local config = { passFace = f, exitFace = ACROSS[f], feedFace = feed }
+        shape("BOOSTER", config, Ready.REST)
+        Ready.make(Ready.REST, function() return Pieces.outside(Pieces.shape("BOOSTER", config), f) end)          -- for what it turns away
+    end
     shape("PRISM", { inputFace = f, outputR = RIGHT[f], outputG = ACROSS[f], outputB = ACROSS[RIGHT[f]] }, Ready.REST)
 end
 for mask = 0, 15 do
