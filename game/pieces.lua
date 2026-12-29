@@ -73,12 +73,13 @@ local function release() if turned ~= 0 then love.graphics.pop() end end
 -- centre. Matches the beam outside, swells included, so it reads as one.
 -- from: where it was as bright as `beam` says
 -- Optical paths of beam_one in shaders.lua. Without shaders each is a straight strip.
-local AHEAD, LEFT, RIGHT, WELL, REST = 3, 4, 5, 6, 7
+-- LANDS: on the outside of a piece, where nothing narrows it. SINKS: as REST, but into a Block, which doesn't either
+local AHEAD, LEFT, RIGHT, WELL, REST, SINKS, LANDS = 3, 4, 5, 6, 7, 8, 900
 -- rest: the color of the light that has come to rest where this one ends
 local function run(dx, dy, t0, t1, s, beam, flow, from, lens, rest)
     hold()
     local previous = shining()
-    Style.beam(0, 0, dx, dy, t0, t1, s, intensity(beam), hue(beam), flow, from, nil, nil, lens, rest)
+    Style.beam(0, 0, dx, dy, t0, t1, s, intensity(beam), hue(beam), flow, from, nil, nil, lens, rest, not from and 0 or nil, from and lens ~= LANDS and lens ~= SINKS and 0 or nil)
     Style.unfade(previous)
     release()
 end
@@ -115,12 +116,15 @@ local ANGLE = { E = 0, S = math.pi / 2, W = math.pi, N = -math.pi / 2 }
 
 -- Light leaves here: the glass itself is drawn out into a point, and this is the colour
 -- in the end of it. Drawn inside the body, under its reflections.
+-- An Orb is larger, nearly as large as a Block, for one has to see in it how colors become one: its flat sides are at flat, and half of one of
+-- them is half; on a side with a point the glass is at shoulder without it; round: where its corners are
 local TIP, SLOPE = 0.510, math.rad(34)
+local ORB = { flat = 0.360, half = 0.205, shoulder = 0.312, round = 0.425, tip = 0.490, slope = math.rad(43) }
 local DROP_SLOPE = 0.525                    -- a light narrows more gently
 local tips
--- kind: nil, "drop" for a light, or "prism", whose colours reach further in
+-- kind: nil, "drop" for a light, "orb", or "prism", whose colours reach further in
 local function tip(face, s, light, c, a, kind)
-    tips = tips or { any = Glass.tip(TIP, math.tan(SLOPE)), drop = Glass.tip(TIP, DROP_SLOPE),
+    tips = tips or { any = Glass.tip(TIP, math.tan(SLOPE)), orb = Glass.tip(ORB.tip, math.tan(ORB.slope), 0.95), drop = Glass.tip(TIP, DROP_SLOPE),
                      prism = Glass.tip(TIP, math.tan(SLOPE), 1.30) }
     local dx, dy = Style.dir(face)
     local beam = light and light.out[face]
@@ -144,22 +148,29 @@ local function edge(distance) return distance ^ -14 end
 
 -- A round body, drawn out into a point for each face in outs and then cut flat where
 -- light goes in. cuts: how far from the centre each flat side is
--- neck: a face where the glass goes on as a straight neck, up to NECK_TOP
-local REACH = math.cos(math.pi / 2 - SLOPE)
+-- neck: a face where the glass goes on as a straight neck, up to NECK_TOP. own: points of its own, and how far out its body is there, see ORB
+local POINT = { tip = TIP, slope = SLOPE }
 local NECK_TOP, NECK_HALF = 0.440, 0.150
-local function build(round, cuts, outs, neck)
-    local pts, plain = {}, {}
+local function build(round, cuts, outs, neck, own)
+    local pts, plain, point = {}, {}, own or POINT
+    local tip, slope, soft = point.tip, point.slope, own and 13 or 20
     for i = 0, 119 do
         local a = i * math.pi / 60
         local x, y = math.cos(a), math.sin(a)
-        local r = round
+        local bare = edge(round)                      -- the body without its points
+        for _, f in ipairs(own and outs or NONE) do
+            local dx, dy = Style.dir(f)
+            local c = x * dx + y * dy
+            if c > 0.01 then bare = bare + edge(own.shoulder / c) end
+        end
+        local r = nearest(bare)
         for _, f in ipairs(outs) do
             local dx, dy = Style.dir(f)
             local c = x * dx + y * dy
-            if c > REACH then
-                local side = TIP * math.sin(SLOPE) / math.sin(math.acos(math.min(1, c)) + SLOPE)
+            if c > math.sin(slope) then
+                local side = tip * math.sin(slope) / math.sin(math.acos(math.min(1, c)) + slope)
                 -- The longer of the two, with a soft joint between them
-                r = (r ^ 20 + nearest(edge(side) + edge(TIP - 0.01)) ^ 20) ^ (1 / 20)
+                r = (r ^ soft + nearest(edge(side) + edge(tip - 0.01)) ^ soft) ^ (1 / soft)
             end
         end
         local flat = 0
@@ -177,7 +188,7 @@ local function build(round, cuts, outs, neck)
                 r = (r ^ 24 + up ^ 24) ^ (1 / 24)
             end
         end
-        local body = nearest(edge(round) + flat)
+        local body = nearest(bare + flat)
         plain[#plain + 1] = x * body
         plain[#plain + 1] = y * body
         pts[#pts + 1] = x * r
@@ -196,8 +207,9 @@ local function orb(config)
     for _, f in ipairs(config.outputs or NONE) do mask = mask + BIT[f] end
     if not orbs[mask] then
         local cuts = {}
-        for _, f in ipairs(Objects.orbInputs(config)) do cuts[f] = CUT end
-        orbs[mask] = build(ROUND, cuts, config.outputs or NONE)
+        for _, f in ipairs(Objects.orbInputs(config)) do cuts[f] = ORB.flat end
+        orbs[mask] = build(ORB.round, cuts, config.outputs or NONE, nil, ORB)
+        orbs[mask].pointed = ORB.shoulder + 0.02
     end
     return orbs[mask]
 end
@@ -415,7 +427,7 @@ end
 local function lost(shape, face, s, light)
     local beam = light and light.into[face]
     if not beam then return end
-    beamIn(face, s, 0.20, light)                    -- all the way to the glass, which is further in at a round side
+    beamIn(face, s, 0.20, light, LANDS)             -- all the way to the glass, which is further in at a round side
     Pieces.lose(shape, face, s, beam)
 end
 
@@ -556,30 +568,23 @@ function DRAW.MIRROR(config, s, o)
     end
 end
 
--- Each stream keeps its side of the river. The same division seen backwards
--- lets a beam fan out to two or three points.
-local incoming, outgoing = {}, {}
+-- One color: it flows straight on or round one bend, and parts to several points, side by side
+local outgoing = {}
 local INDEX = { N = 1, E = 2, S = 3, W = 4 }
 local function river(s, light, ins, outs)
-    for i = 1, 4 do incoming[i], outgoing[i] = 0, 0 end
-    for _, f in ipairs(ins) do if light.into[f] then incoming[INDEX[f]] = intensity(light.into[f]) end end
+    for i = 1, 4 do outgoing[i] = 0 end
     for _, f in ipairs(outs) do if light.out[f] then outgoing[INDEX[f]] = intensity(light.out[f]) end end
     local previous = shining()
     hold()
-    for j = 1, 4 do
-        if outgoing[j] > 0 then
-            local f = FACES[j]
-            local dx, dy = Style.dir(f)
+    for _, from in ipairs(ins) do
+        local beam = light.into[from]
+        for _, f in ipairs(outs) do
             local out = light.out[f]
-            for i = 1, 4 do
-                if incoming[i] > 0 then
-                    local beam = light.into[FACES[i]]
-                    local bend, start, split, finish, share = Style.riverPath(i, j, incoming, outgoing)
-                    if bend then
-                        Style.river(dx, dy, -MEET / scaled, LEAVE / scaled, s, incoming[i], hue(beam), outgoing[j], hue(out),
-                            moved(light, beam, -1), moved(light, out), bend, start, split, finish, share)
-                    end
-                end
+            if beam and out then
+                local dx, dy = Style.dir(f)
+                local bend, start, split = Style.riverPath(INDEX[from], INDEX[f], outgoing)
+                Style.river(dx, dy, -MEET / scaled, LEAVE / scaled, s, intensity(beam), hue(beam), intensity(out), hue(out),
+                    moved(light, beam, -1), moved(light, out), bend, start, split)
             end
         end
     end
@@ -588,6 +593,70 @@ local function river(s, light, ins, outs)
     if not Style.meetingMoves() then
         for _, f in ipairs(outs) do beamOut(f, s, 0.16, light) end
     end
+end
+
+-- Two or more colors: they lie over each other and are the new one there, see the mix shader. Drawn at once, however many there are.
+-- Plainer, without that shader: each color opens at its side, and the new one begins in the middle, over them
+local opens, born
+local function combinePlainly(s, light, ins, outs)
+    if opens == nil then
+        opens = Glass.plume({ { -0.38, 0.11, 0.9 }, { -0.28, 0.19, 1 }, { -0.14, 0.28, 0.9 }, { 0, 0.31, 0.7 }, { 0.18, 0.28, 0 } }) or false
+        born = Glass.plume({ { -0.22, 0.20, 0 }, { -0.08, 0.27, 0.85 }, { 0.08, 0.28, 1 }, { 0.22, 0.24, 1, 1.0 }, { 0.34, 0.155, 1, 0.2 } }) or false
+    end
+    local previous = shining()
+    for _, f in ipairs(ins) do
+        local beam = beamIn(f, s, opens and 0.30 or 0, light)
+        if beam then
+            ink(light, beam, 0.85 * Style.beamAlpha(intensity(beam)))
+            if opens then love.graphics.draw(opens, 0, 0, ANGLE[Style.opposite(f)], s, s * Style.plume(intensity(beam)) / 0.13) end
+        end
+    end
+    for _, f in ipairs(outs) do
+        local beam = light.out[f]
+        if beam then
+            local I = intensity(beam)
+            local wide = Style.beamWidth(I)
+            ink(light, beam, Style.beamAlpha(I))
+            -- About as wide at the point as the beam that leaves
+            if born then love.graphics.draw(born, 0, 0, ANGLE[f], s, s * math.min(1, wide / 0.24, ((wide / 2 - Style.throat(wide / 2, 0, true)) / 0.155) ^ 0.5)) end
+            beamOut(f, s, born and 0.34 or 0, light)          -- it goes on where that ends: one sees through a faint one, so never both
+        end
+    end
+    Style.unfade(previous)
+end
+-- However large the piece is drawn, its light is as wide as the beams outside where it meets them, and reaches them; and never less far than its glass
+local FLAT = {}
+local function combine(s, light, ins, outs)
+    local out, last, least, most = nil, nil, math.huge, 0
+    for _, f in ipairs(ins) do
+        local b = light.into[f]
+        local top = b and math.max(b.r, b.g, b.b) or 0
+        if top > 0 then least, most = math.min(least, top), math.max(most, top) end
+    end
+    local times = math.min(1 / least, 1000 / most)             -- the faintest is 1, or what a phone can tell from nothing would be too much for its color
+    for i = 1, 4 do FLAT[i] = 1 / ORB.flat end
+    for _, f in ipairs(outs) do FLAT[INDEX[f]] = 1 / ORB.shoulder; if light.out[f] then out, last = light.out[f], f end end
+    local O = intensity(out) * math.exp(-0.15 * LEAVE)
+    for _, f in ipairs(ins) do
+        local beam = light.into[f]
+        if beam then
+            local ax, ay = Style.dir(f)
+            local I = intensity(beam) * math.exp(-0.15 * (1 - MEET))
+            local half = Style.edgeOf(I, moved(light, beam, -1), -MEET) / scaled
+            for _, g in ipairs(outs) do
+                local leaving = light.out[g]
+                if leaving then
+                    local bx, by = Style.dir(g)
+                    Style.way(ax, ay, bx, by, half, Style.edgeOf(O, moved(light, leaving), LEAVE) / scaled, I, beam, g == last, times)
+                end
+            end
+        end
+    end
+    local previous = shining()
+    hold()
+    Style.combine(math.max(MEET / scaled, ORB.flat + 0.008), s, hue(out), O, FLAT, light.flow, LEAVE / math.min(1, scaled))
+    release()
+    Style.unfade(previous)
 end
 
 -- Light that found no way out rests in the glass: { r, g, b }, 1 in all being full. The board remembers it for each piece and lets it
@@ -630,13 +699,16 @@ function DRAW.ORB(config, s, o)
     local all, dx, dy = held(light, ins)
     local c, much
     if lit then body(shape, s, light, lit, dx, dy) else c, much = glow(shape, s, light, resting(o, all)) end
-    for _, f in ipairs(ins) do facet(f, s, CUT, CUT_HALF, light) end
-    if lit then river(s, light, ins, outs)
+    for _, f in ipairs(ins) do facet(f, s, ORB.flat, ORB.half, light) end
+    local colors = 0
+    for _, f in ipairs(ins) do if light and light.into[f] then colors = colors + 1 end end
+    if lit and colors > 1 then (Style.combines() and combine or combinePlainly)(s, light, ins, outs)
+    elseif lit then river(s, light, ins, outs)
     elseif c then for _, f in ipairs(ins) do beamIn(f, s, 0.03, light, REST, c) end end
-    for _, f in ipairs(outs) do tip(f, s, light) end
+    for _, f in ipairs(outs) do tip(f, s, light, nil, nil, "orb") end
     if lit then return shine(shape, s, light, lit) end
     glint(shape, s, light, c, much)
-    stampRest(s, o, all)                                          -- no beam that leaves could show them
+    stampRest(s * 1.25, o, all)                                          -- no beam that leaves could show them
 end
 
 -- Half a disc of glass with its flat side to the light. The beam parts at
@@ -944,7 +1016,7 @@ local function drawPane(s, o)
     local light = o.light
     local all = held(light, FACES)
     local c, much = glow(pane, s, light, resting(o, all))
-    if c then for _, f in ipairs(FACES) do beamIn(f, s, 0.10, light, REST, c) end end
+    if c then for _, f in ipairs(FACES) do beamIn(f, s, 0.10, light, SINKS, c) end end
     glint(pane, s, light, c, much)
     stampRest(s * 1.3, o, all)
 end

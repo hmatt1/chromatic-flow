@@ -6,6 +6,7 @@
 -- shines all over, because there is more of it.
 
 local Style     = require "game.style"
+local Energy    = require "game.energy"
 local Shaders   = require "game.shaders"
 local Pieces    = require "game.pieces"
 local Glass     = require "game.glass"
@@ -21,14 +22,14 @@ local FinaleView = { arrival = "new" }
 
 -- A level is solved, and light runs once more through all of it. Every ray is the same square, put in its
 -- place by three groups of numbers: where it starts and which way it goes; its length, when the light sets
--- off, half the width of its beam, how bright it is; its color. Distances are in cells, times in seconds.
+-- off, half the width of its beam, how bright it is; its color, and which pieces narrow it, see openings(). Distances are in cells, times in seconds.
 -- A pixel looks for the nearest place the light has come to, and how far on the front is since then: the
 -- front is round and wide, and what it leaves behind is richer than before, until kept lets go of it. Drawn so
 -- that the brighter one wins, not added up, so nothing bleaches and corners don't show.
-Shaders.add("run", "#define MANY 64\n" .. [[
+Shaders.add("run", "#define MANY 64\n" .. Shaders.THROAT .. [[
 varying LOVE_HIGHP_OR_MEDIUMP vec4 place;
 varying LOVE_HIGHP_OR_MEDIUMP vec4 tint;
-varying LOVE_HIGHP_OR_MEDIUMP float power;
+varying LOVE_HIGHP_OR_MEDIUMP vec4 power;    // how bright it is; does it come out of a piece, does it go into one, and how far that takes
 varying LOVE_HIGHP_OR_MEDIUMP vec2 cell;
 
 #ifdef VERTEX
@@ -43,7 +44,8 @@ vec4 position(mat4 transform_projection, vec4 vertex_position)
     float come = clamp(front, 0.0, way.x);
     place = vec4(mix(-room, come + room, vertex_position.x), mix(-room, room, vertex_position.y), front, way.x);
     tint = vec4(rays[i + 2].rgb, way.z);
-    power = way.w;
+    float how = rays[i + 2].w;
+    power = vec4(way.w, mod(how, 2.0), mod(floor(how * 0.5), 2.0), how > 3.5 ? 0.24 : 0.50);
     vertex_position.xy = from.xy + from.zw * place.x + vec2(-from.w, from.z) * place.y;
     if (front < 0.0) { vertex_position.xy = from.xy; }
     cell = vertex_position.xy;
@@ -61,7 +63,8 @@ vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords)
     float d = length(vec2(place.x - s, place.y));
     float ago = max(0.0, front - s);                     // cells since the front was here
     float wake = exp(-0.60 * ago), crest = exp(-1.7 * ago) * smoothstep(-0.05, 0.55, ago + 0.12);
-    float r = tint.a * exp(-0.09 * s) * (1.0 + 0.50 * kept.x) + (0.03 + 0.06 * power) * wake + 0.085 * crest;
+    float r = tint.a * exp(-0.09 * s) * (1.0 + 0.50 * kept.x) + (0.03 + 0.06 * power.x) * wake + 0.085 * crest;
+    r -= power.y * throat(r, s, 1.0, power.w) + power.z * throat(r, place.w - s, 0.0, power.w);          // as narrow as its beam at a piece
     float core = 1.0 - smoothstep(r - kept.y - 0.05 * wake, r + kept.y, d);
     float g = max(0.0, 1.0 - max(0.0, d - 0.5 * r) / (0.24 + 0.14 * kept.x + 0.72 * wake));
     float glow = g * g * g * (0.40 * kept.x + 0.60 * wake);
@@ -371,6 +374,14 @@ local function setLights(colors)
     for i = #lights + 1, 5 do spots[i][3] = 0 end
 end
 
+-- What narrows a ray, as in the renderer: 1 if it comes out of a piece, 2 if it goes into one that takes it in, 4 if that is right beside, or a ring is
+local function openings(r)
+    local out = r.node.type ~= "MIRROR" and 1 or 0
+    local into = r.target and r.target.type ~= "MIRROR" and r.seen >= r.length and Energy.takes(r.target, r.into) and 2 or 0
+    return out + into + ((r.target and r.length <= 1 or r.hole and r.length <= 1) and 4 or 0)
+end
+FinaleView.openings = openings
+
 local function begin(view)
     won, score, sparked, sent = view.won, view.won and view.won.score, 0, false
     if not won then return end
@@ -386,7 +397,7 @@ local function begin(view)
     for i = 1, math.min(MANY, #score.rays) do
         local r = score.rays[i]
         local c = Style.light(r.color[1], r.color[2], r.color[3])
-        rays:setFloat((i - 1) * NUMBERS * 4, r.x, r.y, r.dx, r.dy, r.seen, r.start, Style.beamWidth(r.power) / 2, r.strength, c[1], c[2], c[3], 0)
+        rays:setFloat((i - 1) * NUMBERS * 4, r.x, r.y, r.dx, r.dy, r.seen, r.start, Style.beamWidth(r.power) / 2, r.strength, c[1], c[2], c[3], openings(r))
     end
 end
 

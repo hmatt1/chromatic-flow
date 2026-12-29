@@ -44,7 +44,7 @@ local MAP = [[
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(rgba16f) uniform writeonly highp image2D map;
 // Two for each light: from and to; how bright, which color, 1 for a round one that has only a middle, and how much of it is
-// there while it comes or goes. For each piece its middle, kind (1 glass, 2 a mirror, 3 a Block, 4 steel), 1 for "/" or -1.
+// there while it comes or goes. For each piece its middle, kind (1 glass, 2 a mirror, 3 a Block, 4 steel, 5 a mixer: glass, and larger), 1 for "/" or -1.
 // Both are sorted by blocks of squares, or all in one on a board with few. For each block: its first light, how many, its first
 // piece, how many
 readonly buffer Lights { vec4 lights[]; };
@@ -535,7 +535,7 @@ local function blockOf(x, y, wide, across, down)
 end
 
 -- The numbers for the shader
-local KIND = { MIRROR = 2, WALL = 3 }
+local KIND = { MIRROR = 2, WALL = 3, ORB = 5 }
 local function send(m, view)
     local grid, room = view.grid, view.grid.room or 0
     local pad = (m.small and AROUND or PAD) + room

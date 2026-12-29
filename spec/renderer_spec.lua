@@ -1252,7 +1252,7 @@ describe("Glass pieces", function()
                     local dx, dy = Style.dir(f)
                     local far = 0
                     for i = 1, #pts, 2 do far = math.max(far, pts[i] * dx + pts[i + 1] * dy) end
-                    assert(far > 0.46 and flatness(pts, f) < 0.03, objType .. " has no point on " .. f)
+                    assert(far > 0.46 and far < 0.515 and flatness(pts, f) < 0.04, objType .. " has no point on " .. f)
                 end
                 local turned = {}
                 for k, v in pairs(config) do
@@ -3314,7 +3314,8 @@ describe("Beams", function()
                 end
             end
             table.sort(all, function(a, b) return a[1] < b[1] end)
-            assert(approx(all[1][1], 2) and approx(all[#all][2], x), x .. ": doesn't reach from one to the other")
+            -- From point to point: what is before that is drawn with the piece
+            assert(approx(all[1][1], 2 + Pieces.LEAVE) and approx(all[#all][2], x - Pieces.LEAVE), x .. ": doesn't reach from one to the other")
             for i, p in ipairs(all) do
                 assert(i == 1 or approx(all[i - 1][2], p[1]), x .. ": a gap or an overlap at " .. p[1])
                 assert(p[3] == (p[1] < red - 1e-6 and "E" or "W"), x .. ": the wrong color at " .. p[1])
@@ -3407,24 +3408,220 @@ describe("Beams", function()
         return draws
     end
 
-    it("an Orb sends each inlet straight or round one corner, in order and in proportion, to the same mixed point", function()
-        local r, g, orange = { r = 2, g = 0, b = 0 }, { r = 0, g = 1, b = 0 }, { r = 2, g = 1, b = 0 }
-        record()
-        local paths = sent(function()
-            Pieces.draw("ORB", { outputs = { "E" } }, 0, 0, 44, { light = { into = { N = g, W = r }, out = { E = orange } } })
-        end)
-        assert.equal(2, #paths)
-        local top, across = paths[1], paths[2]
-        assert.equal(0, top[12]); assert.equal(1, across[12])
-        assert(approx(top[8], 1 / 3) and approx(across[8], 2 / 3))
-        assert(approx(top[2] - top[8], -1) and approx(top[2] + top[8], across[2] - across[8]) and approx(across[2] + across[8], 1))
-        for _, path in ipairs(paths) do
-            assert(path.one and path[3] == 44 and path[4] == 0)
-            assert.equal(3, path[10])
-            for c = 1, 3 do assert.equal(Style.light(2, 1, 0)[c], path[16 + c]) end
+    it("colors that come together in an Orb are one fill: each has a way to every point, and leaves as the mix, as wide as the beam", function()
+        local r, g = { r = 2, g = 0, b = 0, along = 1 }, { r = 0, g = 1, b = 0, along = 1 }
+        local way, combine, combines, river = Style.way, Style.combine, Style.combines, Style.river
+        for _, outs in ipairs({ { "E" }, { "E", "S" } }) do
+            local ways, fills, out = {}, {}, { r = 2 / #outs, g = 1 / #outs, b = 0, along = 2 }
+            Style.way = function(...) ways[#ways + 1] = { ... } end
+            Style.combine = function(...) fills[#fills + 1] = { ... } end
+            Style.combines = function() return true end
+            Style.river = function() error("that is for one color") end
+            record()
+            local ok, err = pcall(Pieces.draw, "ORB", { outputs = outs }, 0, 0, 44, { light = { into = { N = g, W = r }, out = { E = out, S = outs[2] and out } } })
+            Style.way, Style.combine, Style.combines, Style.river = way, combine, combines, river
+            assert(ok, err); assert.equal(1, #fills); assert.equal(2 * #outs, #ways)
+            local reach, s, c, I, flats = unpack(fills[1])
+            assert(approx(reach, 0.38) and s == 44 and c == Style.light(2, 1, 0))
+            assert(flats[2] > flats[1] and flats[1] == flats[4] and (flats[3] == flats[2]) == (outs[2] ~= nil), "the glass is further in where it has a point")
+            for i, w in ipairs(ways) do
+                local from = i <= #outs and g or r
+                assert.equal(from, w[8]); assert.equal(i % #outs == 0, w[9])                   -- a color is there once, however many ways it has
+                local into, leaves = Style.beamWidth(Solver.intensity(from) * math.exp(-0.15 * 0.62)) / 2, Style.beamWidth(I) / 2
+                assert(approx(w[5], into - Style.throat(into, 0)) and approx(w[6], leaves - Style.throat(leaves, 0, true)))
+                assert(approx(I, 3 / #outs * math.exp(-0.15 * 0.36)))
+            end
         end
     end)
 
+    it("light in a mixer opens in the glass and is as wide as the beam at both ends, and a stronger one takes more of the glass", function()
+        local f = assert(io.open("game/shaders.lua")); local src = f:read("*a"):gsub("\r", ""); f:close()
+        local body = assert(src:match("float plume%(float along, vec3 wide%)%s*{(.-)\n}"))
+        local plume = setfenv(assert(loadstring("return function(along, wide) " .. body .. " end")), { min = math.min, mix = function(a, b, k) return a + (b - a) * k end,
+            smoothstep = function(a, b, x) x = math.max(0, math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x) end })()
+        local was = 0
+        for _, I in ipairs({ 0.05, 0.3, 1, 2, 8 }) do
+            local wide = { x = Style.beamWidth(I) / 2, y = Style.plume(I), z = Style.beamWidth(2 * I) / 2 }
+            assert(approx(plume(-0.38, wide), wide.x, 1e-6) and approx(plume(0.36, wide), wide.z, 1e-6))
+            if I <= 1 then assert(wide.y > 1.3 * wide.x) end
+            assert(wide.y >= was and 2 * wide.y < 0.45, "stays in the glass"); was = wide.y
+            local before = plume(-0.38, wide)
+            for t = -0.38, 0.36, 0.005 do local w = plume(t, wide); assert(math.abs(w - before) < 0.05, "a step at " .. t); before = w end
+        end
+    end)
+
+    it("a beam gets as narrow as a piece where it goes in and comes out, by the same rule in the shader, in the piece and without a shader", function()
+        local f = assert(io.open("game/shaders.lua")); local src = f:read("*a"):gsub("\r", ""); f:close()
+        local body = assert(src:match("float throat%(float w, float off, float out_, float long_%)%s*{(.-)\n}"))
+        local inShader = setfenv(assert(loadstring("return function(w, off, out_, long_) " .. body .. " end")), { max = math.max, mix = function(a, b, k) return a + (b - a) * k end,
+            smoothstep = function(a, b, x) x = math.max(0, math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x) end })()
+        for _, I in ipairs({ 0.05, 0.3, 1, 1.5, 3, 8 }) do
+            local w = Style.beamWidth(I) / 2
+            for off = 0, 1.2, 0.01 do for _, long in ipairs({ Style.SHORT, Style.FUNNEL }) do
+                assert(approx(inShader(w, off, 0, long), Style.throat(w, off, false, long), 1e-6) and approx(inShader(w, off, 1, long), Style.throat(w, off, true, long), 1e-6))
+            end end
+            assert(w - Style.throat(w, 0, true) < 0.165 and w - Style.throat(w, 0) < 0.205, "wider than a point or a flat side at " .. I)
+            if I <= 1 then assert.equal(0, Style.throat(w, 0, true)); assert.equal(0, Style.throat(w, 0)) end
+            assert(approx(Style.throat(w, 0.62, true, Style.SHORT), 0) and approx(Style.throat(w, 0.88, true), 0), "as wide as its light again")
+            -- Between two pieces side by side it goes over from one to the other without a bulge
+            local was
+            for t = 0.38, 0.62, 0.01 do
+                local now = w - Style.throat(w, t, true, Style.SHORT) - Style.throat(w, 1 - t, false, Style.SHORT)
+                assert(not was or now >= was - 1e-9, "a bulge"); was = now
+            end
+        end
+    end)
+
+    it("a beam starts at the point of a piece and in the middle of a Mirror, and knows which pieces take it in", function()
+        local view, real, seen = newView(), Style.beam, {}
+        view.grid.holes = { { x = 13, y = 5, entryDir = "E", target = { r = 1, g = 0, b = 0 } } }
+        Board.decode("1;2,5,SOURCE,RE;5,5,MIRROR,NE;5,8,ORB,E;6,8,BOOSTER,WEN;9,8,SOURCE,GE;12,5,SOURCE,RE;2,12,SOURCE,BE;4,12,WALL,glass", view.grid); solve(view, Solver.LAMP)
+        Style.beam = function(cx, cy, dx, dy, t0, t1, cs, _, _, _, _, _, _, _, _, out, into, long)
+            local x, y = math.floor((cx - view.cam.x) / cs) + 1, math.floor((cy - view.cam.y) / cs) + 1
+            seen[x .. "," .. y] = ("%.2f %s %s %s"):format(t0, tostring(out), tostring(into), long == Style.SHORT and "short" or "long")
+        end
+        record(); local ok, err = pcall(Renderer.drawBeams, view); Style.beam = real; assert(ok, err)
+        assert.equal("0.36 0 nil long", seen["2,5"]); assert.equal("-0.50 1 nil long", seen["3,5"]); assert.equal("-0.50 nil nil long", seen["4,5"])
+        assert.equal("0.00 nil nil long", seen["5,5"]); assert.equal("-0.50 nil 1 long", seen["5,7"])
+        assert.equal("0.36 0 1 short", seen["5,8"]); assert.equal("-0.50 nil nil long", seen["8,8"])                -- a Light takes nothing in
+        assert.equal("0.36 0 nil short", seen["12,5"]); assert.equal("-0.50 1 nil short", seen["13,5"]); assert.equal("-0.50 1 nil long", seen["3,12"])
+    end)
+
+    it("without shaders colors come together in an Orb too: each at its side, and the mix over them", function()
+        local red, green, both = Style.light(1, 0, 0), Style.light(0, 1, 0), Style.light(1, 1, 0)
+        record()
+        assert(not Style.combines())
+        Pieces.draw("ORB", { outputs = { "E" } }, 0, 0, 44, { light = { into = { N = { r = 0, g = 1, b = 0 }, W = { r = 1, g = 0, b = 0 } }, out = { E = { r = 1, g = 1, b = 0 } } } })
+        local first, last = {}, {}
+        for i, c in ipairs(log.colors) do
+            for name, want in pairs({ red = red, green = green, both = both }) do
+                if approx(c[1], want[1]) and approx(c[2], want[2]) and approx(c[3], want[3]) then first[name], last[name] = first[name] or i, i end
+            end
+        end
+        assert(first.red and first.green and last.both > last.red and last.both > last.green)
+    end)
+    -- A function of a shader that is a single return, as one of Lua
+    local function ofShader(name, args)
+        local f = assert(io.open("game/shaders.lua")); local src = f:read("*a"):gsub("\r", ""); f:close()
+        local body = assert(src:match("float " .. name .. "%b()%s*(%b{})"), name):sub(2, -2):gsub("//[^\n]*", "")
+        return setfenv(assert(loadstring("return function(" .. args .. ") " .. body .. " end")), { max = math.max, min = math.min, mix = function(a, b, k) return a + (b - a) * k end,
+            smoothstep = function(a, b, x) x = math.max(0, math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x) end })()
+    end
+    local RED_IN, GREEN_IN = { r = 4, g = 0, b = 0, along = 1 }, { r = 0, g = 0.02, b = 0, along = 1 }
+
+    it("however large a mixer is drawn, its light reaches the beams outside, is as wide as they are there, and none of it is there twice", function()
+        local way, combine, combines = Style.way, Style.combine, Style.combines
+        local least, most
+        for _, scale in ipairs({ 0.5, 0.8, 1, 1.12, 1.2 }) do
+            local ways, fill = {}, nil
+            Style.way = function(...) ways[#ways + 1] = { ... } end
+            Style.combine = function(...) fill = { ... } end
+            Style.combines = function() return true end
+            record()
+            local ok, err = pcall(Pieces.draw, "ORB", { outputs = { "E" } }, 0, 0, 44, { scale = scale, light = { into = { N = GREEN_IN, W = RED_IN }, out = { E = { r = 4, g = 0.02, b = 0, along = 2 } } } })
+            Style.way, Style.combine, Style.combines = way, combine, combines
+            assert(ok, err)
+            local reach, leave = fill[1], fill[7]
+            assert(reach * scale >= 0.38 - 1e-9 and leave * scale >= Pieces.LEAVE - 1e-9, "a gap at " .. scale)
+            assert(reach >= 0.36 and leave >= 0.36, "it ends in the glass at " .. scale)
+            if scale <= 1 then assert(approx(reach * scale, 0.38) and approx(leave * scale, Pieces.LEAVE), "twice at " .. scale) end
+            least, most = least or ways[1][5] * scale, most or ways[2][6] * scale
+            assert(approx(ways[1][5] * scale, least) and approx(ways[2][6] * scale, most), "another width at " .. scale)
+            -- The faintest light is sent as 1: a phone keeps its color
+            assert(approx(ways[1][10] * GREEN_IN.g, 1) and approx(ways[2][10] * RED_IN.r, 200))
+        end
+    end)
+
+    it("the powers that make the glass of a mixer are never too large for a phone", function()
+        local f = assert(io.open("game/shaders.lua")); local src = f:read("*a"); f:close()
+        local side, round = tonumber(src:match("%* flats, 0%.0, ([%d.]+)%), q2")), tonumber(src:match("float r2 = min%(dot%(at, at%) %* 5%.536, ([%d.]+)%)"))
+        assert(side ^ 14 > 1.05 and round ^ 7 > 1.05, "that is still outside of the glass"); assert(2 * side ^ 14 + round ^ 7 < 65504)
+    end)
+
+    it("light in a mixer gets narrower to the point without a notch and without a step to the beam outside, however strong", function()
+        local plume, inPoint, inMouth = ofShader("plume", "along, wide"), ofShader("inPoint", "u, aside, w"), ofShader("inMouth", "v, aside, w")
+        local function half(there) for a = 0, 0.5, 0.0005 do if there(a) < 0.5 then return a end end end
+        for _, O in ipairs({ 0.05, 0.5, 1, 2, 3, 5, 6, 8, 16, 24 }) do
+            local wide = { x = Style.edgeOf(O / 2, nil, -0.38), y = Style.plume(O / 2), z = Style.edgeOf(O, nil, 0.36) }
+            local was
+            for u = 0.24, 0.3601, 0.005 do
+                local w = plume(u, wide)
+                local now = half(function(a) return a > w and 0 or inPoint(u, a, w) end)
+                assert(not was or math.abs(now - was) < 0.013, ("a step of %.3f at %.3f with %g"):format(now - (was or 0), u, O))
+                assert(not was or wide.z > wide.y or now <= was + 1e-6, ("a notch at %.3f with %g"):format(u, O)); was = now
+            end
+            assert(approx(was, wide.z, 0.002), ("%.3f isn't as wide as the beam, %.3f, with %g"):format(was, wide.z, O))
+            assert(inMouth(0.35, wide.x, wide.x) > 0.99, "all of it comes in"); assert.equal(0, inMouth(0.35, wide.x + 0.05, wide.x))
+        end
+    end)
+
+    it("nothing narrows a beam at a Block, outside or in it; at a mixer without points both sides do", function()
+        local real = Style.beam
+        for kind, narrow in pairs({ WALL = false, ORB = true }) do
+            local got
+            Style.beam = function(...) got = { ... } end
+            record(); local ok, err = pcall(Pieces.draw, kind, { outputs = {} }, 0, 0, 44, { light = { into = { W = RED_IN }, out = {} } }); Style.beam = real; assert(ok, err)
+            assert.equal(narrow and 0 or nil, got[17]); assert.is_nil(got[16])
+            -- Without shaders by that, with them by its lens
+            local f = assert(io.open("game/shaders.lua")); local src = f:read("*a"); f:close()
+            assert.equal(narrow, not src:find("if (lens != 900.0 && lens != " .. got[14] .. ".0) radius -= throat", 1, true))
+        end
+    end)
+
+    it("where two beams meet right in front of a point nothing opens at the point yet, and nothing changes further away", function()
+        local opened = ofShader("opened", "off")
+        assert.equal(0, opened(Pieces.LEAVE)); assert.equal(1, opened(0.5)); assert(opened(0.44) > 0.85)
+        -- Without shaders: the trumpet begins as wide as the beam is there
+        record()
+        local polygon, seen = love.graphics.polygon, nil
+        love.graphics.polygon = function(_, x0, y0, _, _, _, _, x3, y3) seen = math.abs(y0 - y3) / 100 end
+        for _, I in ipairs({ 0.05, 1, 4, 8 }) do
+            for _, stop in ipairs({ 0.44, 0.5 }) do
+                Style.beam(0, 0, 1, 0, Pieces.LEAVE, stop, 100, I, Style.white, nil, 0, stop, 9, nil, nil, 0, nil, Style.SHORT)
+                local w = Style.beamWidth(I * math.exp(-0.15 * Pieces.LEAVE)) / 2
+                assert(seen <= 2 * (w - Style.throat(w, Pieces.LEAVE, true, Style.SHORT)) + 1e-6, "wider than the neck at " .. I)
+            end
+            Style.beam(0, 0, 1, 0, -0.5, 0.3, 100, I, Style.white, nil, 0, 0.3, 9); assert(approx(seen, 0.9 * Style.beamWidth(I)), "away from pieces as ever")
+        end
+        love.graphics.polygon = polygon
+    end)
+
+    it("without shaders the light in a mixer steps back as little as the beams, and is as faint as they are", function()
+        local both = Style.light(1, 1, 0)
+        for _, much in ipairs({ 1, 0.05 }) do
+            record()
+            Pieces.draw("ORB", { outputs = { "E" } }, 0, 0, 44, { dim = 0.3, light = { into = { N = { r = 0, g = much, b = 0 }, W = { r = much, g = 0, b = 0 } }, out = { E = { r = much, g = much, b = 0 } } } })
+            local a = {}
+            for _, c in ipairs(log.colors) do if approx(c[1], both[1]) and approx(c[2], both[2]) and approx(c[3], both[3]) then a[#a + 1] = c[4] end end
+            local want, n = Style.beamAlpha(2 * much), 0
+            for _, v in ipairs(a) do if approx(v, want) then n = n + 1 end end
+            assert(n >= 2, "the light in the glass and the end of it at " .. much)
+        end
+    end)
+
+    it("the light that runs when a level is solved is as narrow at a piece as the beam under it", function()
+        local FinaleView = require "game.finale_view"
+        local function ray(from, to, length, seen, hole)
+            return { node = { type = from }, target = to and { type = to, into = 4, pass = 4, feed = 1, ins = { 4 } }, into = 4, length = length, seen = seen or length, hole = hole }
+        end
+        assert.equal(3, FinaleView.openings(ray("SOURCE", "ORB", 3))); assert.equal(7, FinaleView.openings(ray("SOURCE", "PRISM", 1)))
+        assert.equal(1, FinaleView.openings(ray("SOURCE", "WALL", 3))); assert.equal(0, FinaleView.openings(ray("MIRROR", "MIRROR", 2)))
+        assert.equal(1, FinaleView.openings(ray("ORB", "ORB", 3, 1.5)), "it ends where it meets another one")
+        assert.equal(5, FinaleView.openings(ray("ORB", nil, 1, 1, {}))); assert.equal(1, FinaleView.openings(ray("ORB", nil, 4.5)))
+        assert.equal(2, FinaleView.openings(ray("MIRROR", "BOOSTER", 3)))
+        local f = assert(io.open("game/finale_view.lua")); local src = f:read("*a"):gsub("\r", ""); f:close()
+        local line = assert(src:match("float r = (tint.-);\n")); local less = assert(src:match("    r %-= (.-);"))
+        local at = assert(loadstring("local tint, s, kept, power, wake, crest, place, exp, throat = ... local r = " .. line .. " return r - (" .. less .. ")"))
+        for _, I in ipairs({ 1, 3, 8 }) do
+            local w = Style.beamWidth(I) / 2
+            local function half(s, wake, out, into)
+                return at({ a = w }, s, { x = 1 }, { x = 1, y = out, z = into, w = 0.5 }, wake, 0, { w = 3 }, math.exp, function(v, off, o, long) return Style.throat(v, off, o == 1, long) end)
+            end
+            local neck = w - Style.throat(w, 0.36, true)
+            assert(half(0.36, 0, 1, 1) < neck + 0.06 and half(0.36, 1, 1, 1) < neck + 0.08, "a bar over the point with " .. I)
+            assert(approx(half(1.5, 0.5, 1, 1), half(1.5, 0.5, 0, 0)), "as ever between them"); assert(half(2.64, 0, 1, 1) < half(2.64, 0, 1, 0) or I <= 1)
+        end
+    end)
     it("several boards in one frame: each is drawn by itself, in its own place, and no mesh is written to", function()
         local _, a = stretches("1;2,5,SOURCE,RE;6,5,ORB,E;9,5,SOURCE,GN")
         local _, b = stretches("1;2,3,SOURCE,BE")

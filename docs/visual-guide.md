@@ -46,9 +46,15 @@ understands why it works. (By Astra, the game's art director.)
   4. Light that rests carries its own colors along and stops the others (Boost). It fades by itself in half a second unless more comes in.
   5. Light that can't get in, or can't go on, spreads over the surface and fades. It is never a solid thing.
 - **So light in glass has three looks, the same in every piece:**
-  - **It flows:** strands and motes from the way in to the way out. In an Orb straight across or with one bend toward the point, side by side, each as
-    wide as its share, and one before they leave. For several points the river parts. In a Prism the same backwards, each color to its own
-    point. Keep the middle deep enough to follow a strand. The same paths show with the motes still or gone.
+  - **It flows:** strands and motes from the way in to the way out. **In an Orb one sees the colors combine.** Each comes in at its flat side as its beam and
+    opens there like a spotlight, the wider the stronger it is, with soft edges and clear glass around. Where they lie over each other their light is
+    added up for real, and that is the new color: red and green are yellow from the middle of the glass on, and three are white in the
+    middle, with yellow, magenta and cyan where only two meet. It gathers again and leaves at the point, or at each of them, as wide as the beam outside. At 44 points one
+    sees three things at a glance: one color at its side, the other at its own, and the new one between them. No line between two colors, no whirl, no
+    ball. For that an Orb is nearly as large as a Block: its flat sides are 0.36 of a square from the middle (a Block 0.375, the channel side of a Boost 0.27),
+    its points reach to 0.49. The new color is the largest thing in it, and there is clear glass in the corners. The strands follow the light, each with one bend to the point, slower where it is wide and quicker as it gathers: a texture in it, never the thing itself.
+    One color alone runs straight on or round one bend, and parts to several points side by side. In a Prism each color goes to its own
+    point. The same shows with the motes still or gone, and without shaders.
   - **It rests:** no strands, no direction, nothing that moves. A soft, deep glow of the glass itself, a little brighter low at the rim. What comes in
     flows a short way and is one with it. It comes in a tenth of a second and gets paler everywhere at once, never with a front: a Block and an Orb by the
     numbers of a Boost, though there it is only a picture (restOf in renderer.lua). A board that comes up has it at once.
@@ -62,6 +68,9 @@ understands why it works. (By Astra, the game's art director.)
   boards) the glow is 1.1 to 1.8 cells wide instead.
 - Width means strength, in proportion: what a beam is wider than the faintest one is its light. Never fake strength to
   celebrate a move.
+- A beam begins at the point of a piece, not under it. One that is wider than the opening of a piece flows in and out like through a neck: on half a square it gets as
+  narrow as a point (0.23 of a square and a little more) or a flat side (0.30) and has its width again after that, side by side on what room there is.
+  The light of a single Light is never that wide. Nothing narrows at a Mirror, a ring, a Block, or where light is turned away.
 - **A Boost** is a flask of two layers, and no sign says so, the glass does: a clear channel straight from the flat side to the point, and around it the
   glass that the neck fills. What comes down the neck can't get to the point and rests around the channel. A beam runs through that. If its color
   rests there, the glass gives to it on the way and it leaves wider. If not it is turned away at the mouth; of a mix only that part, and the rest goes in,
@@ -130,8 +139,8 @@ a ring wants and what is too weak.
   motes. No waves: two things for one job, and many beams side by side looked frayed. Where there are no motes (the small boards of the hints and the dial, a phone that
   can't make them, a board seen from far away) it still swells gently, or it would stand still. Between 32 and 20 points a square one goes softly over into the other.
 - **A beam is made of motes** (game/energy.lua), so fine that one sees threads that flow and never a dot: lighter and darker shades of
-  its own color, more of them the stronger it is, at the speed of the flow. In glass they show what a piece does: they join on
-  the way to each point in an Orb, part in a Prism, go out of the glass into the beam in a Boost, get slower and are gone where light comes to
+  its own color, more of them the stronger it is, at the speed of the flow. In glass they show what a piece does: they take on the
+  new color where the light does in an Orb, part in a Prism, go out of the glass into the beam in a Boost, get slower and are gone where light comes to
   rest, run along the outside where it is turned away, wind into a ring. The light itself still changes at once. What was on its way when the player took its way comes apart like a wisp, thinner from the
   first picture on, and the last of it is gone after 0.45 s: that is the only thing that remembers. It never looks like a beam, and where
   there is light of another color now nothing of the old one stays. Only what is on the screen has motes, as many as in a

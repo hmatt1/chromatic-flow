@@ -121,6 +121,13 @@ end
 -- what is added to that is in proportion to the light. So three times the light looks like it, behind a Boost or an Orb.
 local LEAST, GROWTH = 0.065, 0.095
 function Style.beamWidth(intensity) return LEAST + GROWTH * intensity end
+-- How much narrower to each side a beam is, half as wide as w at full width, off cells from the middle of a piece it goes into, or
+-- with out comes out of: as in the shader
+Style.FUNNEL, Style.SHORT = 0.50, 0.24
+function Style.throat(w, off, out, long)
+    local k = math.max(0, math.min(1, (off - 0.38) / (long or Style.FUNNEL)))
+    return (out and 0.85 or 0.80) * math.max(0, w - (out and 0.115 or 0.150)) * (1 - k * k * (3 - 2 * k))
+end
 function Style.beamAlpha(intensity) return math.min(1, 1.12 * intensity ^ 0.55) end
 
 -- Displayed colour of a beam: hue from the channel ratio, lifted a little so
@@ -352,6 +359,18 @@ local function plainBeam(cx, cy, dx, dy, t0, t1, cs, width, c, a, flow, from)
     end
 end
 
+-- In a piece it is as narrow as at the opening, in the plain way too
+local function inside(I, cs, leaves)
+    local w = Style.beamWidth(I)
+    return cs * (w - 2 * Style.throat(w / 2, 0, leaves))
+end
+
+-- Half as wide as it is at t, narrower at the pieces it comes out of and goes into: see Style.beam
+local function halfAt(t, I, at, out, into, long)
+    local half = Style.beamWidth(I * math.exp(-FADING * (t - (at or 0)))) / 2
+    return half - Style.throat(half, t + (out or 9), true, long) - Style.throat(half, (into or 9) - t, false, long)
+end
+
 -- The usual way: every stretch of beam is a square that the beam shader puts in place. Between
 -- Style.beginBeams and Style.endBeams they are collected and drawn together. Outside of that,
 -- inside pieces, each is drawn at once, because glass goes under and over it.
@@ -393,6 +412,9 @@ end
 -- Can it draw where two beams meet as it moves? Not in the plain way
 function Style.meetingMoves() return shader ~= nil end
 
+-- And colors that lie over each other in a mixer?
+function Style.combines() return shader ~= nil and Shaders.get("mix") ~= nil end
+
 function Style.beginBeams() collecting, count = shader ~= nil, 0 end
 
 function Style.endBeams()
@@ -403,7 +425,7 @@ end
 -- I0, c0: brightness and colour coming in; I1, c1: going out. Both as they would be at t = 0.
 -- stop: where it runs into a beam coming the other way, if it does. to: where the light around it ends.
 local NOWHERE = 1000
-local function stretch(cx, cy, dx, dy, t0, t1, cs, I0, c0, I1, c1, flow, stop, to, hold, lens)
+local function stretch(cx, cy, dx, dy, t0, t1, cs, I0, c0, I1, c1, flow, stop, to, hold, lens, out, into, long)
     local moved, soft = flow and flow % SPACING or -1, 0.7 / (cs * pixels)
     -- Room for the beam at its widest, on top of a swell, and for what is pushed out to the sides
     local widest = Style.beamWidth(math.max(I0, I1) * math.exp(-FADING * t0))
@@ -412,7 +434,7 @@ local function stretch(cx, cy, dx, dy, t0, t1, cs, I0, c0, I1, c1, flow, stop, t
     -- A single strip can bend inside glass. It has no meeting, so that slot describes the bend.
     if lens then half = math.max(half, 0.26) end
     numbers:setFloat(count * NUMBERS * 4, cx, cy, dx * cs, dy * cs, t0, t1, half, soft, I0, I1, moved, hold or lens or stop or NOWHERE,
-        c0[1], c0[2], c0[3], clock % AGAIN, c1[1], c1[2], c1[3], to)
+        c0[1], c0[2], c0[3], clock % AGAIN, collecting and (out or 9) or c1[1], collecting and (into or 9) or c1[2], collecting and (long or Style.FUNNEL) or c1[3], to)
     if not collecting then return put(hold and boosted or one, 1) end
     count = count + 1
     if count == MANY then
@@ -424,25 +446,36 @@ end
 -- Draws a beam of brightness I and colour c from t0 to t1 along (dx, dy), measured in cells
 -- from (cx, cy). flow is from Style.flowAt; nil draws it without swells. I is its brightness
 -- at at, 0 unless given. stop: see stretch. to: where a piece or a ring takes the light in, if it does. lens: its path in glass, see
--- pieces.lua. rest: it finds no way out and is gone by t1, in the color of the light that rests there
-function Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c, flow, at, stop, to, lens, rest)
+-- pieces.lua. rest: it finds no way out and is gone by t1, in the color of the light that rests there. out: how far behind (cx, cy) the piece is
+-- that it comes out of, into: how far ahead the one it goes into, if there are any: there it gets as narrow as they are. long: how far that takes. Within a piece out or into is 0
+function Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c, flow, at, stop, to, lens, rest, out, into, long)
     if t1 <= t0 then return end
     if shader then
         I = I * math.exp(FADING * (at or 0))
         -- No glow inside pieces: glass has its own
-        return stretch(cx, cy, dx, dy, t0, t1, cs, I, c, I, rest or c, flow, stop, to or 9, nil, lens)
+        return stretch(cx, cy, dx, dy, t0, t1, cs, I, c, I, rest or c, flow, stop, to or 9, nil, lens, out, into, long)
     end
+    local within = not to and (out or into)
+    local width = within and inside(I, cs, out) or cs * Style.beamWidth(I)
     if rest then                         -- in steps, each paler
         local a, from = Style.beamAlpha(I * math.exp(FADING * (at or 0))), math.max(t0, t1 - 0.24)
-        plainBeam(cx, cy, dx, dy, t0, from, cs, cs * Style.beamWidth(I), c, a, flow, at)
-        for i = 0, 5 do plainBeam(cx, cy, dx, dy, from + (t1 - from) * i / 6, from + (t1 - from) * (i + 1) / 6, cs, cs * Style.beamWidth(I), c, a * (1 - (i + 0.5) / 6), flow, at) end
+        plainBeam(cx, cy, dx, dy, t0, from, cs, width, c, a, flow, at)
+        for i = 0, 5 do plainBeam(cx, cy, dx, dy, from + (t1 - from) * i / 6, from + (t1 - from) * (i + 1) / 6, cs, width, c, a * (1 - (i + 0.5) / 6), flow, at) end
         return
     end
-    local width, wide = cs * Style.beamWidth(I), stop and stop - t1 < 0.01 and math.min(0.22, t1 - t0)
-    plainBeam(cx, cy, dx, dy, t0, wide and t1 - wide or t1, cs, width, c, Style.beamAlpha(I), flow, at)
+    local wide = stop and stop - t1 < 0.01 and math.min(0.22, t1 - t0)
+    -- In front of a piece in small steps, each a little narrower
+    local a, b = t0, wide and t1 - wide or t1
+    if width > 0.23 * cs and (out or into) and not within then
+        local n = math.ceil((b - a) * cs / 2)
+        for i = 0, n - 1 do
+            local t = a + (b - a) * (i + 0.5) / n
+            plainBeam(cx, cy, dx, dy, a + (b - a) * i / n, a + (b - a) * (i + 1) / n, cs, 2 * cs * halfAt(t, I, at, out, into, long), c, Style.beamAlpha(I), flow, t)
+        end
+    else plainBeam(cx, cy, dx, dy, a, b, cs, width, c, Style.beamAlpha(I), flow, at) end
     if wide then                         -- it opens out in front of the other one
         local x0, y0, x1, y1 = cx + dx * (t1 - wide) * cs, cy + dy * (t1 - wide) * cs, cx + dx * (t1 - 0.02) * cs, cy + dy * (t1 - 0.02) * cs
-        local a, b = width * 0.45, width * 0.5 + 0.20 * cs
+        local a, b = math.min(width * 0.45, cs * halfAt(t1 - wide, I, at, out, into, long)), width * 0.5 + 0.20 * cs          -- from as narrow as it is there
         Style.color(c, Style.beamAlpha(I))
         love.graphics.polygon("fill", x0 - dy * a, y0 + dx * a, x1 - dy * b, y1 + dx * b, x1 + dy * b, y1 - dx * b, x0 + dy * a, y0 - dx * a)
     end
@@ -455,64 +488,87 @@ end
 function Style.beamThrough(dx, dy, t0, t1, s, I0, c0, I1, c1, flow, hold)
     c1 = I1 > 0 and c1 or c0
     if shader then
-        return stretch(0, 0, dx, dy, t0, t1, s, I0 * math.exp(-FADING), c0, I1, c1, flow, nil, 9, c0 == Style.crystal and -1 or hold)
+        return stretch(0, 0, dx, dy, t0, t1, s, I0 * math.exp(-FADING), c0, I1, c1, flow, nil, 9, c0 == Style.crystal and -1 or hold, not hold and 900 or nil)
     end
     local mouth = hold and hold > 0 and c0 ~= Style.crystal and -0.268 or 0          -- of the channel in a Boost: not all of it goes on
-    plainBeam(0, 0, dx, dy, t0, math.min(mouth, t1), s, s * Style.beamWidth(I0), c0, Style.beamAlpha(I0), flow, -1)
-    if I1 > 0 and mouth < 0 then plainBeam(0, 0, dx, dy, mouth, 0, s, s * Style.beamWidth(I1 * (1 - hold)), c1, Style.beamAlpha(I1), flow) end
-    if I1 > 0 then plainBeam(0, 0, dx, dy, 0, t1, s, s * Style.beamWidth(I1), c1, Style.beamAlpha(I1), flow) end
+    plainBeam(0, 0, dx, dy, t0, math.min(mouth, t1), s, hold and inside(I0, s) or s * Style.beamWidth(I0), c0, Style.beamAlpha(I0), flow, -1)
+    if I1 > 0 and mouth < 0 then plainBeam(0, 0, dx, dy, mouth, 0, s, inside(I1 * (1 - hold), s, true), c1, Style.beamAlpha(I1), flow) end
+    if I1 > 0 then plainBeam(0, 0, dx, dy, 0, t1, s, inside(I1, s, true), c1, Style.beamAlpha(I1), flow) end
 end
 
--- Looking out of an Orb along face f (N, E, S, W = 1..4), where across
--- the beam does side g belong? Centre in radii, half-width in radii.
--- At a fork look back up the stream instead, and reverse the centre.
-local function lane(f, g, light)
-    local left, ahead, right = light[(f + 2) % 4 + 1], light[(f + 1) % 4 + 1], light[f % 4 + 1]
+-- One color in an Orb, from side i to point j (N, E, S, W = 1..4): which way it bends, and, looking back from the side at all points,
+-- where its lane begins, in radii, and what share of the width it has
+function Style.riverPath(i, j, outgoing)
+    local bend = 2 - (i - j) % 4
+    local left, ahead, right = outgoing[(i + 2) % 4 + 1], outgoing[(i + 1) % 4 + 1], outgoing[i % 4 + 1]
     local total = left + ahead + right
-    local share = light[g] / total
-    local side = 2 - (g - f) % 4
-    if side == 0 then return (left - right) / total, share, side end
-    return side * (1 - share), share, side
-end
-
-function Style.riverPath(i, j, incoming, outgoing)
-    local start, split = lane(i, j, outgoing)
-    local finish, share, bend = lane(j, i, incoming)
-    -- Adjacent inlets and adjacent points: two bends touch and carry
-    -- the mix on, rather than crossing two more streams through them.
-    if split < 1 and share < 1 and incoming[(i + 1) % 4 + 1] == 0 then
-        if bend == 0 then return nil end
-        return bend, 0, 1, 0, 1
-    end
-    return bend, -start, split, finish, share
+    local split, side = outgoing[j] / total, 2 - (j - i) % 4
+    return bend, side == 0 and (right - left) / total or -side * (1 - split), split
 end
 
 -- One strip from inlet to point. In place of the origin and strip height
 -- send the two lanes; beam_one bends the vertices, not the picture.
-function Style.river(dx, dy, t0, t1, s, I0, c0, I1, c1, flow, leaving, bend, start, split, finish, share)
+function Style.river(dx, dy, t0, t1, s, I0, c0, I1, c1, flow, leaving, bend, start, split)
     if shader then
-        numbers:setFloat(0, start, finish, dx * s, dy * s, t0, t1, split, share,
+        numbers:setFloat(0, start, 0, dx * s, dy * s, t0, t1, split, 1,
             I0 * math.exp(-FADING), I1, flow and flow % SPACING or -1, bend + 1,
             c0[1], c0[2], c0[3], clock % AGAIN, c1[1], c1[2], c1[3], leaving and leaving % SPACING or -1)
         return put(one, 1)
     end
-    -- A plain stroke up to the join. Pieces draws the mixed end once.
+    -- A plain stroke up to the point. Pieces draws the end once.
     local a = s * math.min(0.108, 0.5 * Style.beamWidth(I0 * math.exp(-FADING)))
-    local b = s * math.min(0.158, 0.5 * Style.beamWidth(I1))
-    local x, y = a * start, b * finish
+    local b = 0.5 * inside(I1, s, true)
+    local x = a * start
     love.graphics.push()
     love.graphics.rotate(math.atan2(dy, dx))
     Style.color(c0, Style.beamAlpha(I0))
-    love.graphics.setLineWidth(a * split + b * share)
+    love.graphics.setLineWidth(a * split + b)
     if bend == 0 then
-        love.graphics.line(t0 * s, x, -0.20 * s, x, 0.04 * s, y, 0.18 * s, y)
+        love.graphics.line(t0 * s, x, -0.20 * s, x, 0.04 * s, 0, 0.18 * s, 0)
     else
         local u, v = bend * x, bend * (split < 1 and 0.125 or 0.205) * s
         local w = 0.14 * s
-        love.graphics.line(u, -bend * t0 * s, u, v, u + 0.076 * (w - u), y + 0.617 * (v - y),
-            u + 0.293 * (w - u), y + 0.293 * (v - y), u + 0.617 * (w - u), y + 0.076 * (v - y), w, y, 0.18 * s, y)
+        love.graphics.line(u, -bend * t0 * s, u, v, u + 0.076 * (w - u), 0.617 * v,
+            u + 0.293 * (w - u), 0.293 * v, u + 0.617 * (w - u), 0.076 * v, w, 0, 0.18 * s, 0)
     end
     love.graphics.pop()
+end
+
+-- Colors that meet in a mixer, see the mix shader. It is asked for each way first, and then draws them all at once
+local ways, WAYS, TWELVE = 0, nil, 12 * 4
+local LEAVES, FLATS, LOOK = { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }
+-- How wide light of this brightness opens in the glass, half of it: strong light takes more of the glass, and a faint one makes a small plume
+function Style.plume(I) return math.min(0.215, 0.055 + 0.108 * math.sqrt(I)) end
+-- Half as wide as a beam is at the opening of a piece, on a swell as well. at: -0.38 or 0.36. I: its brightness there
+function Style.edgeOf(I, flow, at)
+    local w = Style.beamWidth(I)
+    local half = w / 2
+    if flow and amount > 0 then
+        local k = math.max(0, math.min(1, (w - 0.15) / 0.17))
+        half = half * (1 + (MORE + (LESS - MORE) * k * k * (3 - 2 * k)) * Style.swellAt(at - flow, clock))
+    end
+    return half - Style.throat(half, 0, at > 0)
+end
+-- ax, ay: towards the side it comes in at; bx, by: towards the point. half0, half1: half as wide as it comes in and as it leaves, I how bright it is there,
+-- light: its color as { r, g, b }, and times how much that is sent. last: the last way of this color
+function Style.way(ax, ay, bx, by, half0, half1, I, light, last, times)
+    WAYS = WAYS or love.data.newByteData(TWELVE * 4)
+    WAYS:setFloat(ways * 48, ax, ay, bx, by, half0, Style.plume(I), half1, Style.beamAlpha(I), light.r * times, light.g * times, light.b * times, last and 1 or 0)
+    ways = ways + 1
+end
+-- reach: how far it goes from the middle, leave: and where it goes out; s: size of a square; c: the color that leaves, I how bright; flats: see the shader
+function Style.combine(reach, s, c, I, flats, flow, leave)
+    local mix, before = Shaders.get("mix"), love.graphics.getShader()
+    LEAVES[1], LEAVES[2], LEAVES[3], LEAVES[4] = c[1], c[2], c[3], Style.beamAlpha(I)
+    for i = 1, 4 do FLATS[i] = flats[i] end
+    LOOK[1], LOOK[2], LOOK[3], LOOK[4] = ways, 0.7 / (s * pixels), flow and flow * 9 % (2 * math.pi) or 0, amount
+    mix:send("ways", WAYS)
+    mix:send("leaves", LEAVES); mix:send("flats", FLATS); mix:send("look", LOOK); mix:send("reach", reach); mix:send("leave", leave)
+    love.graphics.setShader(mix)
+    love.graphics.setColor(1, 1, 1, alphaMul)
+    love.graphics.draw(square, -reach * s, -reach * s, 0, 2 * reach * s, 2 * reach * s)
+    love.graphics.setShader(before)
+    ways = 0
 end
 
 -- Round glow; same blend-mode rule as glowLine

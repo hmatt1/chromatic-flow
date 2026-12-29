@@ -249,6 +249,16 @@ local function meeting(key)
     if p.met == boards then return p.contact, p.step end
 end
 
+-- Does this piece take in light that goes this way?
+local function takes(cell, d)
+    local c, f = cell.config, Style.opposite(d)
+    if cell.type == "ORB" then
+        for _, out in ipairs(c.outputs) do if out == f then return false end end
+        return true
+    end
+    return cell.type == "PRISM" and c.inputFace == f or cell.type == "BOOSTER" and (c.passFace == f or c.feedFace == f)
+end
+
 function Renderer.drawBeams(view)
     local beams, grid, cam = view.beams, view.grid, view.cam
     if not beams then return end
@@ -289,9 +299,12 @@ function Renderer.drawBeams(view)
                 -- The segment runs from t0 to t1 along the direction of travel,
                 -- with 0 at the cell centre.
                 local t0, t1 = -0.5, 0.5
-                if cells[p.cell] then t0 = 0 end
-                -- One can see into a piece that has stepped back: from there on it is drawn with that, see Pieces.draw
-                local through = pass == 2 and t0 == 0 and cells[p.cell].type ~= "MIRROR" and Grip.dim(view, p.x, p.y) < 1
+                local here = cells[p.cell]
+                if here then t0 = 0 end
+                -- Out of a piece it starts at the point: before that it is drawn with the piece, see Pieces.draw. While that still flies to its square
+                -- there is none
+                local coming = here and view.anims and not calm and view.anims[p.cell]
+                local from = here and here.type ~= "MIRROR" and not (coming and ((coming.dx or 0) ~= 0 or (coming.dy or 0) ~= 0))
                 if grid:getHole(p.x, p.y) then t1 = -0.36
                 elseif cells[p.ahead] then
                     -- Light runs right up to a mirror, so you see it bounce
@@ -304,7 +317,7 @@ function Renderer.drawBeams(view)
                     local push = p.contact.push * p.step
                     stop, splash = stop + push, p.splash and p.splash + push
                 end
-                if through then t0 = Pieces.LEAVE end
+                if from and pass == 2 then t0 = Pieces.LEAVE end
                 local goes = not stop or stop > t0
                 local ends = goes and stop and stop <= t1
                 if ends then t1 = stop end
@@ -338,7 +351,12 @@ function Renderer.drawBeams(view)
                     -- Waves travelling along the beam show which way the light goes;
                     -- with shapes on, those do it instead
                     local moved = not shapes and not calm and Style.flowAt(flow, beam) or nil
-                    Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c, moved, 0, splash, ends and 9 or t1 ~= 0.5 and t1 or grid:getHole(p.x + dx, p.y + dy) and 0.64 or 9)
+                    -- A wide one is as narrow as the glass where it comes out of it and where it goes in
+                    local behind, ahead = cells[p.behind], cells[p.ahead]
+                    local out = here and here.type ~= "MIRROR" and 0 or not here and behind and behind.type ~= "MIRROR" and 1 or nil
+                    local into = ahead and not ends and takes(ahead, p.d) and 1 or nil
+                    local near = here and (ahead or grid:getHole(p.x + dx, p.y + dy)) or grid:getHole(p.x, p.y)
+                    Style.beam(cx, cy, dx, dy, t0, t1, cs, I, c, moved, 0, splash, ends and 9 or t1 ~= 0.5 and t1 or grid:getHole(p.x + dx, p.y + dy) and 0.64 or 9, nil, nil, out, into, near and Style.SHORT or Style.FUNNEL)
                 else
                     -- One shape per cell, taking turns between the colours in the
                     -- beam. The count is carried along so a shape keeps its form

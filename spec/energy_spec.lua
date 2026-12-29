@@ -114,7 +114,7 @@ describe("Energy", function()
         end
     end)
 
-    it("keeps the three colors in order until they leave as white and reverses the lanes at a fork", function()
+    it("one color parts to three points side by side; three go to one, each from its own color to the mix, as wide as the beams at both ends", function()
         local Style = require "game.style"
         for _, split in ipairs({ false, true }) do
             local view = board({ { 3, 4, "SOURCE", { color = "R", dir = "E" } },
@@ -128,10 +128,16 @@ describe("Energy", function()
             for _, way in ipairs(Energy.waysOf(view.machine, view.grid)) do
                 if way.kind == K.JOIN then
                     local l = Energy.look(way)
-                    local side = split and way.out - 2 or way.into == 4 and 0 or way.into - 2
-                    assert.equal(side, l.bend)
-                    assert(math.abs((split and l.start or l.finish) - side * 2 / 3) < 0.001)
-                    assert(math.abs((split and l.share or l.part) - 1 / 3) < 0.001)
+                    if split then
+                        local side = way.out - 2
+                        assert.equal(K.JOIN, l.kind); assert.equal(side, l.bend)
+                        assert(math.abs(l.start - side * 2 / 3) < 0.001 and math.abs(l.share - 1 / 3) < 0.001)
+                    else
+                        assert.equal(K.MIX, l.kind); assert.equal(1, l.share)
+                        assert.equal(way.into == 4 and Style.light(1, 0, 0) or way.into == 1 and Style.light(0, 1, 0) or Style.light(0, 0, 1), l.c0)
+                        assert(l.mid > 1.3 * Style.beamWidth(l.I0) / 2, "it opens"); assert(l.I1 > 2.5 * l.I0, "and all of it leaves")
+                        assert(math.abs(l.len - (way.into == 4 and 0.76 or 0.24 + math.pi * 0.13)) < 0.001)
+                    end
                     assert.equal(split and Style.light(1, 0, 0) or Style.light(1, 1, 1), l.c1)
                     assert.equal(Style.FLOW, l.speed)
                     count = count + 1
@@ -141,17 +147,43 @@ describe("Energy", function()
         end
     end)
 
-    it("takes two bends instead of crossing adjacent streams, and gathers if nothing can leave", function()
+    it("light that is turned away on the outside of a piece is as wide as its beam, and at the mouth of a Boost as narrow as that", function()
+        local Style, Solver_ = require "game.style", Solver.LAMP
+        Solver.LAMP = 6
+        local ok, err = pcall(function()
+            for _, mouth in ipairs({ false, true }) do
+                local view = board({ { 2, 4, "SOURCE", { color = "R", dir = "E" } },
+                    { 5, 4, "BOOSTER", mouth and { passFace = "W", feedFace = "N", exitFace = "E" } or { passFace = "E", feedFace = "N", exitFace = "W" } } })
+                view.grid.cells["5,4"].glass = { r = 0, g = 1, b = 0 }
+                view.machine = Solver.compile(view.grid:toLayout()); view.beams = view.machine.beams
+                local rows, stage = {}, nil
+                stage = Energy.newStage(view.grid, { linkData = { setFloat = function(_, at, ...) if select("#", ...) > 20 then rows[at / 128] = { ... } end end }, groupData = { setFloat = function() end } })
+                run(stage, view)
+                local way; for _, w in ipairs(stage.ways) do if w.kind == K.HOLD and w.lit then way = w end end
+                local row = assert(rows[assert(way, "it is turned away").lit.link])
+                assert.equal(K.HOLD, row[6]); assert.equal(mouth, way.out ~= nil)
+                local wide = Style.beamWidth(Energy.look(way).I0)
+                assert(wide > 0.4 and math.abs(row[7] - (mouth and wide - 2 * Style.throat(wide / 2, 0) or wide)) < 1e-6)
+            end
+        end)
+        Solver.LAMP = Solver_; assert(ok, err)
+        local f = assert(io.open("game/energy.lua")); local src = f:read("*a"); f:close()
+        assert(src:find("if (kind < 6 || kind > 8) { w0 -=", 1, true), "and the card takes nothing more off")
+        -- Tails: only what begins in the glass has none before it
+        local cut = assert(src:match("w%.r%[1%]%.y < 0%.5 || (.-) %? max%(own%.x %- long_, 0%.0%)")):gsub("w%.r%[1%]%.y", "kind"):gsub("&&", "and")
+        for name, kind in pairs(K) do if name ~= "BEAM" then assert.equal(name == "WELL" or name == "GIVE", loadstring("local kind = ... return " .. cut)(kind)) end end
+    end)
+    it("two colors both go to each of two points, and gather if nothing can leave", function()
         local view = board({ { 3, 4, "SOURCE", { color = "R", dir = "E" } },
             { 4, 3, "SOURCE", { color = "G", dir = "S" } }, { 4, 4, "ORB", { outputs = { "S", "E" } } } })
-        local paths = 0
+        local paths = {}
         for _, w in ipairs(Energy.waysOf(view.machine, view.grid)) do
             if w.kind == K.JOIN then
                 local l = Energy.look(w)
-                if l then assert(l.bend ~= 0 and l.part == 1); paths = paths + 1 end
+                assert.equal(K.MIX, l.kind); assert.equal(0.5, l.share); paths[w.into .. ">" .. w.out] = true
             end
         end
-        assert.equal(2, paths)
+        assert(paths["4>2"] and paths["4>3"] and paths["1>2"] and paths["1>3"])
         -- One faint light is visible on the way in, but not after the split.
         view.grid:remove(4, 3)
         local weak, pools = Solver.compile(view.grid:toLayout(), 0.02), 0

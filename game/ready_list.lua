@@ -44,6 +44,7 @@ for _, f in ipairs(FACES) do shape("SOURCE", { dir = f }, Ready.PIECES) end
 shape("WALL", {}, Ready.PIECES)
 shape("ORB", ORB, Ready.PIECES)
 lit("ORB", ORB, { "W" }, { "N", "E" })
+lit("ORB", ORB, { "S", "W" }, { "N", "E" })          -- and where colors come together
 shape("PRISM", PRISM, Ready.PIECES)
 for i = 1, 3 do Ready.make(Ready.PIECES, function() Pieces.fan(i) end) end
 lit("PRISM", PRISM, { "W" }, { "N", "E", "S" })

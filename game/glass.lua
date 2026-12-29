@@ -125,6 +125,25 @@ function Glass.fan(x, radius, spread, at)
     return mesh
 end
 
+-- Light that opens softly in the glass, for a phone without shaders. Points right. rows: { x, half its width, how much there is of it, how soft its sides are, 1.5 unless given }
+function Glass.plume(rows)
+    if not love.graphics.newMesh then return nil end
+    local vertices, map, n = {}, {}, 8
+    for i, row in ipairs(rows) do
+        for k = 0, n do
+            local v = k / n * 2 - 1
+            vertices[#vertices + 1] = { row[1], row[2] * v, 0, 0, 1, 1, 1, row[3] * (1 - v * v) ^ (row[4] or 1.5) }
+            if i > 1 and k > 0 then
+                local q = #vertices
+                for _, m in ipairs({ q - n - 2, q - n - 1, q - 1, q - n - 1, q, q - 1 }) do map[#map + 1] = m end
+            end
+        end
+    end
+    local mesh = love.graphics.newMesh(vertices, "triangles", "static")
+    mesh:setVertexMap(map)
+    return mesh
+end
+
 -- A flat side, cut as a bevel: a thin bright lip on the outside, then glass that gets
 -- clearer inwards. Points right, with its lip at x and half its length given.
 function Glass.bevel(x, half)
@@ -180,6 +199,7 @@ function Glass.drawBody(shape, s, tint, lit, dx, dy)
         local before = love.graphics.getShader()
         RAY[1], RAY[2], RAY[3] = dx, dy, lit
         shader:send("ray", RAY)
+        shader:send("pointed", shape.pointed or 0.30)
         love.graphics.setShader(shader)
         draw(shape.body, s)
         love.graphics.setShader(before)

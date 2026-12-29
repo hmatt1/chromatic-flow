@@ -12,9 +12,9 @@ that only somebody who looks notices, so those come first in every check. A numb
 |---|---|---|---|
 | L1 | Color is light and means something. What isn't light has no color, unless it says which light is meant (a ring that waits, a point of a Prism, a color to choose). Exceptions: amber warns "not here", pink-red "this is lost for good", and every chapter has a world of its own, which one knows at a glance. That is never taken for light, and no beam, ring or control is harder to read in it. | ★ | eye |
 | L2 | Light is instant. Only glass takes time, and only glass remembers. | ★ | test |
-| L3 | Colors mix in an Orb and nowhere else. Beams cross without touching. Where two run into each other, both end. | · | test; the glow around them too, but on small boards: eye |
+| L3 | Colors mix in an Orb and nowhere else, and one sees it: each opens into the glass from its side, and where they lie over each other they are the new color, before it leaves. Beams cross without touching. Where two run into each other, both end. | · | test; the glow around them too, but on small boards: eye |
 | L4 | A beam is one solid color, at most a little paler. White only for white light. At the front of the light that runs when a level is solved it is paler. | ★ | test on the board |
-| L5 | Width means strength, and nothing else changes it. Where a beam has no motes to show its flow (small boards, a board seen from far away) it swells gently. | ★ | test, where a beam has motes |
+| L5 | Width means strength, and nothing else changes it, but where a beam wider than the opening of a piece goes in or out: there it narrows to that, over half a square at most. Where a beam has no motes to show its flow (small boards, a board seen from far away) it swells gently. | ★ | test, where a beam has motes |
 | L6 | Light never just ends: something takes it in, stops it, or it spreads along the outside. | ★ | test |
 | L7 | Light fades on its way: the nearer, the stronger. | · | test |
 | L8 | Every Light is equally strong, whatever its color. | · | test |
