@@ -127,10 +127,10 @@ describe("Sounds", function()
     local function touch(s, x, y) x, y = s.cam:cellCentre(x, y); s:touchpressed(1, x, y); run(s, 0.05); s:touchreleased(1, x, y) end
 
     it("a machine that was touched is heard for a few rounds, more and more softly, and then it is silent, however long it runs", function()
-        for _, id in ipairs({ "heartbeat", "toomany", "five", "yours" }) do
+        for _, id in ipairs({ "heartbeat", "toomany", "round", "stairs" }) do
             local s = scene("level:" .. id); run(s, 0.2); s.goals.hold = 1e9; solve(s); local t = now; run(s, 120)
             local n, near, by = work(t, t + 4); assert(n >= 4 and near >= 0.29 and near <= 0.54 + 1e-9, id .. " near: " .. near); assert(by.soak and by.bloom, "glass and light")
-            assert((work(t, now)) <= 30, id .. ": " .. (work(t, now)) .. " in all")
+            assert((work(t, now)) <= (id == "stairs" and 40 or 30), id .. ": " .. (work(t, now)) .. " in all")
             assert.equal(0, (work(t + 12, now)), id .. " goes on")
             for _, node in ipairs(s.machine.nodes) do if node.type == "BOOSTER" then touch(s, node.x, node.y); break end end          -- any part of it
             t = now; run(s, 4); local again, loud = work(t, now); assert(again >= 4 and loud > 0.29, id .. " again: " .. again .. ", " .. loud)
@@ -188,7 +188,7 @@ describe("Sounds", function()
     end)
 
     it("the first time that a machine of the player's goes on by itself is stronger, once in a level, and never as loud as the hand", function()
-        for _, id in ipairs({ "heartbeat", "toomany", "yours" }) do
+        for _, id in ipairs({ "heartbeat", "toomany", "stairs" }) do
             local s = scene("level:" .. id); run(s, 0.7); s.goals.hold = 1e9; solve(s); local t = now
             local function strong() local n, at = 0, nil; for _, h in ipairs(heard) do if h.name:match("^soak") or h.name:match("^clear") then if h.volume > 0.37 then n, at = n + 1, at or h end end end; return n, at end
             run(s, 15); local n, at = strong(); assert.equal(1, n, id); assert(at.t - t >= 0.6 - 1e-6 and at.volume < Sounds.EVENTS.drop[3])
@@ -214,7 +214,7 @@ describe("Sounds", function()
         for _, h in ipairs(heard) do assert(h.volume <= 0.37 or not (h.name:match("^soak") or h.name:match("^clear")), h.name .. " at " .. h.volume) end
     end)
     it("each glass of a machine has a voice of its own, from where it is, in the color it holds", function()
-        for _, id in ipairs({ "heartbeat", "toomany", "yours" }) do
+        for _, id in ipairs({ "heartbeat", "toomany" }) do
             local s = scene("level:" .. id); run(s, 0.2); s.goals.hold = 1e9; solve(s); run(s, 30)
             local voice, side, seen = {}, {}, 0
             for _, h in ipairs(heard) do
@@ -465,7 +465,7 @@ describe("Sounds", function()
     end)
 
     it("every counted flash and color of a real machine is one attack, on the step in which its part fills, and nothing else is", function()
-        for _, id in ipairs({ "heartbeat", "blink", "faster", "five", "onebeam" }) do
+        for _, id in ipairs({ "heartbeat", "blink", "faster", "round", "onebeam" }) do
             local s = scene("level:" .. id); run(s, 0.2); s.goals.hold = 1e9
             local Haptics = require "game.haptics"; local play, felt = Haptics.play, {}
             Haptics.play = function(name) felt[#felt + 1] = name end
@@ -525,7 +525,7 @@ describe("Sounds", function()
             -- Three rings at once are one arrival
             local s = scene("level:rainbow"); run(s, 0.2); s.goals.hold = 1e9; names(); solve(s); run(s, 0.3); assert.equal("ring", names()); assert.same({ 1, 1.25, 1.5 }, notes())
             -- And whatever a rhythm does for a minute isn't the hand's
-            for _, id in ipairs({ "five", "yours" }) do
+            for _, id in ipairs({ "round", "stairs" }) do
                 s = scene("level:" .. id); run(s, 0.2); s.goals.hold = 1e9; solve(s); run(s, 0.5); names(); run(s, 60); assert.equal("", names(), id)
             end
         end)

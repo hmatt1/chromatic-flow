@@ -617,16 +617,24 @@ Levels.LEVELS = {
     .    .    .    .    .
   ]] },
 
--- A stair of five, and the way back. One stands there and shows how it goes on. Which one matters: with this one no Mirrors can leave
--- two of them out, for three would beat as well. Only one ring: with five of them it took 7 seconds until all had flashed
-{ id = "five", name = "Five in a circle", spare = { MIRROR = 2 }, flashes = 2,
-  learn = "Five beat as well: it isn't about fewer, it is about odd.",
+-- The circle only keeps time for the beam on the right, once the player has closed it. Behind the second Boost that one is red for
+-- 1.00 s and blue for 1.00, over and over. The change takes 0.15 s, 0.08 of it look purple, and it never goes dark
+-- (tools/lab/main.lua blink blink). Three things do that. The beam is always both colors, so there is light at every moment.
+-- Green joins red on its way to the bolt, and its turn is before red: it lets nothing through itself, but it stops blue that is still in
+-- the beam, so red is there at once when it comes. (With blue it would keep blue going far too long.) And the lengths make both last as
+-- long: whoever moves something here has to measure again
+{ id = "blink", name = "Red, blue, red, blue", flashes = 2,
+  learn = "What beats on the bolts of a beam makes it change its color in time.",
   map = [[
-    .    .    *R^~ Gv   .    .
-    R>   ?+WS @EN  ?+NW Rv   .
-    .    .    B>   ?+WN +NW  .
-    .    ?\   .    .    ?+EN G<
-    .    .    .    .    .    .
+    .    .    .    .    .    .    .    .
+    .    Rv   .    .    .    .    .    .
+    .    ?+NE .    .    \    .    *RB^~ .
+    .    ?@ES .    .    .    @E   ?+SW .
+    .    .    B>   +WS  @NE  .    ?+SW .
+    G>   +WN  .    @NE  .    /    .    .
+    .    .    .    .    B>   .    ?@N  .
+    .    .    .    .    .    .    R^   .
+    .    .    .    .    .    .    .    .
   ]] },
 
 -- The red Light on the bolt holds green back for good. Only where green joins it does yellow let it through. Without that
@@ -661,24 +669,19 @@ Levels.LEVELS = {
     .    .    B^   .    .    .    .
   ]] },
 
--- The circle only keeps time for the beam on the right, once the player has closed it. Behind the second Boost that one is red for
--- 1.00 s and blue for 1.00, over and over. The change takes 0.15 s, 0.08 of it look purple, and it never goes dark
--- (tools/lab/main.lua blink blink). Three things do that. The beam is always both colors, so there is light at every moment.
--- Green joins red on its way to the bolt, and its turn is before red: it lets nothing through itself, but it stops blue that is still in
--- the beam, so red is there at once when it comes. (With blue it would keep blue going far too long.) And the lengths make both last as
--- long: whoever moves something here has to measure again
-{ id = "blink", name = "Red, blue, red, blue", flashes = 2,
-  learn = "What beats on the bolts of a beam makes it change its color in time.",
+-- The machine runs as it comes. Its three beams are as strong as each other where they come together, and each is only gone once the next one is there:
+-- so between two of them there is their mix, and never white
+{ id = "colors", name = "All of them", flashes = 1,
+  learn = "Where one beat fades into the next they mix: three colors that take turns are all the colors there are.",
   map = [[
+    .    .    ?/   .    .    .    ?\   .
+    .    .    .    .    Gv   .    .    .
+    R>   +WS  @EN  .    +NW  .    .    .
+    .    .    .    .    @SE  .    ?@E  *CYM>~
     .    .    .    .    .    .    .    .
-    .    Rv   .    .    .    .    .    .
-    .    ?+NE .    .    \    .    *RB^~ .
-    .    ?@ES .    .    .    @E   ?+SW .
-    .    .    B>   +WS  @NE  .    ?+SW .
-    G>   +WN  .    @NE  .    /    .    .
-    .    .    .    .    B>   .    ?@N  .
-    .    .    .    .    .    .    R^   .
+    .    \    .    @WS  +EN  B<   .    .
     .    .    .    .    .    .    .    .
+    .    .    .    ?\   .    .    ?/   .
   ]] },
 
 -- The same two below, which remember as in the last level, and above them a circle of three that has only two of its lights. Green is the third: it gets there on the one
@@ -711,19 +714,20 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .    .
   ]] },
 
--- A circle only beats while it is short, a dozen squares or so all the way around. Lights further
--- away hardly matter for that, so ours is as small as can be, and the room is around it.
-{ id = "yours", name = "Your own rhythm", spare = { MIRROR = 2, ORB = 1 }, flashes = 2,
-  learn = "Build a whole machine from what you know.",
+-- The last one. Three colors that take turns go up one beam and become all of them, and five glasses of white light pass them on, each a moment later: nobody touches it,
+-- and the colors run up the stairs. The first glass has to be near the machine, or it is never full and what goes up is pale
+{ id = "stairs", name = "Up the stairs", flashes = 1,
+  learn = "All of it: a machine that keeps going by itself, all colors out of three, and glass that passes on what it is shown.",
   map = [[
-    .    .    .    .    Gv   .    .    .
-    .    .    .    .    .    .    .    .
-    .    .    ?/   .    ?+NW .    .    .
-    *B<~ .    ?@NW .    ?@ES .    *G>~ .
-    .    .    ?+SE ?@SW ?+EN .    .    R<
-    .    .    .    .    .    .    .    .
-    .    .    B^   *Rv~ .    .    .    .
-    .    .    .    .    .    .    .    .
+    .    .    .    .    W>   +WS  *CYM>~
+    .    .    .    .    .    .    .
+    .    .    W>   +WS  .    +SW  .
+    .    .    Rv   .    .    W^   .
+    W>   +WS  .    +SW  .    .    .
+    ?/   .    ?+NW W^   .    .    .
+    @NE  ?@N  ?@SW .    .    .    .
+    ?+SE @NW  ?+EN G<   .    .    .
+    B^   .    .    .    .    .    .
   ]] },
 }
 

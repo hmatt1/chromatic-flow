@@ -14,7 +14,7 @@ local Grip = {}
 
 local PRESS_TIME, RELEASE_TIME, MISS_TIME = 0.065, 0.08, 0.20
 local GIVE, GIVE_TIME = 0.06, 0.08              -- how far a mark gives when it is used, in cells, and for how long
-local COME, COME_CALM = 0.08, 0.05              -- how long it takes to appear
+local COME = 0.08                               -- how long it takes to appear
 local OTHERS, ASIDE, BACK = 0.32, 0.08, 0.10    -- how much of the rest stays while one part is used; seconds to there and back
 
 local push = { [1] = 0, [-1] = 0 }              -- how far each arrow is pressed, 0 to 1
@@ -147,7 +147,7 @@ function Grip.update(view, dt)
     local g = Layout.gripOf(view)
     local s = view.selected
     local new = not g or not shown or s.x ~= shown.x or s.y ~= shown.y
-    shownT = not new and shownT + dt or 0
+    shownT = (new and 0 or shownT) + dt
     shown = g and s or nil
     updateHalo(view, g, dt)
 
@@ -279,18 +279,11 @@ function Grip.draw(view)
     local g, s = Layout.gripOf(view), view.selected
     local cell = g and s and view.grid:get(s.x, s.y)
     if not cell then return end
-    local calm = W.calm(view)
-    local t = math.min(1, shownT / (calm and COME_CALM or COME))
-    local k = 1 - (1 - t) ^ 3
+    local k = W.calm(view) and 1 or Layout.ease(math.min(1, shownT / COME))
     if k <= 0 then return end
     local turned = view.turn and view.turn.total or 0
     Style.withAlpha(k, function()
         love.graphics.push()
-        if not calm and k < 1 then
-            local grow = 0.88 + 0.12 * k
-            love.graphics.translate(g.x * (1 - grow), g.y * (1 - grow))
-            love.graphics.scale(grow)
-        end
         if g.cw then arrows(view, g, turned) end
         drawHandles(view, g, cell, turned)
         love.graphics.pop()

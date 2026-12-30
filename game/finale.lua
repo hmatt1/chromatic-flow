@@ -8,8 +8,7 @@
 -- Where beams come together the light waits for the last of them: that is when the mix is there. In a machine
 -- that goes round in a circle somebody has to begin, and that is whoever has waited longest; from there it
 -- goes round once. A ring keeps its light until the last one has its own. Then all of them let go
--- together, and all are at the way on in the same moment. They go in, and it is dark and silent for a breath, before it
--- opens and everything is home.
+-- together, and all reach the way on as it begins to fill.
 
 local Solver = require "game.solver"
 
@@ -18,8 +17,7 @@ local Finale = {}
 Finale.MOST = 24                          -- events at most: more than that is a rattle
 local SHORTEST, LONGEST = 0.66, 1.80      -- seconds from the first light until all rings have theirs
 local BASE, PER_SQUARE, PER_MOMENT = 0.30, 0.030, 0.060      -- in between: the longer the way, and the more there is on it
-Finale.BREATH, Finale.FALL = 0.09, 0.54   -- all rings have their light: a breath, and then how long until it is home,
-Finale.FLIGHT = 0.35                      -- of which it is on its way for this long
+Finale.BREATH, Finale.FALL = 0.09, 0.54   -- all rings have their light: a breath, and then how long until it is home
 local FAINT = 0.012                       -- as everywhere, less can't be seen
 local SAME = 1e-6                         -- of a square: the same moment
 
@@ -312,7 +310,7 @@ function Finale.compose(grid, goals, home, machine)
     local events = eventsOf(kept, { t = length, kind = "home", x = home and home.x or 0, y = home and home.y or 0,
         color = hue(r, g, b), strength = 1, ways = math.min(3, #rings) })
     return { events = events, length = length, rays = shown, answers = kept, rings = rings, square = square, leave = leave,
-        arrive = leave + Finale.FLIGHT, colors = colors }
+        arrive = length, colors = colors }
 end
 
 return Finale

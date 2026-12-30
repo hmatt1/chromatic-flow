@@ -96,7 +96,7 @@ describe("Energy", function()
     end)
 
     it("goes on where the solver says: each beam ends where the next way begins", function()
-        for _, n in ipairs({ "first", "mix", "rainbow", "brighter", "five", "onebeam" }) do
+        for _, n in ipairs({ "first", "mix", "rainbow", "brighter", "round", "onebeam" }) do
             local view = solved(n)
             for _, w in ipairs(Energy.waysOf(view.machine, view.grid)) do
                 if w.kind == K.BEAM and w.ray.target then
@@ -324,7 +324,7 @@ describe("Energy", function()
     end)
 
     it("is gone at once where a machine goes dark by itself", function()
-        local view, stage, quick = solved("five"), nil, false
+        local view, stage, quick = solved("round"), nil, false
         stage = Energy.newStage(view.grid)
         for _ = 1, 400 do
             view.machine:step(DT); run(stage, view)
@@ -492,7 +492,7 @@ describe("Energy", function()
     end)
 
     it("only light that the player has brought is lighter as it comes: not a board that opens, nor what a machine does", function()
-        local view = solved("five")
+        local view = solved("round")
         local stage = Energy.newStage(view.grid); run(stage, view)
         for _, w in ipairs(stage.ways) do if w.lit then assert.equal(-1, w.lit.news) end end
         for _ = 1, 300 do

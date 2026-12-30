@@ -20,6 +20,10 @@ another game goes to the shelf.
 | **Light one can count.** No fading, or in whole steps. | Today 14 % are lost with every square, and nobody can work with that. | Not tried. 13, 17 and 42 live on distance |
 | **Afterglow.** Light leaves a glow for some beats, so colors mix across time. | Not tried. | If one plans it or only pokes |
 
+**In the game since** (2026-12-30): glass that remembers its color (chapter Memory); three colors that take turns fade into each other and are all six, pure and without end (`colors`), and
+glass lit by white passes them on, each a moment later (`stairs`). Tried and no good: all four glasses of the wheel passing on at once (it becomes white), memories that add up (glass keeps
+the last color only).
+
 Not as good: all glass on the same beat (machines of any size only blink in twos, 45 fails, and 44 works with a piece less); one Boost after the other (39 and 45 fail).
 
 ## Shelf: maybe another game

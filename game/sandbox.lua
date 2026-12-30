@@ -29,7 +29,7 @@ end
 -- What there was to meet in levels that are gone, besides Mirrors and Lights. With ~ it was only on the board
 local MET = { wall = "~WALL", tangle = "~WALL", either = "~WALL", keepout = "~ORB WALL", firstcome = "ORB", white = "ORB", twice = "ORB", middle = "ORB",
     pair = "~ORB PRISM", orange = "SOURCE ORB PRISM", takeout = "ORB PRISM ~WALL", recipe = "ORB PRISM", order = "~ORB PRISM ~WALL", nogreen = "ORB PRISM", yourlight = "SOURCE ~ORB PRISM",
-    twocolors = "~ORB BOOSTER", sum = "ORB BOOSTER", g_white = "~BOOSTER", below = "BOOSTER", letblue = "ORB ~BOOSTER", g_three = "ORB BOOSTER" }
+    twocolors = "~ORB BOOSTER", sum = "ORB BOOSTER", g_white = "~BOOSTER", below = "BOOSTER", letblue = "ORB ~BOOSTER", g_three = "ORB BOOSTER", five = "~ORB BOOSTER", yours = "ORB BOOSTER" }
 
 -- The pieces the player has met in a level that is solved, as a set. mine in it: those they have had in their own hand
 function Sandbox.known(solved)

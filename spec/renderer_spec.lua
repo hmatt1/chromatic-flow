@@ -1552,6 +1552,24 @@ describe("Renderer.draw states", function()
     local Grip = require "game.grip"
     local function step(view, dt) view.time = view.time + dt; Renderer.update(view, dt) end
 
+    it("the marks come with the corners, at full size from the first frame", function()
+        for _, calm in ipairs({ false, true }) do
+            local view = crowd(); view.prefs.calm = calm; step(view, 1 / 60)
+            view.selected = { x = 9, y = 8 }
+            local function marks(dt)
+                step(view, dt); record()
+                local scaled = false
+                love.graphics.scale = function() scaled = true end
+                Grip.draw(view)
+                assert(not scaled); assert(#log.colors > 0)
+                return log.colors[#log.colors][4]
+            end
+            assert(approx(marks(1 / 60), calm and 1 or 1 - (1 - 1 / 60 / 0.08) ^ 3))
+            assert(approx(marks(0.04 - 1 / 60), calm and 1 or 0.875))
+            assert.equal(1, marks(0.04))
+        end
+    end)
+
     it("what is around the selected piece steps back in 0.08 s, itself and what is far away doesn't, and comes back in 0.10 s", function()
         for _, calm in ipairs({ false, true }) do
             local view = crowd(); view.prefs.calm = calm; step(view, 0.02)
@@ -2260,6 +2278,36 @@ describe("Feel: what is only there to feel good", function()
         assert(ok, err)
     end)
 
+    it("the stream is still entering the lens for the first 133 ms of its fill", function()
+        local Finale, View = require "game.finale", require "game.finale_view"
+        local view, dot, pool = newView(), Style.glowDot, Style.pool
+        view.solved, view.level = {}, { def = require("game.level_book").LIST[1], number = 1 }
+        view.layout = Layout.compute(390, 766, 7, 9, { "MIRROR" })
+        local score = Finale.compose(view.grid)
+        view.won = { t = 0, score = score }
+        local front, fill
+        Style.glowDot = function(x, _, radius) if radius == 18 then front = x end end
+        Style.pool = function(_, _, _, _, a) fill = a / 0.9 end
+        local function frame(age)
+            view.time, front, fill = score.length + age, nil, 0
+            record(); View.update(view, 1 / 60); View.drawWay(view)
+        end
+        local ok, err = pcall(function()
+            local r = view.layout.next
+            local endX = r.x + r.w / 2 - View.RADIUS * 0.80
+            frame(-0.05); assert(front and front < endX); assert.equal(0, fill)
+            frame(0); assert(approx(endX, front)); assert.equal(0, fill)
+            frame(0.11); assert(approx(endX, front)); assert(approx(fill, 0.875))
+            frame(0.132); assert(approx(endX, front))
+            frame(0.134); assert.is_nil(front); assert(fill > 0.9)
+            frame(0.22); assert(approx(fill, 1))
+            view.prefs = { calm = true }
+            frame(0.125); assert.is_nil(front); assert(approx(fill, 0.5))
+        end)
+        Style.glowDot, Style.pool = dot, pool
+        assert(ok, err)
+    end)
+
     it("the ten rings of a chapter wait dark around the way on, are lit once all light is home, and stay", function()
         local Levels, Finale, W = require "game.level_book", require "game.finale", require "game.widgets"
         for _, last in ipairs({ { 10, 10 }, { 50, 50 }, { 13, 50 }, { 3, 20 } }) do modes(function(prefs)            -- the level, and how many are solved: with and without something next
@@ -2903,6 +2951,23 @@ describe("Overlays", function()
         first = switches(view)[1]; assert(first.at > 0.3 and first.at < 1, "at " .. first.at); assert.is_true(first.lit)
         for _ = 1, 5 do switches(view) end; assert(approx(switches(view)[1].at, 1))
         view.prefs.calm, view.prefs.sound = true, false; assert(approx(switches(view)[1].at, 0))
+        Renderer.enter(newView())
+    end)
+
+    it("reversing a switch gives it 0.10 s from the position actually drawn", function()
+        local view = newView(); view.prefs, view.screen = { sound = true }, "settings"
+        Renderer.enter(view); switches(view)
+        local at = 1
+        for _, on in ipairs({ false, true, false, true }) do
+            view.prefs.sound = on
+            local to = on and 1 or 0
+            local first = switches(view)[1]
+            assert.equal(on, first.lit)
+            assert(approx(first.at, to + (at - to) * (5 / 6) ^ 3))
+            at = to + (at - to) / 8
+            assert(approx(switches(view, 2 / 60)[1].at, at))
+        end
+        assert(approx(switches(view, 0.05)[1].at, 1))
         Renderer.enter(newView())
     end)
 

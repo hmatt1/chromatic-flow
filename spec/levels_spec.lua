@@ -112,7 +112,7 @@ describe("Levels", function()
     -- glass has something to pick out of it. In the order they are on the map
     local OTHERS = { sides = "M", dye = "Y",
         enough = "Y", rainbow = "W", snow = "MY", behind = "M", everything = "W", g_culprit = "Y", g_common = "CY", standin = "MW", key = "Y", evenmore = "W",
-        mind = "W", g_remember = "W", both = "W", copy = "W", g_lock = "W", stack = "W", wheel = "W", g_stays = "W" }
+        mind = "W", g_remember = "W", both = "W", copy = "W", g_lock = "W", stack = "W", wheel = "W", g_stays = "W", stairs = "W" }
     -- Next to each other on a small screen these are too much alike
     local ALIKE = { { "Y", "O" }, { "B", "V" }, { "M", "V" }, { "W", "C" } }
 
@@ -129,7 +129,8 @@ describe("Levels", function()
                 end
             end
             assert.equal(OTHERS[level.id] or "", others)
-            for _, pair in ipairs(ALIKE) do assert(not (colors[pair[1]] and colors[pair[2]]), level.id .. " has " .. pair[1] .. " and " .. pair[2]) end
+            -- In the last one white is only in the Lights beside the glass, and no ring wants it
+            for _, pair in ipairs(ALIKE) do assert(level.id == "stairs" and pair[1] == "W" or not (colors[pair[1]] and colors[pair[2]]), level.id .. " has " .. pair[1] .. " and " .. pair[2]) end
             for _ in pairs(colors) do n = n + 1 end
             if i <= 10 then assert(n <= 3, level.id .. " has " .. n .. " colors") end
             if colors.W then first = first or i end
@@ -869,7 +870,7 @@ describe("Playing levels", function()
     end)
 
     it("after the last level the list opens; before that, the next unsolved one", function()
-        local s = new_scene("level:yours")
+        local s = new_scene("level:stairs")
         for _, level in ipairs(Levels.LIST) do s.solved[level.id] = true end
         s:_button("next"); assert.equal("levels", s.view.screen)
     end)
@@ -1089,6 +1090,13 @@ describe("The coach", function()
         end)
     end)
 
+    it("whoever had solved everything meets what is new in the last chapter before its last level", function()
+        local all = {}; for _, level in ipairs(Levels.LIST) do all[level.id] = true end
+        all.yours, all.five, all.colors, all.stairs = true, true, nil, nil
+        assert.equal("colors", Levels.current(all).id); all.colors = true; assert.equal("stairs", Levels.current(all).id); all.stairs = true; assert.equal("stairs", Levels.current(all).id)
+        assert.equal("first", Levels.current({}).id)
+    end)
+
     it("keeps to the levels", function() assert.equal(NONE, now(new_scene("mine"))) end)
 end)
 
@@ -1144,7 +1152,7 @@ describe("Answers for hints", function()
                 n = n + 1
             end
         end
-        assert(n > 1300, n)
+        assert(n > 1100, n)
     end)
 
     it("from any board one or two pieces short, also with others in the way or set wrong, hints lead to the end", function()

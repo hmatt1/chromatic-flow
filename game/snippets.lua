@@ -223,8 +223,8 @@ Snippets.OF = {
     g_word = "opens", ember = "tint", key = "through", evenmore = "row",
     wash = "wash", itself = "itself", mind = "keep", g_remember = "keep", both = "keep", winner = "memory",
     copy = "keep", g_lock = "lock", stack = "keep", wheel = "lock",
-    heartbeat = "circle", faster = "shorter", toomany = "four", five = "circle", round = "opens", onebeam = "join", blink = "through",
-    awake = "memory", g_stays = "keep", yours = "circle",
+    heartbeat = "circle", faster = "shorter", toomany = "four", blink = "through", round = "opens", onebeam = "join", colors = "mix",
+    awake = "memory", g_stays = "keep", stairs = "circle",
 }
 
 local function smooth(t)

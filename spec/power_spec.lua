@@ -94,7 +94,7 @@ describe("Power", function()
     end)
 
     it("is over after a while, also where a machine comes in between", function()
-        for _, id in ipairs({ "heartbeat", "five", "yours" }) do
+        for _, id in ipairs({ "heartbeat", "round", "stairs" }) do
             local level, g = Levels.get(id), Grid.new()
             Levels.lay(level, g)
             local old = compile(g); run(old, 1)

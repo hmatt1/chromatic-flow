@@ -472,9 +472,9 @@ describe("Menus: levels", function()
     end)
 
     it("the level on the table can always be gone back to, even in a chapter that is closed", function()
-        local s = start({ open = "level:yours", solved = first(3) }); tap(s, s.view.layout.levels)
+        local s = start({ open = "level:stairs", solved = first(3) }); tap(s, s.view.layout.levels)
         assert.equal(5, s.view.dial.chapter); assert.is_true(s.view.dial.open)
-        tap(s, s.view.layout.middle); assert.is_nil(s.view.screen); assert.equal("yours", s.level.id)
+        tap(s, s.view.layout.middle); assert.is_nil(s.view.screen); assert.equal("stairs", s.level.id)
     end)
 end)
 
@@ -813,7 +813,7 @@ describe("Menus: solved, and on", function()
         tap(s, s.view.layout.next); assert.equal(27, Levels.number(s.level)); assert.is_nil(s.view.won)
         s = after("friend", first(9)); assert.equal(1, s.view.won.chapter)                 -- the last of its chapter
         tap(s, s.view.layout.next); assert.equal(11, Levels.number(s.level))
-        s = after("yours", first(49)); tap(s, s.view.layout.next); assert.equal("levels", s.view.screen); assert.equal(5, s.view.dial.chapter)
+        s = after("stairs", first(49)); tap(s, s.view.layout.next); assert.equal("levels", s.view.screen); assert.equal(5, s.view.dial.chapter)
         s = after("first", ""); tap(s, s.view.layout.next); assert.equal(2, Levels.number(s.level))
         -- One that was solved before: the way on is there again without any fanfare
         s:_open("level:first"); sounds = {}; frames(s, 120); assert.is_true(s.view.won.quiet); assert.equal(0, #sounds)

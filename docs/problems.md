@@ -1,10 +1,10 @@
 # What is wrong right now
 
 As of 2026-12-28, commit f9b4622. The owner rates the game 3 of 10 and wants a 10. This is what stands between, the most important first.
-**Since 2026-12-29 the chapters are new** (Light, Color, Glass, Memory, Machines), and since 12-30 the first four have been gone through as a whole: twice the same idea, levels
-in the wrong place and jumps in difficulty are out, and Memory has a story of its own up to the wheel in 40. Numbers in the rows below are those of build 228. 1 and 2, the cheats
-in 48 and 49, are solved, and 4, 5 and 6 are better, which only players can confirm. **Next: Machines** (41 to 50). It hasn't been gone through: `five` and `blink` are the
-weakest, and nothing there is as strong as the wheel. All colors running around the wheel by themselves doesn't work, they become white.
+**Since 2026-12-30 all five chapters are new** (Light, Color, Glass, Memory, Machines): each has a story and an ending, ideas come back once with a consequence, twice the same idea is
+out. Memory ends with the wheel (40), Machines and the game with a rainbow that runs up the stairs (50). Numbers in the rows below are those of build 228. 1 and 2, the cheats in 48 and 49,
+are solved; 4 to 7 and 15 are better, which only players can confirm. **So 3 is first now: five people who don't know it.** What to watch: do they get what glass does in 3, is 29 fair, do
+they wait for the glass in 37 to 40, and what do they do at the end.
 It lists problems, not solutions. A problem goes when its last column is true, not when something was changed.
 
 **How sure**

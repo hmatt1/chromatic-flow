@@ -60,10 +60,18 @@ end
 local function turnSwitches(view, dt)
     if shown == "settings" then flow = flow + dt end
     for id, name in pairs(PREF) do
-        local to, at = view.prefs and isOn(view.prefs, name) and 1 or 0, rings[id]
-        if shown ~= "settings" or not at or W.calm(view) then rings[id] = to
-        elseif at < to then rings[id] = math.min(to, at + dt / SLIDE)
-        else rings[id] = math.max(to, at - dt / SLIDE) end
+        local to, ring = view.prefs and isOn(view.prefs, name) and 1 or 0, rings[id]
+        if not ring then
+            rings[id] = { at = to, to = to, t = 1 }
+        elseif shown ~= "settings" or W.calm(view) then
+            ring.at, ring.to, ring.t = to, to, 1
+        else
+            if ring.to ~= to then ring.from, ring.to, ring.t = ring.at, to, 0 end
+            if ring.t < 1 then
+                ring.t = math.min(1, ring.t + dt / SLIDE)
+                ring.at = ring.from + (to - ring.from) * Layout.ease(ring.t)
+            end
+        end
     end
 end
 
@@ -301,7 +309,8 @@ local function drawSettings(view)
         local on = isOn(view.prefs, name)
         W.touched(r.id, r.x + r.w / 2, y, r.w / 2 - 4, 28)
         W.SIGNS[name](r.x + 40, y, on, flow)
-        W.switch(r.x + r.w - 112, r.x + r.w - 36, y, on, rings[r.id] or on and 1 or 0, view.prefs, flow)
+        local ring = rings[r.id]
+        W.switch(r.x + r.w - 112, r.x + r.w - 36, y, on, ring and ring.at or on and 1 or 0, view.prefs, flow)
     end
 end
 

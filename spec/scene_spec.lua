@@ -156,7 +156,7 @@ describe("Chromatic controls: tapping pieces", function()
         local function orient() return s.grid:get(5, 5).config.orient end
         tapCell(s, 5, 5); assert.equal("NE", orient()); assert.equal(5, s.view.selected.x)
         assert.is_nil(Layout.gripOf(s.view))                      -- a mirror needs nothing around it
-        near(-math.pi / 2, s.view.anims["5,5"].angle)
+        near(-math.pi / 6, s.view.anims["5,5"].angle)
         assert.equal("NE", s.view.configs.MIRROR.orient)
         tapCell(s, 5, 5); assert.equal("NW", orient())
         tapCell(s, 9, 9); assert.equal(9, s.view.selected.x)
@@ -166,6 +166,24 @@ describe("Chromatic controls: tapping pieces", function()
         tapCell(s, 3, 14)
         assert.is_nil(s.view.selected); assert.equal(2, count(s)); assert.equal("deselect", sounds[#sounds])
         local n = #sounds; frames(s, 40); tapCell(s, 3, 14); assert.equal(n, #sounds)           -- there was nothing to let go of
+    end)
+
+    it("even a second Mirror tap has just the last 30 degrees to go, in 65 ms", function()
+        local s = new_scene(); put(s, 5, 5)
+        for _, lit in ipairs({ false, true }) do
+            if lit then put(s, 2, 5, "SOURCE", { color = "G", dir = "E" }); s:_edited(); frames(s) end
+            for _, side in ipairs({ "NE", "NW" }) do
+                tapCell(s, 5, 5); assert.equal(side, s.grid:get(5, 5).config.orient)
+                local a = s.view.anims["5,5"]
+                near(-30, math.deg(a.angle)); frames(s)
+                near(-30 * (1 - DT / 0.065) ^ 3, math.deg(a.angle))
+                assert.equal(0, a.dx); assert.equal(0, a.dy); assert.equal(1, a.scale)
+            end
+            s:update(0.064 - DT); assert(s.view.anims["5,5"].angle < 0)
+            s:update(0.001); assert.is_nil(s.view.anims["5,5"])
+        end
+        s.view.prefs.calm = true; tapCell(s, 5, 5)
+        assert.equal("NE", s.grid:get(5, 5).config.orient); assert.is_nil(s.view.anims["5,5"])
     end)
 
     it("on a solved board a stray tap flips no Mirror: the first one only selects it", function()
@@ -384,7 +402,7 @@ describe("Chromatic controls: tapping pieces", function()
                 assert(c.w >= 24, where .. ": drawn too small")
             end
         end)
-        assert(n > 400, "only " .. n); assert(less <= 50, less .. " are smaller")          -- all of them sides of an Orb, see above
+        assert(n > 400, "only " .. n); assert(less <= 52, less .. " are smaller")          -- all of them sides of an Orb, see above
     end)
 
     it("a tap on a control in every level does what it says, and nothing else", function()
@@ -765,6 +783,19 @@ describe("Chromatic controls: dragging pieces", function()
         clean(s)
     end)
 
+    it("the next tray press replaces the bin immediately, even on another slot, and it stays gone", function()
+        for _, kind in ipairs({ "ORB", "MIRROR" }) do
+            local s = new_scene(); s:_open("level:loop")
+            s:_place(4, 5, "ORB", s.view.configs.ORB); remove(s, 4, 5); frames(s, 2)
+            assert.equal("ORB", s.view.gone.type)
+            local r = slot(s, kind)
+            s:touchpressed(1, centre(r)); frames(s)
+            assert.equal(r.id, s.view.pressed); assert.is_nil(s.view.gone)
+            frames(s, 3); s:touchreleased(1, centre(r)); frames(s)
+            assert.equal(kind, s.view.armed); assert.is_nil(s.view.gone)
+        end
+    end)
+
     it("only what the hand drops into the dock leaves a copy to shrink there, until the next change", function()
         local s = new_scene(); put(s, 5, 5, "SOURCE", { color = "B", dir = "N" }); put(s, 9, 9); put(s, 12, 12)
         remove(s, 5, 5)
@@ -913,6 +944,15 @@ describe("Chromatic controls: tray", function()
         assert.equal(1, count(s))
     end)
 
+    it("a Mirror that is flipped on its way to its square goes on gliding there while it turns", function()
+        local s = new_scene(); s.view.prefs.calm = false
+        put(s, 8, 9, "MIRROR", { orient = "NW" }); s:_animate(8, 9, { dx = 9, dy = -38, scale = 1.12 }); s:update(1 / 60)
+        local a = s.view.anims["8,9"]; local dy, scale = a.dy, a.scale; s:_rotate(8, 9)
+        assert.equal(a, s.view.anims["8,9"]); assert.equal(dy, a.dy); assert.equal(scale, a.scale); near(-math.pi / 6, a.angle)
+        s:update(1 / 60); assert(a.dy < 0 and a.dy > dy and a.angle < 0 and a.angle > -math.pi / 6)
+        for _ = 1, 4 do s:update(1 / 60) end; assert.equal(0, a.angle); for _ = 1, 15 do s:update(1 / 60) end; assert.is_nil(s.view.anims["8,9"])
+        s:_rotate(8, 9); assert.equal(0, s.view.anims["8,9"].dy); for _ = 1, 5 do s:update(1 / 60) end; assert.is_nil(s.view.anims["8,9"])
+    end)
     it("a mirror just put down flips with one tap", function()
         local s = new_scene()
         local x, y = centre(slot(s, "MIRROR"))

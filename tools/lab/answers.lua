@@ -15,7 +15,7 @@ local Answers = require "game.answers"
 local Rules = require("game.objects").Rules
 local STEP, LONGEST = Rules.STEP, 32 / Rules.SPEED
 local BOARDS = 400000000                     -- for one level, going back from the rings; takeout takes 300 million
-local BIG = { yours = 2000 }                 -- machines nobody can search completely: how many tries
+local BIG = { stairs = 60 }                 -- machines nobody can search completely: how many tries
 
 local GLASS = { {}, { r = 1 }, { g = 1 }, { b = 1 }, { r = 0.5 }, { g = 0.5 }, { b = 0.5 } }
 

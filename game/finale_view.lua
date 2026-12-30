@@ -669,12 +669,15 @@ local function along(t)
     return a * CURVE1[1] + b * CURVE1[3] + c * CURVE2[1] + d * CURVE2[3], a * CURVE1[2] + b * CURVE1[4] + c * CURVE2[2] + d * CURVE2[4]
 end
 
-local TAIL = 0.38                         -- how far the end of a stream is behind its front, as a share of its time
+local TAIL = 0.133                        -- seconds behind the front, still flowing in as the lens fills
 
 local function drawStreams(view, bx, by)
     if not runs(view) then return end
     local t = since(view)
-    if t < score.leave or t > score.length then return end
+    if t <= score.leave or t >= score.arrive + TAIL then return end
+    local elapsed, flight = t - score.leave, score.arrive - score.leave
+    local front = math.min(1, elapsed / flight) ^ 1.7
+    local tail = math.max(0, (elapsed - TAIL) / flight) ^ 1.7
     local shader = strip and Shaders.get("stream")
     love.graphics.push("all")
     if shader then
@@ -682,8 +685,6 @@ local function drawStreams(view, bx, by)
         love.graphics.setShader(shader)
     else love.graphics.setBlendMode("add") end
     for _, ring in ipairs(score.rings) do
-        local way = (t - score.leave) / (score.arrive - score.leave)
-        local front, tail = math.min(1, math.max(0, way)) ^ 1.7, math.min(1, math.max(0, way - TAIL)) ^ 1.7
         if tail < 1 and front > tail then          -- in its very first moment it has no length
             curveOf(view, ring, bx, by)
             local c = Style.light(ring.color[1], ring.color[2], ring.color[3])

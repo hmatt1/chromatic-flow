@@ -118,7 +118,9 @@ a ring wants and what is too weak.
 - Light changes immediately. The response to that change may linger.
 - The answer to a finger is there in the next frame. What happens often is done in 0.10 s, only
   rare rewards take longer, and nothing blocks the next touch.
-- 0.08 s: touch and snap, controls appear and what is around them steps back (0.10 s to come again), the bin opens. 0.18 s: a piece falls into it, where it lands after 0.088 s, for the eye, the ear and the hand, and the tray is back.
+- A tapped Mirror is on its new side at once. Only the last 30° turn into place, centred, in 0.065 s ease out, even on a second tap. With reduced motion it is there at once.
+- 0.08 s: touch and snap, the bin opens. A piece falls in, lands at 0.088 s for the eye, the ear and the hand, and the tray is back at 0.18 s. A press on a slot brings it back at once, under the finger.
+- The marks come with the corners, at full size. Only their opacity rises, 0.08 s ease out, at once with reduced motion. What is around them steps back in 0.08 s (0.10 s to come again).
 - 0.08 s: the mark, the point or the color that was used gives a little (0.06 of a square, 3 points at most). Only that, never
   the whole piece, and the same whether it was tapped or slid.
 - 0.10 s: settle and release. 0.12 s: a part of a ring fills. 0.14 s: a double tap zooms.
@@ -137,7 +139,9 @@ a ring wants and what is too weak.
 - **A solved level plays what the player has built** (finale.lua, finale_view.lua). Light runs once more from every Light,
   what it passes answers, the rings keep it until the last one has its own. Then all let go together, and it comes home
   into the way on. Where the pieces stand is the rhythm, the colors are the melody: another answer is another piece of
-  music. 1.2 to 2.4 s, only out of the light that is there. Nobody waits for it: the way on works from the first frame.
+  music. 1.2 to 2.4 s, only out of the light that is there. From the rings to the lens takes 0.54 s. It starts filling on arrival
+  (0.22 s ease out), the tail still coming for 0.133 s. With reduced motion, only the fill, 0.25 s smoothstep.
+  Nobody waits for it: the way on works from the first frame.
 - A finished chapter adds its ten rings around the way on, the last level of all the rings of every chapter. Once.
 - Beam flow: 2.6 cells/s (Style.FLOW). Never restart it on an edit.
 - A beam is even: its width is its strength and nothing else, and the light around it is a still, narrow edge. What flows are its
@@ -229,8 +233,10 @@ a ring wants and what is too weak.
   long as nothing is harder to read. Now it is only a dark of its own (Style.setChapter). Menus and the sandbox have the usual one.
 - Nobody waits. A tap acts when the finger lifts, and the new screen takes the next one in its first
   frame. Only a finger that was down before does nothing there.
-- Coming takes 0.12 s, going, a switch and another chapter 0.10 s, a button let go 0.08 s: 1-(1-t)^3 both
-  ways, so most of it is in the first frames. A new board is simply there. Reduce motion: a fade of 0.08 s.
+- Coming takes 0.12 s, going, a switch and another chapter 0.10 s: 1-(1-t)^3 both ways, so most of it is in the
+  first frames. A new board is simply there. Reduce motion: a fade of 0.08 s.
+- A piece in the tray gives by 7% under the finger. Let go, it comes back in 0.08 s, linearly like the other buttons.
+- A switch turned back halfway takes the same 0.10 s from where its ring is now. With reduced motion the ring goes across at once.
 - What is there but closed only says no, and shows why. It doesn't give under the finger.
 
 ## Words

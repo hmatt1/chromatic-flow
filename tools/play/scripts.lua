@@ -138,7 +138,7 @@ end
 function S.crowded(P)
     P.knowsAll()
     areas(P)
-    for _, id in ipairs({ "common", "snow", "everything", "key", "round", "five", "onebeam", "g_stays", "yours" }) do
+    for _, id in ipairs({ "common", "snow", "everything", "key", "round", "onebeam", "g_stays", "stairs" }) do
         selectBusiest(solved(P, id)); P.shot(25)
     end
 end
@@ -794,6 +794,74 @@ function S.flip(P)
     for _ = 1, 9 do P.shot(1) end
 end
 
+-- First pictures after a touch, including another touch before the first has settled.
+-- P.shot itself takes two frames. $env:CALM = 1 for reduced motion.
+function S.motion(P)
+    P.knowsAll(); P.Save.set("reduce_motion", os.getenv("CALM") and 1 or 0)
+    local s = P.scene()
+    local function series(name, x, y, waits)
+        local first, last
+        for _, frames in ipairs(waits) do last = P.shot(frames); first = first or last end
+        print("strip", name, first, last, x, y)
+    end
+    for _, row in ipairs({ 4, 5 }) do
+        P.Save.set("board_level_sides", ""); P.open("level:sides")
+        P.place("MIRROR", 4, row); P.wait(20)
+        local x, y = P.cell(4, row)
+        P.down(x, y); P.shot(1); P.up(x, y); P.shot(1)
+        P.down(x, y); P.up(x, y)
+        series("flip" .. row, x, y, { 1, 0, 0, 3 })
+    end
+    for _, id in ipairs({ "mix", "loop" }) do
+        P.open("level:" .. id)
+        local slot
+        for i, r in ipairs(P.view().layout.tray) do if r.type == "ORB" then slot = i end end
+        local x, y = P.cell(4, 5)
+        P.press("tray", slot); P.down(x, y); P.wait(3); P.up(x, y)
+        series("marks_" .. id, x, y, { 1, 0, 0, 3 })
+        local dock = P.view().layout.dock.y + 66
+        P.down(x, y); P.wait(2); P.move(x, y, x, dock); P.wait(5); P.up(x, dock)
+        P.shot(0)
+        local tx, ty = P.button("tray", slot)
+        P.down(tx, ty); P.shot(1); P.wait(); P.up(tx, ty)
+        series("again_" .. id, tx, ty, { 1, 0, 0, 2 })
+        P.check(P.view().armed == "ORB", "picked the Orb up again")
+    end
+    s:_goto("title"); P.wait(20); P.press("gear")
+    local x, y = P.button("toggles", 1)
+    P.down(x, y); P.shot(1); P.up(x, y); P.shot(1)
+    P.down(x, y); P.up(x, y)
+    series("reverse", x, y, { 1, 0, 0, 0 })
+    local motion = #P.view().layout.toggles
+    P.press("toggles", motion); P.press("toggles", motion)
+    P.check(P.view().prefs.calm == (os.getenv("CALM") ~= nil), "motion switched twice")
+
+    P.Save.set("endless_seed", 7)
+    for _, n in ipairs({ 4, 10, #P.Levels.LIST, 0, 1 }) do
+        solved(P, n == 0 and 9 or n - 1)
+        if n == 0 then P.open("level:endless_easy")
+        else
+            local id = P.Levels.LIST[n].id
+            P.Save.set("board_level_" .. id, ""); P.open("level:" .. id)
+        end
+        steps(P); P.Levels.solve(s.level, s.grid); s:_edited()
+        for _ = 1, 1200 do if P.view().won then break end P.wait() end
+        local win = assert(P.view().won, s.level.id)
+        x, y = P.button("next")
+        if n == 1 then
+            P.down(x, y); P.shot(0); P.up(x, y)
+            series("immediate", x, y, { 1, 5, 11 })
+            P.check(not P.view().won and P.view().level.number == 2, "on to the next at once")
+        else
+            local start = math.floor(win.score.length * 60 + 0.5)
+            print("home", n, win.score.length, start)
+            series("catch" .. n, x, y, { start - 12, 6, 0, 0, 0, 1, 1, 3 })
+            if win.last then P.shot(45) end
+            if n == 0 then P.press("next"); P.check(s.level.endless and not P.view().won, "another endless puzzle") end
+        end
+    end
+end
+
 -- Levels with spare pieces: as they come, and solved in another way than ours. S.own1 to S.own5: by chapter
 local function own(chapter)
     return function(P)
@@ -967,7 +1035,7 @@ feel[#feel + 1] = { "chapter", function(P)
 end }
 
 -- The same on crowded boards: the last piece of the solution goes in, comes out and goes back
-for _, id in ipairs({ "everything", "yours" }) do
+for _, id in ipairs({ "everything", "stairs" }) do
     feel[#feel + 1] = { id, function(P)
         P.open("level:" .. id)
         local s, level = P.scene(), P.Levels.get(id)

@@ -79,6 +79,7 @@ local EDGE_RAMP        = 0.15
 local CATCH_SPEED      = 60     -- touching a board gliding faster than this only stops it
 
 local ANIM_TIME        = 0.25
+local MIRROR_TIME      = 0.065
 local SETTLED          = 0.40   -- after so long the circle of the levels has come to rest, and something else may move
 local LOCK_TIME        = 1.2    -- how long the rings that are missing for a level stay bright
 local SWIPE_EDGE       = 16     -- a finger that lands this near to the left edge and
@@ -1304,6 +1305,7 @@ function CF:press(kind, data)
         view.pressed = "cell"
         if not (self.level and cell and cell.type == "WALL") then view.pressedCell = data end          -- there is nothing about a Block that a tap could change
     elseif kind ~= "board" then
+        if kind == "tray" and view.gone and not view.gone.back then view.gone = nil end    -- the slot takes over from the bin
         view.pressed = data.id
         if data.id == "next" then play("next_down") end
     end
@@ -2164,9 +2166,15 @@ function CF:_rotate(x, y, way)
     local cell = self.grid:get(x, y)
     if not cell or cell.type == "ORB" then return end           -- that one can't be turned
     self:_turnConfig(x, y, way)
-    local a = self.view.anims[x .. "," .. y]
-    local angle = -way * math.pi / 2 + (a and a.angle or 0)
-    self:_animate(x, y, { angle = math.max(-MAX_SPIN, math.min(MAX_SPIN, angle)) })
+    local key = x .. "," .. y
+    if cell.type == "MIRROR" then
+        -- Already on the side the light takes, even if the last flip hadn't finished.
+        if self.view.prefs.calm then self.view.anims[key] = nil else self:_flip(key, -way * math.pi / 6) end
+    else
+        local a = self.view.anims[key]
+        local angle = -way * math.pi / 2 + (a and a.angle or 0)
+        self:_animate(x, y, { angle = math.max(-MAX_SPIN, math.min(MAX_SPIN, angle)) })
+    end
     play("rotate")
 end
 
@@ -2245,18 +2253,35 @@ function CF:_animate(x, y, from)
     end
     a.dx, a.dy = from.dx or a.dx, from.dy or a.dy
     a.scale, a.angle = from.scale or a.scale, from.angle or a.angle
+    a.flip, a.still = nil, nil
     a.dx0, a.dy0, a.scale0, a.angle0, a.t = a.dx, a.dy, a.scale, a.angle, 0
+end
+
+-- A Mirror that flips has a clock of its own, so one that is still on its way to its square goes on gliding there. flip: how long it has
+-- been turning. still: there is nothing but that
+function CF:_flip(key, angle)
+    local a = self.view.anims[key]
+    if not a then
+        a = { dx = 0, dy = 0, scale = 1, dx0 = 0, dy0 = 0, scale0 = 1, t = 0, still = true }
+        self.view.anims[key] = a
+    end
+    a.angle, a.angle0, a.flip = angle, angle, 0
 end
 
 function CF:_updateAnims(dt)
     local anims = self.view.anims
     for key, a in pairs(anims) do
         a.t = a.t + dt
-        if a.t >= ANIM_TIME then
+        if a.flip then
+            a.flip = a.flip + dt
+            a.angle = a.angle0 * math.max(0, 1 - a.flip / MIRROR_TIME) ^ 3
+        end
+        if (a.still or a.t >= ANIM_TIME) and (not a.flip or a.flip >= MIRROR_TIME) then
             anims[key] = nil
-        else
+        elseif not a.still then
             local settle = math.exp(-45 * a.t) * (1 + 45 * a.t)
-            a.dx, a.dy, a.angle = a.dx0 * settle, a.dy0 * settle, a.angle0 * settle
+            a.dx, a.dy = a.dx0 * settle, a.dy0 * settle
+            if not a.flip then a.angle = a.angle0 * settle end
             a.scale = 1 + (a.scale0 - 1) * math.exp(-26 * a.t) * math.cos(40 * a.t)
         end
     end

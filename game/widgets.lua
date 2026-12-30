@@ -353,7 +353,6 @@ end
 
 -- From x0 to x1. k: where the ring is, 0 off and 1 on. time: how long the light has been flowing
 function W.switch(x0, x1, y, on, k, prefs, time)
-    k = on and 1 - (1 - k) ^ 3 or k ^ 3
     local x, light = x0 + (x1 - x0) * k, Style.light(1, 1, 1)
     local still = prefs.calm
     if not gate.grid then

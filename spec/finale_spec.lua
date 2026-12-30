@@ -152,9 +152,9 @@ describe("Finale: the score", function()
     end)
 
     it("a machine goes round once, though most of its beams are dark when it is solved", function()
-        local level = Levels.get("five"); local s = Finale.compose(board(level), nil, HOME)
-        assert.equal(5, #of(s, "boost")); assert.equal(1, #of(s, "orb"))
-        local boosts = of(s, "boost"); for i = 2, 5 do assert(boosts[i].t > boosts[i - 1].t, "one after the other") end
+        local level = Levels.get("round"); local s = Finale.compose(board(level), nil, HOME)
+        assert.equal(4, #of(s, "boost"))
+        local boosts = of(s, "boost"); for i = 2, 4 do assert(boosts[i].t > boosts[i - 1].t, "one after the other") end
         for _, r in ipairs(s.rings) do assert(r.t > 0 and r.t <= s.leave) end
     end)
 
@@ -177,9 +177,10 @@ describe("Finale: the score", function()
         s = orb({ "N", "E", "S", "W" }); assert.equal(0, #of(s, "mix")); assert.equal(0, #of(s, "orb"))
     end)
 
-    it("there is a breath of dark before all light is home", function()
+    it("the streams reach the lens in 0.54 s, right on the home event", function()
         for _, level in ipairs(Levels.LIST) do
-            local s = Finale.compose(board(level), nil, HOME); assert(s.arrive > s.leave and s.length - s.arrive >= 0.15)
+            local s = Finale.compose(board(level), nil, HOME)
+            assert.equal(s.leave + 0.54, s.arrive); assert.equal(s.events[#s.events].t, s.arrive)
             for _, e in ipairs(s.events) do assert(e.kind == "home" or e.t <= s.length - 0.5, level.id) end
         end
     end)
@@ -260,7 +261,7 @@ describe("Finale: the light on the rim", function()
     end)
 
     it("the first waits with its light together, and all are gone when the light is home", function()
-        arrival("yours", function(frame, view, a)
+        arrival("stairs", function(frame, view, a)
             local s = frame(0.27)
             local there = s.round
             frame(0.33); assert.equal(there, s.round); assert.equal(0, s.pull)
@@ -333,7 +334,7 @@ describe("Finale: playing it", function()
     end)
 
     it("every event is heard and felt once, in the frame its time comes", function()
-        for _, id in ipairs({ "first", "rainbow", "five" }) do
+        for _, id in ipairs({ "first", "rainbow", "round" }) do
             local s = start(id); local won = win(s); local n = #won.score.events
             local from = #heard; assert(from <= 3, "only the lights are there at once")
             for _ = 1, 180 do
@@ -356,7 +357,7 @@ describe("Finale: playing it", function()
         end
         local before = {}
         for i = 1, 49 do if i ~= 13 then before[#before + 1] = Levels.LIST[i].id end end
-        s = start("yours", table.concat(before, ",")); win(s); assert.is_nil(s.view.won.last); assert.equal(5, s.view.won.chapter)
+        s = start("stairs", table.concat(before, ",")); win(s); assert.is_nil(s.view.won.last); assert.equal(5, s.view.won.chapter)
     end)
 
     it("one that was solved before only shows the way on; solved again after a change it plays, another answer another tune", function()
@@ -400,12 +401,12 @@ describe("Finale: playing it", function()
     end)
 
     it("leaving the board ends it: nothing goes on in a menu, or when coming back", function()
-        local s = start("five"); win(s); frames(s, 10); local n = #heard
+        local s = start("round"); win(s); frames(s, 10); local n = #heard
         s:_goto("levels"); frames(s, 200); s:_goto(nil); frames(s, 200); assert.equal(n, #heard); assert.is_true(s.view.won.quiet); assert.is_not_nil(Layout.nextOf(s.view))
     end)
 
     it("after a phone call nothing is made up for", function()
-        local s = start("five"); win(s); frames(s, 6); local n = #heard
+        local s = start("round"); win(s); frames(s, 6); local n = #heard
         s:update(30); assert.equal(n, #heard); frames(s, 200); assert.equal(n, #heard)
     end)
 
@@ -433,7 +434,7 @@ describe("Finale: playing it", function()
     end)
 
     it("with nothing next it leads to the levels", function()
-        local s = start("yours", names(1, 49)); win(s); frames(s, 12); tap(s, middle(s.view.layout.next)); assert.equal("levels", s.view.screen); assert.equal(1, #opened)
+        local s = start("stairs", names(1, 49)); win(s); frames(s, 12); tap(s, middle(s.view.layout.next)); assert.equal("levels", s.view.screen); assert.equal(1, #opened)
     end)
 
     it("while the tray makes room, a finger that reaches for a piece gets the piece, and one beside it the way on", function()

@@ -156,7 +156,7 @@ end
 -- After build 228 the chapters were cut anew, so many went at once
 local GONE = {}
 for chapter, ids in ipairs({ "detour three turns crossing wall corner tangle shared either", "threeways passon sieve twomix firstcome white twice keepout middle pair orange takeout recipe order nogreen",
-    "strongred tight cyan twocolors sum", "g_white below letblue yourlight", "stuck loud memory wake g_three" }) do
+    "strongred tight cyan twocolors sum", "g_white below letblue yourlight", "stuck loud memory wake g_three five yours" }) do
     for id in ids:gmatch("%S+") do GONE[id] = chapter end
 end
 function Levels.goneIn(chapter, solved)
@@ -220,6 +220,11 @@ function Levels.current(solved)
     local after = Levels.after(last, solved)
     for i = 1, after and 0 or #Levels.LIST do
         if not solved[Levels.LIST[i].id] and Levels.isOpen(i, solved) then return Levels.LIST[i] end
+    end
+    -- The last level of a chapter is what all of it was for: an earlier one that is new since somebody was there comes first
+    local n = after and Levels.number(after) or 0
+    for i = n % Levels.PER_CHAPTER == 0 and n - Levels.PER_CHAPTER + 1 or n, n - 1 do
+        if i > 0 and not solved[Levels.LIST[i].id] and Levels.isOpen(i, solved) then return Levels.LIST[i] end
     end
     return after or Levels.LIST[last]
 end
