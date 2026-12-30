@@ -10,6 +10,8 @@
 --   lua tools/lab/main.lua answers [most]               makes game/answers_data.lua, for the hints; see answers.lua
 --   lua tools/lab/main.lua room <id> <squares>          does it stay the same with more room around it? see room.lua
 --   lua tools/lab/main.lua lift <id> <squares>          for a Block that is put there and taken off again; see lift.lua
+--   lua tools/lab/main.lua moves <id>                   where the order counts: how many moves, and how many ways; see moves.lua
+--   lua tools/lab/main.lua endless ...                  makes and checks the endless puzzles, and rates levels; see endless.lua
 --   lua tools/lab/main.lua audit                        is every Prism and Orb used for what it is for?
 --   lua tools/lab/main.lua series <id> <secs> <step>    the light at every ring over time
 --   lua tools/lab/main.lua blink <id> ["x,y piece ..."]  how evenly a ring gets its two colors in turn

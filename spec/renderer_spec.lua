@@ -2876,7 +2876,7 @@ describe("Overlays", function()
     it("a solved level has the light of its first ring that wants a mix, or else of its first", function()
         local W = require "game.widgets"
         local function is(id, r, g, b) assert.equal(Style.light(r, g, b), W.lightOf(Levels.get(id))) end
-        is("first", 1, 0, 0); is("g_orange", 2, 1, 0); is("mix", 1, 1, 0); is("enough", 1, 1, 1); is("order", unpack((function() local t = Levels.read(Levels.get("order")).rings[1].target; return { t.r, t.g, t.b } end)()))
+        is("first", 1, 0, 0); is("g_orange", 2, 1, 0); is("mix", 1, 1, 0); is("enough", 1, 1, 1); is("behind", 0, 0, 1)
     end)
 
     it("the sign for motion is a beam with a swell that runs along it, and a flat one when it is off", function()
@@ -2980,7 +2980,7 @@ describe("Overlays", function()
                 view.level.snippet = Snippets.new(name)
                 for _ = 1, 45 do Renderer.update(view, 0.25); view.time = view.time + 0.25; drawChecked(view); assert.equal(1, #log.texts) end     -- the level's number
             end
-            for _, id in ipairs({ "shared", "behind", "recipe" }) do
+            for _, id in ipairs({ "loop", "behind", "apart" }) do
                 local view = levelView(id, calm)
                 view.level.ways = Snippets.ways(view.level.def, view.grid, view.time)
                 for _ = 1, 30 do view.time = view.time + 0.1; Renderer.update(view, 0.1); drawChecked(view) end

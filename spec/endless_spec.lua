@@ -152,10 +152,27 @@ describe("Endless: the order", function()
         assert.is_nil(Endless.get("endless_hard", known)); assert.is_nil(settings.endless_hard)
         local seen = false; for _ = 1, 10 do seen = seen or Endless.next("endless_easy", EVERY).map:find("@") ~= nil end; assert(seen)
         -- From the levels that are solved, whether the sandbox is there yet or not
-        assert.is_nil(next(Sandbox.known({}))); local one = Sandbox.known({ [Levels.LIST[1].id] = true })
-        for kind in pairs(one) do assert(kind == "MIRROR" or kind == "SOURCE", kind) end
+        local none = Sandbox.known({}); assert.is_nil(next(none.mine)); none.mine = nil; assert.is_nil(next(none)); local one = Sandbox.known({ [Levels.LIST[1].id] = true })
+        assert.is_true(one.mine.MIRROR); for kind in pairs(one.mine) do assert.equal("MIRROR", kind) end
+        one.mine = nil; for kind in pairs(one) do assert(kind == "MIRROR" or kind == "SOURCE", kind) end
         local pieces, all = Sandbox.pieces((function() local set = {}; for _, l in ipairs(Levels.LIST) do set[l.id] = true end return set end)()), 0
         for _ in pairs(pieces) do all = all + 1 end; assert.equal(#Layout.TRAY_TYPES, all)
+    end)
+
+    it("a piece that was only on a board of the level is on the boards here too, but in the hand only once it has been there", function()
+        -- held has a Boost of its own, and brighter is the first that gives one
+        local known = Sandbox.known({ first = true, mix = true, held = true }); assert.is_true(known.BOOSTER); assert.is_nil(known.mine.BOOSTER); assert.is_true(known.mine.ORB)
+        assert.is_true(Sandbox.known({ brighter = true }).mine.BOOSTER)
+        local real, there = { unpack(BOARDS.easy) }, 0; for i = #BOARDS.easy, 1, -1 do BOARDS.easy[i] = nil end
+        BOARDS.easy[1], BOARDS.easy[2] = ". . Rv . .|R> . ?+WN . *R>", ". Gv . . .|. ?/ . . *G>|R> . +WG . *R>"          -- in the hand, on the board
+        local ok, problem = pcall(function()
+            save()
+            for _ = 1, 6 do local level = Endless.next("endless_easy", known); assert(not level.map:find("?+", 1, true), "gives a Boost"); there = there + (level.map:find("+", 1, true) and 1 or 0) end
+            assert.equal(6, there); known.mine.BOOSTER = true
+            local given = 0; for _ = 1, 6 do given = given + (Endless.next("endless_easy", known).map:find("?+", 1, true) and 1 or 0) end; assert(given > 0)
+        end)
+        for i, map in ipairs(real) do BOARDS.easy[i] = map end
+        assert(ok, problem)
     end)
 
     it("one that is there no more, or can't be read, or a number that makes no sense: on to another one", function()
@@ -164,10 +181,29 @@ describe("Endless: the order", function()
         save(); Endless.get("endless_easy", EVERY); settings.endless_easy = 3
         local kept = { unpack(list) }; for i = #list, 2, -1 do list[i] = nil end
         settings.endless_seed = 5; assert.is_not_nil(Endless.get("endless_easy", EVERY))
-        list[1] = ". . what .\nR> . . *R>"; settings.endless_seed = 6
+        list[1] = ". . what .\nR> . . *R>"; settings.endless_seed = 6; settings.endless_easy_map = "what . what"
         local ok = pcall(function() assert.is_nil(Endless.get("endless_easy", EVERY)) end)
         for i, map in ipairs(kept) do list[i] = map end
         assert(ok); BOARDS.hard = hard; assert.is_nil(Endless.get("endless_none", EVERY)); assert.is_nil(Endless.get(nil, EVERY))
+    end)
+
+    it("the one somebody is at stays, whatever an update does to the others, and to the pieces it takes", function()
+        local list = BOARDS.easy; local all = { unpack(list) }
+        save(); local map = Endless.next("endless_easy", EVERY).map
+        settings.endless_seed = 77; for i = 1, #list do list[i] = "R> . *R>" end          -- so that the one before isn't remembered
+        local ok, e = pcall(function() assert.equal((map:gsub("|", "\n")), Endless.get("endless_easy", {}).map); assert.not_equal(map, Endless.next("endless_easy", EVERY).map) end)
+        for i, m in ipairs(all) do list[i] = m end
+        assert(ok, e)
+    end)
+
+    it("a saved board that is damaged is passed over, and what isn't for the player isn't kept", function()
+        for _, bad in ipairs({ "+XX *R>", "%X *R>", "@XYZ *R>", "*X>", "R> . *R>| .", "*RB> .", "R> 7", "", 5 }) do
+            save(); Endless.next("endless_easy", EVERY); settings.endless_seed = 41; settings.endless_easy_map = bad
+            local level = Endless.get("endless_easy", EVERY); assert.is_not_nil(level); assert.not_equal(bad, settings.endless_easy_map)
+            Solver.compile((function() local g = Grid.new(); Levels.lay(level, g); return g:toLayout() end)())
+        end
+        save({ endless_medium = 0 }); local map
+        Endless.get("endless_medium", { MIRROR = true }); map = settings.endless_medium_map; assert(not map or not map:find("[@%%+#]"), map)
     end)
 
     it("what was read of them goes with them: nothing piles up", function()
@@ -287,7 +323,7 @@ describe("Endless: playing", function()
         local s, most = playing(1), nil; assert.is_nil(s.view.level.number)
         for k = 1, 40 do
             put(s, 1, 0); s:_button("skip")
-            local n, long = 0, 0; for _, v in pairs(settings) do n, long = n + 1, long + #tostring(v) end
+            local n, long = 0, 0; for key, v in pairs(settings) do n, long = n + 1, long + (key:find("_map$") and 0 or #tostring(v)); assert(#tostring(v) < 400, key) end
             if k == 5 then most = { n, long } elseif k > 5 then assert(n <= most[1] and long <= most[2] + 4, n .. " keys, " .. long) end
         end
     end)

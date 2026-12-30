@@ -6,6 +6,7 @@
 
 local Levels = require "game.level_book"
 local Solver = require "game.solver"
+local Objects = require "game.objects"
 
 local Answers = {}
 
@@ -118,16 +119,36 @@ local function reached(beams, x, y)
 end
 
 -- A level in which the order counts has steps, each a piece that has to do its work somewhere before it goes on: { "3,5 /", "3,2 B" } is
--- a Mirror on 3,5 until the glass of the Boost on 3,2 is blue. What the glass holds tells how far somebody is, not what they have done, so it is
+-- a Mirror on 3,5 until the glass of the Boost on 3,2 is blue. It can be a mix, and there can be several, all at the same time. What the glass holds tells how far somebody is, not what they have done, so it is
 -- right whatever they try, and also for a board that was left. Returns the number of the step that is next, one more than there are if all are done
-local HOLDS = 0.95                                     -- a lock has to be as good as full before it lets go of what is next
-function Answers.step(level, grid)
-    for i = #level.steps, 1, -1 do
-        local key, color = level.steps[i][2]:match("^(%S+) (%u)$")
+-- How much the glass is of a color, 0 to 1, by the same measure as a ring has (Goals). A ring takes 0.96. A step asks for a little more, so that what is passed on
+-- from there is still right in the end; a mix never gets that even. steps.pure: a level that needs more, or gets along with less
+local PURE, MIXED = 0.995, 0.97
+local function like(g, color)
+    local t = Objects.LIGHTS[color]
+    local size = math.sqrt((g.r ^ 2 + g.g ^ 2 + g.b ^ 2) * (t[1] ^ 2 + t[2] ^ 2 + t[3] ^ 2))
+    return g.r + g.g + g.b > 0.5 and (g.r * t[1] + g.g * t[2] + g.b * t[3]) / size or 0
+end
+local function holds(level, grid, text)
+    for key, color in text:gmatch("(%S+) (%u)") do
         local cell = grid.cells[key]
-        if cell and cell.glass and cell.glass[color:lower()] > HOLDS then return i + 1 end
+        if not (cell and cell.glass) or like(cell.glass, color) < (("RGB"):find(color) and (level.steps.pure or PURE) or MIXED) then return false end
     end
+    return true
+end
+function Answers.step(level, grid)
+    for i = #level.steps, 1, -1 do if holds(level, grid, level.steps[i][2]) then return i + 1 end end
     return 1
+end
+
+-- steps.keep: colors that are only in the glass, and nowhere else on the board. Is one of them gone? Then nothing leads on from here
+function Answers.lost(level, grid)
+    for color in (level.steps and level.steps.keep or ""):gmatch(".") do
+        local there = false
+        for _, cell in pairs(grid.cells) do there = there or cell.type == "BOOSTER" and cell.glass and like(cell.glass, color) >= (level.steps.pure or PURE) end
+        if not there then return true end
+    end
+    return false
 end
 
 -- The next step, as Levels.closest has it. A piece that lies where it belongs has only to do its work: then there is nothing next

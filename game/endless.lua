@@ -139,10 +139,30 @@ function Endless.level(id, n)
     return { id = id, endless = true, n = n, seed = seed(), board = board, map = Endless.view(map, views[which + 1]) }
 end
 
--- Has the player met all there is on this board? known: a set of types
+-- The board that is there is saved as well. An update may bring other boards or another order, and nobody loses one they are at
+local MAP = "_map"
+local function keep(level) Save.set(level.id .. MAP, (level.map:gsub("%s*\n%s*", "|"))) end
+local TOKENS = { "^%.$", "^%??[/\\#]$", "^%??@[NESW]*$", "^%??%%[NESW]$", "^%??%+[NS][EW][RGB]?$", "^%??%+[EW][NS][RGB]?$", "^[RGBYMCWOV][%^>v<]$", "^%*[RGBYMCWOV][%^>v<]!?$" }
+local function sound(map)                            -- is it a board, whatever has happened to the save?
+    if type(map) ~= "string" or map == "" then return false end
+    for token in map:gmatch("[^%s|]+") do
+        local good = false
+        for _, form in ipairs(TOKENS) do good = good or token:find(form) ~= nil end
+        if not good then return false end
+    end
+    return true
+end
+local function kept(id, n)
+    local map = Save.get(id .. MAP)
+    return sound(map) and { id = id, endless = true, kept = true, n = n, seed = seed(), map = (map:gsub("|", "\n")) } or nil
+end
+
+-- Has the player met all there is on this board? known: a set of types. What they get in the hand they have had there before, see Sandbox.known
 local SIGNS = { MIRROR = "[/\\]", ORB = "@", PRISM = "%%", BOOSTER = "%+", WALL = "#" }
 local function suits(map, known)
-    for type, sign in pairs(SIGNS) do if not known[type] and map:find(sign) then return false end end
+    for type, sign in pairs(SIGNS) do
+        if not known[type] and map:find(sign) or known.mine and not known.mine[type] and map:find("%?" .. sign) then return false end
+    end
     return true
 end
 local function isRight(level)                        -- can it be read? One that can't is passed over
@@ -168,7 +188,7 @@ function Endless.next(id, known)
             if (board ~= left or pass == 2) and suits(list[board], known) then
                 local level = Endless.level(id, n)
                 if isRight(level) then
-                    Save.set(id, n)
+                    Save.set(id, n); keep(level)
                     waiting[id] = level
                     return level
                 end
@@ -183,11 +203,13 @@ function Endless.get(id, known)
     Endless.load()
     local n, level = numberOf(id), waiting[id]
     if n and not (level and level.n == n and level.seed == seed()) then
-        level = Endless.level(id, n)
+        level = kept(id, n)
+        if not level or not isRight(level) then level = Endless.level(id, n) end
         level = level and isRight(level) and level or nil
+        if level and not level.kept and suits(level.map, known) then keep(level) end
         waiting[id] = level
     end
-    if n and level and suits(level.map, known) then return level end
+    if n and level and (level.kept or suits(level.map, known)) then return level end
     return Endless.next(id, known)
 end
 

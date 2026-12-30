@@ -22,25 +22,27 @@ function Sandbox.isOpen(solved)
         if Levels.goneIn(chapter, solved) > 0 then return true end
     end
     -- Up to build 228 it came with Mix, which was in the second chapter then. Who has been there has also solved levels of the first that are gone
-    if solved.mix and Levels.goneIn(1, solved) > 0 then return true end
+    if solved.mix and Levels.goneIn(1, solved) > 0 or solved.shared or solved.either then return true end          -- and these two were behind it in 229
     return false
 end
 
--- What there was to meet in levels that are gone, besides Mirrors and Lights
-local MET = { wall = "WALL", tangle = "WALL", keepout = "ORB WALL", firstcome = "ORB", white = "ORB", twice = "ORB", middle = "ORB", pair = "ORB PRISM",
-    orange = "ORB PRISM", takeout = "ORB PRISM WALL", g_three = "ORB BOOSTER" }
+-- What there was to meet in levels that are gone, besides Mirrors and Lights. With ~ it was only on the board
+local MET = { wall = "~WALL", tangle = "~WALL", either = "~WALL", keepout = "~ORB WALL", firstcome = "ORB", white = "ORB", twice = "ORB", middle = "ORB",
+    pair = "~ORB PRISM", orange = "SOURCE ORB PRISM", takeout = "ORB PRISM ~WALL", recipe = "ORB PRISM", order = "~ORB PRISM ~WALL", nogreen = "ORB PRISM", yourlight = "SOURCE ~ORB PRISM",
+    twocolors = "~ORB BOOSTER", sum = "ORB BOOSTER", g_white = "~BOOSTER", below = "BOOSTER", letblue = "ORB ~BOOSTER", g_three = "ORB BOOSTER" }
 
--- The pieces the player has met in a level that is solved, as a set
+-- The pieces the player has met in a level that is solved, as a set. mine in it: those they have had in their own hand
 function Sandbox.known(solved)
-    local known = {}
+    local known, mine = {}, {}
+    known.mine = mine
     for _, level in ipairs(Levels.LIST) do
         if solved[level.id] or Levels.allOpen then
             local l = Levels.read(level)
             for _, p in pairs(l.fixed) do known[p.type] = true end
-            for kind in pairs(l.give) do known[kind] = true end
+            for kind in pairs(l.give) do known[kind], mine[kind] = true, true end
         end
     end
-    for id, kinds in pairs(MET) do if solved[id] then for kind in kinds:gmatch("%S+") do known[kind] = true end end end
+    for id, kinds in pairs(MET) do if solved[id] then for seen, kind in kinds:gmatch("(~?)(%S+)") do known[kind] = true; if seen == "" then mine[kind] = true end end end end
     return known
 end
 

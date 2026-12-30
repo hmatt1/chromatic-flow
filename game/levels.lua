@@ -16,7 +16,7 @@
 --   Glass     what does glass let through?
 --   Memory    what does light remember?
 --   Machines  what does a board do by itself?
--- Memory still has levels in it that are only there until better ones are made: g_white, below, letblue and yourlight. So has Machines: five and blink
+-- Each has the same arc: an idea is met, then it does something one didn't expect, then the first thing one tries fails, and the last level is what all of it was for.
 
 local Levels = {}
 
@@ -80,7 +80,7 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "again", name = "The same Mirror again", spare = { MIRROR = 2 },
+{ id = "again", name = "The same Mirror again",
   learn = "One beam can meet the same Mirror twice, once on each side.",
   map = [[
     .    .    .    .    .    .
@@ -119,34 +119,32 @@ Levels.LEVELS = {
     .    .    .    .    .    .
   ]] },
 
-{ id = "shared", name = "Shared corner", spare = { MIRROR = 2 },
-  learn = "One Mirror can serve two paths.",
+{ id = "loop", name = "Around the back",
+  learn = "What comes out of an Orb can come back to a Mirror from behind: one Mirror for the way in and for the way out.",
   map = [[
-    .    .    .    Bv   .    .    .
-    .    .    Y>   ?\   .    .    *B>
     .    .    .    .    .    .    .
+    .    .    *Y^  .    .    .    .
     .    .    .    .    .    .    .
+    ?/   .    ?@NW .    .    .    G<
     .    .    .    .    .    .    .
+    ?\   .    \    .    .    .    R<
     .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    .    .    .    ?\   .    .    *Y>
+    .    .    *Yv  .    .    .    .
     .    .    .    .    .    .    .
   ]] },
 
--- One ring is lit as the level comes. The only free square the second Light reaches lies in the other one's beam: so it can do
--- nothing but take that one's place
-{ id = "either", name = "Either one", spare = { MIRROR = 2 },
-  learn = "Beams of one color are alike: one can take the place of the other.",
+-- Leading green to its ring is the first idea. There is only one way in, and red is in it
+{ id = "welcome", name = "Its own color",
+  learn = "What glass holds back gets through once the color of the glass is mixed into it.",
   map = [[
-    .    .    Cv   .    .    .    .
-    .    .    .    .    .    *C^  .
-    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    .    .    ?\   .    .    ?/   .
-    .    .    .    .    .    .    .
-    .    #    ?/   C<   .    .    .
-    .    .    .    .    .    .    .
-    .    .    *Cv  .    .    .    .
+    .    .    .    *G^  .    .
+    .    .    .    .    .    .
+    .    .    .    +SE  .    G<
+    .    .    .    .    .    .
+    .    .    .    .    .    .
+    .    .    ?/   ?@NW .    G<
+    .    .    .    .    .    .
+    *Y<  .    ?/   R^   .    .
   ]] },
 
 -- Red and green come about as far, or their yellow would look orange
@@ -168,18 +166,6 @@ Levels.LEVELS = {
 -- A Prism is there to split light: at least two of the colors it takes apart must be needed.
 -- With a single color going in it would only be a Mirror in disguise. The tests check this.
 
-{ id = "g_orange", name = "Twice red, once green",
-  learn = "An Orb adds light up, and how much of each makes the color.",
-  map = [[
-    .    .    .    Gv   .    .    .
-    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    R>   .    .    ?@E  .    .    *O>
-    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    .    R>   .    ?/   .    .    .
-  ]] },
-
 -- Half of the blue one is as much as there is of red and of green in the yellow one, and the ways are as long: so it is white and not nearly
 { id = "enough", name = "Two are enough", spare = { MIRROR = 2 },
   learn = "Yellow is red and green already: blue is all it takes to make it white.",
@@ -193,6 +179,18 @@ Levels.LEVELS = {
     .    .    Y>   .    ?/   .    .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
+  ]] },
+
+{ id = "g_orange", name = "Twice red, once green",
+  learn = "An Orb adds light up, and how much of each makes the color.",
+  map = [[
+    .    .    .    Gv   .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    R>   .    .    ?@E  .    .    *O>
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    R>   .    ?/   .    .    .
   ]] },
 
 { id = "common", name = "In common", spare = { MIRROR = 2 },
@@ -210,20 +208,6 @@ Levels.LEVELS = {
     .    G^   .    .    .    R^   .
   ]] },
 
-{ id = "crossroads", name = "Crossroads", spare = { MIRROR = 3 },
-  learn = "One corner can serve a mix and a color.",
-  map = [[
-    .    .    .    *M^  .    .    .
-    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    .    .    /    ?@NW .    .    R<
-    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    *M<  .    ?/   ?\   .    .    B<
-    .    .    .    G^   .    .    .
-    .    .    *Gv  .    .    .    .
-  ]] },
-
 { id = "rainbow", name = "Taken apart",
   learn = "A Prism takes light apart: every color in it leaves by its own way.",
   map = [[
@@ -236,18 +220,30 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "recipe", name = "Share and split", spare = { MIRROR = 2 },
-  learn = "One half can stay a mix while the other is split.",
+{ id = "apart", name = "Both ways",
+  learn = "One half of a mix goes to its ring, and the other half is taken apart again.",
   map = [[
-    .    .    .    .    .    .    .
     .    .    .    Bv   .    .    .
-    *B^  .    .    .    .    .    *M^
     .    .    .    .    .    .    .
-    ?%E  .    .    ?@EW .    .    /
     .    .    .    .    .    .    .
-    *Rv  .    .    .    .    .    .
-    .    .    .    R^   .    .    .
+    .    .    ?/   .    .    *B>  .
+    *G<  .    ?%E  ?@EW .    .    *C>
     .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    G^   .    .    .
+  ]] },
+
+{ id = "snow", name = "What is missing",
+  learn = "What one mix lacks can be taken out of another one.",
+  map = [[
+    .    .    Mv   .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    *W<  .    .    .    ?\   .    .
+    ?/   .    ?%S  .    ?@NE .    *W>
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    *Rv  .    M^   .    Y^   .    .
   ]] },
 
 { id = "behind", name = "From the other side", spare = { MIRROR = 2 },
@@ -263,32 +259,31 @@ Levels.LEVELS = {
     .    .    .    .    .    .
   ]] },
 
-{ id = "order", name = "In another order", spare = { MIRROR = 2 },
-  learn = "Choose what goes through the Prism and what goes around it.",
+{ id = "crossroads", name = "Crossroads", spare = { MIRROR = 3 },
+  learn = "One corner can serve a mix and a color.",
   map = [[
-    .    .    .    .    *B^  .    .    .
-    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    Bv
-    .    .    .    #    ?%E  @W   .    ?/
-    .    .    .    .    *Rv  .    .    .
-    R>   .    .    .    .    ?/   .    G<
-    .    .    .    .    .    ?\   .    *G>
-    .    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .    .
+    .    .    .    *M^  .    .    .
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    .    .    /    ?@NW .    .    R<
+    .    .    .    .    .    .    .
+    .    .    .    .    .    .    .
+    *M<  .    ?/   ?\   .    .    B<
+    .    .    .    G^   .    .    .
+    .    .    *Gv  .    .    .    .
   ]] },
 
-{ id = "nogreen", name = "Trade a color", spare = { MIRROR = 2 },
-  learn = "Split a mix, then give one part a new partner.",
+{ id = "more", name = "One of them twice",
+  learn = "A color can be taken out of a mix and put back into it: then there is more of it.",
   map = [[
+    .    .    Rv   .    .    .    .
     .    .    .    .    .    .    .
-    .    ?/   .    ?@NE .    .    *C>
+    G>   .    ?@ES .    ?\   .    .
+    .    .    ?%N  .    @E   .    *O>
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
-    *R<  .    .    ?%S  .    .    .
     .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    .    B^   G>   @N   R<   .    .
-    .    .    .    .    .    .    .
+    .    .    *Gv  .    .    .    .
   ]] },
 
 { id = "everything", name = "All out of white", spare = { MIRROR = 2 },
@@ -370,35 +365,17 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
-{ id = "twocolors", name = "Two from one", bright = 1, spare = { MIRROR = 2 },
-  learn = "A Boost keeps its own color and weakens the others.",
+{ id = "standin", name = "Instead of it",
+  learn = "White becomes what is shown to it, a mix as well: so one beam can stand in for another that is busy.",
   map = [[
-    .    .    .    *R^! .    .    .
+    .    .    .    Mv   .    .    .
     .    .    .    .    .    .    .
-    G>   .    .    ?+SE .    .    R<
+    .    .    ?/   .    *B>  .    .
     .    .    .    .    .    .    .
-    .    .    G>   @NS  R<   .    .
-    .    .    .    .    .    .    .
-    G>   .    .    ?+NW .    .    R<
-    .    .    .    .    .    .    .
-    .    .    .    *Gv! .    .    .
-  ]] },
-
--- Twice the same crossing, a strong beam and a faint one, both red. The one ring is on the way of the strong one, the other on
--- the way of the faint one. An Orb adds the two up, a Boost makes the one that goes through it three times as strong: the wrong
--- way round the rings are 71 and 62 % full, the right way 166 and 107. No spare pieces: there is one answer
-{ id = "sum", name = "Add or multiply", bright = 1.1,
-  learn = "An Orb adds light up. A Boost makes more of one beam, and a little on the bolt is enough.",
-  map = [[
-    .    *R^! .    .    .    .    .
+    B>   .    ?/   ?+EN .    .    W<
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
-    .    ?+SE .    @EW  .    ?@E  *R>!
-    .    .    .    .    .    .    .
-    .    .    .    .    .    R^   .
-    .    R^   .    .    .    .    .
-    .    .    .    .    .    .    .
-    .    .    .    R^   .    .    .
+    .    .    *Mv  .    .    .    .
   ]] },
 
 { id = "g_word", name = "A word for yourself",
@@ -423,6 +400,19 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
     R>   .    ?/   .    .    .    .
     .    .    .    .    .    .    .
+  ]] },
+
+{ id = "key", name = "One opens the other",
+  learn = "What one glass lets through can be what the next one is waiting for.",
+  map = [[
+    *G<  .    .    @NEW .    *G>
+    .    .    .    .    .    .
+    .    .    .    .    .    .
+    .    .    .    .    .    .
+    Y>   .    ?+WS ?+SW .    .
+    .    .    .    .    .    .
+    .    .    G^   .    .    .
+    .    .    .    Y^   .    .
   ]] },
 
 { id = "evenmore", name = "Brighter than white", bright = 0.8, spare = { MIRROR = 1 },
@@ -450,52 +440,6 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
     .    .    .    .    .    .    .
-  ]] },
-
-{ id = "g_white", name = "White turns",
-  learn = "The color on the glass decides what white becomes.",
-  map = [[
-    B>   .    .    .    .    .    .
-    .    .    .    ?/   .    .    ?\
-    .    .    .    .    .    .    .
-    W>   .    .    +WN  .    *R>  .
-    .    .    .    .    .    .    .
-    .    .    .    .    .    .    R^
-  ]] },
-
-{ id = "below", name = "From below", spare = { MIRROR = 2 },
-  learn = "The bolt's side and the beam's way are separate choices.",
-  map = [[
-    G>   .    .    ?+WS .    .    *G>!
-    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    G>   .    .    ?/   .    .    .
-    .    .    .    .    .    .    .
-  ]] },
-
-{ id = "letblue", name = "Let blue through", spare = { MIRROR = 2 },
-  learn = "Hold back what holds you back.",
-  map = [[
-    .    .    .    .    .    .    .
-    R>   ?@ES .    ?\   .    .    .
-    .    .    .    .    .    .    .
-    .    .    .    .    .    .    .
-    G>   +WN  @S   +EN  G<   .    .
-    B>   .    +WN  .    .    *B>  .
-  ]] },
-
-{ id = "yourlight", name = "Your own Light", spare = { MIRROR = 2 },
-  learn = "A Light can be placed too: its color is up to the player.",
-  map = [[
-    .    .    .    .    .    .    .    .
-    .    .    .    *W^  .    .    .    .
-    .    .    .    .    .    *R^  .    .
-    .    Gv   .    .    .    .    .    .
-    R>   @E   .    @NE  .    ?%W  .    *G>
-    .    .    .    .    .    .    .    .
-    .    .    .    .    .    *Bv  .    .
-    .    .    .    ?B^  .    .    .    .
-    .    .    .    .    .    .    .    .
   ]] },
 
 { id = "itself", name = "One little Light", bright = 0.75,
@@ -534,6 +478,20 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .
   ]] },
 
+-- The Orb writes the mix into the glass, and then the same Orb is needed to read it
+{ id = "both", name = "Two at once",
+  steps = { { "2,2 @S", "2,5 M" } },
+  learn = "It keeps only what it was shown last. For a mix both have to come at the same time.",
+  map = [[
+    .    .    .    .    .    .
+    R>   .    .    .    .    B<
+    .    .    .    .    *M^  .
+    .    @S   \    .    .    .
+    W>   +WN  @EN  .    ?@NS .
+    .    .    .    .    .    .
+    .    .    .    .    *Mv  .
+  ]] },
+
 -- Red goes through the one and holds green back in the other. There is only one square where a Block can stop it, and green has to
 -- pass there on its way to the ring, which is right behind it: so the Block has to come off again, and by then green has to hold red back.
 -- Glass alone forgets within a second. The two together don't, for the one that has won keeps the other from ever filling its glass again.
@@ -548,9 +506,24 @@ Levels.LEVELS = {
     .    .    .    .    .
   ]] },
 
+-- The Blocks see to it that no color gets to the second glass but through the first one, and the ring stands right behind the square where it is passed on.
+-- tools/lab/main.lua moves: three moves, and only one way to do it
+{ id = "copy", name = "Passed on",
+  steps = { { "2,1 \\", "2,4 R" }, { "4,4 \\", "4,7 R" } },
+  learn = "What one glass remembers can be shown to another one, and then the first is free for something else.",
+  map = [[
+    R>   .    #    .    .    .
+    B>   ?\   #    .    .    .
+    .    @S   \    .    .    .
+    W>   +WN  @EN  .    *B>  .
+    .    .    .    .    .    .
+    .    .    .    @S   \    .
+    .    .    W>   +WN  @EN  *R>
+  ]] },
+
 { id = "g_lock", name = "The lock",
   learn = "What light remembers that feeds its own glass can open the way to another.",
-  steps = { { "3,6 /", "3,2 R" }, { "2,4 /", "7,3 B" } },
+  steps = { pure = 0.9996, { "3,6 /", "3,2 R" }, { "2,4 /", "7,3 B" } },
   map = [[
     .    .    .    .    Gv   .    .    .    .
     .    W>   +WSG @ES  +NW  .    .    .    .
@@ -559,6 +532,40 @@ Levels.LEVELS = {
     .    .    .    .    .    .    .    .    *Bv
     R>   .    .    .    .    .    .    .    .
     .    B^   .    .    .    .    .    .    .
+  ]] },
+
+-- Six moves of one Mirror. Whoever begins with the nearest ring has to begin again. A ring one square further to the right, and a glass can be left out
+{ id = "stack", name = "First in, furthest on",
+  steps = { { "2,1 \\", "2,5 R" }, { "4,5 \\", "4,8 R" }, { "6,8 \\", "6,11 R" }, { "2,2 \\", "2,5 G  6,11 R" }, { "4,5 \\", "4,8 G  6,11 R" } },
+  learn = "Passed on from glass to glass, what is shown first gets the furthest: so the last color has to be the first.",
+  map = [[
+    R>   .    #    .    .    .    .    .
+    G>   .    #    .    .    .    .    .
+    B>   ?\   #    .    .    .    .    .
+    .    @S   \    .    .    .    .    .
+    W>   +WN  @EN  .    *B>  .    .    .
+    .    .    .    .    .    .    .    .
+    .    .    .    @S   \    .    .    .
+    .    .    W>   +WN  @EN  .    *G>  .
+    .    .    .    .    .    .    .    .
+    .    .    .    .    .    @S   \    .
+    .    .    .    .    W>   +WN  @EN  *R>
+  ]] },
+
+-- Four glasses, the same one turned three times, and in the fourth there is nothing yet. Four moves of one Mirror, and there is only this one order: any other one
+-- shows a color to a glass that is still needed, and that is gone then. It can't be got back, so the bulb leads to a new beginning (steps.keep)
+{ id = "wheel", name = "Everybody one further",
+  steps = { keep = "RGB", pure = 0.975, { "2,6 \\", "3,4 B" }, { "7,7 /", "5,6 G  3,4 B" }, { "8,2 \\", "7,4 R  5,6 G  3,4 B" } },
+  learn = "Where every glass is full but one, that one comes first.",
+  map = [[
+    .    .    ?/   .    @S   \    .    .    .
+    .    .    .    W>   +WNR @EN  .    .    *B>
+    .    /    @NW  .    .    .    Wv   .    .
+    .    @E   +SW  .    .    .    +NEG @W   .
+    .    .    W^   .    .    .    @SE  /    .
+    *G<  .    .    @SW  +ESB W<   .    .    .
+    .    .    .    \    @N   .    .    .    .
+    .    .    .    .    .    .    *Rv  .    .
   ]] },
 
 -- ── Machines ──────────────────────────────────────────────────────────────────

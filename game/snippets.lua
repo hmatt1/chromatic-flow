@@ -41,13 +41,6 @@ swap = { acts = { "put 5,2" }, map = [[
     .    G>   .    .    ?/   .    .    *R>
     .    .    .    .    R^   .    .    .   ]] },
 
--- The light of one ring goes to another, and a second one just like it takes its place
-either = { acts = { "put 5,2", "put 3,2" }, map = [[
-    .    .    Gv   .    .    .    .
-    *G<  .    ?/   .    ?/   .    G<
-    .    .    .    .    .    .    .
-    .    .    .    .    *Gv  .    .   ]] },
-
 -- An Orb can let light out on as many sides as it is told to
 share = { acts = { "tap 4,2 S @ES", "tap 4,2 N @NES" }, hold = 0.9, map = [[
     .    .    .    *B^  .    .    .
@@ -59,12 +52,6 @@ mix = { acts = { "put 5,2" }, map = [[
     .    .    .    .    Rv   .    .    .
     *M<  .    .    .    ?@W  .    .    B<
     .    .    .    .    .    .    .    .   ]] },
-
--- Two make yellow, the third makes it white
-white = { acts = { "put 4,3" }, map = [[
-    .    .    .    Rv   .    .    .
-    *W<  .    .    @W   G<   .    .
-    .    .    .    ?B^  .    .    .   ]] },
 
 -- One of the two is a mix already, so they are enough for white
 two = { acts = { "put 4,2" }, map = [[
@@ -120,18 +107,6 @@ boost = { acts = { "put 4,3" }, map = [[
     .    .    .    .    .    .    .
     *B<! .    .    +ES  .    .    B<
     .    .    .    ?B^  .    .    .   ]] },
-
--- The bolt goes to where the light is
-bolt = { acts = { "flip 4,2 +EN" }, map = [[
-    .    .    .    Rv   .    .    .
-    *R<! .    .    +ES  .    .    R<
-    .    .    .    .    .    .    .   ]] },
-
--- An Orb adds up what comes in. Put a Boost there instead, and the little on its bolt makes much more of the beam
-more = { bright = 2, acts = { "move 5,2 7,3", "move 2,3 5,2" }, map = [[
-    B>   .    .    .    \    .    .    .
-    .    .    .    B>   @E   .    .    *B>!
-    .    +WN  .    .    .    .    .    .   ]] },
 
 -- Another color in the glass holds the beam back. Take it away, and what is left in the glass fades by itself
 wash = { acts = { "take 4,1" }, hold = 1.7, map = [[
@@ -240,14 +215,14 @@ for name, def in pairs(Snippets.LIST) do def.id = name end
 
 -- Which one belongs to which level. back: the way to its rings on the player's own board instead
 Snippets.OF = {
-    first = "bend", mix = "mix", held = "wash", sides = "swap", again = "swap", dye = "sieve", share = "share", shared = "swap",
-    either = "either", friend = "opens",
-    g_orange = "double", enough = "two", common = "pass", crossroads = "swap", rainbow = "split", recipe = "twice",
-    behind = "behind", order = "join", nogreen = "trade", everything = "half",
-    brighter = "boost", g_culprit = "wash", company = "opens", g_chain = "chain", g_common = "common", twocolors = "through",
-    sum = "more", g_word = "opens", ember = "tint", evenmore = "row",
-    wash = "wash", g_white = "dye", below = "bolt", letblue = "chain", yourlight = "white", itself = "itself", mind = "keep",
-    g_remember = "keep", winner = "memory", g_lock = "lock",
+    first = "bend", mix = "mix", held = "wash", sides = "swap", again = "swap", dye = "sieve", share = "share", loop = "swap",
+    welcome = "opens", friend = "opens",
+    enough = "two", g_orange = "double", common = "pass", rainbow = "split", apart = "twice", snow = "trade",
+    behind = "behind", crossroads = "swap", more = "double", everything = "half",
+    brighter = "boost", g_culprit = "wash", company = "opens", g_chain = "chain", g_common = "common", standin = "dye",
+    g_word = "opens", ember = "tint", key = "through", evenmore = "row",
+    wash = "wash", itself = "itself", mind = "keep", g_remember = "keep", both = "keep", winner = "memory",
+    copy = "keep", g_lock = "lock", stack = "keep", wheel = "lock",
     heartbeat = "circle", faster = "shorter", toomany = "four", five = "circle", round = "opens", onebeam = "join", blink = "through",
     awake = "memory", g_stays = "keep", yours = "circle",
 }

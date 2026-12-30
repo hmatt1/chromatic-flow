@@ -525,6 +525,7 @@ local PATIENCE  = 16     -- a board that is right is solved by itself long befor
 function CF:_hint()
     local l = self.view.level
     if not self:_canHint() then return end
+    if Levels.lost(self.level, self.grid) then self:_endHints(); return self:_ask("reset") end          -- nothing else leads on
     local stage, snippet, ways, goal, spot, show = l.stage, l.snippet, l.ways, l.goal, l.goal and l.goal.spot, l.show
     l.asked = l.asked + 1
     self:_nextHint()
@@ -656,6 +657,7 @@ end
 -- In a level where the order counts it is the glass that says how far somebody is, and it changes a moment after the piece: then hints go on
 function CF:_watchSteps()
     local l = self.view.level
+    if l.stage and Levels.lost(self.level, self.grid) then self:_endHints() end          -- what is shown leads nowhere any more
     local step = Levels.step(self.level, self.grid)
     if step == l.step then return end
     l.step = step

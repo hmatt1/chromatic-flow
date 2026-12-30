@@ -94,22 +94,22 @@ describe("Sounds", function()
     end)
 
     it("mixes are chords, white is all three notes, and one color twice is one note", function()
-        for id, want in pairs({ mix = { 1, 1.25 }, enough = { 1, 1.25, 1.5 }, recipe = { 1, 1.5 }, share = { 1 } }) do
+        for id, want in pairs({ mix = { 1, 1.25 }, enough = { 1, 1.25, 1.5 }, apart = { 1.25, 1.5 }, share = { 1 } }) do
             local s = scene("level:" .. id); run(s, 0.2); solve(s); run(s, 0.3)
             assert.same(want, notes())
         end
     end)
 
     it("a new ring is joined softly by those lit before, and an edit elsewhere repeats nothing", function()
-        local s = scene("level:shared"); run(s, 0.2)
-        s:_place(4, 2, "MIRROR", { orient = "NE" }); run(s, 1)
-        assert.same({ 1.5 }, notes())
-        s:_place(4, 8, "MIRROR", { orient = "NE" }); run(s, 0.2)
-        assert.same({ 1, 1.25, 1.5, 1.5 }, notes())
-        local red, blue
-        for _, h in ipairs(heard) do if h.pitch == 1 then red = h.volume elseif h.pitch == 1.5 then blue = h.volume end end
-        assert(blue < red * 0.5, "the old note should be softer")
-        s = scene("level:shared"); s:_place(4, 2, "MIRROR", { orient = "NE" }); run(s, 1)
+        local s = scene("level:common"); run(s, 0.2); local p = Levels.read(s.level).solution          -- a ring for each end, and the Orb in the middle serves both
+        s:_place(p[2].x, p[2].y, p[2].type, p[2].config); s:_place(p[1].x, p[1].y, p[1].type, p[1].config); run(s, 1)
+        assert.same({ 1.25, 1.5 }, notes())
+        s:_place(p[3].x, p[3].y, p[3].type, p[3].config); run(s, 0.2)
+        assert.same({ 1, 1.25, 1.25, 1.5, 1.5 }, notes())
+        local red, green
+        for _, h in ipairs(heard) do if h.pitch == 1 then red = h.volume elseif h.pitch == 1.25 then green = h.volume end end          -- the last of each; green is only in the old ring
+        assert(green < red * 0.5, "the old note should be softer")
+        s = scene("level:common"); run(s, 0.2); for i = 1, 2 do s:_place(p[i].x, p[i].y, p[i].type, p[i].config) end; run(s, 1); assert(#heard > 0)
         local n = #heard; s:_place(1, 1, "MIRROR", { orient = "NW" }); run(s, 1); assert.equal(n, #heard)
     end)
 
@@ -170,7 +170,7 @@ describe("Sounds", function()
     end)
 
     it("a board at rest is silent, also one with Boosts and glass that only leaks", function()
-        for _, id in ipairs({ "brighter", "winner", "letblue" }) do
+        for _, id in ipairs({ "brighter", "winner", "g_chain" }) do
             local s = scene("level:" .. id); run(s, 0.2); s.goals.hold = 1e9; solve(s); run(s, 12); heard = {}; run(s, 60); assert.equal(0, #heard, id)
         end
         local s = scene("mine"); put(s, 5, 5, "BOOSTER", { passFace = "W", exitFace = "E", feedFace = "N" })

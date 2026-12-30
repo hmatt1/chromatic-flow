@@ -1,8 +1,10 @@
 # What is wrong right now
 
 As of 2026-12-28, commit f9b4622. The owner rates the game 3 of 10 and wants a 10. This is what stands between, the most important first.
-**Since 2026-12-29 the chapters are new** (Light, Color, Glass, Memory, Machines). Numbers of levels in the rows below are those of build 228. 1 and 2, the cheats in 48 and 49, are solved. Still open:
-in Memory `g_white`, `below`, `letblue` and `yourlight` only fill gaps, in Machines `five` and `blink`; the endless puzzles have been judged by a program and at a glance, not by players.
+**Since 2026-12-29 the chapters are new** (Light, Color, Glass, Memory, Machines), and since 12-30 the first four have been gone through as a whole: twice the same idea, levels
+in the wrong place and jumps in difficulty are out, and Memory has a story of its own up to the wheel in 40. Numbers in the rows below are those of build 228. 1 and 2, the cheats
+in 48 and 49, are solved, and 4, 5 and 6 are better, which only players can confirm. **Next: Machines** (41 to 50). It hasn't been gone through: `five` and `blink` are the
+weakest, and nothing there is as strong as the wheel. All colors running around the wheel by themselves doesn't work, they become white.
 It lists problems, not solutions. A problem goes when its last column is true, not when something was changed.
 
 **How sure**

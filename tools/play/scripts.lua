@@ -96,10 +96,10 @@ function S.controls(P)
     P.knowsAll()
     areas(P)
     P.open("level:share"); P.place("ORB", 4, 5); P.shot(30); P.tap(P.handle("out_S")); P.shot(30)
-    P.open("level:below"); P.place("BOOSTER", 4, 1); P.shot(30)
+    P.open("level:ember"); P.place("BOOSTER", 3, 4); P.shot(30)
     local x, y = P.handle("bolt")
     P.down(x, y); P.move(x, y, x, y + 100, 14); P.shot(3); P.up(x, y + 100); P.shot(30)
-    P.open("level:yourlight"); P.place("SOURCE", 4, 8); P.tap(P.handle("color_B")); P.shot(30)
+    P.open("level:heartbeat"); P.place("SOURCE", 7, 6); P.tap(P.handle("color_B")); P.shot(30)
     P.open("level:rainbow"); P.place("PRISM", 5, 4); P.shot(30); P.remove(5, 4)
     P.Save.set("solved", ""); P.open("mine"); P.scene().cam:fit(); P.place("ORB", 16, 3); P.shot(30); P.place("SOURCE", 3, 18); P.shot(30); P.place("BOOSTER", 8, 9); P.shot(30)
 end
@@ -138,20 +138,20 @@ end
 function S.crowded(P)
     P.knowsAll()
     areas(P)
-    for _, id in ipairs({ "common", "nogreen", "everything", "sum", "round", "five", "onebeam", "g_stays", "yours" }) do
+    for _, id in ipairs({ "common", "snow", "everything", "key", "round", "five", "onebeam", "g_stays", "yours" }) do
         selectBusiest(solved(P, id)); P.shot(25)
     end
 end
 
--- Every kind of piece alone, then levels 10, 16, 20, 30, 36, 43, 45, 47 and 50
+-- Every kind of piece alone, then levels 10, 15, 20, 30, 32, 43, 45, 47 and 50
 function S.touch(P)
     P.knowsAll()
     areas(P)
     P.open("level:share"); P.place("ORB", 4, 5); P.shot(30)
-    P.open("level:below"); P.place("BOOSTER", 4, 1); P.shot(30)
-    P.open("level:yourlight"); P.place("SOURCE", 4, 8); P.shot(30)
+    P.open("level:ember"); P.place("BOOSTER", 3, 4); P.shot(30)
+    P.open("level:heartbeat"); P.place("SOURCE", 7, 6); P.shot(30)
     P.open("level:rainbow"); P.place("PRISM", 5, 4); P.shot(30)
-    for _, n in ipairs({ 10, 16, 20, 30, 36, 43, 45, 47, 50 }) do selectBusiest(solved(P, P.Levels.LIST[n].id)); P.shot(25) end
+    for _, n in ipairs({ 10, 15, 20, 30, 32, 43, 45, 47, 50 }) do selectBusiest(solved(P, P.Levels.LIST[n].id)); P.shot(25) end
 end
 
 -- A blue Source in its own light, taken elsewhere, and over a blue beam; its colors, dragged from the first to the
@@ -193,22 +193,22 @@ function S.boost(P)
         end
     end
     for _, calm in ipairs({ 0, 1 }) do
-        P.Save.set("reduce_motion", calm); P.Save.set("board_level_below", "")
-        P.open("level:below"); P.place("BOOSTER", 4, 1); P.shot(30)
+        P.Save.set("reduce_motion", calm); P.Save.set("board_level_ember", "")
+        P.open("level:ember"); P.place("BOOSTER", 3, 4); P.shot(30)
         local x, y = P.handle("bolt")
         P.down(x, y); P.shot(6); P.move(x, y, x, y + 24, 8); P.shot(3); P.move(x, y + 24, x, y + 62, 8); P.shot(3); P.up(x, y + 62); P.shot(30)
-        P.Save.set("known", "place,select,turn,mirror,ring,place_BOOSTER,place_MIRROR"); P.Save.set("board_level_below", "")
-        P.open("level:below"); P.place("BOOSTER", 4, 1); P.shot(330); P.knowsAll()
+        P.Save.set("known", "place,select,turn,mirror,ring,place_BOOSTER,place_MIRROR"); P.Save.set("board_level_ember", "")
+        P.open("level:ember"); P.place("BOOSTER", 3, 4); P.shot(330); P.knowsAll()
     end
 end
 
--- A Boost at work: the board without its last piece, and then that piece goes in. Every second frame is a picture, for films. $env:ONLY = "brighter,sum"
+-- A Boost at work: the board without its last piece, and then that piece goes in. Every second frame is a picture, for films. $env:ONLY = "brighter,key"
 -- for some levels, $env:FRAMES = 40 for how many pictures, $env:CALM = 1 for reduced motion, $env:SHAPES = 1, $env:OFF = 1: afterwards it is taken away
-local LASTLY = { brighter = "4,10", below = "4,4", sum = "2,4", wash = "4,3", company = "3,5", twocolors = "4,3", evenmore = "5,3" }
+local LASTLY = { brighter = "4,10", ember = "3,7", key = "3,5", wash = "4,3", company = "3,5", standin = "4,5", evenmore = "5,3" }
 function S.power(P)
     P.knowsAll(); P.Save.set("reduce_motion", os.getenv("CALM") and 1 or 0); P.Save.set("shapes", os.getenv("SHAPES") and 1 or 0)
     local s, count = P.scene(), tonumber(os.getenv("FRAMES") or 40)
-    for n in (os.getenv("ONLY") or "brighter,below,sum,twocolors,evenmore,blink"):gmatch("[%w_]+") do
+    for n in (os.getenv("ONLY") or "brighter,ember,key,standin,evenmore,blink"):gmatch("[%w_]+") do
         local level = P.Levels.get(n)
         P.Save.set("board_level_" .. level.id, ""); P.open("level:" .. level.id)
         local last
@@ -267,7 +267,7 @@ function S.promise(P)
     P.down(x, y); P.wait(2); P.move(x, y, x, y - 90); P.shot(5)
     local x1, y1 = P.cell(4, 10)
     P.move(x, y - 90, x1, y1 + 44); P.shot(8); P.up(x1, y1 + 44); P.shot(60)
-    P.open("level:below"); P.place("BOOSTER", 4, 2); P.scene().grid:get(4, 2).glass.g = 1
+    P.open("level:ember"); P.place("BOOSTER", 4, 2); P.scene().grid:get(4, 2).glass.g = 1
     x, y = P.cell(4, 2); P.down(x, y); P.wait(2); P.move(x, y, x, y + 120); P.shot(5); P.up(x, y + 120)
     P.open("mine"); P.shot(30)
 end
@@ -300,16 +300,16 @@ local function toRing(P, i) P.tap(ring(P, i)); P.wait(30) end
 function S.menus(P)
     local s = P.scene()
     P.knowsAll(); solved(P, 25)
-    P.open("level:" .. P.Levels.LIST[26].id); s:_place(6, 5, "BOOSTER", s.view.configs.BOOSTER); s:start(); P.wait(2)
+    P.open("level:" .. P.Levels.LIST[26].id); s:_place(6, 7, "BOOSTER", s.view.configs.BOOSTER); s:start(); P.wait(2)
     P.check(P.view().screen == "title", "coming back shows the title"); P.shot(50)
     P.press("levels"); P.check(P.view().screen == "levels", "to the levels"); P.shot()
     P.press("back"); P.check(P.view().screen == "title", "from there back to the title")
     P.press("gear"); P.shot(); P.press("toggles", 2); P.shot(); P.press("toggles", 3); P.shot(); P.press("toggles", 1); P.press("toggles", 2); P.shot()
     P.press("toggles", 1); P.press("toggles", 3)
     P.press("back"); P.check(P.view().screen == "title", "from the settings back to the title")
-    P.press("resume"); P.check(not P.view().screen and s.grid:get(6, 5) ~= nil, "Continue"); P.shot(50)
+    P.press("resume"); P.check(not P.view().screen and s.grid:get(6, 7) ~= nil, "Continue"); P.shot(50)
     P.press("reset"); P.shot()
-    P.press("ask", 1); P.check(not P.view().modal and s.grid:get(6, 5) ~= nil, "Cancel")
+    P.press("ask", 1); P.check(not P.view().modal and s.grid:get(6, 7) ~= nil, "Cancel")
     solve(P); P.press("next"); P.check(P.view().level.number == 27, "Next")
     solved(P, 9); P.open("level:" .. P.Levels.LIST[10].id); solve(P)
     solved(P, 0); P.open("level:" .. P.Levels.LIST[1].id); P.wait(30); P.press("home"); P.shot()
@@ -338,11 +338,11 @@ function S.menus(P)
 
     -- A piece on its way off the board, and before anything has been solved in the last level: the tray stays
     P.open("level:" .. P.Levels.LIST[26].id)
-    local x0, y0 = P.cell(6, 5)
+    local x0, y0 = P.cell(6, 7)
     local y1 = P.view().layout.dock.y + 62
-    if not s.grid:get(6, 5) then s:_place(6, 5, "BOOSTER", s.view.configs.BOOSTER) end
+    if not s.grid:get(6, 7) then s:_place(6, 7, "BOOSTER", s.view.configs.BOOSTER) end
     P.down(x0, y0); P.wait(2); P.move(x0, y0, x0, y0 + 90); P.shot(5); P.move(x0, y0 + 90, x0, y1); P.shot(10)
-    P.up(x0, y1); P.wait(20); P.check(not s.grid:get(6, 5), "a piece goes back to the tray")
+    P.up(x0, y1); P.wait(20); P.check(not s.grid:get(6, 7), "a piece goes back to the tray")
 
     -- As on an iPhone, which has something to feel: four switches, and a finger on one of them
     local real = love.system
@@ -384,21 +384,23 @@ function S.endless(P)
     P.press("back"); P.shot(); P.check(P.view().puzzle.number == 46, "the title has the level"); P.press("resume"); P.check(P.view().level.number == 46, "and leads there")
 end
 
--- The endless puzzles of $env:ONLY (easy, medium or hard) from number $env:FROM on, the best are first: each as it comes, and solved
+-- The endless puzzles of $env:ONLY (easy, medium or hard) from number $env:FROM on, the best are first: each as it comes, and solved.
+-- $env:FILE: another file with lists of boards, and ONLY is one of those
 function S.samples(P)
     P.knowsAll(); P.Levels.allOpen = true
     local kind, from, all = os.getenv("ONLY") or "easy", tonumber(os.getenv("FROM") or 1), {}
     local list = require("game.endless_data")[kind]
+    if os.getenv("FILE") then local other = assert(loadfile(os.getenv("FILE")))()[kind]; kind = "easy"; list = require("game.endless_data").easy; for i = #list, 1, -1 do list[i] = other[i] end end
     for i, map in ipairs(list) do all[i] = map end
     for i = #list, 2, -1 do list[i] = nil end
-    for i = from, from + 11 do
+    for i = from, math.min(#all, from + 11) do
         list[1] = all[i]
         P.Save.set("endless_seed", i); P.Save.set("endless_" .. kind, 0); P.Save.set("board_level_endless_" .. kind, "")
         P.open("level:endless_" .. kind); P.shot(40)
         local s = P.scene(); P.Levels.solve(s.level, s.grid); s:_edited(); P.wait(100); P.check(s.view.won ~= nil, kind .. " " .. i); P.shot(150)
     end
 end
--- The title before the sandbox, when it comes, and afterwards; when a Block and a Prism join it; and into a board that
+-- The title before the sandbox, when it comes, and afterwards; when a Prism and a Block join it; and into a board that
 -- has something on it. $env:CALM = 1 for reduced motion, $env:ONLY = "7" for one of them, $env:DOOR = 26 for another level on the table
 function S.doors(P)
     P.knowsAll(); P.Save.set("reduce_motion", os.getenv("CALM") and 1 or 0)
@@ -421,8 +423,8 @@ function S.doors(P)
     title("6", 6, "", nil, { 0.6 })
     title("7", 7, "", nil, { 0.02, 0.14, 0.26, 0.38, 0.50, 0.62, 0.74, 0.86, 0.98, 1.10, 1.22, 1.40, 1.80 })
     title("8", 8, EARNED, nil, { 0.6 })
-    title("9", 9, EARNED, nil, { 0.02, 0.26, 0.38, 0.50, 0.62, 0.74, 0.90, 1.20 })
-    title("15", 15, EARNED .. ",WALL", "1;8,8,ORB,E;5,8,SOURCE,RE;8,11,SOURCE,BN;12,8,MIRROR,NW", { 0.02, 0.26, 0.38, 0.50, 0.62, 0.74, 0.90, 1.20 })
+    title("14", 14, EARNED, nil, { 0.02, 0.26, 0.38, 0.50, 0.62, 0.74, 0.90, 1.20 })
+    title("22", 22, EARNED .. ",PRISM", "1;8,8,ORB,E;5,8,SOURCE,RE;8,11,SOURCE,BN;12,8,MIRROR,NW", { 0.02, 0.26, 0.38, 0.50, 0.62, 0.74, 0.90, 1.20 })
 end
 
 -- The circle of the levels: as it comes up, turned by a finger, let go of with a flick, a tap on another level and on one
@@ -472,7 +474,7 @@ end
 -- it. $env:CALM = 1 for reduced motion
 function S.bin(P)
     P.knowsAll(); solved(P, 12); P.Save.set("reduce_motion", os.getenv("CALM") and 1 or 0)
-    for _, what in ipairs({ "level:shared", "mine" }) do
+    for _, what in ipairs({ "level:enough", "mine" }) do
         P.open(what); P.wait(20)
         local s, x, y = P.scene(), what == "mine" and 7 or 3, what == "mine" and 9 or 3
         s:_place(x, y, "MIRROR", { orient = "NW" }); s.view.selected = nil; P.wait(10)
@@ -487,7 +489,7 @@ function S.bin(P)
         local tx, ty = P.button("tray", 1)
         P.down(tx, ty); P.wait(2); P.move(tx, ty, tx, ty - 90, 8); P.shot(3); P.up(tx, ty - 90); P.wait(20)
     end
-    P.open("level:shared"); P.Levels.solve(P.scene().level, P.scene().grid); P.scene():_place(5, 5, "MIRROR", P.scene().view.configs.MIRROR)
+    P.open("level:enough"); P.Levels.solve(P.scene().level, P.scene().grid); P.scene():_place(6, 2, "MIRROR", P.scene().view.configs.MIRROR)
     P.scene().view.selected = nil; P.scene().goals.update = function() return false end; P.wait(20)
     for _ = 1, 3 do P.press("hint") end
     for _ = 1, 400 do if P.view().hand and P.view().hand.bin then break end P.wait() end
@@ -578,10 +580,10 @@ function S.snippets(P)
     end
 end
 
--- The ladder of hints in the game: the machine, the way back, the square, the piece. $env:ONLY = "shared,mix"
+-- The ladder of hints in the game: the machine, the way back, the square, the piece. $env:ONLY = "loop,mix"
 function S.ladder(P)
     P.knowsAll(); P.Save.set("reduce_motion", os.getenv("CALM") and 1 or 0)
-    for id in (os.getenv("ONLY") or "either,shared,g_orange,g_remember,heartbeat"):gmatch("[%w_]+") do
+    for id in (os.getenv("ONLY") or "loop,welcome,g_orange,g_remember,stack,heartbeat"):gmatch("[%w_]+") do
         P.open("level:" .. id); P.wait(60)
         for i = 1, P.Levels.chapterOf(P.Levels.number(P.Levels.get(id))) == 1 and 4 or 3 do P.press("hint"); P.shot(i == 1 and 30 or 60) end
     end
@@ -589,11 +591,11 @@ end
 -- Only the way back from the rings, on the boards of $env:ONLY, as it runs out
 function S.ways(P)
     P.knowsAll(); P.Save.set("reduce_motion", os.getenv("CALM") and 1 or 0)
-    for id in (os.getenv("ONLY") or "shared,recipe"):gmatch("[%w_]+") do
+    for id in (os.getenv("ONLY") or "loop,crossroads"):gmatch("[%w_]+") do
         P.open("level:" .. id); local from = P.shot(60); 
         P.view().level.ways = require("game.snippets").ways(P.scene().level, P.scene().grid, P.view().time)
         local to
-        for _, frames in ipairs(id == "recipe" and { 14, 68, 126, 126 } or { 14, 60 }) do to = P.shot(frames) end
+        for _, frames in ipairs(id == "crossroads" and { 14, 68, 126, 126 } or { 14, 60 }) do to = P.shot(frames) end
         print("strip", "way_" .. id, from, to, 0, 56, 375, 463)
     end
 end
@@ -648,21 +650,21 @@ function S.lessons(P)
     end
     show("place", { 60, 350, 255, 317 }, function() open("sides", "nothing") end)
     show("armed", { 0, 56, 375, 611 }, function() open("sides", "nothing"); P.press("tray", 1) end)
-    show("select", { 4, 2 }, function() piece("below", 4, 2, "BOOSTER", nil, false, "") end)
+    show("select", { 4, 2 }, function() piece("ember", 4, 2, "BOOSTER", nil, false, "") end)
     show("select_ORB", { 4, 5 }, function() piece("share", 4, 5, "ORB", nil, false, "") end)
     show("mirror", { 4, 5 }, function() piece("sides", 4, 5, "MIRROR", nil, true, "select") end)
     show("arrow_off", { 4, 5 }, function() piece("share", 4, 5, "ORB", nil, true, "select") end)
     show("arrow_on", { 4, 5 }, function() piece("share", 4, 5, "ORB", nil, true, "select,arrow_off") end)
-    show("turn", { 2, 4 }, function() piece("recipe", 2, 4, "PRISM", nil, true, "select") end)
-    show("color", { 4, 7 }, function() piece("yourlight", 4, 7, "SOURCE", nil, true, "select") end)
-    show("flip", { 4, 1 }, function() piece("below", 4, 1, "BOOSTER", nil, true, "select") end)
+    show("turn", { 4, 4 }, function() piece("behind", 4, 4, "PRISM", nil, true, "select") end)
+    show("color", { 7, 6 }, function() piece("heartbeat", 7, 6, "SOURCE", nil, true, "select") end)
+    show("flip", { 3, 4 }, function() piece("ember", 3, 4, "BOOSTER", nil, true, "select") end)
     show("fill", { 80, 130, 295, 230 }, function()
-        piece("below", 4, 1, "BOOSTER", { passFace = "W", feedFace = "S", exitFace = "E" }, false, "select,flip,mirror")
+        piece("ember", 3, 4, "BOOSTER", { passFace = "W", feedFace = "S", exitFace = "E" }, false, "select,flip,mirror")
     end)
     local function hints(n) P.wait(20); for _ = 1, n do P.press("hint") end end
     show("room", { 80, 90, 295, 300 }, function() P.knowsAll(); open("g_orange", P.Save.get("known")); s:_place(4, 4, "MIRROR", s.view.configs.MIRROR); s.view.selected = nil; hints(3) end)
     show("extra", { 0, 56, 375, 611 }, function()
-        P.knowsAll(); open("shared", P.Save.get("known")); P.Levels.solve(s.level, s.grid); s:_place(5, 5, "MIRROR", s.view.configs.MIRROR)
+        P.knowsAll(); open("enough", P.Save.get("known")); P.Levels.solve(s.level, s.grid); s:_place(6, 2, "MIRROR", s.view.configs.MIRROR)
         s.view.selected = nil; s.goals.update = function() return false end; hints(3)
     end)
     show("lift", { 0, 100, 375, 567 }, function()
@@ -731,7 +733,7 @@ function S.finale(P)
     P.knowsAll(); P.Save.set("reduce_motion", os.getenv("CALM") and 1 or 0)
     love.math.setRandomSeed(1)
     local Answers, s = require "game.answers", P.scene()
-    for n in (os.getenv("ONLY") or "1,2,15,19,26,45,47,50"):gmatch("%d+") do
+    for n in (os.getenv("ONLY") or "1,2,14,16,29,45,47,50"):gmatch("%d+") do
         n = tonumber(n)
         local level, ids = P.Levels.LIST[n], {}
         for i = 1, os.getenv("LAST") and math.max(n, n % 10 == 0 and n or n - n % 10 + 10) or n - 1 do if i ~= n then ids[#ids + 1] = P.Levels.LIST[i].id end end
@@ -787,8 +789,8 @@ end
 -- What happens when a mirror is flipped, frame by frame
 function S.flip(P)
     P.knowsAll()
-    P.open("level:shared"); P.place("MIRROR", 4, 2); P.wait(60)
-    P.down(P.cell(4, 2)); P.wait(2); P.up(P.cell(4, 2))
+    P.open("level:sides"); P.place("MIRROR", 4, 5); P.wait(60)
+    P.down(P.cell(4, 5)); P.wait(2); P.up(P.cell(4, 5))
     for _ = 1, 9 do P.shot(1) end
 end
 
@@ -851,7 +853,7 @@ function S.feel(P)
     P.Save.set("effects", tonumber(how) or 1); P.Save.set("reduce_motion", how == "calm" and 1 or 0)
     for _, f in ipairs(feel) do
         if not part or part == f[1] then
-            P.Save.set("board_level_shared", ""); P.Save.set("board_level_mix", ""); P.Save.set("board", "")       -- as nobody has touched it
+            P.Save.set("board_level_sides", ""); P.Save.set("board_level_g_culprit", ""); P.Save.set("board_level_mix", ""); P.Save.set("board", "")       -- as nobody has touched it
             f[2](P)
         end
     end
@@ -868,8 +870,8 @@ end
 
 -- A square closes in on the piece
 feel[#feel + 1] = { "hold", function(P)
-    P.open("level:shared"); P.place("MIRROR", 4, 2)
-    local x0, y0 = P.cell(4, 2)
+    P.open("level:sides"); P.place("MIRROR", 4, 5)
+    local x0, y0 = P.cell(4, 5)
     local x1, y1 = P.cell(3, 4)
     P.down(x0, y0); P.wait(2); P.move(x0, y0, x1, y1 + 44); P.wait(10)
     local x2 = P.cell(2, 4)
@@ -878,8 +880,8 @@ end }
 
 -- A piece let go over the dock
 feel[#feel + 1] = { "gone", function(P)
-    P.open("level:shared"); P.place("MIRROR", 4, 2)
-    local x, y0 = P.cell(4, 2)
+    P.open("level:sides"); P.place("MIRROR", 4, 5)
+    local x, y0 = P.cell(4, 5)
     local y1 = P.view().layout.dock.y + 80
     P.down(x, y0); P.wait(2); P.move(x, y0, x, y1); P.wait(12); P.shot(1)
     P.up(x, y1); show(P, 8)
@@ -887,10 +889,10 @@ end }
 
 -- A ring accepts light, and then the level is solved
 feel[#feel + 1] = { "ring", function(P)
-    P.open("level:shared"); P.place("MIRROR", 4, 2); P.place("MIRROR", 4, 8); P.tap(P.cell(4, 8)); P.wait(60)
+    P.open("level:g_culprit"); P.place("MIRROR", 3, 3); P.place("MIRROR", 6, 3); P.tap(P.cell(6, 3)); P.wait(60)
     local s = P.scene()
-    s:_rotate(4, 2); show(P, 24)
-    s:_rotate(4, 8); P.wait(30); s:_rotate(4, 8)
+    s:_rotate(3, 3); show(P, 24)
+    s:_rotate(6, 3); P.wait(30); s:_rotate(6, 3)
     for _ = 1, 200 do if P.view().won then break end P.wait() end
     P.check(P.view().won ~= nil, "solved"); show(P, 30)
 end }

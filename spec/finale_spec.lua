@@ -147,7 +147,7 @@ describe("Finale: the score", function()
             for _, e in ipairs(Finale.compose(g, nil, HOME, m).events) do out[e.kind] = e end return out
         end
         local k = kinds("share"); assert.equal(2, k.orb.ways); assert.is_nil(k.mix)
-        k = kinds("rainbow"); assert.equal(3, k.prism.ways); assert(kinds("recipe").mix); assert.is_nil(k.orb); assert.same({ 1, 1, 1 }, k.home.color)
+        k = kinds("rainbow"); assert.equal(3, k.prism.ways); assert(kinds("apart").mix); assert.is_nil(k.orb); assert.same({ 1, 1, 1 }, k.home.color)
         assert(kinds("behind").cross); assert(kinds("wash").block); assert(kinds("brighter").boost)
     end)
 
@@ -193,12 +193,12 @@ describe("Finale: the score", function()
 end)
 
 -- Draw just the rings of a real score. Record what reaches the card without allocating for each frame.
-local function arrival(level, check)
+local function arrival(level, check)          -- level: its id, or one that is made up
     local Shaders, Style, Particles = require "game.shaders", require "game.style", require "game.particles"
     local graphics, get, glow, ring = love.graphics, Shaders.get, Style.glowDot, Particles.ring
     local old, ready = package.loaded["game.finale_view"], package.loaded["game.ready"]
     package.loaded["game.finale_view"], package.loaded["game.ready"] = nil, nil
-    local g = board(Levels.get(level))
+    local g = board(type(level) == "table" and level or Levels.get(level))
     local score = Finale.compose(g, nil, HOME)
     local answers = {}
     for _, a in ipairs(score.answers) do if a.kind == "ring" then answers[#answers + 1] = a end end
@@ -280,7 +280,12 @@ describe("Finale: the light on the rim", function()
     end)
 
     it("draws four rings without making garbage", function()
-        arrival("yourlight", function(frame)
+        arrival({ id = "four_rings", map = [[
+            R>   .    .    *R>
+            G>   .    .    *G>
+            B>   .    .    *B>
+            Y>   .    .    *Y>
+        ]] }, function(frame)
             assert.equal(4, frame(0.14).draws)
             collectgarbage(); collectgarbage("stop")
             local before = collectgarbage("count")
@@ -355,8 +360,8 @@ describe("Finale: playing it", function()
     end)
 
     it("one that was solved before only shows the way on; solved again after a change it plays, another answer another tune", function()
-        local s = start("shared"); win(s); playOn(s); local first = text(s.view.won.score); assert(#heard > 3)
-        s:_open("level:shared"); heard = {}; frames(s, 180); assert.is_true(s.view.won.quiet); assert.is_nil(s.view.won.score); assert.equal(0, #heard); assert.equal(1, s.view.layout.aside)
+        local s = start("enough"); win(s); playOn(s); local first = text(s.view.won.score); assert(#heard > 3)
+        s:_open("level:enough"); heard = {}; frames(s, 180); assert.is_true(s.view.won.quiet); assert.is_nil(s.view.won.score); assert.equal(0, #heard); assert.equal(1, s.view.layout.aside)
         local list = Answers.of(s.level); s.grid.cells = {}; Levels.lay(s.level, s.grid)
         for _, p in ipairs(Answers.pieces(s.level, list[2])) do s.grid:place(p.x, p.y, { type = p.type, config = p.config }) end
         s:_edited(); for _ = 1, 200 do if s.view.won then break end frames(s) end
@@ -390,8 +395,8 @@ describe("Finale: playing it", function()
     end)
 
     it("on the board a tap still selects while it plays, and the board can be moved", function()
-        local s = start("shared"); win(s); frames(s, 15)
-        tap(s, s.cam:cellCentre(4, 2)); assert.equal(4, s.view.selected.x); assert.is_not_nil(s.view.won)
+        local s = start("crossroads"); win(s); frames(s, 15)
+        tap(s, s.cam:cellCentre(3, 7)); assert.equal(3, s.view.selected.x); assert.is_not_nil(s.view.won)
     end)
 
     it("leaving the board ends it: nothing goes on in a menu, or when coming back", function()
@@ -432,11 +437,11 @@ describe("Finale: playing it", function()
     end)
 
     it("while the tray makes room, a finger that reaches for a piece gets the piece, and one beside it the way on", function()
-        local s = start("shared", names(1, 7)); win(s); local r, on = s.view.layout.tray[1], s.view.layout.next
-        assert(s:_left(r.type) > 0); tap(s, middle(on)); assert.equal("shared", s.level.id); assert.equal(r.type, s.view.armed); tap(s, middle(r))
-        s:touchpressed(1, on.x + on.w - 3, on.y + 48); assert.equal("next", s.view.pressed); s:touchreleased(1, on.x + on.w - 3, on.y + 48); assert.equal("either", s.level.id)
+        local s = start("faster", names(1, 41)); win(s); local r, on = s.view.layout.tray[1], s.view.layout.next
+        assert(s:_left(r.type) > 0); tap(s, middle(on)); assert.equal("faster", s.level.id); assert.equal(r.type, s.view.armed); tap(s, middle(r))
+        s:touchpressed(1, on.x + on.w - 3, on.y + 48); assert.equal("next", s.view.pressed); s:touchreleased(1, on.x + on.w - 3, on.y + 48); assert.equal("toomany", s.level.id)
         -- And it doesn't slip away under a finger that is on it already
-        s = start("shared"); win(s); r = s.view.layout.tray[1]; local x, y, was = r.x + r.w / 2, r.y + r.h / 2, r.x; s:touchpressed(1, x, y); frames(s, 20); assert.equal(was, r.x)
+        s = start("faster"); win(s); r = s.view.layout.tray[1]; local x, y, was = r.x + r.w / 2, r.y + r.h / 2, r.x; s:touchpressed(1, x, y); frames(s, 20); assert.equal(was, r.x)
         s:touchreleased(1, x, y); assert.equal(r.type, s.view.armed); frames(s, 12); assert.equal(1, s.view.layout.aside)
     end)
 

@@ -67,7 +67,7 @@ local function needed(level)
 end
 
 -- Where a control is what the level is about, there is more time to find it out
-local IDEA = { sides = { mirror = true }, share = { arrow_on = true, arrow_off = true }, yourlight = { color = true }, below = { flip = true } }
+local IDEA = { sides = { mirror = true }, share = { arrow_on = true, arrow_off = true } }
 
 -- The cells of the pieces the player has put on the board, of one type or all
 local function placed(view, kind)

@@ -155,8 +155,8 @@ end
 -- Levels that have made room for better ones, by the chapter they would be in. Who has solved them has still earned what comes next.
 -- After build 228 the chapters were cut anew, so many went at once
 local GONE = {}
-for chapter, ids in ipairs({ "detour three turns crossing wall corner tangle", "threeways passon sieve twomix firstcome white twice keepout middle pair orange takeout",
-    "strongred tight cyan", "", "stuck loud memory wake g_three" }) do
+for chapter, ids in ipairs({ "detour three turns crossing wall corner tangle shared either", "threeways passon sieve twomix firstcome white twice keepout middle pair orange takeout recipe order nogreen",
+    "strongred tight cyan twocolors sum", "g_white below letblue yourlight", "stuck loud memory wake g_three" }) do
     for id in ids:gmatch("%S+") do GONE[id] = chapter end
 end
 function Levels.goneIn(chapter, solved)
@@ -186,6 +186,7 @@ function Levels.chapterOpen(chapter, solved)
     return false
 end
 
+local EARLIER = { crossroads = "g_orange enough common", behind = "g_orange enough common crossroads rainbow recipe" }
 function Levels.isOpen(n, solved)
     if Levels.allOpen or solved[Levels.LIST[n].id] then return true end
     local chapter, before = Levels.chapterOf(n), 0
@@ -193,7 +194,13 @@ function Levels.isOpen(n, solved)
     for i = (chapter - 1) * Levels.PER_CHAPTER + 1, n - 1 do
         if not solved[Levels.LIST[i].id] then before = before + 1 end
     end
-    return before - Levels.goneIn(chapter, solved) < AT_ONCE          -- what was open stays open, whatever has taken their place
+    if before - Levels.goneIn(chapter, solved) < AT_ONCE then return true end          -- what was open stays open, whatever has taken their place
+    -- Two that came earlier in build 229. Who was there has solved something that is gone by now
+    local earlier = EARLIER[Levels.LIST[n].id]
+    if not earlier or Levels.goneIn(1, solved) + Levels.goneIn(2, solved) == 0 and not solved.crossroads then return false end
+    local left = 0
+    for id in earlier:gmatch("%S+") do if not solved[id] then left = left + 1 end end
+    return left < AT_ONCE
 end
 
 -- What to play after level n: the next one in its chapter, or else the first in the next
@@ -327,5 +334,7 @@ end
 
 -- In a level where the order counts: which of its steps is next, see Answers.step
 function Levels.step(level, grid) return require("game.answers").step(level, grid) end
+-- Is something gone there that can't come back?
+function Levels.lost(level, grid) return level.steps ~= nil and level.steps.keep ~= nil and require("game.answers").lost(level, grid) end
 
 return Levels

@@ -38,13 +38,14 @@ that only somebody who looks notices, so those come first in every check. A numb
 | V1 | Every level asks something that no other level asks: a new idea, or one the player knows with a consequence they haven't seen. If it has none, it isn't there. An idea that is worth a level comes back. The last one of a chapter is the exception: see V10. | ★ | eye (audits) |
 | V2 | The board says what it wants. Nothing explains a level before it is played. | ★ | test that nothing is asked; if it can be read: eye, players |
 | V3 | What is on the board belongs to the board. All that is the player's is in the tray. | ★ | test |
-| V4 | An answer of one's own counts, whatever it is. Spare pieces are there for another idea, or as a trap. If they only allow the same idea with a detour, there are none, and none where a piece or an idea is met for the first time. | ★ | test; one answer only: 1 to 4, 11, 15, 21, 24, 27, 37, 38, 40. There should be fewer |
-| V5 | The player builds a real part of it: not one last piece in a finished machine. | ★ | test: at least two pieces, four in Machines; one only where something is met: 1 to 4, 7, 15, 21, 31, 37; that it is a real part: eye |
+| V4 | An answer of one's own counts, whatever it is. Spare pieces are there for another idea, or as a trap. If they only allow the same idea with a detour, there are none, and none where a piece or an idea is met for the first time. | ★ | test; one answer only where something is met (1 to 4, 12, 14, 21, 24, 33, 34) and in hard ones (16, 19, 26, 29, 35, 37 to 40) |
+| V5 | The player builds a real part of it: not one last piece in a finished machine. | ★ | test: at least two pieces, four in Machines; one only where something is met: 1 to 4, 7, 14, 21, 31, 33; that it is a real part: eye |
 | V6 | No way around is easier than the idea. One that is as clever as ours stays in, and we are glad of it. Every piece of our answer is needed. | ★ | search in tools/lab, test |
 | V7 | A color that is on the board before it can be made is a promise that a later level keeps: there the player makes it. | · | test |
 | V8 | A level is won when its rings have what they want, at once. Nothing makes players wait but the beat of their own machine, and that is counted no more often than it takes to see it. | ★ | test: at most 5 s after the last piece, for our answers |
 | V9 | Three unsolved levels are open, a chapter opens with 8 of 10: being stuck is fine, being locked out isn't. | ★ | test |
 | V10 | The last level of a chapter is its high point: it does something with its ideas that players didn't think possible. It is the one they tell others about. | ★ | eye |
+| V18 | Difficulty climbs within a chapter: something is met, it does something unexpected, the first idea fails, and the last level is what all of it was for. | · | `tools/lab/main.lua endless rate` for levels that stand still, `moves` where the order counts; eye |
 | V11 | A level brings at most one new piece. | · | test |
 | V12 | Help never shows the answer unless it is asked for more: first the idea on another board, then where light has to come in, then piece by piece. | ★ | test |
 | V13 | A solved level stays solved, what is open stays open, and every board stays as it was left. An update takes nothing away. | · | test |
@@ -104,7 +105,7 @@ that only somebody who looks notices, so those come first in every check. A numb
 | | Rule | From | Held by |
 |---|---|---|---|
 | B3 | It is just for fun: one picks a difficulty and plays, one after the other. No rating, no number, no count, no time. Skipping costs nothing. | ★ | test |
-| B4 | Its boards keep the rules of the levels that can be tested (L, P3, V3, V6, V17), have only pieces the player has met, and change nothing in the chapters. | · | test, `tools/lab/main.lua endless check`; if they are fun: players |
+| B4 | Its boards keep the rules of the levels that can be tested (L, P3, V3, V6, V17), have only pieces the player has met, and in the tray only those they have had in their hand, and change nothing in the chapters. | · | test, `tools/lab/main.lua endless check`; if they are fun: players |
 
 ## 8. For everybody
 | | Rule | From | Held by |

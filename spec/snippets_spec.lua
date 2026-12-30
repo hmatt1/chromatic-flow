@@ -60,11 +60,11 @@ describe("Small machines", function()
     -- What the rings say before the hand comes, and at the end, in the order they are on the map
     local STATES = {
         bend = "idle>lit", swap = "wrong_color wrong_color>lit lit",
-        share = "idle lit idle>lit lit lit", mix = "wrong_color>lit", white = "wrong_color>lit", twice = "idle lit>lit lit",
+        share = "idle lit idle>lit lit lit", mix = "wrong_color>lit", twice = "idle lit>lit lit",
         pass = "idle lit>lit lit", split = "idle wrong_color idle>lit lit lit",
-        join = "lit idle>lit lit", trade = "idle wrong_color>lit lit", boost = "faint>lit", more = "faint>lit", bolt = "faint>lit",
+        join = "lit idle>lit lit", trade = "idle wrong_color>lit lit", boost = "faint>lit",
         wash = "idle>lit", through = "wrong_color>lit", itself = "faint>lit", row = "faint>lit", chain = "idle>lit",
-        opens = "idle>lit", behind = "lit lit wrong_color idle>lit lit lit lit", either = "lit idle>lit lit", two = "wrong_color>lit", half = "idle wrong_color>lit lit", memory = "idle lit>lit idle", shorter = "faint>lit", tint = "wrong_color>lit", circle = ">", four = ">",
+        opens = "idle>lit", behind = "lit lit wrong_color idle>lit lit lit lit", two = "wrong_color>lit", half = "idle wrong_color>lit lit", memory = "idle lit>lit idle", shorter = "faint>lit", tint = "wrong_color>lit", circle = ">", four = ">",
         sieve = "wrong_color>lit", dye = "wrong_color>lit", double = "wrong_color>lit", common = "wrong_color>lit", keep = "wrong_color>lit", lock = "idle>lit",
     }
     local function rings(p)
@@ -150,7 +150,7 @@ describe("Hints", function()
 
     it("the bulb rings once; what comes after that is a touch, and asking again for what is there is silent and moves nothing", function()
         local function heard(s) sounds = {}; hint(s); return table.concat(sounds, " ") end
-        for _, id in ipairs({ "sides", "shared", "mix" }) do                -- the way back first, a machine and then the way, a machine
+        for _, id in ipairs({ "sides", "loop", "mix" }) do                -- the way back first, a machine and then the way, a machine
             local s = open(id); frames(s, 0.1); local l, stages = s.view.level, 0
             assert.equal("hint", heard(s))
             while not l.goal do assert.equal("step", heard(s)); stages = stages + 1 end
@@ -163,8 +163,8 @@ describe("Hints", function()
         -- A machine that was sent away is something new to see
         local s = open("mix"); frames(s, 0.1); hint(s); tap(s, s.cam:cellCentre(2, 2)); assert.is_nil(s.view.level.snippet); assert.equal("step", heard(s)); assert.is_not_nil(s.view.level.snippet)
         -- The same hand about the same pieces goes on
-        s = open("shared"); frames(s, 0.1); for _, p in ipairs(solution(s)) do put(s, p) end
-        put(s, { x = 2, y = 4, type = "MIRROR", config = { orient = "NW" } }); put(s, { x = 3, y = 4, type = "MIRROR", config = { orient = "NW" } })
+        s = open("enough"); frames(s, 0.1); for _, p in ipairs(solution(s)) do put(s, p) end
+        put(s, { x = 6, y = 2, type = "MIRROR", config = { orient = "NW" } }); put(s, { x = 7, y = 2, type = "MIRROR", config = { orient = "NW" } })
         s.goals.update = function() return false end; for _ = 1, 3 do hint(s) end
         local show = s.view.level.show; assert.equal("back", show.key); assert.equal("", heard(s)); assert.equal(show, s.view.level.show)
         -- Nothing left but the idea: the machine that plays it isn't begun again
@@ -208,15 +208,15 @@ describe("Hints", function()
     end)
 
     it("what is too much goes back to the tray, one after the other", function()
-        local s = open("shared"); frames(s, 0.1)
+        local s = open("enough"); frames(s, 0.1)
         for _, p in ipairs(solution(s)) do put(s, p) end
-        put(s, { x = 2, y = 4, type = "MIRROR", config = { orient = "NW" } }); put(s, { x = 3, y = 4, type = "MIRROR", config = { orient = "NW" } })
+        put(s, { x = 6, y = 2, type = "MIRROR", config = { orient = "NW" } }); put(s, { x = 7, y = 2, type = "MIRROR", config = { orient = "NW" } })
         s.goals.update = function() return false end                    -- so that it isn't solved meanwhile
         for _ = 1, 3 do hint(s) end
         local l = s.view.level
-        assert.equal("back", l.show.key); assert.is_true(l.show.cells["2,4"] and l.show.cells["3,4"])
-        s:_delete(2, 4); assert.is_true(l.show.cells["3,4"]); assert.is_nil(l.show.cells["2,4"])
-        s:_delete(3, 4); assert.is_nil(l.show); assert.is_false(s:_canHint())
+        assert.equal("back", l.show.key); assert.is_true(l.show.cells["6,2"] and l.show.cells["7,2"])
+        s:_delete(6, 2); assert.is_true(l.show.cells["7,2"]); assert.is_nil(l.show.cells["6,2"])
+        s:_delete(7, 2); assert.is_nil(l.show); assert.is_false(s:_canHint())
     end)
 
     it("the bulb is gone while a board that is right only has to run, doesn't flicker, and comes back if that leads nowhere", function()
@@ -254,8 +254,8 @@ describe("Hints", function()
     end)
 
     it("with a way of the player's own beyond the map there are the idea and the ways to the rings; who asks on is led, and nothing out there is ever carried away", function()
-        local s = open("shared"); local l = s.view.level
-        for _, p in ipairs(Levels.pieces("4,2 \\  4,10 \\")) do put(s, p) end; frames(s, 0.1)
+        local s = open("enough"); local l = s.view.level
+        for _, p in ipairs(Levels.pieces("6,7 \\  6,10 \\")) do put(s, p) end; frames(s, 0.1)
         for n = 1, 2 do
             hint(s); frames(s, 6)
             assert((l.snippet ~= nil) == (n % 2 == 1) and (l.ways ~= nil) == (n % 2 == 0), n)
@@ -263,11 +263,11 @@ describe("Hints", function()
         end
         for _ = 1, 6 do                                                                  -- asked again and again
             hint(s); frames(s, 6); assert(l.goal or l.show or l.snippet or l.ways, "a bulb that shows nothing")
-            assert(not (l.show and l.show.cells["4,10"]), "takes it away")
+            assert(not (l.show and l.show.cells["6,10"]), "takes it away")
         end
-        s:_delete(4, 10); s:_endHints(); hint(s); hint(s); hint(s); assert.is_not_nil(l.goal)                    -- and without it as always
-        hint(s); put(s, { x = 4, y = 10, type = "MIRROR", config = { orient = "NE" } }); assert.is_nil(l.goal); assert.is_nil(l.show); assert.is_nil(l.stage)
-        s = open("yourlight"); put(s, { x = 4, y = 10, type = "SOURCE", config = { color = "B", dir = "N" } }); frames(s, 0.1)
+        s:_delete(6, 10); s:_endHints(); hint(s); hint(s); hint(s); assert.is_not_nil(l.goal)                    -- and without it as always
+        hint(s); put(s, { x = 6, y = 10, type = "MIRROR", config = { orient = "NE" } }); assert.is_nil(l.goal); assert.is_nil(l.show); assert.is_nil(l.stage)
+        s = open("company"); put(s, { x = 4, y = 7, type = "SOURCE", config = { color = "B", dir = "N" } }); frames(s, 0.1)
         assert.is_true(Levels.closest(s.level, s.grid).own)                               -- a Light needs none to come to it
     end)
 
@@ -326,27 +326,28 @@ describe("The hand on the board", function()
         end
     end
     local function text(s) return require("game.board").encode(s.grid) end
+    local function setting(s) return (text(s):gsub("(BOOSTER,%u+),[%d.,]+", "%1")) end          -- without what is in the glass, for that goes on by itself
 
     it("shows every control on the real one, changes nothing, and never comes again once that was done", function()
         for _, try in ipairs({
             { "sides", "MIRROR", 4, 5, { orient = "NW" }, "mirror" }, { "share", "ORB", 4, 5, { outputs = { "N", "E" } }, "arrow_off", "out_[NE]" },
             { "share", "ORB", 4, 5, { outputs = { "N", "E" } }, "arrow_on", "out_[SW]", "arrow_off" },
-            { "recipe", "PRISM", 2, 4, { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" }, "turn", "turn_c" },
-            { "yourlight", "SOURCE", 4, 7, { color = "R", dir = "E" }, "color", "color_[GB]" },
-            { "below", "BOOSTER", 4, 1, { passFace = "W", feedFace = "N", exitFace = "E" }, "flip", "bolt" },
+            { "behind", "PRISM", 4, 4, { inputFace = "W", outputR = "N", outputG = "E", outputB = "S" }, "turn", "turn_c" },
+            { "heartbeat", "SOURCE", 7, 6, { color = "R", dir = "E" }, "color", "color_[GB]" },
+            { "ember", "BOOSTER", 3, 4, { passFace = "W", feedFace = "N", exitFace = "E" }, "flip", "bolt" },
         }) do
             local id, kind, x, y, config, lesson, control, also = unpack(try)
             local known = "," .. ALL .. ","
             known = known:gsub("," .. lesson .. ",", ","):gsub("arrow_on,", also and "" or "%0")
             local s = open(id, known)
             s:_place(x, y, kind, config); s:_select(x, y)
-            local before = text(s)
+            local before = setting(s)
             -- Where the control is what the level is about, there is more time to find it out
-            assert.is_nil(wait(s, id == "recipe" and 4 or id == "sides" and 7.9 or 9.6, control and "control" or "x"), lesson .. ": players find out themselves")
+            assert.is_nil(wait(s, id == "share" and 9.6 or id == "sides" and 7.9 or 4, control and "control" or "x"), lesson .. ": players find out themselves")
             local hand = wait(s, 3, control and "control" or "x")
             assert(hand, lesson .. " is never shown")
             if control then assert(hand.control:find(control), hand.control) else assert(hand.x == x and hand.y == y) end
-            assert(not hand.lifted); assert.equal(before, text(s))
+            assert(not hand.lifted); assert.equal(before, setting(s))
             s:_learn(lesson); frames(s, 0.3)
             if id ~= "sides" then assert.is_nil(wait(s, 12, control and "control" or "x"), lesson .. " is shown again") end          -- in the first five it is, see below
         end
@@ -392,7 +393,7 @@ describe("The hand on the board", function()
     end)
 
     it("nothing on the board or in the tray is outlined for a lesson", function()
-        for _, id in ipairs({ "first", "share", "below" }) do
+        for _, id in ipairs({ "first", "share", "ember" }) do
             local s = open(id, "nothing")
             for _ = 1, 60 * 6 do s:update(1 / 60); assert.is_nil(s.view.lesson); assert.is_nil(s.view.pulse) end
         end
@@ -410,8 +411,8 @@ describe("The hand on the board", function()
     end)
 
     it("with reduced motion it rests where it belongs", function()
-        local s = open("below", ALL:gsub("flip,", ""), true)
-        s:_place(4, 1, "BOOSTER", { passFace = "W", feedFace = "N", exitFace = "E" }); s:_select(4, 1)
+        local s = open("ember", ALL:gsub("flip,", ""), true)
+        s:_place(3, 4, "BOOSTER", { passFace = "W", feedFace = "N", exitFace = "E" }); s:_select(3, 4)
         frames(s, 10.5)
         for _ = 1, 200 do s:update(1 / 60); assert.equal("bolt", s.view.hand and s.view.hand.control) end
     end)
@@ -423,7 +424,7 @@ describe("A hand that shows how, and never what", function()
             for _, try in ipairs({
                 { "share", "ORB", 4, 5, { outputs = { "N", "E" } }, "arrow_on", "arrow_off", { out_W = true } },
                 { "share", "ORB", 4, 5, { outputs = { "N", "E" } }, "arrow_off", nil, { out_N = true } },
-                { "yourlight", "SOURCE", 4, 8, { color = "R", dir = "N" }, "color", nil, { color_G = true } },
+                { "heartbeat", "SOURCE", 7, 6, { color = "R", dir = "W" }, "color", nil, { color_G = true } },
             }) do
                 local id, kind, x, y, config, lesson, also, allowed = unpack(try)
                 local known = ("," .. ALL .. ","):gsub("," .. lesson .. ",", ","):gsub("arrow_on,", (lesson == "arrow_on" or also) and "" or "%0")

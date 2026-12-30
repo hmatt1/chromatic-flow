@@ -671,15 +671,15 @@ describe("Menus: the sandbox", function()
     local FOUR = "BOOSTER,MIRROR,ORB,SOURCE"               -- a Boost is on the board of the third level
 
     it("is earned with level 7, and has the pieces of the levels that are solved", function()
-        for n, pieces in pairs({ [7] = "SOURCE MIRROR ORB BOOSTER", [8] = "SOURCE MIRROR ORB BOOSTER", [9] = "SOURCE MIRROR ORB BOOSTER WALL",
-            [14] = "SOURCE MIRROR ORB BOOSTER WALL", [15] = "SOURCE MIRROR ORB PRISM BOOSTER WALL", [50] = "SOURCE MIRROR ORB PRISM BOOSTER WALL" }) do
+        for n, pieces in pairs({ [7] = "SOURCE MIRROR ORB BOOSTER", [13] = "SOURCE MIRROR ORB BOOSTER", [14] = "SOURCE MIRROR ORB PRISM BOOSTER",
+            [21] = "SOURCE MIRROR ORB PRISM BOOSTER", [22] = "SOURCE MIRROR ORB PRISM BOOSTER WALL", [50] = "SOURCE MIRROR ORB PRISM BOOSTER WALL" }) do
             assert.is_true(Sandbox.isOpen(set(n))); assert.equal(pieces, names(Sandbox.pieces(set(n))), n .. " solved")
             local s = onTitle(n); tap(s, s.view.layout.other); assert.is_nil(s.level)
             local tray = {}; for i, r in ipairs(s.view.layout.tray) do tray[i] = r.type end; assert.equal(pieces, names(tray))
             local L = s.view.layout; assert(math.abs(L.tray[1].x + L.tray[#tray].x + L.tray[#tray].w - L.sw) < 0.01, "the tray isn't in the middle")
         end
         assert.is_false(Sandbox.isOpen(set(6))); assert.is_false(Sandbox.isOpen({}))
-        assert.is_true(Sandbox.isOpen({ either = true }), "whoever left 7 out isn't left out")
+        assert.is_true(Sandbox.isOpen({ loop = true }), "whoever left 7 out isn't left out")
         assert.is_true(Sandbox.isOpen({ first = true, threeways = true }), "a level that is gone has earned it as well")
     end)
 
@@ -763,17 +763,17 @@ describe("Menus: the sandbox", function()
         s = start(settings); assert.is_nil(s.view.unveil); assert.is_not_nil(s.view.other); assert.equal(0, #sounds)
     end)
 
-    it("a Block and a Prism join it later, without a word", function()
-        local s = onTitle(9, { unveiled = FOUR }); assert.equal("WALL", names(s.view.unveil.pieces)); assert.is_false(s.view.unveil.whole); assert.equal(0, #sounds)
+    it("a Prism and a Block join it later, without a word", function()
+        local s = onTitle(14, { unveiled = FOUR }); assert.equal("PRISM", names(s.view.unveil.pieces)); assert.is_false(s.view.unveil.whole); assert.equal(0, #sounds)
         s = start(settings); assert.is_nil(s.view.unveil)
-        s = onTitle(15, { unveiled = FOUR .. ",WALL" }); assert.equal("PRISM", names(s.view.unveil.pieces)); assert.is_false(s.view.unveil.whole)
-        s = onTitle(8, { unveiled = FOUR }); assert.is_nil(s.view.unveil)
+        s = onTitle(22, { unveiled = FOUR .. ",PRISM" }); assert.equal("WALL", names(s.view.unveil.pieces)); assert.is_false(s.view.unveil.whole)
+        s = onTitle(13, { unveiled = FOUR }); assert.is_nil(s.view.unveil)
     end)
 
     it("a later piece is heard as it lands, but no hand has put it there, so none feels it", function()
         local Haptics, Unveil = require "game.haptics", require "game.unveil"; local play, landing, felt = Haptics.play, Unveil.landing, {}
         Haptics.play = function(name) felt[#felt + 1] = name end; Unveil.landing = function() return 0.5 end          -- known once it has been drawn
-        local s = onTitle(9, { unveiled = FOUR }); frames(s, 60); Haptics.play, Unveil.landing = play, landing
+        local s = onTitle(14, { unveiled = FOUR }); frames(s, 60); Haptics.play, Unveil.landing = play, landing
         assert.is_true(s.view.unveil.landed); assert.same({ "drop" }, sounds); assert.equal(0, #felt)
     end)
 
@@ -821,17 +821,17 @@ describe("Menus: solved, and on", function()
     end)
 
     it("Next waits while a piece is in the hand, the tray makes room for it, and what is solved stays solved", function()
-        local s = start({ open = "level:shared", solved = first(7) }); s:_goto(nil); solve(s)
+        local s = start({ open = "level:faster", solved = first(41) }); s:_goto(nil); solve(s)
         local L = s.view.layout
         assert.is_not_nil(Layout.nextOf(s.view))
         local spare; for _, r in ipairs(L.tray) do if s:_left(r.type) > 0 then spare = r end end
         tap(s, spare); assert.equal(spare.type, s.view.armed)          -- it still lies where the way on comes up: whoever reaches for it gets it
-        tap(s, spare); assert.is_nil(s.view.armed); assert.equal("shared", s.level.id); frames(s, 12)
+        tap(s, spare); assert.is_nil(s.view.armed); assert.equal("faster", s.level.id); frames(s, 12)
         assert(spare.x + spare.w <= L.next.x, "the tray should have made room")
         tap(s, spare); assert.equal(spare.type, s.view.armed); assert.is_not_nil(Layout.nextOf(s.view)); tap(s, spare)
         local x, y = centre(spare); s:touchpressed(1, x, y); s:touchmoved(1, x, y - 60); assert.is_not_nil(s.view.drag); assert.is_nil(Layout.nextOf(s.view))
         s:back(); assert.is_not_nil(Layout.nextOf(s.view))
-        local home = spare.x; s:_reset(); assert.is_nil(s.view.won); assert.is_nil(Layout.nextOf(s.view)); assert(settings.solved:find("shared"))
+        local home = spare.x; s:_reset(); assert.is_nil(s.view.won); assert.is_nil(Layout.nextOf(s.view)); assert(settings.solved:find("faster"))
         frames(s, 12); assert(spare.x > home, "and come back")
     end)
 
