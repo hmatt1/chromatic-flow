@@ -49,7 +49,7 @@ function Answers.write(level, pieces)
 end
 
 -- All answers to a level, ours first: numbers in turn for the square and the piece. pieces is only there once needed
-local lists = {}
+local lists = setmetatable({}, { __mode = "k" })          -- puzzles without end come and go
 function Answers.of(level)
     if lists[level] then return lists[level] end
     local list = { { ours = true, pieces = Levels.read(level).solution } }
@@ -120,7 +120,7 @@ end
 -- A level in which the order counts has steps, each a piece that has to do its work somewhere before it goes on: { "3,5 /", "3,2 B" } is
 -- a Mirror on 3,5 until the glass of the Boost on 3,2 is blue. What the glass holds tells how far somebody is, not what they have done, so it is
 -- right whatever they try, and also for a board that was left. Returns the number of the step that is next, one more than there are if all are done
-local HOLDS = 0.6
+local HOLDS = 0.95                                     -- a lock has to be as good as full before it lets go of what is next
 function Answers.step(level, grid)
     for i = #level.steps, 1, -1 do
         local key, color = level.steps[i][2]:match("^(%S+) (%u)$")

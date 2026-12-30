@@ -110,7 +110,7 @@ local spec_files = _G.SPEC_FILE and { _G.SPEC_FILE } or {
     "spec/scene_spec.lua",
     "spec/menus_spec.lua",
     "spec/levels_spec.lua",
-    "spec/trial_spec.lua",
+    "spec/endless_spec.lua",
     "spec/snippets_spec.lua",
     "spec/sounds_spec.lua",
     "spec/haptics_spec.lua",

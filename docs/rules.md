@@ -38,8 +38,8 @@ that only somebody who looks notices, so those come first in every check. A numb
 | V1 | Every level asks something that no other level asks: a new idea, or one the player knows with a consequence they haven't seen. If it has none, it isn't there. An idea that is worth a level comes back. The last one of a chapter is the exception: see V10. | ★ | eye (audits) |
 | V2 | The board says what it wants. Nothing explains a level before it is played. | ★ | test that nothing is asked; if it can be read: eye, players |
 | V3 | What is on the board belongs to the board. All that is the player's is in the tray. | ★ | test |
-| V4 | An answer of one's own counts, whatever it is. Spare pieces are there for another idea, or as a trap. If they only allow the same idea with a detour, there are none, and none where a piece or an idea is met for the first time. | ★ | test; one answer only: 1, 3, 21, 31, 33 |
-| V5 | The player builds a real part of it: not one last piece in a finished machine. | ★ | test: at least two pieces, four in Logic; one only in 1, 3, 11, 12, 16, 21, 31, 34, where something is met; that it is a real part: eye |
+| V4 | An answer of one's own counts, whatever it is. Spare pieces are there for another idea, or as a trap. If they only allow the same idea with a detour, there are none, and none where a piece or an idea is met for the first time. | ★ | test; one answer only: 1 to 4, 11, 15, 21, 24, 27, 37, 38, 40. There should be fewer |
+| V5 | The player builds a real part of it: not one last piece in a finished machine. | ★ | test: at least two pieces, four in Machines; one only where something is met: 1 to 4, 7, 15, 21, 31, 37; that it is a real part: eye |
 | V6 | No way around is easier than the idea. One that is as clever as ours stays in, and we are glad of it. Every piece of our answer is needed. | ★ | search in tools/lab, test |
 | V7 | A color that is on the board before it can be made is a promise that a later level keeps: there the player makes it. | · | test |
 | V8 | A level is won when its rings have what they want, at once. Nothing makes players wait but the beat of their own machine, and that is counted no more often than it takes to see it. | ★ | test: at most 5 s after the last piece, for our answers |
@@ -51,7 +51,7 @@ that only somebody who looks notices, so those come first in every check. A numb
 | V14 | A change on the board starts beats over. | · | test |
 | V15 | A ring shows what is missing: another color, the wrong side, too weak, or light that stays where beats are wanted. | ★ | test |
 | V16 | In the first five levels nobody is left alone with the controls: whoever gets nowhere is shown how to bring a piece and how to turn it. A hand shows how, never where. | ★ | test |
-| V17 | No two colors in a level are hard to tell apart. | · | test; 17 has blue and violet, for that is its idea |
+| V17 | No two colors in a level are hard to tell apart. | · | test |
 
 ## 4. The hand
 | | Rule | From | Held by |
@@ -83,12 +83,12 @@ that only somebody who looks notices, so those come first in every check. A numb
 ## 6. Screens and words
 | | Rule | From | Held by |
 |---|---|---|---|
-| S1 | Players never feel they are reading. Words: the name of the game with "puzzle game" under it, the chapters, "Sandbox". Everything else is numbers or is shown. | ★ | test |
+| S1 | Players never feel they are reading. Words: the name of the game with "puzzle game" under it, the chapters, "Sandbox", and "Endless" with "Easy", "Medium" and "Hard". Everything else is numbers or is shown. | ★ | test |
 | S2 | White can be tapped. Gray only says something. A dot for a closed chapter can be tapped too: it shows what is missing. | ★ | test |
 | S3 | In the bar and the menus an open ring waits, a closed ring is solved, a dot is closed, and a lock stands where it goes no further. On the board every ring keeps its opening: that is where light goes in. | · | test |
 | S4 | Nothing changes its place. Only the tray moves aside for the way on, and never under a finger. | ★ | test on the title; eye |
 | S5 | What has nothing to do right now isn't there. | · | test |
-| S6 | The title shows the puzzle the player is at, never the sandbox. | ★ | test |
+| S6 | The title shows the puzzle the player is at in the chapters, never the sandbox or an endless one. | ★ | test |
 | S7 | Everything that is centered is in the middle: numbers, icons, boards. | ★ | test for the numbers in rings; eye |
 | S8 | Things that do the same look the same. | ★ | eye |
 | S9 | Back goes one step up: from a level to the levels, from the sandbox and the levels to the title. | · | test |
@@ -99,6 +99,12 @@ that only somebody who looks notices, so those come first in every check. A numb
 |---|---|---|---|
 | B1 | It is earned, comes with a moment of its own on the title, and has only pieces the player knows. | ★ | test |
 | B2 | As many pieces as one likes, a large board, and it stays as it was left: pieces, light in the glass, where one looked. The first time it is seen from near. | ★ | test |
+
+### The endless puzzles
+| | Rule | From | Held by |
+|---|---|---|---|
+| B3 | It is just for fun: one picks a difficulty and plays, one after the other. No rating, no number, no count, no time. Skipping costs nothing. | ★ | test |
+| B4 | Its boards keep the rules of the levels that can be tested (L, P3, V3, V6, V17), have only pieces the player has met, and change nothing in the chapters. | · | test, `tools/lab/main.lua endless check`; if they are fun: players |
 
 ## 8. For everybody
 | | Rule | From | Held by |

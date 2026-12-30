@@ -6,7 +6,8 @@
 -- It follows the light. Beams are taken one after the other, and for each there are two things to
 -- decide: it stays as it is, or a piece goes on one of the squares it passes. Squares a beam has
 -- passed stay empty from then on, so every board comes up exactly once, and only with pieces
--- that light reaches.
+-- that light reaches. A piece can also stand there with a side that takes no light, a point of an Orb: it stops this beam and
+-- does its work with another one.
 --   nodes  how many boards, finished or not, to look at. With a seed, a new random start is made after
 --          every `each` (20000) of them: a sample, for levels too big to be searched
 --   spare  pieces on top of what the level gives: M mirror, O orb, B boost, P prism, # block
@@ -15,6 +16,7 @@
 --   walk=1 a sample for the biggest: starts from our solution, takes up to off=4 pieces off, puts others there,
 --          and goes on from what works
 --   from   "3,3 /  3,5 @NW; ..." boards of one's own to run, and to start from as well. nodes=0: only run them
+--   part   "2/8": only the second of eight parts of the search, so that eight can run at once. All of them together are complete
 --   map    a file that returns a function which gets the level and these options, and may change the level: to try maps
 --
 -- ideas: solutions that differ in more than the squares. machines: in what acts on what: which colors go
@@ -98,17 +100,21 @@ local function find(cell)            -- the option that is this piece of the gam
     for _, o in ipairs(OPTIONS[LETTER[cell.type]]) do if same(o, cell) then return o end end
 end
 M.OPTIONS, M.find = OPTIONS, find
+-- A Prism or a Boost whose way in stays dark only stops light, whichever way it is turned. For the search that is one piece, not all
+-- its ways; how it is turned is found at the end. (An Orb that only stops light is the one without points.)
+local PLUG = { B = { t = "B", plug = true, on = {}, outs = {} }, P = { t = "P", plug = true, on = {}, outs = {} } }
 
 -- Does light that comes in by this side do anything?
 local function takes(p, face)
-    if p.t == "M" then return true
+    if p.t == "M" or p.plug then return true
     elseif p.t == "O" then return not p.on[face]
     elseif p.t == "B" then return face == p.pass or face == p.feed
     elseif p.t == "P" then return face == p.into end
     return p.t == "#"
 end
 local function emits(p, face)
-    if p.t == "M" then return true
+    if p.plug then return false
+    elseif p.t == "M" then return true
     elseif p.t == "O" then return p.on[face]
     elseif p.t == "B" then return face == p.exit
     elseif p.t == "P" then return face ~= p.into
@@ -118,22 +124,25 @@ end
 
 -- ── The search ───────────────────────────────────────────────────────────────
 
--- opt: nodes, secs, waste, seed, each. found(placed, time, machine) is called for every solution
+-- opt: nodes, secs, waste, seed, each, part. found(placed, time, machine) is called for every solution
 function M.search(level, bag, opt, found)
     local l = Levels.read(level)
     local w, h = l.w, l.h
     local at, own, ring, passed = {}, {}, {}, {}       -- by square: piece, is it the player's?, way into the ring
     local lit, queue, n = {}, {}, 0                    -- faces with light on them; beams to decide
     local nodes, runs, stop, wasted = 0, 0, false, 0
+    local part, parts = tostring(opt.part or "1/1"):match("^(%d+)/(%d+)$")
+    part, parts = tonumber(part) % tonumber(parts), tonumber(parts)
+    local depth, branch = 0, 0
     local left, started = 0, os.clock()
     local cells = {}
     for key, p in pairs(l.fixed) do
-        at[(p.y - 1) * w + p.x] = find(p); cells[key] = p
+        at[(p.y - 1) * w + p.x] = find(p); cells[key] = { type = p.type, config = p.config }       -- the level's own stays as it is
     end
     local order = {}
     for _, q in ipairs(opt.keep or {}) do              -- pieces of the player's that are there already
         local c = (q.y - 1) * w + q.x
-        at[c], own[c] = q.p, true
+        at[c], own[c] = q.plug and PLUG[q.p.t] or q.p, true
         order[#order + 1] = c
     end
     for _, r in ipairs(l.rings) do ring[(r.y - 1) * w + r.x] = ({ N = 1, E = 2, S = 3, W = 4 })[r.entryDir] end
@@ -154,7 +163,8 @@ function M.search(level, bag, opt, found)
         local p, key = at[c], c * 4 + face - 1
         if lit[key] then return end
         lit[key] = true
-        if p.t == "M" then push(c, p.turn[face])
+        if p.plug then return
+        elseif p.t == "M" then push(c, p.turn[face])
         elseif p.t == "O" and not p.on[face] then
             for f = 1, 4 do if f ~= face and lit[c * 4 + f - 1] and not p.on[f] then return end end
             for _, f in ipairs(p.outs) do push(c, f) end
@@ -186,6 +196,16 @@ function M.search(level, bag, opt, found)
             if passed[c] == 0 and left > 0 then return true end
         end
     end
+    -- Is there light at a side of this piece that takes some (yes), or at one that only stops it (no)? Could there still be?
+    local function has(c, p, yes, can)
+        for f = 1, 4 do if takes(p, f) == yes and (lit[c * 4 + f - 1] or can and open(c, f)) then return true end end
+        return false
+    end
+    -- A Boost needs its beam, and something at the neck, or it is clear glass: then it has to stop another beam to be of use
+    local function boostHas(c, p, can)
+        local function light(f) return lit[c * 4 + f - 1] or can and open(c, f) end
+        return light(p.pass) and (light(p.feed) or has(c, p, false, can))
+    end
     local mirrors = 0
     for _, p in pairs(at) do if p.t ~= "L" and p.t ~= "#" then mirrors = mirrors + 3 end end
     -- Sides that still have to get light, and are there enough beams for them? An Orb or a Prism makes
@@ -203,13 +223,13 @@ function M.search(level, bag, opt, found)
             local p = at[c]
             if p.t == "B" then
                 boosts = boosts + 1
-                if not lit[c * 4 + p.pass - 1] then
-                    if not open(c, p.pass) then return true end          -- one in, one out
+                if not p.plug then
+                    if not boostHas(c, p, true) then return true end                 -- one in, one out
+                    if not lit[c * 4 + p.feed - 1] and not has(c, p, false) then spare = spare - 1 end
                 end
-                if not lit[c * 4 + p.feed - 1] then
-                    spare = spare - 1
-                    if not open(c, p.feed) then return true end
-                end
+            elseif (p.t == "O" or p.t == "P") and not p.plug and not has(c, p, true) then
+                if not has(c, p, true, true) then return true end
+                spare = spare + 2                    -- it stands there, but what it makes of its light is still to come
             end
         end
         spare = spare - math.max(0, opt.boosts - boosts)
@@ -221,23 +241,34 @@ function M.search(level, bag, opt, found)
         end
     end
 
+    local turned = {}
     local function leaf()
         for c in pairs(ring) do if not lit[c * 4] then return end end
         for i = 1, #order do
             local c = order[i]
             local p = at[c]
-            if p.t == "B" and not (lit[c * 4 + p.pass - 1] and lit[c * 4 + p.feed - 1]) then return end
+            if p.plug then
+                turned[i] = nil
+                for _, o in ipairs(OPTIONS[p.t]) do
+                    if not lit[c * 4 + (o.pass or o.into) - 1] then turned[i] = o; break end
+                end
+                if not turned[i] then return end
+            elseif p.t == "B" and not boostHas(c, p) or (p.t == "O" or p.t == "P") and not has(c, p, true) then return
+            else turned[i] = p end
         end
         for i = 1, #order do
             local c = order[i]
-            cells[(c - 1) % w + 1 .. "," .. math.floor((c - 1) / w) + 1] = { type = TYPE[at[c].t], config = at[c].config }
+            cells[(c - 1) % w + 1 .. "," .. math.floor((c - 1) / w) + 1] = { type = TYPE[at[c].t], config = turned[i].config }
         end
-        for _, cell in pairs(cells) do cell.glass = nil end
+        for key, cell in pairs(cells) do
+            local g = l.fixed[key] and l.fixed[key].glass
+            cell.glass = g and { r = g.r, g = g.g, b = g.b } or nil
+        end
         runs = runs + 1
         local list = {}
         for i = 1, #order do
             local c = order[i]
-            list[i] = { x = (c - 1) % w + 1, y = math.floor((c - 1) / w) + 1, p = at[c] }
+            list[i] = { x = (c - 1) % w + 1, y = math.floor((c - 1) / w) + 1, p = turned[i], plug = at[c].plug }
         end
         if opt.built then opt.built(list) end
         local t = (opt.run or M.run)(cells, l)              -- run: another way to try a board
@@ -249,9 +280,18 @@ function M.search(level, bag, opt, found)
     end
 
     local budget
+    local look
     local function decide(q)
         if stop or budget and nodes > budget then return end
-        nodes = nodes + 1
+        if parts > 1 and depth == 5 then
+            branch = branch + 1
+            if branch % parts ~= part then return end
+        end
+        nodes, depth = nodes + 1, depth + 1
+        look(q)
+        depth = depth - 1
+    end
+    function look(q)
         if nodes >= opt.nodes or nodes % 1024 == 0 and os.clock() - started > opt.secs then stop = true; return end
         if hopeless(q) then return end
         if q > n then return leaf() end
@@ -282,21 +322,26 @@ function M.search(level, bag, opt, found)
         end
         local function put(i, t, o)
             local s = path[i]
+            local bad = mine and not takes(o, face) and 1 or 0
+            if wasted + bad > opt.waste then return end
+            wasted = wasted + bad
             for k = 1, i - 1 do passed[path[k]] = passed[path[k]] + 1 end
             at[s], own[s], bag[t], left = o, true, bag[t] - 1, left - 1
             order[#order + 1] = s
             arrive(s, face); decide(q + 1); leave(s, face, before)
             order[#order] = nil
             at[s], own[s], bag[t], left = nil, nil, bag[t] + 1, left + 1
+            wasted = wasted - bad
             for k = 1, i - 1 do passed[path[k]] = passed[path[k]] - 1 end
         end
         local todo = { false }
         for i = 1, #path do
             if passed[path[i]] == 0 then
                 for _, t in ipairs(bagList) do
-                    if bag[t] > 0 then for _, o in ipairs(OPTIONS[t]) do
-                        if takes(o, face) then todo[#todo + 1] = { i, t, o } end
-                    end end
+                    if bag[t] > 0 then
+                        for _, o in ipairs(OPTIONS[t]) do todo[#todo + 1] = { i, t, o } end
+                        if PLUG[t] then todo[#todo + 1] = { i, t, PLUG[t] } end
+                    end
                 end
             end
         end
@@ -340,7 +385,7 @@ function M.search(level, bag, opt, found)
         if not opt.keep then math.randomseed(opt.seed) end
         repeat budget = nodes + opt.each; lampsFrom(1) until stop or opt.keep
     else lampsFrom(1) end
-    return { nodes = nodes, runs = runs, complete = not stop and opt.seed == 0, secs = os.clock() - started }
+    return { nodes = nodes, runs = runs, complete = not stop and opt.seed == 0 and parts == 1, stopped = stop, secs = os.clock() - started }
 end
 
 -- For levels too big for that: starts from our solution, takes some pieces off, looks for ways to

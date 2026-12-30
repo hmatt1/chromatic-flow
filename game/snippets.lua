@@ -35,18 +35,6 @@ bend = { acts = { "put 3,1" }, map = [[
     .    .    .    .    .    .    .
     .    .    *Bv  .    .    .    .   ]] },
 
--- One beam goes right through another, and both arrive
-cross = { acts = { "put 5,3" }, map = [[
-    .    .    .    .    *R^  .    .    .
-    G>   .    .    .    .    .    .    *G>
-    R>   .    .    .    ?/   .    .    .   ]] },
-
--- Light can be led around things, and come back from the other side
-round = { acts = { "put 3,3" }, map = [[
-    .    .    /    .    .    .    \    .
-    .    .    .    #    .    .    .    .
-    R>   .    ?/   #    *R<  .    /    .   ]] },
-
 -- Each arrives at the other's ring. One mirror where they cross turns both, one on each side
 swap = { acts = { "put 5,2" }, map = [[
     .    .    .    .    *G^  .    .    .
@@ -90,28 +78,11 @@ twice = { acts = { "tap 4,2 N @NW" }, map = [[
     *C<  .    .    @W   .    .    G<
     .    .    .    B^   .    .    .   ]] },
 
--- Too much in the mix: one color is kept out
-without = { acts = { "put 6,2" }, map = [[
-    .    .    .    .    Rv   .    .    .
-    *M<  .    .    .    @W   ?#   G<   .
-    .    .    .    .    B^   .    .    .   ]] },
-
--- What has further to go is weaker when it gets there: nearer to one, or halfway
-between = { acts = { "move 7,2 5,2", "move 5,2 7,2" }, map = [[
-    .    .    .    .    *Y^  .    *O^  .    .
-    G>   .    .    .    .    .    @N   .    R<   ]] },
-
 -- A part of it goes to its own ring, the rest still goes on into a mix
 pass = { acts = { "put 2,2" }, map = [[
     .    *B^  .    .    .    .    .    .    .
     B>   ?@NE .    @S   .    .    .    .    R<
     .    .    .    *Mv  .    .    .    .    .   ]] },
-
--- What is shared twice on its way is a quarter. With the second Orb on the other half, half of it goes there
-early = { bright = 0.16, acts = { "move 5,3 3,2" }, map = [[
-    .    .    *B^  .    .    .    .    .
-    .    .    .    .    *B>  .    .    .
-    B>   .    @NE  .    @NE  .    .    *B>!   ]] },
 
 -- Red gives half of itself to a ring of its own, and what is left makes another color of the mix
 half = { acts = { "tap 3,2 N @NE" }, map = [[
@@ -143,12 +114,6 @@ trade = { acts = { "put 4,2" }, map = [[
     .    Rv   .    *R^  .    .    .    .    .
     G>   @E   .    ?%W  .    @S   .    .    B<
     .    .    .    .    .    *Cv  .    .    .   ]] },
-
--- Taken apart, and two of the three put together again
-together = { acts = { "put 4,3" }, map = [[
-    .    Rv   .    .    .    .    .    .    .
-    G>   @E   .    %W   .    .    @E   .    *C>
-    .    B^   .    ?\   .    .    /    .    .   ]] },
 
 -- Light on the bolt fills the glass, and the beam through it gets stronger
 boost = { acts = { "put 4,3" }, map = [[
@@ -233,22 +198,58 @@ four = { acts = { "take 7,2", "put 7,2 \\" }, warm = 2, hold = 1.4, map = [[
 shorter = { bright = 0.5, acts = { "put 4,1", "put 4,2" }, map = [[
     .    R>   .    ?\   .    .    .    \
     *R<! .    .    ?/   .    .    .    /   ]] },
+
+-- What is on the glass picks its own out of a mix
+sieve = { acts = { "put 4,1" }, hold = 1.3, map = [[
+    B>   .    .    ?\   .    .    .
+    C>   .    .    +WN  .    .    *B>
+    .    .    .    .    .    .    .   ]] },
+
+-- White takes the color its glass is shown
+dye = { acts = { "put 4,1" }, hold = 1.3, map = [[
+    G>   .    .    ?\   .    .    .
+    W>   .    .    +WN  .    .    *G>
+    .    .    .    .    .    .    .   ]] },
+
+-- One of each is magenta. A second blue makes it violet
+double = { acts = { "put 4,3" }, map = [[
+    .    .    .    Rv   .    .    .
+    *V<  .    .    @W   .    .    B<
+    .    .    .    ?B^  .    .    .   ]] },
+
+-- Yellow and magenta have only red in common
+common = { acts = { "put 4,3" }, hold = 1.3, map = [[
+    .    .    .    .    .    .    .
+    *R<  .    .    +ES  .    .    Y<
+    .    .    .    ?M^  .    .    .   ]] },
+
+-- It was shown green for a moment, and stays green
+keep = { acts = { "put 6,1", "take 6,1" }, hold = 1.4, map = [[
+    .    .    /    @S   .    ?G<  .
+    /    .    @NW  +EN  .    .    W<
+    *Gv  .    .    .    .    .    .   ]] },
+
+-- What it remembers opens the way for another beam, or keeps it shut
+lock = { acts = { "put 1,2", "take 1,2" }, warm = 1.5, hold = 1.4, map = [[
+    W>   .    +WSR @ES  .    \    .    .
+    ?B>  .    @N   /    .    .    .    .
+    B>   .    .    .    .    +WN  .    *B>   ]] },
 }
 
 for name, def in pairs(Snippets.LIST) do def.id = name end
 
 -- Which one belongs to which level. back: the way to its rings on the player's own board instead
 Snippets.OF = {
-    first = "bend", turns = "back", sides = "swap", crossing = "cross", wall = "round",
-    shared = "swap", again = "swap", corner = "round", either = "either", tangle = "swap",
-    share = "share", mix = "mix", firstcome = "early", white = "white", twice = "twice",
-    keepout = "without", middle = "between", enough = "two", common = "pass", crossroads = "swap",
-    rainbow = "split", pair = "join", recipe = "twice", behind = "behind", order = "join",
-    yourlight = "white", orange = "between", nogreen = "trade", takeout = "together", everything = "half",
-    brighter = "boost", below = "bolt", wash = "wash", twocolors = "through", itself = "itself",
-    sum = "more", company = "opens", ember = "tint", evenmore = "row", letblue = "chain",
-    winner = "memory", heartbeat = "circle", blink = "through", round = "opens", faster = "shorter",
-    five = "circle", toomany = "four", onebeam = "join", awake = "memory", yours = "circle",
+    first = "bend", mix = "mix", held = "wash", sides = "swap", again = "swap", dye = "sieve", share = "share", shared = "swap",
+    either = "either", friend = "opens",
+    g_orange = "double", enough = "two", common = "pass", crossroads = "swap", rainbow = "split", recipe = "twice",
+    behind = "behind", order = "join", nogreen = "trade", everything = "half",
+    brighter = "boost", g_culprit = "wash", company = "opens", g_chain = "chain", g_common = "common", twocolors = "through",
+    sum = "more", g_word = "opens", ember = "tint", evenmore = "row",
+    wash = "wash", g_white = "dye", below = "bolt", letblue = "chain", yourlight = "white", itself = "itself", mind = "keep",
+    g_remember = "keep", winner = "memory", g_lock = "lock",
+    heartbeat = "circle", faster = "shorter", toomany = "four", five = "circle", round = "opens", onebeam = "join", blink = "through",
+    awake = "memory", g_stays = "keep", yours = "circle",
 }
 
 local function smooth(t)

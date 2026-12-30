@@ -94,22 +94,22 @@ describe("Sounds", function()
     end)
 
     it("mixes are chords, white is all three notes, and one color twice is one note", function()
-        for id, want in pairs({ mix = { 1, 1.25 }, white = { 1, 1.25, 1.5 }, twice = { 1, 1.5 }, share = { 1 } }) do
+        for id, want in pairs({ mix = { 1, 1.25 }, enough = { 1, 1.25, 1.5 }, recipe = { 1, 1.5 }, share = { 1 } }) do
             local s = scene("level:" .. id); run(s, 0.2); solve(s); run(s, 0.3)
             assert.same(want, notes())
         end
     end)
 
     it("a new ring is joined softly by those lit before, and an edit elsewhere repeats nothing", function()
-        local s = scene("level:crossing"); run(s, 0.2)
-        s:_place(4, 3, "MIRROR", { orient = "NE" }); run(s, 1)
-        assert.same({ 1 }, notes())
-        s:_place(6, 7, "MIRROR", { orient = "NW" }); run(s, 0.2)
-        assert.same({ 1, 1, 1.5 }, notes())
+        local s = scene("level:shared"); run(s, 0.2)
+        s:_place(4, 2, "MIRROR", { orient = "NE" }); run(s, 1)
+        assert.same({ 1.5 }, notes())
+        s:_place(4, 8, "MIRROR", { orient = "NE" }); run(s, 0.2)
+        assert.same({ 1, 1.25, 1.5, 1.5 }, notes())
         local red, blue
         for _, h in ipairs(heard) do if h.pitch == 1 then red = h.volume elseif h.pitch == 1.5 then blue = h.volume end end
-        assert(red < blue * 0.5, "the old note should be softer")
-        s = scene("level:crossing"); s:_place(4, 3, "MIRROR", { orient = "NE" }); run(s, 1)
+        assert(blue < red * 0.5, "the old note should be softer")
+        s = scene("level:shared"); s:_place(4, 2, "MIRROR", { orient = "NE" }); run(s, 1)
         local n = #heard; s:_place(1, 1, "MIRROR", { orient = "NW" }); run(s, 1); assert.equal(n, #heard)
     end)
 

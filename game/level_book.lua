@@ -26,7 +26,7 @@ local Board   = require "game.board"
 local List    = require "game.levels"
 local Dir     = Objects.Dir
 
-local Levels = { LIST = List.LEVELS, CHAPTERS = List.CHAPTERS, TRIAL = List.TRIAL }          -- TRIAL: the chapter of game/trial.lua, if it is there
+local Levels = { LIST = List.LEVELS, CHAPTERS = List.CHAPTERS }
 
 local WAY = { ["^"] = "N", [">"] = "E", v = "S", ["<"] = "W" }
 local COLORS = {
@@ -38,10 +38,8 @@ local COLORS = {
 -- A shade between two colors has to be closer, or its neighbors would pass for it
 local MATCH = { O = 0.99, V = 0.99 }
 
--- With only one row more, blue can go around below the red ring in Crossing, so that one keeps to its map. All
--- others stay what they are with this many: tools/lab/room.lua finds out, and has to run again after a map has changed
+-- All levels stay what they are with this many: tools/lab/room.lua finds out, and has to run again after a map has changed
 Levels.ROOM = 2
-local TIGHT = { crossing = true }
 
 local function readPiece(s)
     local kind = s:sub(1, 1)
@@ -124,7 +122,7 @@ local function parse(level)
     return out
 end
 
-local parsed = {}
+local parsed = setmetatable({}, { __mode = "k" })          -- the levels stay anyway, and an endless puzzle goes with what was read of it
 function Levels.read(level)
     parsed[level] = parsed[level] or parse(level)
     return parsed[level]
@@ -144,7 +142,7 @@ function Levels.number(level) return index[level.id] end
 local AT_ONCE, ENOUGH = 3, 8
 Levels.PER_CHAPTER, Levels.ENOUGH = #Levels.LIST / #Levels.CHAPTERS, ENOUGH
 
-function Levels.chapterOf(n) return math.ceil(n / Levels.PER_CHAPTER) end
+function Levels.chapterOf(n) return n and math.ceil(n / Levels.PER_CHAPTER) end          -- nil for an endless puzzle, which is in none
 
 function Levels.solvedIn(chapter, solved)
     local count = 0
@@ -154,16 +152,33 @@ function Levels.solvedIn(chapter, solved)
     return count
 end
 
--- Levels that have made room for better ones, by the chapter they were in. Who has solved them has still earned what comes next
-local GONE = { detour = 1, three = 1, threeways = 2, passon = 2, sieve = 3, twomix = 3, strongred = 4, tight = 4, cyan = 4, stuck = 5, loud = 5, memory = 5, wake = 5 }
+-- Levels that have made room for better ones, by the chapter they would be in. Who has solved them has still earned what comes next.
+-- After build 228 the chapters were cut anew, so many went at once
+local GONE = {}
+for chapter, ids in ipairs({ "detour three turns crossing wall corner tangle", "threeways passon sieve twomix firstcome white twice keepout middle pair orange takeout",
+    "strongred tight cyan", "", "stuck loud memory wake g_three" }) do
+    for id in ids:gmatch("%S+") do GONE[id] = chapter end
+end
 function Levels.goneIn(chapter, solved)
     local n = 0
     for id, was in pairs(GONE) do if was == chapter and solved[id] then n = n + 1 end end
     return n
 end
+-- The first four chapters as they were up to build 228, with what had been in them before. Who had opened one then finds it open now, whatever is in it
+local BEFORE = {}
+for chapter, ids in ipairs({ "first turns sides crossing wall shared again corner either tangle detour three", "share mix firstcome white twice keepout middle enough common crossroads threeways passon",
+    "rainbow pair recipe behind order yourlight orange nogreen takeout everything sieve twomix", "brighter below sum wash company twocolors itself ember letblue evenmore strongred tight cyan" }) do
+    BEFORE[chapter] = {}
+    for id in ids:gmatch("%S+") do table.insert(BEFORE[chapter], id) end
+end
+local function wasOpen(chapter, solved)
+    local n = 0
+    for _, id in ipairs(BEFORE[chapter - 1] or {}) do if solved[id] then n = n + 1 end end
+    return n >= ENOUGH
+end
 function Levels.chapterOpen(chapter, solved)
-    if Levels.allOpen or chapter == 1 or chapter == Levels.TRIAL then return true end
-    if Levels.solvedIn(chapter - 1, solved) + Levels.goneIn(chapter - 1, solved) >= ENOUGH then return true end
+    if Levels.allOpen or chapter == 1 then return true end
+    if Levels.solvedIn(chapter - 1, solved) + Levels.goneIn(chapter - 1, solved) >= ENOUGH or wasOpen(chapter, solved) then return true end
     -- Never close one that somebody has been in
     for later = chapter, #Levels.CHAPTERS do
         if Levels.solvedIn(later, solved) + Levels.goneIn(later, solved) > 0 then return true end
@@ -174,7 +189,6 @@ end
 function Levels.isOpen(n, solved)
     if Levels.allOpen or solved[Levels.LIST[n].id] then return true end
     local chapter, before = Levels.chapterOf(n), 0
-    if chapter == Levels.TRIAL then return true end
     if not Levels.chapterOpen(chapter, solved) then return false end
     for i = (chapter - 1) * Levels.PER_CHAPTER + 1, n - 1 do
         if not solved[Levels.LIST[i].id] then before = before + 1 end
@@ -214,7 +228,7 @@ end
 function Levels.lay(level, grid)
     local l = Levels.read(level)
     grid.gridW, grid.gridH, grid.holes = l.w, l.h, {}
-    grid.room = TIGHT[level.id] and 0 or Levels.ROOM
+    grid.room = Levels.ROOM
     -- Rings in an order change their color as they count, so every board has its own
     for i, ring in ipairs(l.rings) do
         local own = {}

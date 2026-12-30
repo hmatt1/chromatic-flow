@@ -1,7 +1,5 @@
 -- Starts the game and passes everything that happens on to it. There is one scene, scene.lua.
 
-require("game.trial").install()          -- TRIAL: ten levels to try, see there
-
 local Screen = require "game.screen"
 local Save   = require "game.save"
 local Scene  = require "game.scene"

@@ -47,8 +47,24 @@ local function put(level, g)
     Levels.lay(level, g); Levels.solve(level, g)
 end
 
--- The same, and where a Block has to be put there and taken off again, that is done first. Returns when it was solved after that
-local function finish(level, g, seconds)
+-- In a level where the order counts (level.steps): does them, all or without one, each until the glass has what it needs, and off again
+local function steps(level, g, skip)
+    for i, s in ipairs(level.steps or {}) do if i ~= skip then
+        local p = Levels.pieces(s[1])[1]
+        assert(g:place(p.x, p.y, { type = p.type, config = p.config })); assert.is_nil(play(level, g, 1.5)); g:remove(p.x, p.y); assert.is_nil(play(level, g, 1))
+    end end
+end
+
+-- The same, and where a Block has to be put there and taken off again, or something has to be done first, that comes before it: the player's
+-- pieces wait in the tray for the steps. skip: a step that is left out. Returns when it was solved after that
+local function finish(level, g, seconds, skip)
+    if level.steps then
+        local fixed, mine = Levels.read(level).fixed, {}
+        for key, cell in pairs(g.cells) do if not fixed[key] then mine[key] = cell end end
+        for key in pairs(mine) do g.cells[key] = nil end
+        steps(level, g, skip)
+        for key, cell in pairs(mine) do g.cells[key] = cell end
+    end
     local p = Levels.read(level).lift
     if p then
         assert.is_nil(play(level, g, 7.5 / SPEED))
@@ -61,15 +77,20 @@ describe("Levels", function()
 
     it("are 50, in chapters of equal size, and every one has something to discover", function()
         assert.equal(50, #Levels.LIST); assert.equal(10, Levels.PER_CHAPTER)
-        local ids, names, lessons = {}, {}, {}
+        local ids, lessons = {}, {}
         for i, level in ipairs(Levels.LIST) do
-            assert(not ids[level.id] and not names[level.name] and not lessons[level.learn], level.id .. " is there twice")
+            assert(not ids[level.id] and not lessons[level.learn], level.id .. " is there twice")
             assert(level.id:match("^[%w_]+$"), "saving needs a plain id")
-            ids[level.id], names[level.name], lessons[level.learn] = true, true, true
+            ids[level.id], lessons[level.learn] = true, true
             assert(#level.learn > 15, level.id .. " has nothing to learn")
             assert(not level.goal and not level.tip, "the board says what it wants")
             assert.equal(i, Levels.number(level)); assert.equal(level, Levels.get(level.id))
         end
+    end)
+
+    it("have a name each", function()
+        local names = {}
+        for _, level in ipairs(Levels.LIST) do assert(not names[level.name], level.id .. " has the name of " .. tostring(names[level.name]) .. ": " .. level.name); names[level.name] = level.id end
     end)
 
     it("bring in one new piece at a time", function()
@@ -87,11 +108,12 @@ describe("Levels", function()
     end)
 
     -- Which Lights a level may have, besides red, green and blue: those are what everything is made of, and what a Prism makes.
-    -- The others are met in Bounce, where nothing is mixed yet: they are what players find out how to make later. After that only
-    -- where one says more than what it is made of would
-    local OTHERS = { turns = "Y", sides = "V", wall = "O", shared = "Y", corner = "O", either = "V",
-        enough = "Y", rainbow = "W", behind = "M", takeout = "W", everything = "W", evenmore = "W" }
-    -- Next to each other on a small screen these are too much alike. Only 17 has two of them, and that is what it is about: more blue is violet
+    -- The others in Light are what players find out how to make. After that only where one says more than what it is made of would, or where
+    -- glass has something to pick out of it. In the order they are on the map
+    local OTHERS = { sides = "M", dye = "Y", shared = "Y", either = "C",
+        enough = "Y", rainbow = "W", behind = "M", everything = "W", g_culprit = "Y", g_common = "CY", evenmore = "W",
+        g_white = "W", mind = "W", g_remember = "W", g_lock = "W", g_stays = "W" }
+    -- Next to each other on a small screen these are too much alike
     local ALIKE = { { "Y", "O" }, { "B", "V" }, { "M", "V" }, { "W", "C" } }
 
     it("have no two colors that look alike, and only the Lights they are meant to have", function()
@@ -107,25 +129,28 @@ describe("Levels", function()
                 end
             end
             assert.equal(OTHERS[level.id] or "", others)
-            for _, pair in ipairs(ALIKE) do assert(level.id == "middle" or not (colors[pair[1]] and colors[pair[2]]), level.id .. " has " .. pair[1] .. " and " .. pair[2]) end
+            for _, pair in ipairs(ALIKE) do assert(not (colors[pair[1]] and colors[pair[2]]), level.id .. " has " .. pair[1] .. " and " .. pair[2]) end
             for _ in pairs(colors) do n = n + 1 end
             if i <= 10 then assert(n <= 3, level.id .. " has " .. n .. " colors") end
             if colors.W then first = first or i end
         end
-        assert.equal("white", Levels.LIST[first].id)            -- three colors make it there, and nobody has seen it before
+        assert.equal("enough", Levels.LIST[first].id)            -- it is made there, and nobody has seen it before
     end)
 
-    it("keep what the colors of Bounce promise: each is made by the player later, out of others", function()
+    -- One the player has made already is no promise any more: yellow is made in level 2
+    it("keep what the colors of Light promise: each is made by the player, out of others, in a level that has no such Light", function()
+        local first = {}
+        local function makes(n, color)
+            local level = Levels.LIST[n]
+            return level.map:find("%*" .. color .. "[%^>v<]") and not level.map:find("[^%*%a]" .. color .. "[%^>v<]") and (Levels.read(level).give.ORB or 0) > 0
+        end
         for i = 1, 10 do
             for color in (OTHERS[Levels.LIST[i].id] or ""):gmatch(".") do
-                local kept
-                for n = i + 1, #Levels.LIST do
-                    local map = Levels.LIST[n].map
-                    kept = kept or map:find("%*" .. color .. "[%^>v<]") and not map:find("[^%*%a]" .. color .. "[%^>v<]") and n > 10
-                end
-                assert(kept, "nobody ever makes the color of " .. Levels.LIST[i].id)
+                for n = 1, #Levels.LIST do if makes(n, color) then first[color] = first[color] or n end end
+                assert(first[color], "nobody ever makes the color of " .. Levels.LIST[i].id)
             end
         end
+        assert.equal(2, first.Y); assert(first.M > 4 and first.C > 9, "a promise comes first")
     end)
 
     for _, level in ipairs(Levels.LIST) do
@@ -133,7 +158,13 @@ describe("Levels", function()
             assert.is_nil(play(level, board(level), 30 / SPEED))
             local g, lift = board(level), Levels.read(level).lift
             put(level, g)
-            for kind, left in pairs(Levels.left(level, g)) do assert.equal((level.spare and level.spare[kind] or 0) + (lift and lift.type == kind and 1 or 0), left) end
+            local l, extra = Levels.read(level), 0
+            for kind, left in pairs(Levels.left(level, g)) do
+                local over = left - (level.spare and level.spare[kind] or 0) - (lift and lift.type == kind and 1 or 0)
+                if level.give then assert(over >= 0, "there is no " .. kind .. " for it"); extra = extra + over else assert.equal(0, over) end
+            end
+            for _, p in ipairs(l.solution) do assert(l.give[p.type], "there is no " .. p.type .. " for it") end
+            assert.equal(level.give ~= nil, extra > 0, "give is there to have a trap in the tray")
             local t = finish(level, g, 60 / SPEED)
             assert(t, "the solution doesn't work")
             assert(t < LONGEST, "takes " .. t .. " seconds")
@@ -146,6 +177,14 @@ describe("Levels", function()
                 assert(not finish(level, g, 30 / SPEED), "works without the " .. p.type .. " at " .. p.x .. "," .. p.y)
             end
         end)
+
+        if level.steps then it(level.name .. ": every step is needed, and the answer alone does nothing", function()
+            for i = 1, #level.steps do
+                local g = board(level); put(level, g)
+                assert(not finish(level, g, 30 / SPEED, i), "works without step " .. i)
+            end
+            local g = board(level); put(level, g); assert.is_nil(play(level, g, 30 / SPEED))
+        end) end
     end
 
     -- In these, a Block changes what the board remembers. The board itself has to see to it that the Block can't stay, and that
@@ -172,18 +211,21 @@ describe("Levels", function()
     -- docs/rules.md: V4, V5, V8 and E3
     it("have more than one answer, but for those that are here", function()
         local Answers, ONE = require "game.answers", {
-            first = "the first touch", sides = "one Mirror, both sides", rainbow = "a new piece, alone", brighter = "a new piece, alone",
-            sum = "the wrong way round has to be wrong" }              -- this may only get shorter
+            first = "the first touch", mix = "the first Orb, where the two meet", held = "light that holds light back is met", sides = "one Mirror, both sides",
+            g_orange = "how much of each is met: the second red has only one way in", rainbow = "a new piece, alone", brighter = "a new piece, alone",
+            g_chain = "holding back what holds back is met: nothing gets in between", sum = "the wrong way round has to be wrong",
+            mind = "light that feeds its own glass is met", g_remember = "the end of it is one Mirror: what comes before is the level",
+            g_lock = "the end of it is one Mirror: what comes before is the level" }              -- this may only get shorter
         for _, level in ipairs(Levels.LIST) do assert.equal(ONE[level.id] ~= nil, #Answers.of(level) == 1, level.id .. ": " .. #Answers.of(level) .. " answers") end
     end)
 
     it("let players build a real part: at least two pieces, but where something is met for the first time", function()
-        local FIRST = { first = "a Mirror", sides = "its other side", share = "an Orb", mix = "two in one Orb", keepout = "a Block of one's own", rainbow = "a Prism",
-            brighter = "a Boost", wash = "that a color holds back" }
+        local FIRST = { first = "a Mirror", mix = "an Orb", held = "that a color holds back", sides = "the other side of a Mirror", share = "that an Orb shares, and can be set",
+            rainbow = "a Prism", brighter = "a Boost", wash = "that glass forgets", mind = "that light can keep its own glass full" }
         for i, level in ipairs(Levels.LIST) do
-            local l = Levels.read(level); local n = #l.solution + (l.lift and 1 or 0)
+            local l = Levels.read(level); local n = #l.solution + (l.lift and 1 or 0) + #(level.steps or {})
             assert.equal(FIRST[level.id] ~= nil, n < 2, level.id .. ": " .. n)
-            if i > 40 then assert(n >= 4, level.id .. ": in Logic it is a machine, not its last piece") end
+            if i > 40 then assert(n >= 4, level.id .. ": in Machines it is a machine, not its last piece") end
         end
     end)
 
@@ -194,13 +236,15 @@ describe("Levels", function()
             for k, p in ipairs(l.lift and { l.lift } or boosts and l.solution or {}) do
                 local g = board(level); put(level, g)
                 local t
-                if l.lift then t = finish(level, g, 20)
+                if l.lift or level.steps then t = finish(level, g, 20)
                 else
                     g:remove(p.x, p.y); assert.is_nil(play(level, g, 15 / SPEED)); g:place(p.x, p.y, { type = p.type, config = p.config })
                     t = play(level, g, 20)
                 end
                 assert(t and t <= 5.05, level.id .. ": " .. tostring(t) .. " s after piece " .. k)
             end
+            local g = board(level); put(level, g); local t = finish(level, g, 20)          -- all at once, as it is for the first time
+            assert(t and t <= 5.05, level.id .. ": " .. tostring(t) .. " s")
         end
     end)
 
@@ -256,7 +300,7 @@ describe("Levels", function()
                 end
             end
         end
-        assert(found >= 11)
+        assert(found >= 8, found)
     end)
 
     it("a hard one can wait: three are open in a chapter, and eight solved open the next", function()
@@ -400,7 +444,7 @@ describe("Playing levels", function()
         assert.equal(0, s.view.level.left.MIRROR); assert.is_nil(s.view.armed)
         frames(s, 1); assert.is_not_nil(s.view.won); assert.equal("first", settings.solved)
         tap(s, centre(s.view.layout.next)); assert.equal("next", sounds[#sounds])
-        assert.equal("turns", s.level.id); assert.is_nil(s.view.screen); assert.is_nil(s.view.won)
+        assert.equal("mix", s.level.id); assert.is_nil(s.view.screen); assert.is_nil(s.view.won)
         -- Back to the first one: it is as it was left, and there is no fanfare again
         s:_open("level:first"); sounds = {}
         frames(s, 2)
@@ -419,7 +463,7 @@ describe("Playing levels", function()
     end)
 
     it("a Block in a level is not selected, whichever way it comes to its square, but it can be dragged", function()
-        local s = new_scene("level:keepout"); local kind = "WALL"
+        local s = new_scene("level:wash"); local kind = "WALL"
         place(s, kind, 2, 2); assert.is_nil(s.view.selected); assert.equal("drop", sounds[#sounds])
         local n = #sounds; tapCell(s, 2, 2); tapCell(s, 2, 2); assert.is_nil(s.view.selected); assert.equal(n, #sounds)
         assert.is_nil(s.known.select); assert.is_nil(s.grid:get(2, 2).config.look)
@@ -453,7 +497,13 @@ describe("Playing levels", function()
     it("a level is solved a moment after its last ring has its light, whatever it is made of", function()
         for _, level in ipairs(Levels.LIST) do
             local s, lift = new_scene("level:" .. level.id), Levels.read(level).lift
-            s.grid.cells = {}; Levels.lay(level, s.grid); Levels.solve(level, s.grid); s:_edited()
+            for _, step in ipairs(level.steps or {}) do
+                local p = Levels.pieces(step[1])[1]
+                s:_place(p.x, p.y, p.type, p.config); frames(s, 1.5); assert.is_nil(s.view.won); s:_delete(p.x, p.y); frames(s, 1); assert.is_nil(s.view.won)
+            end
+            if level.steps then Levels.solve(level, s.grid)
+            else s.grid.cells = {}; Levels.lay(level, s.grid); Levels.solve(level, s.grid) end
+            s:_edited()
             if lift then frames(s, 1); s:_place(lift.x, lift.y, lift.type, {}); frames(s, 1.2); assert.is_nil(s.view.won); s:_delete(lift.x, lift.y) end
             local n, since = 0, nil                    -- since when all rings have been lit, or counted enough
             while not s.view.won and n < 60 * LONGEST do
@@ -478,7 +528,7 @@ describe("Playing levels", function()
         return g, boost
     end
     local function steady(level)
-        if Levels.read(level).lift then return false end          -- what is in the glass is what such a board remembers
+        if Levels.read(level).lift or level.steps then return false end          -- what is in the glass is what such a board remembers
         for _, ring in ipairs(Levels.read(level).rings) do if ring.flashes or ring.order then return false end end
         return (Levels.read(level).give.BOOSTER or 0) > 0 or withGlass(level, {}, GLASS[1]) and select(2, withGlass(level, {}, GLASS[1]))
     end
@@ -509,7 +559,7 @@ describe("Playing levels", function()
                 n = n + 1
             end end
         end end
-        assert.equal(10, levels); assert(n > 200, n)
+        assert.equal(19, levels); assert(n > 200, n)
     end)
 
     it("looking ahead changes nothing: the machine goes on as if nobody had", function()
@@ -531,13 +581,13 @@ describe("Playing levels", function()
     end)
 
     it("a board from an older map of a level isn't used, and strange ones do no harm", function()
-        local level = Levels.get("wall")
+        local level = Levels.get("either")
         local function fill(text) local g = Grid.new(); Levels.lay(level, g); return Levels.fill(level, g, text), g end
         local g = Grid.new(); Levels.lay(level, g); Levels.solve(level, g)
         local Board = require "game.board"
         local text = Board.encode(g)
         assert.is_true((fill(text)))
-        local turned = text:gsub("SOURCE,O(%a)", function(d) return "SOURCE,O" .. (d == "N" and "S" or "N") end)
+        local turned = text:gsub("SOURCE,C(%a)", function(d) return "SOURCE,C" .. (d == "N" and "S" or "N") end)
         assert(turned ~= text); assert.is_false((fill(turned)))
         assert.is_false((fill(text:gsub(";[^;]*WALL[^;]*", "", 1))))
         local ok, err = pcall(fill, text .. ";999999999999999999999999,1,MIRROR,NW;0,0,MIRROR,NW"); assert(ok, err)
@@ -570,7 +620,7 @@ describe("Playing levels", function()
         assert(s.goals:count(ring) < ring.flashes)
     end)
 
-    it("42 beats too slowly as it comes, whatever is in its glass; one way made shorter isn't enough, but never slower, and two are", function()
+    it("faster beats too slowly as it comes, whatever is in its glass; one way made shorter isn't enough, but never slower, and two are", function()
         local level = Levels.get("faster")
         local function beat(text, glass)
             local g = Grid.new(); Levels.lay(level, g)
@@ -595,7 +645,7 @@ describe("Playing levels", function()
         end
     end)
 
-    it("43 rests with four, whichever way round they stand and whatever is in them, and has two answers with three", function()
+    it("toomany rests with four, whichever way round they stand and whatever is in them, and has two answers with three", function()
         local level, wins = Levels.get("toomany"), {}
         local function solved(set, glass)
             local g = Grid.new(); Levels.lay(level, g)
@@ -641,16 +691,16 @@ describe("Playing levels", function()
     end)
 
     it("work is kept per level, and Reset brings it back as it came", function()
-        local s = new_scene("level:mix")
-        assert.equal(1, s.view.level.left.ORB); assert.equal(2, cells(s))
+        local s = new_scene("level:recipe")
+        assert.equal(1, s.view.level.left.ORB); assert.equal(3, cells(s))
         place(s, "ORB", 2, 2); place(s, "MIRROR", 5, 7)
         assert.equal(0, s.view.level.left.ORB)
         s = load()
-        assert.equal(0, s.view.level.left.ORB); assert.equal(1, s.view.level.left.MIRROR); assert.equal(4, cells(s))
+        assert.equal(0, s.view.level.left.ORB); assert.equal(1, s.view.level.left.MIRROR); assert.equal(5, cells(s))
         s:_open("mine"); assert.is_nil(s.level); assert.equal(0, cells(s)); assert.equal(6, #s.view.layout.tray)
-        s:_open("level:mix"); assert.equal(4, cells(s))
-        s:_reset(); assert.equal(2, cells(s)); assert.equal(1, s.view.level.left.ORB); assert.equal(2, s.view.level.left.MIRROR)
-        s = load(); assert.equal(2, cells(s))
+        s:_open("level:recipe"); assert.equal(5, cells(s))
+        s:_reset(); assert.equal(3, cells(s)); assert.equal(1, s.view.level.left.ORB); assert.equal(2, s.view.level.left.MIRROR)
+        s = load(); assert.equal(3, cells(s))
     end)
 
     it("what is on the board as a level comes belongs to the board, and what is the player's is in the tray: all of it", function()
@@ -664,8 +714,8 @@ describe("Playing levels", function()
         end
     end)
 
-    -- Until build 189 (35: 214) these came with pieces of the player's on the board. What was saved then would bring them back
-    it("boards of 35, 42 and 43 from the time when some pieces were there already start fresh, and what was solved stays solved", function()
+    -- Until build 189 (company: 214) these came with pieces of the player's on the board. What was saved then would bring them back
+    it("boards of company, faster and toomany from the time when some pieces were there already start fresh, and what was solved stays solved", function()
         for id, texts in pairs({
             company = { "1;1,4,SOURCE,RE;3,3,SOURCE,GE;4,3,ORB,S;4,4,BOOSTER,WEN,0,1,0;6,7,SOURCE,BN;7,7,SOURCE,RN;6,3,MIRROR,NE",
                 "1;1,4,SOURCE,RE;3,3,SOURCE,GE;4,3,ORB,S;4,4,BOOSTER,WEN;6,7,SOURCE,BN;7,7,SOURCE,RN;7,3,MIRROR,NE" },
@@ -684,12 +734,12 @@ describe("Playing levels", function()
         end
     end)
 
-    it("boards of 45 to 47 from the time when more of them was there begin anew, once, and nothing else does", function()
+    it("boards of round, onebeam and blink from the time when more of them was there begin anew, once, and nothing else does", function()
         local s = new_scene("level:blink")
         local g = Grid.new(); Levels.lay(s.level, g); Levels.solve(s.level, g)
         local text = require("game.board").encode(g)
-        settings.board_level_blink, settings.board_level_wall, settings.solved, settings.maps = text, "1;1,1,MIRROR,NE", "first", nil
-        s:start(); assert.equal("", settings.board_level_blink); assert.equal("1;1,1,MIRROR,NE", settings.board_level_wall)
+        settings.board_level_blink, settings.board_level_shared, settings.solved, settings.maps = text, "1;1,1,MIRROR,NE", "first", nil
+        s:start(); assert.equal("", settings.board_level_blink); assert.equal("1;1,1,MIRROR,NE", settings.board_level_shared)
         settings.board_level_blink = text; s:start(); assert.equal(text, settings.board_level_blink)          -- from now on it is theirs
         settings.maps, settings.solved = nil, "blink"; s:start(); assert.equal(text, settings.board_level_blink)
     end)
@@ -755,12 +805,16 @@ describe("Playing levels", function()
     it("nor by any answer that isn't one any more while its glass is still full", function()
         local Answers = require "game.answers"
         local tries, tricks, longest = 0, 0, 0
+        -- What mind is about: light that has filled its glass itself keeps it. Full of red it is solved, as somebody who has shown it red finds out
+        local KEEPS, kept = { mind = "R" }, {}
         local function try(level, pieces, what)
             if watch(level, (withGlass(level, pieces, GLASS[1])), LONGEST) then return end          -- it is one all the same
             for i = 2, #GLASS do
                 local g = withGlass(level, pieces, GLASS[i])
                 local machine, lit = Solver.compile(g:toLayout()), 0
-                for _ = 1, 8 / SPEED / STEP do
+                if KEEPS[level.id] == (" RGB"):sub(i, i) then
+                    assert(watch(level, g, 5), level.id .. " doesn't keep what it was shown"); kept[level.id] = true
+                else for _ = 1, 8 / SPEED / STEP do
                     machine:step(STEP)
                     local all = true
                     for _, ring in ipairs(g.holes) do all = all and Goals.state(ring, machine.beams) == "lit" end
@@ -768,7 +822,7 @@ describe("Playing levels", function()
                     longest = math.max(longest, lit)
                     if lit > 0 and lit <= STEP then tricks = tricks + 1 end
                 end
-                assert(not watch(level, (withGlass(level, pieces, GLASS[i])), 12 / SPEED), level.id .. " is solved for a moment by " .. what)
+                assert(not watch(level, (withGlass(level, pieces, GLASS[i])), 12 / SPEED), level.id .. " is solved for a moment by " .. what) end
                 tries = tries + 1
             end
         end
@@ -791,13 +845,14 @@ describe("Playing levels", function()
                 end
             end
         end end
+        for id in pairs(KEEPS) do assert(kept[id], id) end
         -- The old rule would have taken some of them, and none lasts nearly as long as the machine looks ahead
         assert(tries > 200 and tricks > 40 and longest > 2 / SPEED, tries .. " " .. tricks .. " " .. longest)
         assert(longest < Goals.AHEAD / 2, longest)
     end)
 
     it("spare pieces may be left over", function()
-        local s = new_scene("level:wall"); put(s.level, s.grid); s:_edited(); frames(s, 3)
+        local s = new_scene("level:shared"); put(s.level, s.grid); s:_edited(); frames(s, 3)
         assert.is_not_nil(s.view.won); assert.equal(2, s.view.level.left.MIRROR)
     end)
 
@@ -815,10 +870,10 @@ describe("Playing levels", function()
     end)
 
     it("placing quickly, tapping and dragging mixed, never uses more pieces than there are", function()
-        local s = new_scene("level:wall")
+        local s = new_scene("level:either")
         local x, y = centre(s.view.layout.tray[1])
-        for _, cx in ipairs({ 2, 3, 5, 6, 7 }) do tap(s, x, y); tapCell(s, cx, 2) end
-        tap(s, x, y); tapCell(s, 4, 2)
+        for _, cx in ipairs({ 1, 2, 3, 4, 5 }) do tap(s, x, y); tapCell(s, cx, 3) end
+        tap(s, x, y); tapCell(s, 7, 3)
         s:touchpressed(1, x, y); s:touchmoved(1, x, y - 60); s:update(1 / 60)
         local px, py = s.cam:cellCentre(6, 4)
         for _ = 1, 20 do s:touchmoved(1, px, py + 44); s:update(1 / 60) end
@@ -862,7 +917,7 @@ describe("The coach", function()
         s = load(); s:_reset(); assert.equal(NONE, now(s))  -- learned once is learned for good
     end)
 
-    it("level 11 is solved by opening the side it shows, or by any other way there, and never gets stuck", function()
+    it("share is solved by opening the side it shows, or by any other way there, and never gets stuck", function()
         for _, order in ipairs({ { "out_S" }, { "out_W", "out_W", "out_S" }, { "out_E", "out_S" }, { "out_W", "out_E", "out_S", "out_W" }, { "out_N", "out_S", "out_N" } }) do
             local s = new_scene("level:share"); place(s, "ORB", 4, 5)
             for i, id in ipairs(order) do
@@ -876,14 +931,16 @@ describe("The coach", function()
         end
         -- Whoever never closed one there is shown it in the first level that needs it
         local s = new_scene("level:share"); place(s, "ORB", 4, 5); change(s, "out_S"); frames(s, 1)
-        s:_open("level:mix"); s:_learn("place_MIRROR"); place(s, "ORB", 4, 5); assert.equal("arrow_off", now(s).key)
+        s:_open("level:friend"); s:_learn("place_MIRROR"); place(s, "ORB", 6, 5); assert.equal("arrow_off", now(s).key)
     end)
 
     it("only asks for what the level needs: one arrow needs none opened, two next to each other on another side both", function()
-        local s = new_scene("level:mix"); s:_learn("place_MIRROR"); s:_place(4, 5, "ORB", { outputs = { "N", "E" } }); s:_select(4, 5)
+        local s = new_scene("level:mix"); s:_place(4, 5, "ORB", { outputs = { "N", "E" } }); s:_select(4, 5)
+        assert.equal(NONE, now(s))                                   -- the first Orb is right as it comes out of the tray
+        s = new_scene("level:g_orange"); s:_learn("place_MIRROR"); s:_place(4, 4, "ORB", { outputs = { "N", "E" } }); s:_select(4, 4)
         assert.equal("arrow_off", now(s).key)
         -- Two next to each other can't be had by turning it any more: both have to be known
-        s = new_scene("level:twice"); s:_learn("place_MIRROR"); s:_place(4, 3, "ORB", { outputs = { "N", "E" } }); s:_select(4, 3)
+        s = new_scene("level:friend"); s:_learn("place_MIRROR"); s:_place(6, 5, "ORB", { outputs = { "N", "E" } }); s:_select(6, 5)
         assert.equal("arrow_on", now(s).key); change(s, "out_S"); assert.equal("arrow_off", now(s).key)
     end)
 
@@ -906,9 +963,9 @@ describe("The coach", function()
     it("teaches flipping a mirror, turning, colors and moving the bolt", function()
         local s = new_scene("level:first")
         place(s, "MIRROR", 2, 6); assert.equal(NONE, now(s))         -- the first level needs no flipping
-        s:_open("level:turns")
-        place(s, "MIRROR", 4, 2)
-        assert.equal("mirror", now(s).key); assert.is_true(now(s).cells["4,2"]); change(s, "again")
+        s:_open("level:dye")
+        place(s, "MIRROR", 4, 3)
+        assert.equal("mirror", now(s).key); assert.is_true(now(s).cells["4,3"]); change(s, "again")
         assert.equal(NONE, now(s))
         s:_open("level:yourlight"); s:_learn("place_PRISM")
         assert.is_true(now(s).buttons.tray_SOURCE); place(s, "SOURCE", 4, 7)
@@ -919,12 +976,41 @@ describe("The coach", function()
     end)
 
     it("a chapter that was open stays open for whoever solved levels that are gone now", function()
-        local function set(ids) local t = {}; for id in ids:gmatch("%w+") do t[id] = true end; return t end
-        local boost = set("brighter below wash twocolors itself strongred cyan tight")
-        assert.equal(5, Levels.solvedIn(4, boost)); assert(Levels.chapterOpen(5, boost)); assert(Levels.isOpen(41, boost)); boost.tight = nil; assert(not Levels.chapterOpen(5, boost))
-        local bounce = set("first turns sides crossing wall shared detour corner"); assert(Levels.chapterOpen(2, bounce)); bounce.detour = nil; assert(not Levels.chapterOpen(2, bounce))
-        for _, id in ipairs({ "detour", "threeways", "strongred", "tight", "cyan", "loud", "stuck", "memory", "wake" }) do assert.is_nil(Levels.get(id)) end
-        assert.equal(2, Levels.goneIn(3, { sieve = true, twomix = true, rainbow = true })); assert.equal(0, Levels.goneIn(1, { sieve = true }))
+        local function set(ids) local t = {}; for id in ids:gmatch("%S+") do t[id] = true end; return t end
+        local glass = set("brighter g_culprit company twocolors sum strongred cyan tight")
+        assert.equal(5, Levels.solvedIn(3, glass)); assert(Levels.chapterOpen(4, glass)); assert(Levels.isOpen(31, glass)); glass.tight = nil; assert(not Levels.chapterOpen(4, glass))
+        local light = set("first turns sides crossing wall shared detour corner"); assert(Levels.chapterOpen(2, light)); light.detour = nil; assert(not Levels.chapterOpen(2, light))
+        for _, id in ipairs({ "detour", "threeways", "strongred", "tight", "cyan", "loud", "stuck", "memory", "wake", "turns", "crossing", "wall", "corner", "tangle",
+            "firstcome", "white", "twice", "keepout", "middle", "pair", "orange", "takeout" }) do
+            assert.is_nil(Levels.get(id)); local n = 0; for chapter = 1, 5 do n = n + Levels.goneIn(chapter, { [id] = true }) end; assert.equal(1, n)
+        end
+        assert.equal(2, Levels.goneIn(2, { sieve = true, twomix = true, rainbow = true })); assert.equal(0, Levels.goneIn(1, { sieve = true }))
+    end)
+
+    -- V13. Until build 228 the chapters were these, and the next one opened with eight of ten, as now. Levels may change places, but nobody
+    -- finds a chapter closed that was open
+    it("an update takes nothing away: with every save from before the chapters were cut anew, those that were open are open still", function()
+        local OLD, lost = {}, {}
+        for id in ([[first turns sides crossing wall shared again corner either tangle share mix firstcome white twice keepout middle enough common crossroads
+            rainbow pair recipe behind order yourlight orange nogreen takeout everything brighter below sum wash company twocolors itself ember letblue evenmore
+            heartbeat faster toomany five blink round onebeam winner awake yours]]):gmatch("%S+") do OLD[#OLD + 1] = id end
+        assert.equal(50, #OLD)
+        local function wasOpen(chapter, solved)
+            local n = 0; for i = chapter * 10 - 19, chapter * 10 - 10 do if solved[OLD[i]] then n = n + 1 end end
+            for i = chapter * 10 - 9, 50 do if solved[OLD[i]] then return true end end
+            return n >= 8
+        end
+        -- Solved in order; and with the same two left out in every chapter
+        local saves = {}
+        for n = 0, 50 do local s = {}; for i = 1, n do s[OLD[i]] = true end; saves[#saves + 1] = { "the first " .. n, s } end
+        for a = 1, 9 do for b = a + 1, 10 do for chapters = 1, 5 do
+            local s = {}; for i = 1, chapters * 10 do local k = (i - 1) % 10 + 1; if k ~= a and k ~= b then s[OLD[i]] = true end end
+            saves[#saves + 1] = { ("%d chapters without %d and %d"):format(chapters, a, b), s }
+        end end end
+        for _, save in ipairs(saves) do for chapter = 2, 5 do
+            if wasOpen(chapter, save[2]) and not Levels.chapterOpen(chapter, save[2]) then lost[#lost + 1] = save[1] .. ": chapter " .. chapter end
+        end end
+        assert(#lost == 0, #lost .. " of " .. #saves .. " saves lose a chapter: " .. table.concat(lost, "; ", 1, math.min(5, #lost)))
     end)
 
     it("keeps to the levels", function() assert.equal(NONE, now(new_scene("mine"))) end)
@@ -944,7 +1030,7 @@ describe("Answers for hints", function()
         for step = 1, 30 do
             near = Levels.closest(level, g, near)
             first = first or near.answer
-            assert.equal(first, near.answer)                         -- it doesn't change its mind
+            assert(not near.answer or first == near.answer)          -- it doesn't change its mind. A step has no answer yet
             local p, there = near.next, near.there
             if p then
                 if there and there.type ~= p.type then
@@ -960,9 +1046,9 @@ describe("Answers for hints", function()
                 assert.is_nil(run(3 / SPEED)); g:remove(near.lift.x, near.lift.y)
                 if run(20 / SPEED) then return step end
             else
-                if run(40 / SPEED) then return step end
-                assert(next(near.extra), name .. ": all is there, and it isn't solved")
-                for key in pairs(near.extra) do local x, y = key:match("(%d+),(%d+)"); g:remove(tonumber(x), tonumber(y)) end
+                if run(near.waits and 1.5 or 40 / SPEED) then return step end          -- a step does its work, and then there is a next one
+                assert(near.waits or next(near.extra), name .. ": all is there, and it isn't solved")
+                if not near.waits then for key in pairs(near.extra) do local x, y = key:match("(%d+),(%d+)"); g:remove(tonumber(x), tonumber(y)) end end
             end
         end
         error(name .. ": goes on for ever")
@@ -1021,11 +1107,11 @@ describe("Answers for hints", function()
         local own = require "spec.own_ways"
         for _, level in ipairs(Levels.LIST) do
             local near = Levels.closest(level, board(level))
-            assert.is_true(near.ours); assert.equal(Levels.read(level).solution[1].type, near.pieces[1].type)
+            assert.is_true(near.ours); assert.equal((level.steps and Levels.pieces(level.steps[1][1]) or Levels.read(level).solution)[1].type, near.pieces[1].type)
             assert.is_not_nil(near.next); assert.is_nil(next(near.extra))
         end
-        local level = Levels.get("wall")
-        local g, pieces = board(level), Levels.pieces(own.wall)
+        local level = Levels.get("shared")
+        local g, pieces = board(level), Levels.pieces(own.shared)
         for i = 1, #pieces - 1 do g:place(pieces[i].x, pieces[i].y, { type = pieces[i].type, config = pieces[i].config }) end
         local near = Levels.closest(level, g)
         local p = pieces[#pieces]
@@ -1034,19 +1120,19 @@ describe("Answers for hints", function()
     end)
 
     it("takes a piece from the board if the tray has none, and stays with an answer while a piece is being set", function()
-        local level = Levels.get("wall")
+        local level = Levels.get("either")
         local g = board(level)
-        for i, at in ipairs({ { 1, 1 }, { 7, 1 }, { 1, 9 }, { 7, 9 }, { 3, 6 } }) do g:place(at[1], at[2], { type = "MIRROR", config = { orient = i % 2 == 0 and "NE" or "NW" } }) end
+        for i, at in ipairs({ { 1, 1 }, { 7, 1 }, { 1, 9 }, { 7, 9 }, { 7, 5 } }) do g:place(at[1], at[2], { type = "MIRROR", config = { orient = i % 2 == 0 and "NE" or "NW" } }) end
         local near = Levels.closest(level, g)
         assert.is_true(near.extra[near.from.x .. "," .. near.from.y]); assert.is_true(Levels.same(near.next, g:get(near.from.x, near.from.y)))
-        level = Levels.get("white")
+        level = Levels.get("enough")
         for _, outputs in ipairs({ { "S" }, { "E" }, { "N" }, { "E", "S" }, { "N", "S", "W" } }) do
-            g = board(level); g:place(5, 4, { type = "ORB", config = { outputs = { "N", "E" } } })
+            g = board(level); g:place(5, 5, { type = "ORB", config = { outputs = { "N", "E" } } })
             near = Levels.closest(level, g)
-            g:get(5, 4).config = { outputs = outputs }
+            g:get(5, 5).config = { outputs = outputs }
             local again = Levels.closest(level, g, near)
             assert.equal(near.answer, again.answer)
-            if near.there then assert.is_true(near.next == again.next or Levels.same(near.next, g:get(5, 4))) end
+            if near.there then assert.is_true(near.next == again.next or Levels.same(near.next, g:get(5, 5))) end
         end
     end)
 
@@ -1067,7 +1153,7 @@ describe("Answers for hints", function()
 
     it("are loaded for the first hint and not before, and are small", function()
         package.loaded["game.answers"], package.loaded["game.answers_data"] = nil, nil
-        local s = new_scene("level:wall"); frames(s, 1)
+        local s = new_scene("level:shared"); frames(s, 1)
         assert.is_nil(package.loaded["game.answers"]); assert.is_nil(package.loaded["game.answers_data"])
         Levels.closest(s.level, s.grid); assert.is_not_nil(package.loaded["game.answers_data"])
         local f = assert(io.open("game/answers_data.lua", "rb")); local size = #f:read("*a"); f:close()
@@ -1078,24 +1164,22 @@ end)
 describe("Room around a puzzle", function()
     local Mini, Board, Answers = require "game.miniature", require "game.board", require "game.answers"
 
-    it("is there in every level but one, and light runs on over it to the new edge", function()
-        local without = {}
+    it("is there in every level, and light runs on over it to the new edge", function()
         for _, level in ipairs(Levels.LIST) do
             local l, g = Levels.read(level), Grid.new(); Levels.lay(level, g)
             assert.equal(l.w, g.gridW); assert.equal(l.h, g.gridH)
-            if g.room == 0 then without[#without + 1] = level.id else assert.equal(Levels.ROOM, g.room) end
+            assert.equal(Levels.ROOM, g.room, level.id)
             assert.is_true(g:isInBounds(1 - g.room, l.h + g.room)); assert.is_false(g:isInBounds(-g.room, 1)); assert.is_false(g:isInBounds(1, l.h + g.room + 1))
         end
-        assert.equal("crossing", table.concat(without, " "))
-        local g = board(Levels.get("turns"))
+        local g = board(Levels.get("dye"))
         local beams = Solver.solve(g:toLayout())
-        for x = 1, 6 + g.room do assert.is_not_nil(beams[x .. ",2,E"], x) end
-        assert.is_nil(beams[7 + g.room .. ",2,E"])
+        for x = 1, 7 + g.room do assert.is_not_nil(beams[x .. ",1,E"], x) end
+        assert.is_nil(beams[8 + g.room .. ",1,E"])
         assert.equal(0, Grid.new().room)                                        -- the sandbox is as large as it was
     end)
 
     it("a level opens on its map, as large as it fits. A push moves the board and it stays there, a pinch shows all of it", function()
-        for _, id in ipairs({ "first", "tangle", "faster", "evenmore" }) do
+        for _, id in ipairs({ "first", "either", "faster", "evenmore" }) do
             local s = new_scene("level:" .. id); local c, p, g = s.cam, s.view.layout.play, s.grid
             assert.equal(s.view.layout.fitCell, c.cs)
             local cx, cy = (c.x + g.gridW * c.cs / 2), (c.y + g.gridH * c.cs / 2)
@@ -1113,7 +1197,7 @@ describe("Room around a puzzle", function()
     end)
 
     it("aiming at the last square on the screen doesn't push the board away; going on to the very edge does", function()
-        local s = new_scene("level:turns"); local c = s.cam
+        local s = new_scene("level:again"); local c = s.cam
         local x, y = centre(s.view.layout.tray[1])
         local home, tx, ty = c.x, c:cellCentre(6, 4)
         s:touchpressed(1, x, y); s:touchmoved(1, x, y - 60)
@@ -1124,41 +1208,34 @@ describe("Room around a puzzle", function()
         s:touchreleased(1, Screen.w - 2, ty + 44)
         assert.equal("MIRROR", s.grid:get(8, 4).type)
         frames(s, 1); s:_flush(); s = load()
-        assert.equal("MIRROR", s.grid:get(8, 4).type); assert.equal(1, s.view.level.left.MIRROR)
+        assert.equal("MIRROR", s.grid:get(8, 4).type); assert.equal(4, s.view.level.left.MIRROR)
     end)
 
     it("a piece out there is kept, and is one too many for the hints: it never stands for a square of the map", function()
-        local level = Levels.get("turns"); local g = board(level)
+        local level = Levels.get("dye"); local g = board(level)
         local l = Levels.read(level)
-        for _, at in ipairs({ { 0, 3 }, { -1, 2 }, { l.w + 2, 1 }, { 4, 0 }, { 4, l.h + 2 } }) do
+        for _, at in ipairs({ { 0, 3 }, { -1, 2 }, { l.w + 2, 3 }, { 4, 0 }, { 4, l.h + 2 } }) do
             g = board(level); assert.is_true(g:place(at[1], at[2], { type = "MIRROR", config = { orient = "NE" } }))
             local again = Grid.new(); Levels.lay(level, again); assert.is_true(Levels.fill(level, again, Board.encode(g)))
             assert.equal("NE", again:get(at[1], at[2]).config.orient)
             local near = Levels.closest(level, g)
             assert.is_true(near.ours); assert.is_true(near.extra[at[1] .. "," .. at[2]]); assert.is_not_nil(near.next); assert.is_nil(near.own)
             -- With the answer beside it, it is the only thing left to do. But not where light comes to it now: then it is a way of the player's
-            g:place(4, 2, { type = "MIRROR", config = { orient = "NE" } }); near = Levels.closest(level, g)
+            g:place(7, 2, { type = "MIRROR", config = { orient = "NE" } }); near = Levels.closest(level, g)
             assert.is_nil(near.there)
-            if at[2] > l.h then assert.is_true(near.own); assert.is_nil(near.extra[at[1] .. "," .. at[2]]); assert.is_nil(near.from)
+            if at[1] == -1 then assert.is_true(near.own); assert.is_nil(near.extra[at[1] .. "," .. at[2]]); assert.is_nil(near.from)
             else assert.equal(at[1], near.from.x); assert.equal(at[2], near.from.y) end
         end
         -- An answer of the player's own that goes around out there wins like any other
-        level = Levels.get("wall"); g = board(level)
-        for _, p in ipairs(Levels.pieces("3,6 /  3,3 /  8,3 \\  8,7 /  6,7 /")) do
+        level = Levels.get("shared"); g = board(level)
+        for _, p in ipairs(Levels.pieces("4,2 \\  4,10 \\  5,10 /  5,8 /")) do
             assert.is_nil(play(level, g, 2)); assert.is_true(g:place(p.x, p.y, { type = p.type, config = p.config }))
         end
         assert.is_not_nil(play(level, g, 2)); assert.equal(0, Levels.left(level, g).MIRROR)
     end)
 
     it("where the order counts, hints follow what the glass holds: the step, then the next one, and the answer last", function()
-        local level = { id = "steps", steps = { { "3,5 /", "3,2 B" } }, map = [[
-            .    .    .    .    .    .    .
-            W>   .    +WS  @ES  .    ?\   .
-            .    .    @N   /    .    .    .
-            .    .    .    .    .    *Bv  .
-            B>   .    .    .    .    .    .
-            .    .    .    .    .    .    .
-        ]] }
+        local level = Levels.get("g_remember")
         local g = Grid.new(); Levels.lay(level, g)
         local function at() local n = Levels.closest(level, g); return n.next and n.next.x .. "," .. n.next.y or "nothing", n end
         assert.is_nil(play(level, g, 2)); assert.equal(1, Levels.step(level, g)); assert.equal("3,5", (at()))
@@ -1175,38 +1252,20 @@ describe("Room around a puzzle", function()
         g:place(6, 2, { type = "MIRROR", config = { orient = "NE" } }); assert(play(level, g, 5)); assert(Levels.closest(level, g).all)
     end)
     it("a level where the order counts keeps its bulb until the glass is right, leads through it, and can be left and reset", function()
-        -- In the place of another level, for the scene opens only those there are
-        local first, read = Levels.get("corner"), Levels.read
-        local lock = { id = "corner", steps = { { "3,6 /", "3,2 R" }, { "2,4 /", "7,3 B" } }, map = [[
-            .    .    .    .    Gv   .    .    .    .
-            .    W>   +WSG @ES  +NW  .    .    .    .
-            .    #    @N   /    .    W>   +WSG @ES  ?\
-            .    .    .    .    +WN  .    @N   /    .
-            .    .    .    .    .    .    .    .    *Bv
-            R>   .    .    .    .    .    .    .    .
-            .    B^   .    .    .    .    .    .    .
-        ]] }
-        Levels.read = function(level) return read(level == first and lock or level) end
-        first.steps = lock.steps
-        local ok, e = pcall(function()
-            local s = new_scene("level:corner"); s.view.known = { place = true, select = true, mirror = true }; frames(s, 1)
-            local l = s.view.level
-            local function goal() return l.goal and l.goal.x .. "," .. l.goal.y or l.stage end
-            local function set(x, y, orient) for key in pairs(s.grid.cells) do if not l.fixed[key] then local a, b = key:match("(%d+),(%d+)"); s:_delete(tonumber(a), tonumber(b)) end end; s:_place(x, y, "MIRROR", { orient = orient }) end
-            set(9, 3, "NE"); frames(s, 3); assert.is_nil(s.view.won); assert.is_true(s.view.canHint)          -- it looks like the answer
-            for _ = 1, 3 do s:_hint() end assert.equal("3,6", goal())
-            set(2, 4, "NW"); frames(s, 1.5); assert.equal(1, l.step); assert.equal("3,6", goal())          -- blue first opens nothing
-            set(3, 6, "NW"); frames(s, 1.5); assert.equal(2, l.step); s:_hint(); assert.equal("2,4", goal())
-            s:_reset(); l = s.view.level; frames(s, 0.5); assert.equal(1, l.step); assert.is_true(s.view.canHint)
-            set(3, 6, "NW"); frames(s, 1.5); set(2, 4, "NW"); frames(s, 1.5); assert.equal(3, l.step)
-            -- Left and opened again: the glass still has it, and only the end is missing
-            s:_open("level:mix"); s:_open("level:corner"); l = s.view.level; frames(s, 0.5); assert.equal(3, l.step); assert.is_nil(s.view.won)
-            for _ = 1, 3 do s:_hint() end assert.equal("9,3", goal())
-            set(9, 3, "NE"); frames(s, 3); assert.is_not_nil(s.view.won); frames(s, 1)
-        end)
-        Levels.read, first.steps = read, nil
-        package.loaded["game.answers"] = nil          -- it keeps what it has read
-        assert(ok, e)
+        local s = new_scene("level:g_lock"); s.view.known = { place = true, select = true, mirror = true }; frames(s, 1)
+        local l = s.view.level
+        local function goal() return l.goal and l.goal.x .. "," .. l.goal.y or l.stage end
+        local function set(x, y, orient) for key in pairs(s.grid.cells) do if not l.fixed[key] then local a, b = key:match("(%d+),(%d+)"); s:_delete(tonumber(a), tonumber(b)) end end; s:_place(x, y, "MIRROR", { orient = orient }) end
+        set(9, 3, "NE"); frames(s, 3); assert.is_nil(s.view.won); assert.is_true(s.view.canHint)          -- it looks like the answer
+        for _ = 1, 3 do s:_hint() end assert.equal("3,6", goal())
+        set(2, 4, "NW"); frames(s, 1.5); assert.equal(1, l.step); assert.equal("3,6", goal())          -- blue first opens nothing
+        set(3, 6, "NW"); frames(s, 1.5); assert.equal(2, l.step); s:_hint(); assert.equal("2,4", goal())
+        s:_reset(); l = s.view.level; frames(s, 0.5); assert.equal(1, l.step); assert.is_true(s.view.canHint)
+        set(3, 6, "NW"); frames(s, 1.5); set(2, 4, "NW"); frames(s, 1.5); assert.equal(3, l.step)
+        -- Left and opened again: the glass still has it, and only the end is missing
+        s:_open("level:mix"); s:_open("level:g_lock"); l = s.view.level; frames(s, 0.5); assert.equal(3, l.step); assert.is_nil(s.view.won)
+        for _ = 1, 3 do s:_hint() end assert.equal("9,3", goal())
+        set(9, 3, "NE"); frames(s, 3); assert.is_not_nil(s.view.won); frames(s, 1)
     end)
     it("small boards show the map, and more only if something stands out there; their light is the same", function()
         local level = Levels.get("order"); local l = Levels.read(level)

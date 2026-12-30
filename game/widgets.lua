@@ -136,6 +136,18 @@ function W.levels(id, x, y, r, chapter, solved, lit)
     end
 end
 
+-- Of the endless puzzles, among the rings of the chapters: a way that comes back into itself. k: half as wide as it is
+local loop = {}
+function W.endless(x, y, k, color)
+    for i = 0, 48 do
+        local s, c = math.sin(2 * math.pi * i / 48), math.cos(2 * math.pi * i / 48)
+        loop[2 * i + 1], loop[2 * i + 2] = x + k * c / (1 + s * s), y + 1.25 * k * s * c / (1 + s * s)
+    end
+    Style.color(color)
+    love.graphics.setLineWidth(2)
+    love.graphics.line(loop)
+end
+
 -- The corners around a small board that is touched
 function W.around(mini, id)
     if not pressT[id] then return end

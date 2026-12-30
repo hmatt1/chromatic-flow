@@ -22,7 +22,7 @@ local Sounds  = require "game.sounds"
 local HOME = { x = 187, y = 593 }
 local KINDS = { light = true, mirror = true, orb = true, mix = true, prism = true, boost = true, block = true, cross = true, ring = true, home = true }
 
--- A level with an answer on it: ours, or one of the stored ones. The two that remember have only the pieces that stay
+-- A level with an answer on it: ours, or one of the stored ones. Those that remember have only the pieces that stay
 local function board(level, answer)
     local g = Grid.new(); Levels.lay(level, g)
     for _, p in ipairs(answer and Answers.pieces(level, answer) or Levels.read(level).solution) do
@@ -30,11 +30,19 @@ local function board(level, answer)
     end
     return g
 end
--- Where a Block has to be put there and taken off again: the machine as it is after that. The game has it by then, and without it no light gets through
+-- Where a Block has to be put there and taken off again, or the order counts: the machine as it is after that. The game has it by then, and without it no light gets through
 local function after(level, g)
     local p = Levels.read(level).lift
-    if not p then return nil end
     local function run(seconds) local m = Solver.compile(g:toLayout()); for _ = 1, seconds * 60 do m:step(1 / 60) end return m end
+    if level.steps then
+        local fixed, mine = Levels.read(level).fixed, {}
+        for key, cell in pairs(g.cells) do if not fixed[key] then mine[key] = cell end end
+        for key in pairs(mine) do g.cells[key] = nil end
+        for _, step in ipairs(level.steps) do local q = Levels.pieces(step[1])[1]; g:place(q.x, q.y, { type = q.type, config = q.config }); run(1.5); g:remove(q.x, q.y); run(1) end
+        for key, cell in pairs(mine) do g.cells[key] = cell end
+        return run(2)
+    end
+    if not p then return nil end
     run(2); g:place(p.x, p.y, { type = p.type, config = {} }); run(1.2); g:remove(p.x, p.y)
     return run(2)
 end
@@ -90,13 +98,15 @@ describe("Finale: the score", function()
 
     it("the same board is always the same score, whatever is in its glass and in whatever order it was built", function()
         for _, level in ipairs(Levels.LIST) do
-            local g = board(level); local was = text(Finale.compose(g, nil, HOME))
+            local g = board(level); if level.steps then after(level, g) end
+            local was, full = text(Finale.compose(g, nil, HOME)), {}
+            if level.steps then for key, cell in pairs(g.cells) do local c = cell.glass; full[key] = c and { r = c.r, g = c.g, b = c.b } end end          -- there it is what the board remembers
             local machine = Solver.compile(g:toLayout()); for _ = 1, 250 do machine:step(1 / 30) end
             local other, keys = Grid.new(), {}
             for key in pairs(g.cells) do keys[#keys + 1] = key end
             table.sort(keys, function(a, b) return a > b end)
             other.gridW, other.gridH, other.holes = g.gridW, g.gridH, g.holes
-            for _, key in ipairs(keys) do local x, y = key:match("(%d+),(%d+)"); other:place(tonumber(x), tonumber(y), { type = g.cells[key].type, config = g.cells[key].config }) end
+            for _, key in ipairs(keys) do local x, y = key:match("(%d+),(%d+)"); other:place(tonumber(x), tonumber(y), { type = g.cells[key].type, config = g.cells[key].config, glass = full[key] }) end
             local again = Solver.compile(other:toLayout()); for _ = 1, 400 do again:step(1 / 30) end
             local a, b = text(Finale.compose(g, nil, HOME, machine)), text(Finale.compose(other, nil, HOME, again))
             assert.equal(a, b, level.id); if Levels.flashes(level) then assert.equal(was, a) end
@@ -126,16 +136,19 @@ describe("Finale: the score", function()
         assert(math.abs(ring.t / mirror.t - 7 / 3) < 1e-6); assert.equal(0, s.events[1].t); assert.equal("light", s.events[1].kind)
         s = Finale.compose(board(Levels.get("mix")), nil, HOME)          -- red is there after 3 squares, and so is green
         local mix = of(s, "mix")[1]; assert(math.abs(mix.t / s.square - 3) < 1e-6); assert.equal(1, mix.color[1]); assert(mix.color[2] > 0.9); assert.equal(0, mix.color[3])
-        s = Finale.compose(board(Levels.get("white")), nil, HOME); mix = of(s, "mix")[1]
+        s = Finale.compose(board(Levels.get("g_orange")), nil, HOME); mix = of(s, "mix")[1]
         local far = 0; for _, r in ipairs(s.rays) do if r.target == s.answers[1].node or r.target and r.target.type == "ORB" then far = math.max(far, r.start + r.length * s.square) end end
         assert(math.abs(mix.t - far) < 1e-6, "it waits for the last one")
     end)
 
     it("says what happens: shared or mixed, taken apart, crossed, stopped", function()
-        local function kinds(id) local out = {} for _, e in ipairs(Finale.compose(board(Levels.get(id)), nil, HOME).events) do out[e.kind] = e end return out end
+        local function kinds(id)
+            local g, out = board(Levels.get(id)), {}; local m = Solver.compile(g:toLayout()); for _ = 1, 180 do m:step(1 / 60) end          -- once its glass is as it stays
+            for _, e in ipairs(Finale.compose(g, nil, HOME, m).events) do out[e.kind] = e end return out
+        end
         local k = kinds("share"); assert.equal(2, k.orb.ways); assert.is_nil(k.mix)
-        k = kinds("rainbow"); assert.equal(3, k.prism.ways); assert(kinds("pair").mix); assert.is_nil(k.orb); assert.same({ 1, 1, 1 }, k.home.color)
-        assert(kinds("crossing").cross); assert(kinds("keepout").block); assert(kinds("brighter").boost)
+        k = kinds("rainbow"); assert.equal(3, k.prism.ways); assert(kinds("recipe").mix); assert.is_nil(k.orb); assert.same({ 1, 1, 1 }, k.home.color)
+        assert(kinds("behind").cross); assert(kinds("wash").block); assert(kinds("brighter").boost)
     end)
 
     it("a machine goes round once, though most of its beams are dark when it is solved", function()
@@ -329,7 +342,7 @@ describe("Finale: playing it", function()
     it("home is where the way on is, and says when a chapter is finished with it", function()
         local s = start("first", ""); win(s); local e = s.view.won.score.events[#s.view.won.score.events]
         local x, y = middle(s.view.layout.next); assert.equal(x, e.x); assert.equal(y, e.y); assert.is_nil(e.chapter)
-        s = start("tangle", names(1, 9)); win(s); e = s.view.won.score.events[#s.view.won.score.events]; assert.is_true(e.chapter); assert(not s.view.won.last)
+        s = start("friend", names(1, 9)); win(s); e = s.view.won.score.events[#s.view.won.score.events]; assert.is_true(e.chapter); assert(not s.view.won.last)
         -- The end of the game comes with whichever level is the last one that was missing, and only then
         for _, n in ipairs({ 50, 48, 13, 1 }) do
             local before = {}
@@ -342,8 +355,8 @@ describe("Finale: playing it", function()
     end)
 
     it("one that was solved before only shows the way on; solved again after a change it plays, another answer another tune", function()
-        local s = start("wall"); win(s); playOn(s); local first = text(s.view.won.score); assert(#heard > 3)
-        s:_open("level:wall"); heard = {}; frames(s, 180); assert.is_true(s.view.won.quiet); assert.is_nil(s.view.won.score); assert.equal(0, #heard); assert.equal(1, s.view.layout.aside)
+        local s = start("shared"); win(s); playOn(s); local first = text(s.view.won.score); assert(#heard > 3)
+        s:_open("level:shared"); heard = {}; frames(s, 180); assert.is_true(s.view.won.quiet); assert.is_nil(s.view.won.score); assert.equal(0, #heard); assert.equal(1, s.view.layout.aside)
         local list = Answers.of(s.level); s.grid.cells = {}; Levels.lay(s.level, s.grid)
         for _, p in ipairs(Answers.pieces(s.level, list[2])) do s.grid:place(p.x, p.y, { type = p.type, config = p.config }) end
         s:_edited(); for _ = 1, 200 do if s.view.won then break end frames(s) end
@@ -352,9 +365,9 @@ describe("Finale: playing it", function()
 
     it("nobody waits: the next level in the first frame, and nothing more is heard of this one", function()
         local s = start("first"); win(s); local n = #heard
-        tap(s, middle(s.view.layout.next)); assert.equal("turns", s.level.id); assert.is_nil(s.view.won); assert.equal(1, #opened)
+        tap(s, middle(s.view.layout.next)); assert.equal("mix", s.level.id); assert.is_nil(s.view.won); assert.equal(1, #opened)
         assert.equal("next_down", sounds[#sounds - 1]); assert.equal("next", sounds[#sounds])
-        local r = s.view.layout.tray[1]; tap(s, middle(r)); assert.equal("MIRROR", s.view.armed)                  -- before a single frame has passed
+        local r = s.view.layout.tray[1]; tap(s, middle(r)); assert.equal("ORB", s.view.armed)                  -- before a single frame has passed
         frames(s, 200); assert.equal(n, #heard)
     end)
 
@@ -363,7 +376,7 @@ describe("Finale: playing it", function()
         s:touchpressed(1, x, y); assert.equal("next", s.view.pressed); s:touchmoved(1, x, y - 120); assert.is_nil(s.view.pressed)
         s:touchreleased(1, x, y - 120); assert.equal("first", s.level.id); assert.equal(0, #opened); assert.is_not_nil(s.view.won)
         s:touchpressed(1, x, y); s:touchmoved(1, x, y - 120); s:touchmoved(1, x, y + 3); assert.equal("next", s.view.pressed); s:touchreleased(1, x, y + 3)
-        assert.equal("turns", s.level.id)
+        assert.equal("mix", s.level.id)
     end)
 
     it("going on building in the middle of it: a piece can be taken and called off, and a change ends it at once", function()
@@ -377,7 +390,7 @@ describe("Finale: playing it", function()
     end)
 
     it("on the board a tap still selects while it plays, and the board can be moved", function()
-        local s = start("turns"); win(s); frames(s, 15)
+        local s = start("shared"); win(s); frames(s, 15)
         tap(s, s.cam:cellCentre(4, 2)); assert.equal(4, s.view.selected.x); assert.is_not_nil(s.view.won)
     end)
 
@@ -419,11 +432,11 @@ describe("Finale: playing it", function()
     end)
 
     it("while the tray makes room, a finger that reaches for a piece gets the piece, and one beside it the way on", function()
-        local s = start("wall", names(1, 4)); win(s); local r, on = s.view.layout.tray[1], s.view.layout.next
-        assert(s:_left(r.type) > 0); tap(s, middle(on)); assert.equal("wall", s.level.id); assert.equal(r.type, s.view.armed); tap(s, middle(r))
-        s:touchpressed(1, on.x + on.w - 3, on.y + 48); assert.equal("next", s.view.pressed); s:touchreleased(1, on.x + on.w - 3, on.y + 48); assert.equal("shared", s.level.id)
+        local s = start("shared", names(1, 7)); win(s); local r, on = s.view.layout.tray[1], s.view.layout.next
+        assert(s:_left(r.type) > 0); tap(s, middle(on)); assert.equal("shared", s.level.id); assert.equal(r.type, s.view.armed); tap(s, middle(r))
+        s:touchpressed(1, on.x + on.w - 3, on.y + 48); assert.equal("next", s.view.pressed); s:touchreleased(1, on.x + on.w - 3, on.y + 48); assert.equal("either", s.level.id)
         -- And it doesn't slip away under a finger that is on it already
-        s = start("wall"); win(s); r = s.view.layout.tray[1]; local x, y, was = r.x + r.w / 2, r.y + r.h / 2, r.x; s:touchpressed(1, x, y); frames(s, 20); assert.equal(was, r.x)
+        s = start("shared"); win(s); r = s.view.layout.tray[1]; local x, y, was = r.x + r.w / 2, r.y + r.h / 2, r.x; s:touchpressed(1, x, y); frames(s, 20); assert.equal(was, r.x)
         s:touchreleased(1, x, y); assert.equal(r.type, s.view.armed); frames(s, 12); assert.equal(1, s.view.layout.aside)
     end)
 

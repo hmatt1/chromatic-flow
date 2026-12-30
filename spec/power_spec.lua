@@ -73,7 +73,7 @@ describe("Power", function()
         assert.is_nil((change(g, 2, function() g:remove(2, 5) end)), "the beam, not the bolt")
         -- One that is carried elsewhere full doesn't fill
         assert.is_nil((change(board("1;6,5,BOOSTER,WEN,1,0,0"), 0, function(b) local c = b:get(6, 5); b:remove(6, 5); b:place(9, 9, c) end)))
-        -- The first Boost of level 39 changes because of the player, the second because of the first
+        -- The first of two Boosts in a row changes because of the player, the second because of the first
         g = board("1;2,5,SOURCE,GE;4,5,BOOSTER,WES;6,5,MIRROR,NE;2,8,SOURCE,BE;6,8,BOOSTER,WEN")
         local powers = change(g, 3, function() g:place(4, 7, { type = "SOURCE", config = { color = "R", dir = "N" } }) end)
         assert.equal(1, #powers); assert.equal(4, powers.lead.node.x); assert.equal("held", powers.lead.kind)

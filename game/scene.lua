@@ -14,6 +14,7 @@ local Gestures = require "game.gestures"
 local Mini     = require "game.miniature"
 local Dial     = require "game.dial"
 local Sandbox  = require "game.sandbox"
+local Endless  = require "game.endless"
 local Unveil   = require "game.unveil"
 local Snippets = require "game.snippets"
 local Objects  = require "game.objects"
@@ -240,6 +241,9 @@ function CF:start()
     self:load(back and "title" or nil)
 end
 
+-- The endless puzzle that is there now in one difficulty, by its id; nil if that has none for this player
+function CF:_endless(id) return Endless.isOpen(self.solved) and Endless.get(id, Sandbox.known(self.solved)) or nil end
+
 -- Puts the board that is open on the table. screen: what to show instead for now
 function CF:load(screen)
     local sw, sh = Screen.w, Screen.h
@@ -247,10 +251,17 @@ function CF:load(screen)
     local open = Save.get(OPEN_KEY)
     if type(open) ~= "string" or open == "" then open = "level:" .. Levels.LIST[1].id end        -- someone new
     -- Something that isn't there: on to where they are in the levels
-    if open ~= "mine" and not Levels.get(open:match("^level:(.+)$")) then open = "level:" .. Levels.current(self.solved).id end
+    local id = open:match("^level:(.+)$")
+    self.level = Levels.get(id) or self:_endless(id)
+    if open ~= "mine" and not self.level then
+        self.level = Levels.current(self.solved)
+        open = "level:" .. self.level.id
+    end
     Save.set(OPEN_KEY, open)
-    self.level = Levels.get(open:match("^level:(.+)$"))
-    self.puzzle = self.level or Levels.get(Save.get(PUZZLE_KEY)) or Levels.current(self.solved)
+    -- An endless puzzle is a place beside the levels: where the player is in those stays as it was
+    local aside = self.level and self.level.endless
+    if aside then Endless.playing(self.level.id) end
+    self.puzzle = not aside and self.level or Levels.get(Save.get(PUZZLE_KEY)) or Levels.current(self.solved)
     Save.set(PUZZLE_KEY, self.puzzle.id)
 
     self.grid = Grid.new()
@@ -315,6 +326,7 @@ function CF:load(screen)
         goals = self.goals,      -- follows the rings of a level
         won = nil,               -- { quiet, chapter, t } once the level is solved, until the player changes something. t: since when
         canHint = false,         -- is there anything to hint at?
+        canSkip = false,         -- is it an endless puzzle that isn't solved?
         touching = false,        -- is there a finger on the screen, wherever it is?
         tapped = false,          -- has one come down since the last frame, even where there is nothing?
         hand = nil,              -- what a hand that shows something is doing, see snippets.lua
@@ -338,6 +350,7 @@ function CF:_learn(what)
         l.did[what] = true
         if what ~= "select" then l.spent = 0 end
     end
+    if self.level and self.level.endless then return false end          -- what the levels have to show stays theirs
     if self.known[what] then return false end
     self.known[what] = true
     saveSet(KNOWN_KEY, self.known)
@@ -440,7 +453,7 @@ function CF:_doors()
         if view.unveil.whole then play("unlock") end
         if view.prefs.calm then view.unveil.t = math.huge end          -- it is simply there
     end
-    view.door = self.level and Mini.ofLevel(self.level, text, self.goals) or asLeft(self.puzzle)
+    view.door = self.level == self.puzzle and Mini.ofLevel(self.level, text, self.goals) or asLeft(self.puzzle)
     view.door.time = view.time
     local own = text
     if self.level then own = Save.get(BOARD_KEY) or "" end          -- nothing has been built there yet
@@ -454,22 +467,13 @@ function CF:_answer(id)
 end
 
 function CF:_win()
-    local view, id = self.view, self.level.id
-    local again = self.solved[id] and not self.touched      -- opened as it was left, solved
-    if view.pressed == "hint" or tostring(view.pressed):find("^tray") then self:_letGo() end         -- what was under the finger is gone
-    local chapter = Levels.chapterOf(Levels.number(self.level))
-    local before = Levels.solvedIn(chapter, self.solved)
-    local closed = Levels.CHAPTERS[chapter + 1] and not Levels.chapterOpen(chapter + 1, self.solved)
+    local view, id, endless = self.view, self.level.id, self.level.endless
+    local again = (endless or self.solved[id]) and not self.touched      -- opened as it was left, solved
+    if view.pressed == "hint" or view.pressed == "skip" or tostring(view.pressed):find("^tray") then self:_letGo() end         -- what was under the finger is gone
     view.won = { quiet = again, t = view.time }
     view.selected, view.armed = nil, nil
     self:_endHints()
-    if not self.solved[id] then
-        self.solved[id] = true
-        saveSet(DONE_KEY, self.solved)
-    end
-    if closed and Levels.chapterOpen(chapter + 1, self.solved) then Save.set(OPENED_KEY, chapter + 1) end
-    -- The last one that was missing in a chapter: its ten rings, see finale_view.lua
-    if before < Levels.PER_CHAPTER and Levels.solvedIn(chapter, self.solved) == Levels.PER_CHAPTER then view.won.chapter = chapter end
+    if not endless and not self.solved[id] then self:_count(id) end
     if not again then
         local r = view.layout.next
         view.won.score = Finale.compose(self.grid, self.goals, { x = r.x + r.w / 2, y = r.y + r.h / 2 }, self.machine)
@@ -481,6 +485,17 @@ function CF:_win()
     end
     self:_saveBoard()
     Save.soon()                     -- not all in this picture: it is the one everybody looks at
+end
+
+-- A level is solved for the first time: it counts, and what comes of that
+function CF:_count(id)
+    local chapter = Levels.chapterOf(Levels.number(self.level))
+    local closed = Levels.CHAPTERS[chapter + 1] and not Levels.chapterOpen(chapter + 1, self.solved)
+    self.solved[id] = true
+    saveSet(DONE_KEY, self.solved)
+    if closed and Levels.chapterOpen(chapter + 1, self.solved) then Save.set(OPENED_KEY, chapter + 1) end
+    -- The last one that was missing in a chapter: its ten rings, see finale_view.lua
+    if Levels.solvedIn(chapter, self.solved) == Levels.PER_CHAPTER then self.view.won.chapter = chapter end
 end
 
 -- The board plays itself, see finale.lua: whatever has come is heard and felt now. Nobody has to wait for the end of it
@@ -504,7 +519,7 @@ local TURN_OVER = 0.7    -- seconds the Block has to lie there that is taken off
 local PATIENCE  = 16     -- a board that is right is solved by itself long before. If not, something is odd: hints again
 
 -- One step for every tap: the idea, as a small machine of its own or as the way light has to come to the rings;
--- in Bounce that way in any case; then the square that matters next; then the piece, and so on piece by piece.
+-- in the first chapter that way in any case; then the square that matters next; then the piece, and so on piece by piece.
 -- A machine that was sent away comes back first.
 -- The bulb rings once, for the first of them. After that something new is only a touch, and nothing new is silent
 function CF:_hint()
@@ -519,11 +534,11 @@ end
 
 function CF:_nextHint()
     local l, view = self.view.level, self.view
-    local idea, stage, snippet, ways = Snippets.OF[self.level.id], l.stage, l.snippet, l.ways
+    local idea, stage, snippet, ways = Snippets.OF[self.level.id] or "back", l.stage, l.snippet, l.ways          -- an endless puzzle has no small machine
     if not stage or stage == "idea" and idea ~= "back" and not snippet then return self:_showIdea() end
     l.snippet = nil
     local chapter = Levels.chapterOf(l.number)
-    if l.stage == "idea" and idea ~= "back" and (chapter == 1 or chapter == Levels.TRIAL) then
+    if l.stage == "idea" and idea ~= "back" and chapter == 1 then
         l.stage, l.ways = "ways", Snippets.ways(self.level, self.grid, view.time)
         return
     end
@@ -558,7 +573,7 @@ end
 
 function CF:_showIdea()
     local l, view = self.view.level, self.view
-    local idea = Snippets.OF[self.level.id]
+    local idea = Snippets.OF[self.level.id] or "back"
     self:_endHints()
     view.selected, view.armed = nil, nil
     l.stage = "idea"
@@ -704,6 +719,17 @@ function CF:_open(what)
     self.opening = nil
 end
 
+-- Past an endless puzzle, solved or not: it is gone, with all that was built on it, and the next one is there
+function CF:_onward()
+    local id = self.level.id
+    Endless.next(id, Sandbox.known(self.solved))
+    self.changed = false                         -- so nothing of it is saved any more
+    Save.set(self:_boardKey(), "")
+    self:_open("level:" .. id)
+end
+
+function CF:_canSkip() return self.level ~= nil and self.level.endless == true and not self.view.won end
+
 function CF:_isOn(what)
     return what == (self.level and "level:" .. self.level.id or "mine")
 end
@@ -731,7 +757,8 @@ function CF:_goto(screen)
     view.opened = nil
     if screen == "levels" and view.screen ~= "settings" then
         self.minis = {}
-        view.dial = self:_dial(Levels.chapterOf(Levels.number(self.puzzle)), nil, not view.prefs.calm)
+        local beside = self.level and self.level.endless          -- they are behind the last chapter
+        view.dial = self:_dial(beside and #Levels.CHAPTERS + 1 or Levels.chapterOf(Levels.number(self.puzzle)), nil, not view.prefs.calm)
         -- A chapter that has opened since the last time shows itself, once. It counts as shown when it does, not before
         local new = Save.get(OPENED_KEY)
         if Levels.CHAPTERS[new] and not Levels.allOpen then view.opened = { chapter = new, t = -SETTLED } end
@@ -756,6 +783,7 @@ end
 -- solve. mini: its board as it was left, nil if it is closed. turned: 1 if it came after an earlier chapter, -1 after
 -- a later one. drag: how far a finger is pulling at it. swing: show that it turns.
 function CF:_dial(chapter, turned, swing)
+    if chapter > #Levels.CHAPTERS then return self:_doorsOfEndless(chapter, turned) end
     local first, here = (chapter - 1) * Levels.PER_CHAPTER + 1, Levels.number(self.puzzle)
     local pick = Levels.chapterOf(here) == chapter and here or nil
     local dial = { chapter = chapter, open = pick ~= nil or Levels.chapterOpen(chapter, self.solved), turned = turned }
@@ -765,6 +793,25 @@ function CF:_dial(chapter, turned, swing)
     dial.pick = pick or first
     Dial.start(dial, dial.pick - first + 1, swing and dial.open)
     dial.mini = dial.open and self:_look(dial.pick) or nil
+    return dial
+end
+
+-- The page behind the chapters has no circle: { chapter, endless, open, turned, pick, mini, drag }. endless: for the id of each
+-- difficulty whether it has a puzzle for this player. pick: the one that was played last, or else the first. mini: the board that waits there
+function CF:_doorsOfEndless(chapter, turned)
+    local dial = { chapter = chapter, endless = {}, open = Endless.isOpen(self.solved), turned = turned, pick = Endless.last() }
+    for _, id in ipairs(Endless.IDS) do
+        dial.endless[id] = self:_endless(id) ~= nil
+    end
+    if not dial.endless[dial.pick or ""] then
+        dial.pick = nil
+        for _, id in ipairs(Endless.IDS) do dial.pick = dial.pick or dial.endless[id] and id or nil end
+    end
+    local level = dial.pick and self:_endless(dial.pick)
+    if level then
+        dial.mini = level == self.level and Mini.ofLevel(level, Board.encode(self.grid), self.goals) or asLeft(level)
+        dial.mini.time = self.view.time
+    end
     return dial
 end
 
@@ -832,7 +879,7 @@ end
 
 function CF:_updateDial(dt)
     local d = self.view.dial
-    if not d or not d.open then return end
+    if not d or not d.open or d.endless then return end
     if d.tooth then d.tooth = d.tooth + dt end
     local rests = Dial.update(d, dt, self.view.prefs.calm)
     self:_notches()
@@ -844,7 +891,7 @@ end
 
 function CF:_turnTo(chapter)
     local view = self.view
-    if not Levels.CHAPTERS[chapter] or chapter == view.dial.chapter then return end
+    if chapter < 1 or chapter > #Levels.CHAPTERS + 1 or chapter == view.dial.chapter then return end
     play("button")
     if view.opened then Save.set(OPENED_KEY, nil) end        -- they are on their way already
     view.lock, view.opened, self.spin, self.flip = nil, nil, nil, nil          -- a finger that rests on the circle turned the one before
@@ -894,7 +941,7 @@ end
 -- On the levels screen a finger on the circle turns it. One that catches it on its way after a flick only stops it
 function CF:_spinDown(id, x, y)
     local view, d = self.view, self.view.dial
-    if view.screen ~= "levels" or not d.open or self.spin or self.flip or view.layout.turned or not self.gestures:isIdle() then return false end
+    if view.screen ~= "levels" or not d.open or d.endless or self.spin or self.flip or view.layout.turned or not self.gestures:isIdle() then return false end
     if not Layout.onDial(view.layout, x, y) then return false end
     local c = view.layout.dial
     self.spin = { id = id, x = x, y = y, last = math.atan2(y - c.y, x - c.x), total = 0, caught = Dial.coasts(d) }
@@ -1082,8 +1129,9 @@ local function screenButtons(L, screen)
     if screen == "title" then all = { L.resume, L.levels, L.gear, L.door, L.other }
     elseif screen == "settings" then all = { L.back, unpack(L.toggles) }
     else
-        all = { L.back, L.middle }
+        all = { L.back, unpack(screen == "levels" and { L.middle } or { L.waits, unpack(L.doors) }) }
         for _, r in ipairs(L.chapters) do all[#all + 1] = r end
+        all[#all + 1] = L.endless
     end
     L.buttons[screen] = all
     return all
@@ -1144,9 +1192,9 @@ function CF:hit(x, y)
         if r then return "button", r end
         return nil
     elseif view.screen then
-        local r = rectAt(screenButtons(L, view.screen), x, y)
         local d = view.screen == "levels" and view.dial
-        if d and d.open and Layout.onDial(L, x, y) then
+        local r = rectAt(screenButtons(L, d and d.endless and d.open and "endless" or view.screen), x, y)
+        if d and d.open and not d.endless and Layout.onDial(L, x, y) then
             -- Where it comes to rest, once it is nearly there: that is what a finger is aimed at. Or else where it is now
             local nearly = not d.held and math.abs(d.to - d.at) < 0.6
             r = nearly and Layout.ringAt(L, d.to, x, y) or Layout.ringAt(L, d.at, x, y) or r
@@ -1169,7 +1217,8 @@ function CF:hit(x, y)
         return "board"
     elseif y < L.play.y then
         -- What isn't there isn't in the way of the one beside it either
-        local r = rectAt({ L.home, self:_canReset() and L.reset or L.home, self:_canHint() and L.hint or L.home }, x, y)
+        local r = rectAt({ L.home, self:_canReset() and L.reset or L.home, self:_canHint() and L.hint or L.home,
+            self:_canSkip() and L.skip or L.home }, x, y)
         if r then return "button", r end
     elseif view.level and view.level.snippet then
         return "button", { x = 0, y = L.strip.y, w = L.sw, h = L.sh - L.strip.y, id = "snippet" }
@@ -2130,6 +2179,17 @@ function CF:_level(n)
     view.lock = { t = LOCK_TIME }
 end
 
+-- And the endless puzzle of a difficulty. If there is none yet the levels it takes light up
+function CF:_door(id)
+    local what = "level:" .. tostring(id)
+    if not self:_endless(id) then
+        self.view.lock = { t = LOCK_TIME }
+        return play("reject")
+    end
+    if self:_isOn(what) then self:_goto(nil) else self:_open(what) end
+    play("enter")
+end
+
 -- x, y: where the finger was
 function CF:_button(id, x, y)
     local view = self.view
@@ -2139,7 +2199,7 @@ function CF:_button(id, x, y)
         play(view.prefs[pref] == (pref ~= "calm") and "on" or "off")        -- the switch is for motion
     elseif id == "home" or id == "back" then self:_back()
     elseif id == "resume" or id == "door" then
-        if self.level then self:_goto(nil) else self:_open("level:" .. self.puzzle.id) end
+        if self.level == self.puzzle then self:_goto(nil) else self:_open("level:" .. self.puzzle.id) end
         play("enter")
     elseif id == "levels" or id == "settings" then
         play("enter")
@@ -2148,8 +2208,17 @@ function CF:_button(id, x, y)
         if self.level then self:_open("mine") else self:_goto(nil) end
         play("enter")
     elseif ring then self:_tapRing(tonumber(ring), x, y)
-    elseif id == "middle" then self:_level(view.dial.pick)
+    elseif id == "middle" then if view.dial.endless then self:_door(view.dial.pick) else self:_level(view.dial.pick) end
+    elseif id:find("^endless_") then self:_door(id)
     elseif chapter then self:_turnTo(tonumber(chapter))
+    elseif id == "skip" then
+        if not self:_canSkip() then return end
+        self:_onward()
+        play("enter")
+    elseif id == "next" and self.level.endless then
+        if Renderer.open then Renderer.open(view) end
+        self:_onward()
+        play("next")
     elseif id == "next" then
         local level = Levels.after(Levels.number(self.level), self.solved)
         if Renderer.open then Renderer.open(view) end
@@ -2279,7 +2348,7 @@ function CF:update(dt)
     local step = math.min(dt, MAX_STEP)
     Sounds.update(dt)
     local frozen = view.screen or view.layout.turned
-    view.canReset, view.canHint = self:_canReset(), self:_canHint()
+    view.canReset, view.canHint, view.canSkip = self:_canReset(), self:_canHint(), self:_canSkip()
     if not frozen then view.time = view.time + dt end
 
     self.gestures:update(dt)

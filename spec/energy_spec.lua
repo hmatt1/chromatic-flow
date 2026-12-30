@@ -20,9 +20,9 @@ local function board(pieces, rings)
     for _, p in ipairs(pieces) do grid:place(p[1], p[2], { type = p[3], config = p[4] }) end
     return viewOf(grid)
 end
-local function solved(n)
+local function solved(id)
     local grid = Grid.new()
-    Levels.lay(Levels.LIST[n], grid); Levels.solve(Levels.LIST[n], grid)
+    Levels.lay(Levels.get(id), grid); Levels.solve(Levels.get(id), grid)
     return viewOf(grid)
 end
 local function run(stage, view, n) for _ = 1, n or 1 do Energy.plan(stage, view, DT) end end
@@ -77,8 +77,8 @@ end
 
 describe("Energy", function()
     it("follows the solver on every level: whatever is lit has motes, and nothing else does", function()
-        for n = 1, #Levels.LIST do
-            local view = solved(n)
+        for n, level in ipairs(Levels.LIST) do
+            local view = solved(level.id)
             for _ = 1, 30 do view.machine:step(DT) end
             local stage = Energy.newStage(view.grid)
             run(stage, view)
@@ -96,7 +96,7 @@ describe("Energy", function()
     end)
 
     it("goes on where the solver says: each beam ends where the next way begins", function()
-        for _, n in ipairs({ 1, 12, 21, 31, 44, 47 }) do
+        for _, n in ipairs({ "first", "mix", "rainbow", "brighter", "five", "onebeam" }) do
             local view = solved(n)
             for _, w in ipairs(Energy.waysOf(view.machine, view.grid)) do
                 if w.kind == K.BEAM and w.ray.target then
@@ -208,7 +208,7 @@ describe("Energy", function()
     end)
 
     it("takes a mix apart in a Prism, each color its own way and as much as there is of it", function()
-        local view = solved(21)
+        local view = solved("rainbow")
         local stage = Energy.newStage(view.grid); run(stage, view)
         local n = 0
         for _, w in ipairs(stage.ways) do
@@ -265,7 +265,7 @@ describe("Energy", function()
     end)
 
     it("has more motes where there is more light", function()
-        local view = solved(31)
+        local view = solved("brighter")
         for _ = 1, 200 do view.machine:step(DT) end
         local stage = Energy.newStage(view.grid); run(stage, view)
         local before, after = find(stage, K.BEAM, "1,10,E"), find(stage, K.BEAM, "4,10,E")
@@ -304,7 +304,7 @@ describe("Energy", function()
     end)
 
     it("keeps what stays, lets go of what the player took away, and gives its motes back", function()
-        local grid = solved(1).grid
+        local grid = solved("first").grid
         local view = viewOf(grid)
         local stage = Energy.newStage(grid)
         run(stage, view, 5)
@@ -324,7 +324,7 @@ describe("Energy", function()
     end)
 
     it("is gone at once where a machine goes dark by itself", function()
-        local view, stage, quick = solved(44), nil, false
+        local view, stage, quick = solved("five"), nil, false
         stage = Energy.newStage(view.grid)
         for _ = 1, 400 do
             view.machine:step(DT); run(stage, view)
@@ -461,7 +461,7 @@ describe("Energy", function()
             assert.equal(2048, accounted(stage))
             last = swell
         end
-        local small, door = solved(12), nil
+        local small, door = solved("mix"), nil
         small.cam.cs = 24; door = Energy.newStage(small.grid); run(door, small)
         assert.equal(0, Energy.swells(small)); assert.is_true(motes(door) > 500)
         Energy.shows = shows
@@ -478,7 +478,7 @@ describe("Energy", function()
     end)
 
     it("light of another color is a new beam, and what is left of the old one is gone at once; only what is taken away lingers", function()
-        local view = solved(12)
+        local view = solved("mix")
         local stage = Energy.newStage(view.grid); run(stage, view, 60)
         local lamp
         for key, cell in pairs(view.grid.cells) do if cell.type == "SOURCE" and cell.config.color == "G" then lamp = key end end
@@ -492,7 +492,7 @@ describe("Energy", function()
     end)
 
     it("only light that the player has brought is lighter as it comes: not a board that opens, nor what a machine does", function()
-        local view = solved(44)
+        local view = solved("five")
         local stage = Energy.newStage(view.grid); run(stage, view)
         for _, w in ipairs(stage.ways) do if w.lit then assert.equal(-1, w.lit.news) end end
         for _ = 1, 300 do
@@ -518,7 +518,7 @@ describe("Energy", function()
         package.loaded["game.energy"] = nil
         local ok, problem = pcall(function()
             local Own = require "game.energy"
-            local view, door, next_ = solved(21), solved(21), solved(1)
+            local view, door, next_ = solved("rainbow"), solved("rainbow"), solved("first")
             for _ = 1, 5 do Own.update(view, DT) end
             local stage = Own.stage()
             for _ = 1, 5 do Own.update(door, DT) end
@@ -536,13 +536,13 @@ describe("Energy", function()
         local g, asked = love.graphics, 0
         local active, dispatch = g.isActive, g.dispatchThreadgroups
         g.isActive = function() return false end; g.dispatchThreadgroups = function() asked = asked + 1 end
-        local view = solved(12); for _ = 1, 5 do Energy.update(view, DT) end
+        local view = solved("mix"); for _ = 1, 5 do Energy.update(view, DT) end
         g.isActive, g.dispatchThreadgroups = active, dispatch
         assert.equal(0, asked)
     end)
 
     it("does nothing with reduced motion, or without a card that can", function()
-        local view = solved(1)
+        local view = solved("first")
         Energy.update(view, DT)
         assert.equal(0, (Energy.count()))
         view.prefs = { calm = true }

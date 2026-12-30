@@ -50,7 +50,7 @@ end
 
 local function stuck(view)
     local l = view.level
-    return l and l.did and l.number <= FIRST_LEVELS and l.spent > STUCK and not l.stage          -- who asks the bulb is helped already
+    return l and l.did and l.number and l.number <= FIRST_LEVELS and l.spent > STUCK and not l.stage          -- who asks the bulb is helped already
 end
 
 -- In the sandbox there is only the very first lesson
@@ -62,7 +62,9 @@ local function teach(view, dt)
     local s, left, stop = view.selected, view.level and view.level.left, busy(view) and true or false
     if seen.grid ~= view.grid or seen.left ~= left or seen.s ~= s or seen.stop ~= stop or seen.t >= LOOK_AGAIN then
         seen.grid, seen.left, seen.s, seen.stop, seen.t = view.grid, left, s, stop, 0
-        local now = not stop and Coach.next(view, stuck(view) and view.level.did or nil) or nil
+        -- Whoever plays an endless puzzle has met all of its pieces
+        local def = view.level and view.level.def
+        local now = not stop and not (def and def.endless) and Coach.next(view, stuck(view) and view.level.did or nil) or nil
         if not view.level and not stop and view.known and not view.known.place and not next(view.grid.cells) then now = FREE end
         -- The same lesson about the same things goes on
         if not (now and lesson and now.key == lesson.key and sameSet(now.buttons, lesson.buttons) and sameSet(now.cells, lesson.cells)) then
@@ -142,7 +144,9 @@ local function bar(r, on, draw, lit)
 end
 
 -- The number of a level stands in a ring that waits for its light, and gets it when it is solved. It is gray: white is
--- what answers a tap. The bulb is lit as long as what it brought is there, and goes on with that
+-- what answers a tap. The bulb is lit as long as what it brought is there, and goes on with that. An endless puzzle has no number,
+-- and a sign to go past it
+local function on(x, y, color) W.chevron(x, y, 1, color, 1.23) end
 local function drawHud(view)
     local L, l = view.layout, view.level
     local cx, y = L.sw / 2, Layout.HUD_H / 2
@@ -151,7 +155,9 @@ local function drawHud(view)
     bar(L.reset, view.canReset, l and W.reload or W.can)
     if not l then return end
     bar(L.hint, view.canHint, W.bulb, l.stage ~= nil)
+    bar(L.skip, view.canSkip, on)
     if view.won or view.solved[l.def.id] then W.ring(cx, y, 18, W.lightOf(l.def)) else W.gate(cx, y, 18, Style.silver) end
+    if not l.number then return end
     Style.color(Style.silver)
     Style.textC(tostring(l.number), cx, y, 17)
 end

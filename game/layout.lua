@@ -3,6 +3,7 @@
 -- what you see and what you can touch can't drift apart.
 
 local Levels   = require "game.level_book"
+local Endless  = require "game.endless"
 local Haptics = require "game.haptics"
 local TurnArrow = require "game.turn_arrow"
 local Dir     = require("game.objects").Dir
@@ -61,7 +62,15 @@ local function menus(L)
     L.chapters = {}
     local middle = math.min(144, 2 * (r * 0.809 - 26))
     L.middle = around(cx, y, middle, middle, "middle")
-    for i = 1, #Levels.CHAPTERS do L.chapters[i] = around(cx + (i - (#Levels.CHAPTERS + 1) / 2) * 48, h * 0.86, 48, 56, "chapter_" .. i) end
+    local pages = #Levels.CHAPTERS + 1                  -- behind the chapters is the one with the endless puzzles
+    local wide = math.min(48, w / pages)
+    local function page(i) return around(cx + (i - (pages + 1) / 2) * wide, h * 0.86, wide, 56, "chapter_" .. i) end
+    for i = 1, pages - 1 do L.chapters[i] = page(i) end
+    L.endless = page(pages)
+    -- There, in the place of the circle: the puzzle that waits, and under it three rings with a word each
+    L.waits = around(cx, y - r * 0.32, 148, 160, "middle")
+    L.doors = {}
+    for i, id in ipairs(Endless.IDS) do L.doors[i] = around(cx + (i - 2) * w * 0.30, y + r * 0.80 + 14, w * 0.30, 92, id) end
 
     -- A little below the middle, where a thumb is
     local ids = toggles()
@@ -116,6 +125,8 @@ function Layout.compute(sw, sh, gridW, gridH, types, own)
     L.home = rect(L.margin + 8, 4, 48, 48, "home")
     L.reset = rect(sw - L.margin - 56, 4, 48, 48, "reset")
     L.hint = types and rect(L.reset.x - 48, 4, 48, 48, "hint") or nil
+    -- Past an endless puzzle: on the way to the ring in the middle, and far from the bulb and the reset, for nothing brings it back
+    L.skip = types and around(sw / 2 - 62, 28, 48, 48, "skip") or nil
 
     -- Tray slots. In a level there is a number under each piece
     L.tray = {}

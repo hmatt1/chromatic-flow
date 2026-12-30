@@ -779,13 +779,15 @@ local function drawAll(view, x, y)
 end
 
 -- The way on, as it is everywhere, an arrow into a ring with the number of the next level; only this ring is a
--- lens of glass that has the light of this one in it. It is there from the first frame, and its light when it comes
+-- lens of glass that has the light of this one in it. It is there from the first frame, and its light when it comes. After an
+-- endless puzzle there is always another one, and it has no number
 function FinaleView.drawWay(view)
     local r = view.layout.next
     if not view.won or not r or shown <= 0 then return end
     follow(view)
     local x, y = r.x + r.w / 2, r.y + r.h / 2
-    local on = Levels.after(view.level.number, view.solved)
+    local endless = view.level.def and view.level.def.endless
+    local on = endless or Levels.after(view.level.number, view.solved)
     local come = (calm(view) or won.quiet) and 1 or smooth(since(view) / 0.12)
     local alpha = shown * (0.3 + 0.7 * come)
     local fill, pulse = filled(view)
@@ -830,7 +832,7 @@ function FinaleView.drawWay(view)
         W.gate(0, 0, R, Style.glyph)
         Style.color(Style.glyph)
         Style.arrow(-R * 0.62, 0, 1, 0, R * 0.52, R * 0.27)
-        local n, size = tostring(Levels.number(on)), NUMBER
+        local n, size = endless and "" or tostring(Levels.number(on)), NUMBER
         Style.color(Style.bg, 0.55 * fill)
         for i = 0, 3 do Style.textC(n, (i % 2 * 4 - 2), i < 2 and -2 or 2, size, "bold") end
         Style.color(Style.glyph)

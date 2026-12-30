@@ -205,6 +205,8 @@ a ring wants and what is too weak.
 - The sandbox comes with level 12, with the pieces of the levels that are solved. Nothing hints at it before. The next
   time on the title light goes on out of the board there, over Mirrors, to its place, and the pieces come along: once, 1.5 s.
   A new piece comes the same way.
+- Behind the last chapter is the page of the endless puzzles, with ∞ for its mark. On their boards the ring in the bar is empty, and an arrow on beside it
+  goes past a puzzle.
 - Familiar signs stay where a new one would only slow people down: back, the gear, the bulb, two arrows in a
   circle, the can, the lock, the loudspeaker. The bulb has a screw of steel, and is lit as
   long as what it brought is there. It rings for the first hint; the next ones are a touch, and asking for the same again is silent.
@@ -233,7 +235,7 @@ a ring wants and what is too weak.
 
 ## Words
 - Show it first. A word is for what no picture can say, and there is none on or around the board.
-- The only ones left are the names of the game and its chapters, and "Sandbox", the first time it is there. One that has to come sounds like a friend who
+- The only ones left are the names of the game and its chapters, "Endless" with its three difficulties, and "Sandbox", the first time it is there. One that has to come sounds like a friend who
   sits next to you, never like a manual. No questions, no warnings, no praise.
 - An idea is shown by a small real machine in the place of the tray (game/snippets.lua): how it is, one
   thing a hand does, what the light makes of it. Real rules, other colors than the level, not its answer.

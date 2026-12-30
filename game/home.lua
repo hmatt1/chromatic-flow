@@ -6,6 +6,7 @@
 --
 -- What comes is there at once and fades in while it can already be touched, see Layout.fade.
 
+local Endless = require "game.endless"
 local Layout = require "game.layout"
 local Levels = require "game.level_book"
 local Mini   = require "game.miniature"
@@ -186,12 +187,12 @@ local function drawRings(view, d)
 end
 
 -- A chapter that is closed: a lock, and around it as many rings as it takes to open it. Those that are
--- solved in the chapter before have their light, the others are missing
-local function drawClosed(view, d)
+-- solved in the chapter before have their light, the others are missing. before: that chapter
+local function drawClosed(view, d, before)
     local c, n = view.layout.dial, 0
     Style.color(Style.mute)
     Style.icon("lock", c.x, c.y, 32)
-    local first, r = (d.chapter - 2) * Levels.PER_CHAPTER, c.r * 0.40
+    local first, r = (before - 1) * Levels.PER_CHAPTER, c.r * 0.40
     local function has(color)
         if n >= Levels.ENOUGH then return end
         local a = -math.pi / 2 + 2 * math.pi * n / Levels.ENOUGH
@@ -202,7 +203,7 @@ local function drawClosed(view, d)
         local level = Levels.LIST[i]
         if view.solved[level.id] then has(W.lightOf(level)) end
     end
-    for _ = 1, Levels.goneIn(d.chapter - 1, view.solved) do has(Style.white) end          -- solved, and not in the game any more
+    for _ = 1, Levels.goneIn(before, view.solved) do has(Style.white) end          -- solved, and not in the game any more
     for i = n, Levels.ENOUGH - 1 do
         local a = -math.pi / 2 + 2 * math.pi * i / Levels.ENOUGH
         local x, y = c.x + r * math.cos(a), c.y + r * math.sin(a)
@@ -210,27 +211,50 @@ local function drawClosed(view, d)
     end
 end
 
+-- The endless puzzles: a ring for each difficulty, with its word, and the board that waits in the one that was played last. That one
+-- has the arrow, as on the title. One that has nothing yet for this player is a dot
+local NAME = { endless_easy = "Easy", endless_medium = "Medium", endless_hard = "Hard" }
 local board = { x = 0, y = 0, w = 0, h = 0 }         -- where the one in the middle goes
+local function drawMini(view, mini, x, y)
+    local k = math.min(1, view.layout.dial.r / 140)
+    board.w, board.h = 148 * k, 160 * k
+    board.x, board.y = x - board.w / 2, y - board.h / 2
+    Mini.draw(mini, view.prefs, board)
+    W.around(mini, "middle")
+end
+local function drawDoors(view, d)
+    for _, r in ipairs(view.layout.doors) do
+        local x, y, open = r.x + r.w / 2, r.y + 32, d.endless[r.id]
+        if not open then W.closed(x, y, 5)
+        elseif r.id == d.pick then W.way(r.id, x, y, 27)
+        else
+            W.gate(x, y, 27, Style.glyph)
+            W.touched(r.id, x, y, 34)
+        end
+        Style.color(open and Style.glyph or Style.mute)
+        Style.textC(NAME[r.id], x, y + 45, 20, "book")
+    end
+    if d.mini then drawMini(view, d.mini, middle(view.layout.waits)) end
+end
+
 local function drawChapter(view, d)
     local L, c = view.layout, view.layout.dial
     Style.color(Style.silver)
-    Style.textC(Levels.CHAPTERS[d.chapter], L.chapterName.x, L.chapterName.y, 40, "book")
-    if not d.open then return drawClosed(view, d) end
+    Style.textC(d.endless and "Endless" or Levels.CHAPTERS[d.chapter], L.chapterName.x, L.chapterName.y, 40, "book")
+    if not d.open then return drawClosed(view, d, d.endless and 1 or d.chapter - 1) end
+    if d.endless then return drawDoors(view, d) end
     drawRings(view, d)
     if not d.mini then
         Style.color(Style.mute)
         return Style.icon("lock", c.x, c.y, 32)
     end
-    local k = math.min(1, c.r / 140)
-    board.w, board.h = 148 * k, 160 * k
-    board.x, board.y = c.x - board.w / 2, c.y - board.h / 2
-    Mini.draw(d.mini, view.prefs, board)
-    W.around(d.mini, "middle")
+    drawMini(view, d.mini, c.x, c.y)
 end
 
 -- The five chapters, the one that shows larger: closed in white, all light together, once all of it is
 -- solved, open while there is something to solve, and a gray dot if nobody can get in yet. One that has just opened
--- lights up, once: from one end of the ring to the other
+-- lights up, once: from one end of the ring to the other. Behind them the endless puzzles, which are never all solved.
+-- A difficulty that has nothing yet for this player shows what is missing: chapters with something to solve
 local OPENS = 0.24
 local function drawChapters(view, d)
     local new = view.opened
@@ -241,9 +265,14 @@ local function drawChapters(view, d)
         W.touched(r.id, x, y, 19)
         if Levels.solvedIn(i, view.solved) == Levels.PER_CHAPTER then W.ring(x, y, size, Style.white)
         elseif new and new.chapter == i and new.t < OPENS and not W.calm(view) then W.opening(x, y, size, math.max(0, new.t / OPENS))
-        elseif Levels.chapterOpen(i, view.solved) then W.gate(x, y, size, Style.glyph)
+        elseif Levels.chapterOpen(i, view.solved) then W.gate(x, y, size, Style.glyph, nil, d.endless and d.open and missing(view))
         else W.closed(x, y, here and 5 or 3) end
     end
+    local r = view.layout.endless
+    local x, y = middle(r)
+    W.touched(r.id, x, y, 19)
+    if Endless.isOpen(view.solved) then W.endless(x, y, d.endless and 15 or 9, Style.glyph)
+    else W.closed(x, y, d.endless and 5 or 3) end
 end
 
 local function drawLevels(view)

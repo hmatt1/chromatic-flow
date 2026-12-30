@@ -2599,11 +2599,24 @@ describe("Overlays", function()
         view.door, view.other = Mini.ofBoard("1;3,3,ORB,NE"), nil; settle(); assert.equal("Chromatic Flow puzzle game", words()); assert(hasText("2"))
         for _, id in ipairs({ "resume", "door", "levels", "other", "settings" }) do view.pressed = id; drawChecked(view) end; view.pressed = nil
         view.screen, view.dial = "levels", dialOf(1, true); settle()
-        assert.equal("Bounce", words()); assert(hasText("1") and hasText("4") and not hasText("/"))
-        view.lock = { t = 1 }; drawChecked(view); assert.equal("Bounce", words())
-        view.dial = dialOf(2, false, 1); drawChecked(view); assert.equal("Mix", words()); assert(not hasText("/"))
+        assert.equal("Light", words()); assert(hasText("1") and hasText("4") and not hasText("/"))
+        view.lock = { t = 1 }; drawChecked(view); assert.equal("Light", words())
+        view.dial = dialOf(2, false, 1); drawChecked(view); assert.equal("Color", words()); assert(not hasText("/"))
         view.lock = nil
         view.dial.drag = 30; settle(); view.dial.drag = nil; settle()
+        -- The endless puzzles: the words one chooses by, and no number anywhere, on the page or in one of them
+        for _, open in ipairs({ true, false }) do
+            view.dial = { chapter = #Levels.CHAPTERS + 1, endless = { endless_easy = true, endless_medium = true, endless_hard = false }, open = open, turned = 1, pick = "endless_medium",
+                mini = open and Mini.ofLevel(Levels.LIST[4]) or nil }
+            settle(); assert.equal(open and "Endless Easy Medium Hard" or "Endless", words()); for n = 0, 9 do assert(not hasText(tostring(n))) end
+            for _, id in ipairs({ "endless_easy", "endless_medium", "middle", "chapter_" .. #Levels.CHAPTERS + 1 }) do view.pressed = id; drawChecked(view) end; view.pressed = nil
+            view.lock = { t = 1 }; drawChecked(view); view.lock = nil
+        end
+        local def = { id = "endless_easy", endless = true, map = ". R> ?/\n. . *R^" }
+        view.screen, view.level, view.layout = nil, { def = def, fixed = {}, left = { MIRROR = 1 }, asked = 0 }, Layout.compute(390, 766, 3, 2, { "MIRROR" }); view.canSkip = true; settle()
+        for _, won in ipairs({ false, true }) do view.won = won and { quiet = true, t = 0 } or nil; settle(); assert.equal("", words()); for n = 0, 9 do assert(not hasText(tostring(n))) end end
+        view.pressed = "skip"; drawChecked(view); view.pressed = nil
+        view.level, view.won, view.canSkip, view.layout = nil, nil, nil, Layout.compute(390, 766, 16, 20)
         view.screen = "settings"; settle(); assert.equal(0, #log.texts)
         view.screen = nil; drawChecked(view); view.screen = "settings"; drawChecked(view); view.screen = nil; settle()
         view.layout = Layout.compute(844, 370, 16, 20); drawChecked(view)
@@ -2863,7 +2876,7 @@ describe("Overlays", function()
     it("a solved level has the light of its first ring that wants a mix, or else of its first", function()
         local W = require "game.widgets"
         local function is(id, r, g, b) assert.equal(Style.light(r, g, b), W.lightOf(Levels.get(id))) end
-        is("first", 1, 0, 0); is("orange", 2, 1, 0); is("mix", 1, 1, 0); is("crossing", unpack((function() local t = Levels.read(Levels.get("crossing")).rings[1].target; return { t.r, t.g, t.b } end)()))
+        is("first", 1, 0, 0); is("g_orange", 2, 1, 0); is("mix", 1, 1, 0); is("enough", 1, 1, 1); is("order", unpack((function() local t = Levels.read(Levels.get("order")).rings[1].target; return { t.r, t.g, t.b } end)()))
     end)
 
     it("the sign for motion is a beam with a swell that runs along it, and a flat one when it is off", function()
@@ -2967,7 +2980,7 @@ describe("Overlays", function()
                 view.level.snippet = Snippets.new(name)
                 for _ = 1, 45 do Renderer.update(view, 0.25); view.time = view.time + 0.25; drawChecked(view); assert.equal(1, #log.texts) end     -- the level's number
             end
-            for _, id in ipairs({ "turns", "behind", "recipe" }) do
+            for _, id in ipairs({ "shared", "behind", "recipe" }) do
                 local view = levelView(id, calm)
                 view.level.ways = Snippets.ways(view.level.def, view.grid, view.time)
                 for _ = 1, 30 do view.time = view.time + 0.1; Renderer.update(view, 0.1); drawChecked(view) end
@@ -3843,8 +3856,12 @@ describe("Layout", function()
             groups[#groups + 1] = { L.back, unpack(L.toggles) }
             local dial = { L.back, L.middle }
             for i = 1, 10 do local x, y = Layout.ring(L, 1, i); dial[#dial + 1] = Layout.ringAt(L, 1, x, y); assert.equal("ring_" .. i, dial[#dial].id) end
-            for _, r in ipairs(L.chapters) do dial[#dial + 1] = r end
-            groups[#groups + 1] = dial
+            local doors = { L.back, L.waits, unpack(L.doors) }
+            for _, page in ipairs({ dial, doors }) do
+                for _, r in ipairs(L.chapters) do page[#page + 1] = r end
+                page[#page + 1] = L.endless
+                groups[#groups + 1] = page
+            end
             assert.equal(5, #L.chapters); assert.equal(3, #L.toggles)
             -- Everything that asks is on its glass, and the glass on the screen
             assert(inside(L.ask.panel, screen)); groups[#groups + 1] = L.ask
@@ -3852,7 +3869,7 @@ describe("Layout", function()
             for _, types in ipairs({ { "MIRROR" }, { "MIRROR", "ORB", "PRISM", "BOOSTER" }, Layout.TRAY_TYPES }) do
                 local level = Layout.compute(w, h, 7, 9, types)
                 assert.equal(#types, #level.tray)
-                groups[#groups + 1] = { level.hint, level.home, level.reset, unpack(level.tray) }
+                groups[#groups + 1] = { level.hint, level.home, level.reset, level.skip, unpack(level.tray) }
                 assert(level.play.y + level.play.h <= level.strip.y + 0.01 and level.strip.y + level.strip.h <= level.dock.y + 0.01)
                 -- Solved: the way on in the middle, large, below the board, and the tray on both sides of it. No level has more than four
                 if #types <= 4 then

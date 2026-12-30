@@ -1,6 +1,8 @@
 # What is wrong right now
 
 As of 2026-12-28, commit f9b4622. The owner rates the game 3 of 10 and wants a 10. This is what stands between, the most important first.
+**Since 2026-12-29 the chapters are new** (Light, Color, Glass, Memory, Machines). Numbers of levels in the rows below are those of build 228. 1 and 2, the cheats in 48 and 49, are solved. Still open:
+in Memory `g_white`, `below`, `letblue` and `yourlight` only fill gaps, in Machines `five` and `blink`; the endless puzzles have been judged by a program and at a glance, not by players.
 It lists problems, not solutions. A problem goes when its last column is true, not when something was changed.
 
 **How sure**
@@ -13,8 +15,6 @@ it looks and sounds. A new look can't save a puzzle that isn't fun.
 ## A. First
 | | Problem | What we know | Solved when |
 |---|---|---|---|
-| 1 | **48 and 49 can be solved without what they are about.** An Orb on the square of the Block stops red and lets green through. Nothing has to be remembered. Breaks V6. | Checked in the real game, pieces laid in two orders. 48: `2,2 @NW  2,4 \  4,4 /`. 49: `2,5 @NW  2,4 +SE  3,4 /  2,6 \  4,6 /`. The Block stays in the tray. | Neither works any more, and a test holds that |
-| 2 | **The search that should have found this says 48 is fine.** So "no way around" isn't certain for any level it was used on. | Checked: `lift winner 0` says "early 0", but given that board by hand, `Lift.run` calls it early: the search never offers it. For 49 the tool also waits only 3 s, the board needs over 4, and it puts its Block over the Orb and then takes both away. | It finds both boards by itself |
 | 3 | **As far as we can find, nobody but the owner has played it.** The "blind testers" in our notes were AI models looking at stills. All we believe about difficulty, fun and what can be read is a guess. | Checked in `.opencode/work`. If somebody has played, write down here what they did. | Five people who don't know it have played while somebody watched and said nothing |
 
 ## B. The puzzles
@@ -52,13 +52,6 @@ Changed on 2026-12-28, with the owner's yes. The game itself is still as it was.
 - **L1** and the visual guide: a chapter may have a world of its own, and the light in the room may be strong, as long as all can be read. For 13 and 15.
 
 Until 4 and 5 are better and people have played (3), no more work on effects.
-
-## Level by level
-Judged by one critic, on paper. A place to start, not a decision.
-- **Fix**: 48. **Best ideas**: 24, 37, 43, 46, 48.
-- **Keep** (24): 1, 3, 6, 7, 9, 11, 12, 18, 19, 20, 21, 23, 24, 25, 28, 30, 31, 35, 37, 38, 40, 42, 43, 50
-- **Rework** (16): 5, 10, 13, 15, 17, 26, 27, 29, 33, 34, 36, 39, 41, 46, 47, 49
-- **Cut** (9): 2, 4, 8, 14, 16, 22, 32, 44, 45
 
 ## Said, but not right
 - "The last level ends like any other": it has an ending of its own, with the rings of every chapter (`finale_view.lua`, `drawAll`). If it is enough is another question.
