@@ -2658,10 +2658,10 @@ describe("Overlays", function()
         view.lock = nil
         view.dial.drag = 30; settle(); view.dial.drag = nil; settle()
         -- The endless puzzles: the words one chooses by, and no number anywhere, on the page or in one of them
-        for _, open in ipairs({ true, false }) do
-            view.dial = { chapter = #Levels.CHAPTERS + 1, endless = { endless_easy = true, endless_medium = true, endless_hard = false, endless_expert = false }, open = open, turned = 1, pick = "endless_medium",
-                mini = open and Mini.ofLevel(Levels.LIST[4]) or nil }
-            settle(); assert.equal(open and "Endless Easy Medium Hard Expert" or "Endless", words()); for n = 0, 9 do assert(not hasText(tostring(n))) end
+        for _, waits in ipairs({ true, false }) do
+            view.dial = { chapter = #Levels.CHAPTERS + 1, endless = { endless_easy = true, endless_medium = true, endless_hard = false, endless_expert = false }, open = true, turned = 1, pick = "endless_medium",
+                mini = waits and Mini.ofLevel(Levels.LIST[4]) or nil }
+            settle(); assert.equal("Endless Easy Medium Hard Expert", words()); for n = 0, 9 do assert(not hasText(tostring(n))) end
             for _, id in ipairs({ "endless_easy", "endless_medium", "endless_expert", "middle", "chapter_" .. #Levels.CHAPTERS + 1 }) do view.pressed = id; drawChecked(view) end; view.pressed = nil
             view.lock = { t = 1 }; drawChecked(view); view.lock = nil
         end
@@ -3933,6 +3933,11 @@ describe("Layout", function()
                 groups[#groups + 1] = page
             end
             assert.equal(5, #L.chapters); assert.equal(3, #L.toggles)
+            -- The chapters are in the middle, with the endless puzzles behind them and before those are there
+            local function middle(a, b) return (a.x + b.x + b.w) / 2 end
+            assert(L.endless.there and math.abs(middle(L.chapters[1], L.endless) - w / 2) < 0.01)
+            Layout.pages(L, false); assert(not L.endless.there and math.abs(middle(L.chapters[1], L.chapters[5]) - w / 2) < 0.01)
+            Layout.pages(L, true); assert(math.abs(middle(L.chapters[1], L.endless) - w / 2) < 0.01)
             -- Everything that asks is on its glass, and the glass on the screen
             assert(inside(L.ask.panel, screen)); groups[#groups + 1] = L.ask
             for _, r in ipairs(L.ask) do assert(inside(r, L.ask.panel), r.id) end

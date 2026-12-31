@@ -6,7 +6,6 @@
 --
 -- What comes is there at once and fades in while it can already be touched, see Layout.fade.
 
-local Endless = require "game.endless"
 local Layout = require "game.layout"
 local Levels = require "game.level_book"
 local Mini   = require "game.miniature"
@@ -249,8 +248,8 @@ local function drawChapter(view, d)
     local L, c = view.layout, view.layout.dial
     Style.color(Style.silver)
     Style.textC(d.endless and "Endless" or Levels.CHAPTERS[d.chapter], L.chapterName.x, L.chapterName.y, 40, "book")
-    if not d.open then return drawClosed(view, d, d.endless and 1 or d.chapter - 1) end
     if d.endless then return drawDoors(view, d) end
+    if not d.open then return drawClosed(view, d, d.chapter - 1) end
     drawRings(view, d)
     if not d.mini then
         Style.color(Style.mute)
@@ -261,9 +260,10 @@ end
 
 -- The five chapters, the one that shows larger: closed in white, all light together, once all of it is
 -- solved, open while there is something to solve, and a gray dot if nobody can get in yet. One that has just opened
--- lights up, once: from one end of the ring to the other. Behind them the endless puzzles, which are never all solved.
+-- lights up, once: from one end of the ring to the other. Behind them, when the last level is solved, come the endless puzzles, which
+-- are never all solved: their sign draws itself, once, where nothing was.
 -- A difficulty that has nothing yet for this player shows what is missing: chapters with something to solve
-local OPENS = 0.24
+local OPENS, DRAWS = 0.24, 0.90
 local function drawChapters(view, d)
     local new = view.opened
     for i, r in ipairs(view.layout.chapters) do
@@ -273,14 +273,15 @@ local function drawChapters(view, d)
         W.touched(r.id, x, y, 19)
         if Levels.solvedIn(i, view.solved) == Levels.PER_CHAPTER then W.ring(x, y, size, Style.white)
         elseif new and new.chapter == i and new.t < OPENS and not W.calm(view) then W.opening(x, y, size, math.max(0, new.t / OPENS))
-        elseif Levels.chapterOpen(i, view.solved) then W.gate(x, y, size, Style.glyph, nil, d.endless and d.open and missing(view))
+        elseif Levels.chapterOpen(i, view.solved) then W.gate(x, y, size, Style.glyph, nil, d.endless and missing(view))
         else W.closed(x, y, here and 5 or 3) end
     end
     local r = view.layout.endless
+    if not r.there then return end
     local x, y = middle(r)
     W.touched(r.id, x, y, 19)
-    if Endless.isOpen(view.solved) then W.endless(x, y, d.endless and 15 or 9, Style.glyph)
-    else W.closed(x, y, d.endless and 5 or 3) end
+    local come = new and new.chapter == #Levels.CHAPTERS + 1 and new.t < DRAWS and not W.calm(view) and math.max(0, new.t / DRAWS) or 1
+    W.endless(x, y, d.endless and 15 or 9, Style.glyph, come)
 end
 
 local function drawLevels(view)

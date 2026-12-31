@@ -1067,7 +1067,7 @@ describe("The coach", function()
         savesOf229(function(solved)
             local gone = {}
             for chapter = 2, 5 do if chapterThen(chapter, solved) and not Levels.chapterOpen(chapter, solved) then gone[#gone + 1] = "chapter " .. chapter end end
-            if chapterThen(2, solved) and not Endless.isOpen(solved) then gone[#gone + 1] = "endless" end
+            if chapterThen(2, solved) and not Endless.had(solved) then gone[#gone + 1] = "endless" end
             local known = Sandbox.known(solved)
             for id in pairs(solved) do for sign in KINDS[id]:gmatch(".") do if sandboxThen(solved) and not known[TYPES[sign]] then gone[#gone + 1] = TYPES[sign] end end end
             return gone

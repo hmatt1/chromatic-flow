@@ -62,11 +62,11 @@ local function menus(L)
     L.chapters = {}
     local middle = math.min(144, 2 * (r * 0.809 - 26))
     L.middle = around(cx, y, middle, middle, "middle")
-    local pages = #Levels.CHAPTERS + 1                  -- behind the chapters is the one with the endless puzzles
-    local wide = math.min(48, w / pages)
-    local function page(i) return around(cx + (i - (pages + 1) / 2) * wide, h * 0.86, wide, 56, "chapter_" .. i) end
-    for i = 1, pages - 1 do L.chapters[i] = page(i) end
-    L.endless = page(pages)
+    local wide = math.min(48, w / (#Levels.CHAPTERS + 1))
+    local function page(i) return around(cx, h * 0.86, wide, 56, "chapter_" .. i) end
+    for i in ipairs(Levels.CHAPTERS) do L.chapters[i] = page(i) end
+    L.endless = page(#Levels.CHAPTERS + 1)
+    Layout.pages(L, true)
     -- There, in the place of the circle: the puzzle that waits, and under it a ring with a word for each difficulty
     L.waits = around(cx, y - r * 0.32, 148, 160, "middle")
     L.doors = {}
@@ -78,6 +78,16 @@ local function menus(L)
     local n, step = #ids, math.min(88, h * 0.115)
     L.toggles = {}
     for i, id in ipairs(ids) do L.toggles[i] = around(cx, h * 0.54 + (i - (n + 1) / 2) * step, 264, step, id) end
+end
+
+-- The chapters in a row in the middle, and behind them, once they are there, the endless puzzles
+function Layout.pages(L, endless)
+    if not L.endless or L.endless.there == endless then return end
+    L.endless.there, L.buttons = endless, nil            -- see screenButtons in scene.lua
+    local n = #L.chapters + (endless and 1 or 0)
+    local function put(r, i) r.x = L.dial.x + (i - (n + 1) / 2) * r.w - r.w / 2 end
+    for i, r in ipairs(L.chapters) do put(r, i) end
+    put(L.endless, #L.chapters + 1)
 end
 
 -- Level i of the circle when at is the one at the top: its middle, and which way that is from the middle of the circle

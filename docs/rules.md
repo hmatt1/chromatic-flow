@@ -102,7 +102,7 @@ that only somebody who looks notices, so those come first in every check. A numb
 | B2 | As many pieces as one likes, a large board, and it stays as it was left: pieces, light in the glass, where one looked. The first time it is seen from near. | ★ | test |
 
 ### The endless puzzles
-Expert has what takes time: colors to remember and to pass on in the right order, machines that beat. It opens with the chapter Machines. The other three stand still.
+Expert has what takes time: colors to remember and to pass on in the right order, machines that beat. The other three stand still. All four come when the last level is solved, whatever was left out on the way: they are what one gets for it, and nothing hints at them before. Whoever had them with the second chapter, up to build 232, has them still (V13).
 
 | | Rule | From | Held by |
 |---|---|---|---|

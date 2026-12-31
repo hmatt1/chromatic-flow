@@ -136,6 +136,7 @@ local PUZZLE_KEY = "puzzle"              -- the id of the level that was open la
 local CAMERA_KEY = "camera"              -- where that board was seen from, see CF:_saveCamera
 local UNVEILED_KEY = "unveiled"          -- the pieces of the sandbox that the title has shown
 local OPENED_KEY = "opened"              -- the chapter that has just opened, until the levels have shown it
+local BEHIND = #Levels.CHAPTERS + 1      -- the page of the endless puzzles, as if it were a chapter
 
 -- Every level keeps the player's changes under its own name, so opening one never touches the
 -- player's own board
@@ -237,6 +238,7 @@ end
 function CF:start()
     self:_putAside()
     beginAnew()
+    Endless.begin(loadSet(DONE_KEY))
     local open = Save.get(OPEN_KEY)
     -- Someone left their own board open before it had to be earned: it waits for them, and they go on with the puzzles
     if open == "mine" and not Sandbox.isOpen(loadSet(DONE_KEY)) then
@@ -364,7 +366,9 @@ function CF:_learn(what)
 end
 
 function CF:_layout(sw, sh)
-    return Layout.compute(sw, sh, self.grid.gridW, self.grid.gridH, self.types, not self.types and Sandbox.pieces(self.solved) or nil)
+    local layout = Layout.compute(sw, sh, self.grid.gridW, self.grid.gridH, self.types, not self.types and Sandbox.pieces(self.solved) or nil)
+    Layout.pages(layout, Endless.isOpen(self.solved))
+    return layout
 end
 
 -- The player's own board is seen from where it was left: "x,y,size", the square in the middle of the screen, counted
@@ -497,9 +501,12 @@ end
 function CF:_count(id)
     local chapter = Levels.chapterOf(Levels.number(self.level))
     local closed = Levels.CHAPTERS[chapter + 1] and not Levels.chapterOpen(chapter + 1, self.solved)
+    local ends = not Endless.isOpen(self.solved)
     self.solved[id] = true
     saveSet(DONE_KEY, self.solved)
     if closed and Levels.chapterOpen(chapter + 1, self.solved) then Save.set(OPENED_KEY, chapter + 1) end
+    Endless.begin(self.solved)
+    if ends and Endless.isOpen(self.solved) then Save.set(OPENED_KEY, BEHIND) end          -- that was the last level: behind it the endless puzzles begin
     -- The last one that was missing in a chapter: its ten rings, see finale_view.lua
     if Levels.solvedIn(chapter, self.solved) == Levels.PER_CHAPTER then self.view.won.chapter = chapter end
 end
@@ -765,11 +772,12 @@ function CF:_goto(screen)
     view.opened = nil
     if screen == "levels" and view.screen ~= "settings" then
         self.minis = {}
+        Layout.pages(view.layout, Endless.isOpen(self.solved))
         local beside = self.level and self.level.endless          -- they are behind the last chapter
-        view.dial = self:_dial(beside and #Levels.CHAPTERS + 1 or Levels.chapterOf(Levels.number(self.puzzle)), nil, not view.prefs.calm)
+        view.dial = self:_dial(beside and BEHIND or Levels.chapterOf(Levels.number(self.puzzle)), nil, not view.prefs.calm)
         -- A chapter that has opened since the last time shows itself, once. It counts as shown when it does, not before
         local new = Save.get(OPENED_KEY)
-        if Levels.CHAPTERS[new] and not Levels.allOpen then view.opened = { chapter = new, t = -SETTLED } end
+        if (Levels.CHAPTERS[new] or new == BEHIND and Endless.isOpen(self.solved)) and not Levels.allOpen then view.opened = { chapter = new, t = -SETTLED } end
     end
     view.screen, view.unveil = screen, nil
     if screen == "title" then self:_doors() end
@@ -804,10 +812,10 @@ function CF:_dial(chapter, turned, swing)
     return dial
 end
 
--- The page behind the chapters has no circle: { chapter, endless, open, turned, pick, mini, drag }. endless: for the id of each
+-- The page behind the chapters is only there once it is open. It has no circle: { chapter, endless, open, turned, pick, mini, drag }. endless: for the id of each
 -- difficulty whether it has a puzzle for this player. pick: the one that was played last, or else the first. mini: the board that waits there
 function CF:_doorsOfEndless(chapter, turned)
-    local dial = { chapter = chapter, endless = {}, open = Endless.isOpen(self.solved), turned = turned, pick = Endless.last() }
+    local dial = { chapter = chapter, endless = {}, open = true, turned = turned, pick = Endless.last() }
     for _, id in ipairs(Endless.IDS) do
         dial.endless[id] = self:_endless(id) ~= nil
     end
@@ -899,7 +907,7 @@ end
 
 function CF:_turnTo(chapter)
     local view = self.view
-    if chapter < 1 or chapter > #Levels.CHAPTERS + 1 or chapter == view.dial.chapter then return end
+    if chapter < 1 or chapter > (Endless.isOpen(self.solved) and BEHIND or BEHIND - 1) or chapter == view.dial.chapter then return end
     play("button")
     if view.opened then Save.set(OPENED_KEY, nil) end        -- they are on their way already
     view.lock, view.opened, self.spin, self.flip = nil, nil, nil, nil          -- a finger that rests on the circle turned the one before
@@ -1139,7 +1147,7 @@ local function screenButtons(L, screen)
     else
         all = { L.back, unpack(screen == "levels" and { L.middle } or { L.waits, unpack(L.doors) }) }
         for _, r in ipairs(L.chapters) do all[#all + 1] = r end
-        all[#all + 1] = L.endless
+        if L.endless.there then all[#all + 1] = L.endless end
     end
     L.buttons[screen] = all
     return all
@@ -1201,7 +1209,7 @@ function CF:hit(x, y)
         return nil
     elseif view.screen then
         local d = view.screen == "levels" and view.dial
-        local r = rectAt(screenButtons(L, d and d.endless and d.open and "endless" or view.screen), x, y)
+        local r = rectAt(screenButtons(L, d and d.endless and "endless" or view.screen), x, y)
         if d and d.open and not d.endless and Layout.onDial(L, x, y) then
             -- Where it comes to rest, once it is nearly there: that is what a finger is aimed at. Or else where it is now
             local nearly = not d.held and math.abs(d.to - d.at) < 0.6

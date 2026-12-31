@@ -362,7 +362,7 @@ function S.menus(P)
     love.system = real
 end
 
--- The endless puzzles: the page while it is closed, and touched; as somebody who has only just got there; and then each difficulty is
+-- The endless puzzles: the levels before they are there; the last level is solved and their sign draws itself; and then each difficulty is
 -- picked, one puzzle solved, on to the next, one skipped, and back. $env:STUB = a file with boards, instead of game/endless_data.lua, and its list
 -- expert, if it has one, instead of game/endless_expert.lua
 function S.endless(P)
@@ -375,11 +375,12 @@ function S.endless(P)
     P.knowsAll(); P.Save.set("endless_seed", 7)
     local s = P.scene()
     local function page() P.press("levels"); if not P.view().dial.endless then P.press("endless") end end
-    solved(P, 5); P.open("level:" .. P.Levels.LIST[6].id); s:_goto("title"); P.wait(20); page(); P.shot()
-    P.press("waits"); P.shot(3); P.check(P.view().screen == "levels" and P.view().lock ~= nil, "closed until the second chapter opens")
-    solved(P, 8); P.open("level:" .. P.Levels.LIST[9].id); s:_goto("title"); P.wait(20); page(); P.shot(); P.press("doors", 4); P.shot(3)
-    P.check(P.view().screen == "levels" and P.view().lock ~= nil, "Expert is closed until Machines")
-    solved(P, 45); P.open("level:" .. P.Levels.LIST[46].id); s:_goto("title"); P.wait(20); page(); P.shot()
+    P.Save.set("endless_open", 0)
+    solved(P, 49); P.open("level:" .. P.Levels.LIST[50].id); s:_goto("levels"); P.wait(20); P.shot(); P.check(not P.view().layout.endless.there, "nothing hints at it")
+    s:_goto(nil); solve(P); P.wait(400); P.press("next"); P.check(P.view().screen == "levels" and P.view().opened, "from the last level to the levels")
+    P.wait(20); local from, to = P.shot(2), nil; for _ = 1, 11 do to = P.shot(5) end; print("strip", "infinity", from, to, 0, 520, 375, 100); P.wait(20); P.shot()
+    P.press("endless"); P.check(P.view().dial.endless.endless_expert, "all four are open"); P.shot()
+    P.Save.set("endless_open", 1); solved(P, 45); P.open("level:" .. P.Levels.LIST[46].id); s:_goto("title"); P.wait(20); page(); P.shot()
     local x, y = P.button("doors", 2)
     P.down(x, y); P.shot(2); P.up(x, y - 200); P.wait(10)
     for i in ipairs(P.view().layout.doors) do

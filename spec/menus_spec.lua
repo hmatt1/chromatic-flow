@@ -507,7 +507,7 @@ describe("Menus: a chapter opens", function()
     it("not for what was open already: an older save, a level solved again, the last chapter, and with all of it open", function()
         local s = start({ open = "level:first", solved = first(9) }); tap(s, s.view.layout.levels); assert.is_nil(s.view.opened)
         s = solving(3, { open = "level:sides", solved = first(8) }); assert.is_nil(settings.opened)
-        s = solving(50); assert.is_nil(settings.opened)
+        s = solving(50); assert.is_nil(settings.opened)          -- who had the endless puzzles from build 232 on isn't shown them again
         Levels.allOpen = true
         local ok, err = pcall(function()
             s = solving(8); assert.is_nil(settings.opened); settings.opened = 2; s:_goto("levels"); assert.is_nil(s.view.opened)

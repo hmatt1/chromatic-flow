@@ -499,14 +499,39 @@ describe("Endless: the page", function()
         end
     end)
 
-    it("opens with the second chapter; before that there is a lock, which says no", function()
-        for n, open in pairs({ [0] = false, [Levels.ENOUGH - 1] = false, [Levels.ENOUGH] = true }) do
-            local s = page(n); assert.equal(open, s.view.dial.open)
-            if not open then
-                assert.is_nil(s.view.dial.mini); sounds = {}; tap(s, s.view.layout.waits); assert.same({ "reject" }, sounds); assert.is_not_nil(s.view.lock); assert.equal("levels", s.view.screen)
-                for _, r in ipairs(s.view.layout.doors) do tap(s, r) end; assert.equal("levels", s.view.screen); assert.is_nil(settings.endless)
-            end
+    -- Nothing of it can be found: not by its place, a finger that goes across, or its number
+    local function isHidden(s)
+        local L = s.view.layout; assert.is_false(L.endless.there); assert.is_nil(s.view.dial.endless)
+        s:_turnTo(#Levels.CHAPTERS); assert.equal(#Levels.CHAPTERS, s.view.dial.chapter); s:_turnTo(#Levels.CHAPTERS + 1); assert.equal(#Levels.CHAPTERS, s.view.dial.chapter)
+        s:touchpressed(1, 300, 640); for i = 1, 8 do s:touchmoved(1, 300 - i * 12, 640); frames(s) end; s:touchreleased(1, 204, 640); assert.equal(#Levels.CHAPTERS, s.view.dial.chapter)
+        local last = L.chapters[#L.chapters]; for x = last.x + last.w + 14, L.sw - 1, 4 do local _, b = s:hit(x, last.y + last.h / 2); assert(not (b and b.id == L.endless.id), "found at " .. x) end
+        assert.is_nil(settings.endless)
+    end
+    it("comes when the last level is solved, all four at once, and shows itself in the levels, once; before that nothing hints at it", function()
+        for _, n in ipairs({ 0, Levels.ENOUGH, 40, ALL - 1 }) do local s = start({ endless_open = 0, solved = first(n), open = "level:" .. Levels.LIST[1].id }); s:_goto("levels"); isHidden(s) end
+        -- With the levels left out that can be left out
+        local solved = {}; for i, level in ipairs(Levels.LIST) do local at = (i - 1) % Levels.PER_CHAPTER + 1; if at ~= 3 and at ~= 6 and i < ALL then solved[#solved + 1] = level.id end end
+        for _, had in ipairs({ first(ALL - 1), table.concat(solved, ",") }) do
+            local s = start({ endless_open = 0, solved = had, open = "level:" .. Levels.LIST[ALL].id }); s:_goto(nil); assert.equal(Levels.LIST[ALL], s.level); solve(s)
+            assert.equal(#Levels.CHAPTERS + 1, settings.opened); assert.equal(2, settings.endless_open)
+            sounds = {}; frames(s, 30); tap(s, s.view.layout.next); assert.equal("levels", s.view.screen); assert.is_true(s.view.layout.endless.there); assert.equal(#Levels.CHAPTERS, s.view.dial.chapter)
+            assert.equal(#Levels.CHAPTERS + 1, s.view.opened.chapter); frames(s, 60); assert.equal("opened", sounds[#sounds]); assert.is_nil(settings.opened)
+            tap(s, s.view.layout.endless); for _, id in ipairs(Endless.IDS) do assert.is_true(s.view.dial.endless[id], id) end
+            tap(s, s.view.layout.doors[4]); assert.equal("endless_expert", s.level.id)
+            s = start(settings); s:_goto("levels"); assert.is_nil(s.view.opened); assert.is_true(s.view.layout.endless.there)          -- and it is there for good
         end
+        -- Whichever level is the last one later: who has it keeps it
+        save({ endless_open = 2 }); assert.is_true(Endless.isOpen({})); assert.is_true(Endless.isOpen({}, "endless_expert"))
+    end)
+
+    it("whoever had it with the second chapter, up to build 232, has it still; somebody new hasn't", function()
+        for n, open in pairs({ [0] = false, [Levels.ENOUGH - 1] = false, [Levels.ENOUGH] = true, [ALL - 1] = true, [ALL] = true }) do
+            local s = page(n); assert.equal(n == ALL and 2 or open and 1 or 0, settings.endless_open)
+            if open then assert.is_not_nil(s.view.dial.endless) else isHidden(s) end
+        end
+        -- It is looked at once, and not again when more is solved
+        local s = page(3); settings.solved = first(20); s = start(settings); s:_goto("levels"); isHidden(s)
+        for _, bad in ipairs({ "x", 0 / 0, -1, 7 }) do s = start({ endless_open = bad, solved = first(20), open = "level:first" }); s:_goto("levels") end
         Levels.allOpen = true
         local ok, err = pcall(function() local s = page(0); assert.is_true(s.view.dial.open); for _, id in ipairs(Endless.IDS) do assert.is_true(s.view.dial.endless[id]) end end)
         Levels.allOpen = nil; assert(ok, err)
@@ -530,12 +555,6 @@ describe("Endless: the page", function()
         assert(ok, e)
     end)
 
-    it("while it is closed there are no doors to touch, only the lock", function()
-        local s = page(3); if not s.view.dial.endless then tap(s, s.view.layout.endless) end
-        assert.is_false(s.view.dial.open)
-        for _, r in ipairs(s.view.layout.doors) do local kind, b = s:hit(r.x + r.w / 2, r.y + r.h - 8); assert(kind ~= "button" or not b.id:find("^endless_"), b and b.id) end
-        local kind, b = s:hit(centre(s.view.layout.middle)); assert.equal("button", kind); assert.equal("middle", b.id)
-    end)
     it("the one that was played last is there, with its board as it was left, and a tap on that leads to it", function()
         local s = page(ALL); assert.equal("endless_easy", s.view.dial.pick); assert.is_not_nil(s.view.dial.mini)
         s = playing(2); put(s, 1, -1); tap(s, s.view.layout.home)

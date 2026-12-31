@@ -136,16 +136,22 @@ function W.levels(id, x, y, r, chapter, solved, lit)
     end
 end
 
--- Of the endless puzzles, among the rings of the chapters: a way that comes back into itself. k: half as wide as it is
-local loop = {}
-function W.endless(x, y, k, color)
+-- Of the endless puzzles, among the rings of the chapters: a way that comes back into itself. k: half as wide as it is. come: how far on it
+-- is as it draws itself, 0 to 1, with a glint at its tip until it is back where it began
+local loop, part = {}, {}
+function W.endless(x, y, k, color, come)
+    come = come or 1
+    if come <= 0 then return end
+    local to, line = come * come * (3 - 2 * come), come < 1 and part or loop
     for i = 0, 48 do
-        local s, c = math.sin(2 * math.pi * i / 48), math.cos(2 * math.pi * i / 48)
-        loop[2 * i + 1], loop[2 * i + 2] = x + k * c / (1 + s * s), y + 1.25 * k * s * c / (1 + s * s)
+        local a = 2 * math.pi * to * i / 48
+        local s, c = math.sin(a), math.cos(a)
+        line[2 * i + 1], line[2 * i + 2] = x + k * c / (1 + s * s), y + 1.25 * k * s * c / (1 + s * s)
     end
     Style.color(color)
     love.graphics.setLineWidth(2)
-    love.graphics.line(loop)
+    love.graphics.line(line)
+    if come < 1 then Style.glowSpot(line[97], line[98], 11, Style.white, 0.9 * math.min(1, (1 - come) / 0.25)) end
 end
 
 -- The corners around a small board that is touched

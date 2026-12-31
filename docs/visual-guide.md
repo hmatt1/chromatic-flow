@@ -209,7 +209,8 @@ a ring wants and what is too weak.
 - The sandbox comes with level 12, with the pieces of the levels that are solved. Nothing hints at it before. The next
   time on the title light goes on out of the board there, over Mirrors, to its place, and the pieces come along: once, 1.5 s.
   A new piece comes the same way.
-- Behind the last chapter is the page of the endless puzzles, with ∞ for its mark. On their boards the ring in the bar is empty, and an arrow on beside it
+- When the last level is solved the endless puzzles come, behind the last chapter. Nothing hints at them before: no dot, no lock, and the chapters are in the middle. On the way
+  from that level to the levels their sign draws itself, once, in 0.9 s, with a glint at its tip. Their page has ∞ for its mark. On their boards the ring in the bar is empty, and an arrow on beside it
   goes past a puzzle.
 - Familiar signs stay where a new one would only slow people down: back, the gear, the bulb, two arrows in a
   circle, the can, the lock, the loudspeaker. The bulb has a screw of steel, and is lit as

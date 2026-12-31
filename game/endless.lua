@@ -354,8 +354,22 @@ function Endless.get(id, known)
     return Endless.next(id, known)
 end
 
--- It comes with the second chapter, and Expert with Machines. id: a difficulty, or nil for the page
-function Endless.isOpen(solved, id) return Levels.chapterOpen(id == EXPERT and 5 or 2, solved) end
+-- It comes when the last level is solved, all four at once, and nothing hints at it before. Up to build 232 it came with the second chapter, and Expert with
+-- Machines: whoever had it then has it still. In the save: 0 not there yet, 1 as it was up to then, 2 there for good, whichever level is the last one later
+local OPEN, FROM_THEN, FOR_GOOD = "endless_open", 1, 2
+function Endless.had(solved, id) return Levels.chapterOpen(id == EXPERT and 5 or 2, solved) end
+-- id: a difficulty, or nil for the page
+function Endless.isOpen(solved, id)
+    if Levels.allOpen or solved[Levels.LIST[#Levels.LIST].id] or Save.get(OPEN) == FOR_GOOD then return true end
+    return Save.get(OPEN) == FROM_THEN and Endless.had(solved, id)
+end
+-- Writes down which it is: when the game starts, and when a level is solved
+function Endless.begin(solved)
+    if Levels.allOpen then return end
+    local was = Save.get(OPEN)
+    local now = solved[Levels.LIST[#Levels.LIST].id] and FOR_GOOD or type(was) == "number" and was or Endless.had(solved) and FROM_THEN or 0
+    if now ~= was then Save.set(OPEN, now) end
+end
 
 -- The difficulty that was played last, nil if there is none
 function Endless.last() return INDEX[Save.get(LAST)] and Save.get(LAST) or nil end
