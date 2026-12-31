@@ -2098,10 +2098,10 @@ describe("Feel: what is only there to feel good", function()
     end)
 
     it("a ring says why not: from the wrong side, of another color, or too weak, and has one cross at most", function()
-        local function look(beam, dir, more)
+        local function look(beam, dir, more, goals)
             local view, seen, real = newView(), { lost = 0, pools = {}, ends = nil, crosses = 0 }, { Pieces.lose, Style.glowSpot, Style.beamThrough }
             for k, v in pairs(more or {}) do view.grid.holes[1][k] = v end
-            view.beams = { ["9,5," .. dir] = beam }
+            view.beams = { ["9,5," .. dir] = beam }; view.goals = goals or view.goals
             record(); local line = love.graphics.line
             Pieces.lose = function(_, _, _, b) assert.equal(beam, b); seen.lost = seen.lost + 1 end
             Style.glowSpot = function(_, _, _, c) seen.pools[#seen.pools + 1] = c end
@@ -2115,6 +2115,11 @@ describe("Feel: what is only there to feel good", function()
         local weak = look({ r = 1, g = 0, b = 0 }, "E", { min = 2 }); assert(weak.lost == 0 and #weak.pools == 0 and weak.ends < 0); assert.equal(0, weak.crosses)
         local enough = look({ r = 2, g = 0, b = 0 }, "E", { min = 2 }); assert(enough.lost == 0 and #enough.pools > 0 and enough.ends > 0.2); assert.equal(0, enough.crosses)
         assert(look({ r = 0, g = 0.5, b = 0 }, "E", { passing = true }).ends > 0.2, "only passing")
+        -- One that wants beats: another color is wrong until it has them all, and from then on it is only what comes in between
+        local function counted(n) return { times = setmetatable({}, { __index = function() return {} end }), count = function() return n end, satisfied = function(_, ring) return n >= ring.flashes end } end
+        assert.equal(1, look({ r = 0, g = 1, b = 0 }, "E", { flashes = 2 }, counted(1)).crosses)
+        assert.equal(0, look({ r = 0, g = 1, b = 0 }, "E", { flashes = 2 }, counted(2)).crosses)
+        assert.equal(1, look({ r = 0, g = 1, b = 0 }, "S", { flashes = 2 }, counted(2)).crosses)
     end)
 
     it("where the light of the room is on, the glow of a beam is only its own edge, and what runs into another one stays on its side", function()
@@ -2654,10 +2659,10 @@ describe("Overlays", function()
         view.dial.drag = 30; settle(); view.dial.drag = nil; settle()
         -- The endless puzzles: the words one chooses by, and no number anywhere, on the page or in one of them
         for _, open in ipairs({ true, false }) do
-            view.dial = { chapter = #Levels.CHAPTERS + 1, endless = { endless_easy = true, endless_medium = true, endless_hard = false }, open = open, turned = 1, pick = "endless_medium",
+            view.dial = { chapter = #Levels.CHAPTERS + 1, endless = { endless_easy = true, endless_medium = true, endless_hard = false, endless_expert = false }, open = open, turned = 1, pick = "endless_medium",
                 mini = open and Mini.ofLevel(Levels.LIST[4]) or nil }
-            settle(); assert.equal(open and "Endless Easy Medium Hard" or "Endless", words()); for n = 0, 9 do assert(not hasText(tostring(n))) end
-            for _, id in ipairs({ "endless_easy", "endless_medium", "middle", "chapter_" .. #Levels.CHAPTERS + 1 }) do view.pressed = id; drawChecked(view) end; view.pressed = nil
+            settle(); assert.equal(open and "Endless Easy Medium Hard Expert" or "Endless", words()); for n = 0, 9 do assert(not hasText(tostring(n))) end
+            for _, id in ipairs({ "endless_easy", "endless_medium", "endless_expert", "middle", "chapter_" .. #Levels.CHAPTERS + 1 }) do view.pressed = id; drawChecked(view) end; view.pressed = nil
             view.lock = { t = 1 }; drawChecked(view); view.lock = nil
         end
         local def = { id = "endless_easy", endless = true, map = ". R> ?/\n. . *R^" }

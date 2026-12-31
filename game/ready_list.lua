@@ -14,7 +14,7 @@ local Style    = require "game.style"
 local DIGITS = "0123456789"
 for _, one in ipairs({
     { "Chromatic Flow", 48, "book" }, { "puzzle game", 23, "book" }, { table.concat(Levels.CHAPTERS) .. "Endless", 40, "book" },
-    { "EasyMediumHard", 20, "book" },
+    { "EasyMediumHardExpert", 20, "book" },
     { DIGITS, 17, "text" }, { DIGITS, 17, "bold" }, { DIGITS, 23, "bold" }, { DIGITS, 14, "bold" },
 }) do Ready.use(Ready.MENU, function() Style.textC(one[1], 0, 0, one[2], one[3]) end) end
 for _, one in ipairs({ { "settings", 24 }, { "lock", 17 }, { "lock", 32 } }) do

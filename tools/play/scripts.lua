@@ -112,6 +112,12 @@ local function steps(P)
         s:_place(p.x, p.y, p.type, p.config); P.wait(90); s:_delete(p.x, p.y); P.wait(60)
     end
 end
+-- And where a Block has to do its work once the rest is there, and is taken off again
+local function lift(P)
+    local s = P.scene()
+    local b = P.Levels.read(s.level).lift
+    if b then P.wait(60); s:_place(b.x, b.y, b.type, {}); P.wait(80); s:_delete(b.x, b.y) end
+end
 -- Puts the solution of a level on the board and lets it run, without the end of the level
 local function solved(P, id)
     P.open("level:" .. id)
@@ -280,7 +286,7 @@ local function solved(P, n)
 end
 local function solve(P)
     local s = P.scene()
-    steps(P); P.Levels.solve(s.level, s.grid); s:_edited()
+    steps(P); P.Levels.solve(s.level, s.grid); s:_edited(); lift(P)
     for _ = 1, 1800 do if P.view().won then break end P.wait() end
     P.check(P.view().won ~= nil, s.level.id .. " solved")
     P.shot(110)
@@ -357,19 +363,26 @@ function S.menus(P)
 end
 
 -- The endless puzzles: the page while it is closed, and touched; as somebody who has only just got there; and then each difficulty is
--- picked, one puzzle solved, on to the next, one skipped, and back. $env:STUB = a file with boards, instead of game/endless_data.lua
+-- picked, one puzzle solved, on to the next, one skipped, and back. $env:STUB = a file with boards, instead of game/endless_data.lua, and its list
+-- expert, if it has one, instead of game/endless_expert.lua
 function S.endless(P)
-    if os.getenv("STUB") then package.loaded["game.endless_data"] = assert(loadfile(os.getenv("STUB")))() end
+    if os.getenv("STUB") then
+        local stub = assert(loadfile(os.getenv("STUB")))()
+        if stub.easy then package.loaded["game.endless_data"] = stub end
+        package.loaded["game.endless_expert"] = stub.expert
+        require("game.endless").load(true)
+    end
     P.knowsAll(); P.Save.set("endless_seed", 7)
     local s = P.scene()
     local function page() P.press("levels"); if not P.view().dial.endless then P.press("endless") end end
     solved(P, 5); P.open("level:" .. P.Levels.LIST[6].id); s:_goto("title"); P.wait(20); page(); P.shot()
     P.press("waits"); P.shot(3); P.check(P.view().screen == "levels" and P.view().lock ~= nil, "closed until the second chapter opens")
-    solved(P, 8); P.open("level:" .. P.Levels.LIST[9].id); s:_goto("title"); P.wait(20); page(); P.shot(); P.press("doors", 3); P.shot(3)
+    solved(P, 8); P.open("level:" .. P.Levels.LIST[9].id); s:_goto("title"); P.wait(20); page(); P.shot(); P.press("doors", 4); P.shot(3)
+    P.check(P.view().screen == "levels" and P.view().lock ~= nil, "Expert is closed until Machines")
     solved(P, 45); P.open("level:" .. P.Levels.LIST[46].id); s:_goto("title"); P.wait(20); page(); P.shot()
     local x, y = P.button("doors", 2)
     P.down(x, y); P.shot(2); P.up(x, y - 200); P.wait(10)
-    for i in ipairs({ "easy", "medium", "hard" }) do
+    for i in ipairs(P.view().layout.doors) do
         P.press("doors", i); P.check(not P.view().screen and s.level.endless, "in"); P.shot(60)
         local first = s.level
         solve(P); P.press("next"); P.check(s.level.n > first.n and not P.view().won, "on to the next"); P.shot(60)
@@ -384,20 +397,23 @@ function S.endless(P)
     P.press("back"); P.shot(); P.check(P.view().puzzle.number == 46, "the title has the level"); P.press("resume"); P.check(P.view().level.number == 46, "and leads there")
 end
 
--- The endless puzzles of $env:ONLY (easy, medium or hard) from number $env:FROM on, the best are first: each as it comes, and solved.
--- $env:FILE: another file with lists of boards, and ONLY is one of those
+-- The endless puzzles of $env:ONLY (easy, medium, hard or expert) from number $env:FROM on: each as it comes, and solved.
+-- $env:FILE: another file with lists of boards, and ONLY is one of those. For expert it is a file with one list
 function S.samples(P)
     P.knowsAll(); P.Levels.allOpen = true
     local kind, from, all = os.getenv("ONLY") or "easy", tonumber(os.getenv("FROM") or 1), {}
-    local list = require("game.endless_data")[kind]
-    if os.getenv("FILE") then local other = assert(loadfile(os.getenv("FILE")))()[kind]; kind = "easy"; list = require("game.endless_data").easy; for i = #list, 1, -1 do list[i] = other[i] end end
-    for i, map in ipairs(list) do all[i] = map end
+    local file, expert = os.getenv("FILE") and assert(loadfile(os.getenv("FILE")))(), kind == "expert"
+    if expert and file then package.loaded["game.endless_expert"] = file end
+    local list = expert and require "game.endless_expert" or not expert and require("game.endless_data")[kind]
+    if not expert and file then kind = "easy"; list = require("game.endless_data").easy; for i = math.max(#list, #file[os.getenv("ONLY") or "easy"]), 1, -1 do list[i] = file[os.getenv("ONLY") or "easy"][i] end end
+    for _, map in ipairs(list) do if map ~= "---" then all[#all + 1] = map end end
     for i = #list, 2, -1 do list[i] = nil end
     for i = from, math.min(#all, from + 11) do
-        list[1] = all[i]
-        P.Save.set("endless_seed", i); P.Save.set("endless_" .. kind, 0); P.Save.set("board_level_endless_" .. kind, "")
+        list[1] = all[i]; require("game.endless").load(true)
+        P.Save.set("endless_seed", i); P.Save.set("endless_" .. kind, 0); P.Save.set("board_level_endless_" .. kind, ""); P.Save.set("endless_" .. kind .. "_map", "")
         P.open("level:endless_" .. kind); P.shot(40)
-        local s = P.scene(); P.Levels.solve(s.level, s.grid); s:_edited(); P.wait(100); P.check(s.view.won ~= nil, kind .. " " .. i); P.shot(150)
+        local s = P.scene(); P.check(s.level.endless, kind .. " " .. i .. " can be read"); steps(P); P.Levels.solve(s.level, s.grid); s:_edited(); lift(P)
+        P.wait(100); for _ = 1, 400 do if s.view.won then break end P.wait() end; P.check(s.view.won ~= nil, kind .. " " .. i); P.shot(150)
     end
 end
 -- The title before the sandbox, when it comes, and afterwards; when a Prism and a Block join it; and into a board that

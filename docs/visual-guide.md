@@ -33,7 +33,7 @@ understands why it works. (By Astra, the game's art director.)
   rules nothing mixes there. The brighter one pushes the other back.
 - An effect takes its color from the light that caused it.
 - A ring says why not. From the wrong side: the light lies on its outside, the arrow still shows the way in. Another color:
-  it stands at the gate, next to the one that is wanted. Both have one amber cross. Too weak: it goes in, ends before the middle,
+  it stands at the gate, next to the one that is wanted. Both have one amber cross, but not on a ring that has all its beats: what comes between them isn't wrong. Too weak: it goes in, ends before the middle,
   and fills the ring as far as it is enough. A ring that wants beats: light that only stays gathers at its gate, and the middle is
   dark. Only a beat gets there, and fills its part.
 - Nothing on a board breathes. Only light moves.
@@ -241,7 +241,7 @@ a ring wants and what is too weak.
 
 ## Words
 - Show it first. A word is for what no picture can say, and there is none on or around the board.
-- The only ones left are the names of the game and its chapters, "Endless" with its three difficulties, and "Sandbox", the first time it is there. One that has to come sounds like a friend who
+- The only ones left are the names of the game and its chapters, "Endless" with its four difficulties, and "Sandbox", the first time it is there. One that has to come sounds like a friend who
   sits next to you, never like a manual. No questions, no warnings, no praise.
 - An idea is shown by a small real machine in the place of the tray (game/snippets.lua): how it is, one
   thing a hand does, what the light makes of it. Real rules, other colors than the level, not its answer.

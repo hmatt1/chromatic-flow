@@ -205,6 +205,11 @@ function CF:_putAside()
     if n < 2 then return end
     local puzzle = Save.get(PUZZLE_KEY)
     local what = where ~= "menu" and where or n >= 4 and "mine" or puzzle and "level:" .. puzzle
+    -- An endless puzzle comes back as it was from the save: there the board itself is what has to go. Its small board is in the menus as well
+    for _, id in ipairs(Endless.IDS) do if where == "level:" .. id or where == "menu" and n == 3 then
+        Endless.drop(id)
+        if where == "menu" then Save.set(BOARD_KEY .. "_level_" .. id, "") end          -- and what the player had put on it
+    end end
     if what then
         local key = what == "mine" and BOARD_KEY or BOARD_KEY .. "_" .. what:gsub(":", "_")
         local board = Save.get(key)
@@ -243,7 +248,7 @@ function CF:start()
 end
 
 -- The endless puzzle that is there now in one difficulty, by its id; nil if that has none for this player
-function CF:_endless(id) return Endless.isOpen(self.solved) and Endless.get(id, Sandbox.known(self.solved)) or nil end
+function CF:_endless(id) return Endless.isOpen(self.solved, id) and Endless.get(id, Sandbox.known(self.solved)) or nil end
 
 -- Puts the board that is open on the table. screen: what to show instead for now
 function CF:load(screen)

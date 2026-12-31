@@ -24,6 +24,12 @@ another game goes to the shelf.
 glass lit by white passes them on, each a moment later (`stairs`). Tried and no good: all four glasses of the wheel passing on at once (it becomes white), memories that add up (glass keeps
 the last color only).
 
+**Puzzles without end** (2026-12-30, four models asked, see `.opencode/work/endless/`): boards were never the limit, ideas were: 20 500 boards had 145 different ways of the light, ten of
+them made up 88 %. A search that collects ideas and not boards, and makes the rarest have children, found over 800. Making them on the phone while somebody plays would work for easy and
+medium ones (about a second or two each on a PC without its compiler, not tried on a phone), but not for hard ones; a thousand of each is simpler and enough.
+What is there now (2026-12-31): Easy 753, Medium and Hard 1000 each, Expert 621, together about 1650 ideas. Easy and Expert have fewer because there were no more good ones, not for lack of searching.
+From the first version that has them on, `pick` must not write these lists anew: whatever comes later goes behind a `---` at the end (B5). `pick` can't do that yet.
+
 Not as good: all glass on the same beat (machines of any size only blink in twos, 45 fails, and 44 works with a piece less); one Boost after the other (39 and 45 fail).
 
 ## Shelf: maybe another game

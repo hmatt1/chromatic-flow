@@ -1,6 +1,10 @@
 -- The boards of the endless mode. From the root of the repo, with LuaJIT:
 --
 --   luajit tools/lab/main.lua endless make <seed> <tries> [file]    looks for boards, writes each good one as a line of the file
+--   luajit tools/lab/main.lua endless explore <seed> <minutes> <file> <file> ...   the same, but looks for ideas there are few boards of, or none:
+--                                                                    from the boards in the other files, those with the rarest ideas first
+--   luajit tools/lab/main.lua endless fill <seed> <minutes> <file> <file> ...      the same for ideas that are there: what pick still needs of each,
+--                                                                    first of all hard ones
 --   luajit tools/lab/main.lua endless pick <file> ...               chooses the best of them, not too many alike: game/endless_data.lua
 --   luajit tools/lab/main.lua endless check [difficulty] [part of]  every limit for every board in it, with the real game
 --   luajit tools/lab/main.lua endless show <difficulty> <n>         one of them, its answers, and what a player tries first
@@ -39,9 +43,9 @@ local function has(mask, f) return floor(mask / 2 ^ f) % 2 == 1 end
 -- ── Pieces ───────────────────────────────────────────────────────────────────
 
 -- { kind, a, b, name }, by name. a, b: a Mirror 0 / or 1 \, an Orb its points, a Prism its side, a Boost its two sides, a Light its color and way
-local PIECE, OPTIONS = {}, { [MIRROR] = {}, [ORB] = {}, [PRISM] = {}, [BOOST] = {}, [STEEL] = {} }
+local PIECE, OPTIONS = {}, { [LAMP] = {}, [MIRROR] = {}, [ORB] = {}, [PRISM] = {}, [BOOST] = {}, [STEEL] = {} }
 do
-    local function add(kind, a, b, name, n) local p = { kind, a, b, name, n = n }; PIECE[name] = p; if OPTIONS[kind] then table.insert(OPTIONS[kind], p) end end
+    local function add(kind, a, b, name, n) local p = { kind, a, b, name, n = n }; PIECE[name] = p; if OPTIONS[kind] and (kind ~= LAMP or ("RGB"):find(a)) then table.insert(OPTIONS[kind], p) end end          -- a player's own Light is red, green or blue
     for _, c in ipairs(COLORS) do for d = 0, 3 do add(LAMP, c, d, c .. WAYS[d]) end end
     add(MIRROR, 0, 0, "/"); add(MIRROR, 1, 0, "\\"); add(STEEL, 0, 0, "#")
     for mask = 1, 14 do
@@ -54,8 +58,8 @@ do
         for _, f in ipairs({ (i + 1) % 4, (i + 3) % 4 }) do add(BOOST, i, f, "+" .. NAMES[i] .. NAMES[f]) end
     end
 end
-local TYPE = { [MIRROR] = "M", [ORB] = "O", [PRISM] = "P", [BOOST] = "B", [STEEL] = "#" }
-local KIND = { M = MIRROR, O = ORB, P = PRISM, B = BOOST, ["#"] = STEEL }
+local TYPE = { [LAMP] = "L", [MIRROR] = "M", [ORB] = "O", [PRISM] = "P", [BOOST] = "B", [STEEL] = "#" }
+local KIND = { L = LAMP, M = MIRROR, O = ORB, P = PRISM, B = BOOST, ["#"] = STEEL }
 
 -- ── A board, and its light ───────────────────────────────────────────────────
 
@@ -211,7 +215,9 @@ function Board.read(text)
         if color then b:ring(b:at(x, y), WAY[way], color, bright == "!")
         elseif token ~= "." then
             local own = token:sub(1, 1) == "?"
-            local p = assert(PIECE[own and token:sub(2) or token], token)
+            local name = own and token:sub(2) or token
+            if name:sub(1, 1) == "@" then name = "@" .. ("NESW"):gsub(".", function(f) return name:find(f, 2, true) and f or "" end) end          -- mirrored ones say it in another order
+            local p = assert(PIECE[name], token)
             b:put(b:at(x, y), p, own)
             if own then local t = TYPE[p[1]]; b.bag[t] = (b.bag[t] or 0) + 1 end
         end
@@ -228,7 +234,7 @@ end
 
 -- Where the light of every ring comes from, back to its Lights. Fixed pieces are what they are and where they are; of the player's only the
 -- kind counts, and which of them it is again. So two answers with the same text are the same idea, only in other squares
-local WORTH = { again = 1.5, both = 1, share = 0.6, twice = 1.3, chain = 1, split = 0.7, rejoin = 1.5, own = 1, swap = 1.2, stop = 1, clean = 1.3, hold = 1, more = 0.6, itself = 1, uneven = 1.2, cross = 0.3, far = 0.3 }
+local WORTH = { again = 1.5, both = 1, share = 0.6, twice = 1.3, chain = 1, split = 0.7, rejoin = 1.5, own = 1, swap = 1.2, stop = 1, clean = 1.3, hold = 1, more = 0.6, itself = 1, uneven = 1.2, cross = 0.3, far = 0.3, light = 0.9, wall = 0.6 }
 local IDEAS = {}
 for k in pairs(WORTH) do IDEAS[#IDEAS + 1] = k end
 table.sort(IDEAS)
@@ -241,6 +247,7 @@ local function ideas(b, before)
         local q = c - b.step[d]
         while b.kind[q] == EMPTY do q = q - b.step[d] end
         local k, a = b.kind[q], b.A[q]
+        if k == LAMP and b.own[q] then found.light = true; return a, "n" .. ("RGB"):find(b.A[q]), "N" end          -- the player's own
         if k == LAMP then lights[q] = true; if turns >= 3 then found.far = true end; return a, "l" .. q, "L" .. #tostring(a) end
         if k == OUT or k == RING or k == STEEL or path[q] and path[q] > 1 then return "", "", "" end
         path[q] = (path[q] or 0) + 1
@@ -462,6 +469,16 @@ function Player.moves(b, left, more)
             out[#out + 1], total = { c = c, p = p, w = w, gain = gain }, total + w
         end
     end end end
+    -- A Light of one's own goes anywhere: most likely in line with a ring, and shining the way that does something
+    if (left.L or 0) > 0 then for c = 0, b.size - 1 do if b.kind[c] == EMPTY and b:inside(c) then
+        for _, p in ipairs(OPTIONS[LAMP]) do if b.kind[c + b.step[p[3]]] == EMPTY then
+            b:put(c, p, true); b:light()
+            local gain = looks(b, sieve) - now
+            b:take(c)
+            local w = ((aims[c] or 0) > 0 and 4 or 1) * exp(gain / HASTE) / 12
+            out[#out + 1], total = { c = c, p = p, w = w, gain = gain }, total + w
+        end end
+    end end end
     for _, m in ipairs(out) do m.w = m.w / total end
     return out
 end
@@ -536,7 +553,7 @@ local function answers(b, bag, most, each, plug)
     local lv = b.lv or level(b:text(true))
     local around = Room.around(lv, ROOM)
     around.give = {}
-    for t, n in pairs(bag) do if n > 0 then around.give[({ M = "MIRROR", O = "ORB", P = "PRISM", B = "BOOSTER", ["#"] = "WALL" })[t]] = n end end
+    for t, n in pairs(bag) do if n > 0 then around.give[({ L = "SOURCE", M = "MIRROR", O = "ORB", P = "PRISM", B = "BOOSTER", ["#"] = "WALL" })[t]] = n end end
     local list, seen, near, stopped = {}, {}, 0, false
     local STOP = {}
     local ok, all, tried = pcall(Back.search, around, most or NODES, function(text)
@@ -587,11 +604,10 @@ local function check(text)
     local l = Levels.read(lv)
     if l.w < 5 or l.w > 7 or l.h < 6 or l.h > 9 then return "size " .. l.w .. "x" .. l.h end
     if #l.solution < 2 or #l.solution > 5 then return #l.solution .. " pieces" end
-    for _, p in ipairs(l.solution) do if p.type == "SOURCE" then return "a Light in the tray" end end
     if #l.rings == 0 or text:find("[~%-]") then return "a ring that doesn't stand still" end
     local seen = {}
     for token in text:gsub("|", " "):gmatch("%S+") do
-        local color = token:match("^%*([RGBYMCWOV])[%^>v<]!?$") or token:match("^([RGBYMCWOV])[%^>v<]$")
+        local color = token:match("^%*([RGBYMCWOV])[%^>v<]!?$") or token:match("^%??([RGBYMCWOV])[%^>v<]$")
         if token:sub(1, 1) == "*" and not color then return "what is " .. token end
         if color then seen[color] = true end
     end
@@ -664,6 +680,21 @@ local function check(text)
 end
 -- ── Is it any good? ──────────────────────────────────────────────────────────
 
+-- The walls of a board: Blocks of the level's side by side, as lists of squares
+local function walls(b)
+    local out, was = {}, {}
+    for c = 0, b.size - 1 do if b.kind[c] == STEEL and not b.own[c] and not was[c] then
+        local list, i = { c }, 1
+        was[c] = true
+        while list[i] do
+            for d = 0, 3 do local q = list[i] + b.step[d]; if b.kind[q] == STEEL and not b.own[q] and not was[q] then was[q] = true; list[#list + 1] = q end end
+            i = i + 1
+        end
+        out[#out + 1] = list
+    end end
+    return out
+end
+
 -- Things that lie as if somebody had put them there: in lines, the same on both sides, over all of the board
 local function shape(b)
     local list, on = {}, {}
@@ -686,7 +717,9 @@ local function shape(b)
     end
     local lines = 0
     for i, p in ipairs(list) do for k = i + 1, #list do if p[1] == list[k][1] or p[2] == list[k][2] then lines = lines + 1 end end end
-    return best + min(1, lines / #list) * 0.5, #list, { x1, x2, y1, y2 }
+    local count = #list                                      -- a wall is one thing, however long
+    for _, wall in ipairs(walls(b)) do count = count - #wall + 1 end
+    return best + min(1, lines / #list) * 0.5, count, { x1, x2, y1, y2 }
 end
 
 local function tidy(b)
@@ -719,10 +752,32 @@ local function idle(b)
             local p = PIECE[b:take(c)[4]]
             local still = b:won()
             b:put(c, p, own)
-            if still then if k ~= LAMP or loose then return true end; loose = c end
+            if still then if k ~= LAMP or own or loose then return true end; loose = c end
         end
     end
     return false, loose
+end
+
+-- How many thoughts lie on top of each other: mixes, Prisms and Boosts one behind the other on the way to a ring. Mirrors and parting aren't any
+local function deep(plain)
+    local most, now, open = 0, 0, {}
+    for name, sign in plain:gmatch("(%a?)([%(%)])") do
+        if sign == "(" then
+            local counts = name:find("[OPBpb]") and 1 or 0
+            open[#open + 1] = counts; now = now + counts; most = max(most, now)
+        else now = now - (table.remove(open) or 0) end
+    end
+    return most
+end
+
+-- Does a Light of the player's own only shine into a ring, with nothing but Mirrors on the way? There is nothing to find out about that
+local function lonely(plain)
+    for ring in plain:gmatch("%S+") do
+        ring = ring:gsub("^%d+", ""):upper()
+        for _ = 1, 9 do ring = ring:gsub("^M(%b())$", function(s) return s:sub(2, -2) end) end
+        if ring == "N" then return true end
+    end
+    return false
 end
 
 -- All there is to know about a board, or nil and why it is no good. b has our answer on it
@@ -737,6 +792,7 @@ local function judge(b, most)
     if with(b, {}, function() return b:won() end) then return nil, "won" end
     if hair(b) then return nil, "hair" end
     if worth < 0.9 then return nil, "dull" end
+    if b.bag.L and lonely((select(4, ideas(b, start)))) then return nil, "lonely" end
     local n = size(b.bag)
 
     -- With fewer pieces, or in a duller way? Then something in its way, if it isn't in ours. Twice at most
@@ -746,9 +802,9 @@ local function judge(b, most)
         for d = 0, 3 do local k = b.kind[c + b.step[d]]; if k == LAMP then return false end end
         return true
     end
-    local walls = {}
+    local added = 0
     local function block(a)
-        if #walls == 2 then return false end
+        if added == 2 then return false end
         b:won()
         local can = {}
         for _, q in ipairs(a) do if free(q[1]) then can[#can + 1] = q[1] end end
@@ -764,7 +820,7 @@ local function judge(b, most)
         if #can == 0 then return false end
         table.sort(can)
         local c = can[rnd(#can)]
-        b:put(c, PIECE["#"]); walls[#walls + 1] = c
+        b:put(c, PIECE["#"]); added = added + 1
         return true
     end
     local function dullness(a)
@@ -791,7 +847,7 @@ local function judge(b, most)
             all, near, stopped = answers(b, b.bag, most, function(a)
                 many = many + 1
                 if #a < n or dullness(a) < min(0.9, worth) then bad = a; return true end
-                return many > 60
+                return many > (b.bag.L and 160 or 60)
             end)
             if not bad and stopped then return nil, "many" elseif not bad and not all then return nil, "large" end
         end
@@ -801,12 +857,24 @@ local function judge(b, most)
     end
     if not all then return nil, "easier" end
     if near > 0 then return nil, "hair" end
-    -- Is each Block still needed?
-    for _, c in ipairs(walls) do
-        b:take(c)
-        local few = answers(b, b.bag, most, function(a) return #a < n or dullness(a) < min(0.9, worth) end)
-        if few and #few <= #all and #few > 0 then all = few else b:put(c, PIECE["#"]) end
+    -- Is each wall still needed? If all is the same without it, it isn't there. A Light of one's own can go to so many squares that a wall always takes some
+    -- of them away. There it has to be in the way of an idea
+    local function waysOf(list)
+        local names, n = {}, 0
+        for _, a in ipairs(list) do
+            local _, _, name = with(b, a, function() b:won(); return ideas(b, start) end)
+            if not names[name] then names[name], n = true, n + 1 end
+        end
+        return n
     end
+    local now = b.bag.L and #walls(b) > 0 and waysOf(all)
+    for _, wall in ipairs(walls(b)) do
+        for _, c in ipairs(wall) do b:take(c) end
+        b:won()
+        local few = answers(b, b.bag, most, function(a) return #a < n or dullness(a) < min(0.9, worth) end)
+        if few and #few > 0 and (#few <= #all or now and #few <= 160 and waysOf(few) <= now) then all = few else for _, c in ipairs(wall) do b:put(c, PIECE["#"]) end end
+    end
+    b:won()
     if not tidy(b) then return nil, "untidy" end
 
     -- How many ideas, and what is the least one can get away with?
@@ -820,6 +888,8 @@ local function judge(b, most)
     b:won()
     local plain
     worth, _, _, plain, list = ideas(b, start)
+    if lonely(plain) then return nil, "lonely" end
+    if #walls(b) > 0 then list[#list + 1] = "wall"; worth, least = worth + WORTH.wall, least + WORTH.wall end
     local p, first = with(b, {}, function() return Player.rate(b, all) end)
     -- What looks good and is wrong: how much of what one wants to do first, and does a ring light up for it?
     local good, wrong, lure = 0, 0, 0
@@ -854,6 +924,7 @@ end
 -- What a player gets, and how often that is tried: what seldom works out more often
 local BAGS = {}
 for bag, n in ("MM 1 MMM 2 MMMM 4 MO 3 MMO 8 MMMO 8 OO 4 MOO 8 MMOO 6 OOO 3 MP 4 MMP 8 MMMP 6 OP 4 MOP 10 MMOP 8 OOP 4 PP 3 MPP 4 MB 6 MMB 8 OB 6 MOB 8 MMOB 4 BB 4 MBB 5 OBB 4 PB 5 MPB 6 OPB 3 " ..
+    "LM 6 LO 8 LMO 9 LP 5 LB 6 LMB 6 LOP 4 LMM 4 LOB 4 LMP 4 LL 1 LLO 4 " ..
     "#M 8 #MM 10 #O 8 #MO 10 #B 6 #MB 8 #P 5 #MP 6 #OO 4 #OP 4"):gmatch("(%S+) (%d+)") do for _ = 1, tonumber(n) do BAGS[#BAGS + 1] = bag end end
 local SET = { "", "", "", "M", "M", "O", "O", "P", "B", "MM", "MO", "OP", "OB", "BB", "OO", "MB", "MP" }
 
@@ -867,9 +938,23 @@ local function colors()
     return out
 end
 
+-- A row of Blocks, sometimes with a gap, sometimes round a corner: something to find a way around, or through
+local function wall(b)
+    local d = rnd(0, 3)
+    local c, long = b:at(rnd(b.w), rnd(b.h)), pick({ 2, 3, 3, 4, 4, 5, 6 })
+    local gap, turn = long >= 4 and rnd() < 0.45 and rnd(2, long - 1), long >= 3 and rnd() < 0.25 and rnd(2, long - 1)
+    for i = 1, long do
+        if not b:inside(c) or b.kind[c] ~= EMPTY then break end
+        if i ~= gap then b:put(c, PIECE["#"]) end
+        if i == turn then d = (d + pick({ 1, 3 })) % 4 end
+        c = c + b.step[d]
+    end
+end
+
 local function draw(only)
     local w, h = pick({ 5, 6, 6, 7, 7 }), pick({ 6, 7, 7, 8, 8, 9 })
     local b = Board.new(w, h)
+    if rnd() < 0.4 then wall(b) end
     local lights = colors()
     for i, color in ipairs(lights) do
         for _ = 1, 20 do
@@ -894,7 +979,11 @@ local function draw(only)
     for t in bag:gmatch(".") do todo[#todo + 1] = { t, true } end
     for t in set:gmatch(".") do todo[#todo + 1] = { t, false } end
     for i = #todo, 2, -1 do local k = rnd(i); todo[i], todo[k] = todo[k], todo[i] end
-    for _, it in ipairs(todo) do
+    for _, it in ipairs(todo) do if it[1] == "L" then
+        local c, p = b:at(rnd(w), rnd(h)), pick(OPTIONS[LAMP])
+        if b.kind[c] ~= EMPTY or b.kind[c + b.step[p[3]]] ~= EMPTY then return end
+        b:put(c, p, true); b.bag.L = (b.bag.L or 0) + 1
+    else
         b:light()
         local cells, lit = {}, {}
         for i = 1, b.n do
@@ -915,7 +1004,7 @@ local function draw(only)
         end
         b:put(c, p, it[2])
         if it[2] then b.bag[it[1]] = (b.bag[it[1]] or 0) + 1 end
-    end
+    end end
     return b
 end
 
@@ -954,21 +1043,21 @@ local function ringed(b)
 end
 
 -- Something like a board that is good: one to three things on it are other ones, or somewhere else. Most of the hard ones come from here
-local function vary(text)
+local function vary(text, steps)
     local a = Board.read(text)
     local w, h = rnd(a.w, 7), rnd(a.h, 9)
     local b, dx, dy = Board.new(w, h), rnd(0, w - a.w), rnd(0, h - a.h)
-    local rings = {}
+    local rings, bare = {}, rnd() < 0.2                      -- walls stay, or all of them go
     for y = 1, a.h do for x = 1, a.w do
         local c, q = a:at(x, y), b:at(x + dx, y + dy)
         if a.kind[c] == RING then local r = a.ringAt[c]; rings[#rings + 1] = { q, r.d, r.color, r.bright }
-        elseif a.kind[c] ~= EMPTY and not (a.kind[c] == STEEL and not a.own[c] and rnd() < 0.7) then b:put(q, PIECE[a.name[c]], a.own[c]) end
+        elseif a.kind[c] ~= EMPTY and not (a.kind[c] == STEEL and not a.own[c] and bare) then b:put(q, PIECE[a.name[c]], a.own[c]) end
     end end
-    for _ = 1, pick({ 1, 1, 2, 2, 3 }) do
+    for _ = 1, steps or pick({ 1, 1, 2, 2, 3 }) do
         local list = {}
         for c = 0, b.size - 1 do if b.kind[c] ~= EMPTY and b.kind[c] ~= OUT then list[#list + 1] = c end end
         if #list == 0 then return end
-        local c, how = pick(list), rnd(6)
+        local c, how = pick(list), rnd(7)
         if how == 1 then b:take(c)
         elseif how <= 3 then                                 -- a few squares further
             local own, was = b.own[c], b:take(c)
@@ -978,7 +1067,15 @@ local function vary(text)
             b:put(q, PIECE[was[4]], own)
         elseif how == 4 then                                 -- another way round, or another color
             local own, k, was = b.own[c], b.kind[c], b:take(c)
-            b:put(c, k == LAMP and PIECE[pick({ "R", "G", "B", "R", "G", "B", "Y", "M", "C", "W" }) .. WAYS[rnd() < 0.7 and was[3] or rnd(0, 3)]] or pick(OPTIONS[k]), own)
+            b:put(c, k == LAMP and PIECE[pick(own and { "R", "G", "B" } or { "R", "G", "B", "R", "G", "B", "Y", "M", "C", "W" }) .. WAYS[rnd() < 0.7 and was[3] or rnd(0, 3)]] or pick(OPTIONS[k]), own)
+        elseif how == 7 and rnd() < 0.5 then wall(b)
+        elseif how == 7 and rnd() < 0.5 then                 -- a Light more, or one of those there is becomes the player's
+            local q, p = b:at(rnd(w), rnd(h)), pick(OPTIONS[LAMP])
+            if #b.lamps > 1 and rnd() < 0.5 then
+                q = pick(b.lamps); if b.own[q] or not ("RGB"):find(b.A[q]) then return end
+                p = PIECE[b:take(q)[4]]
+            elseif b.kind[q] ~= EMPTY or b.kind[q + b.step[p[3]]] ~= EMPTY then return end
+            b:put(q, p, true)
         else                                                 -- one more
             if not b:light() or b.n == 0 then return end
             local q
@@ -1070,7 +1167,7 @@ end
 
 local function bagName(b)
     local s = ""
-    for _, t in ipairs({ "M", "O", "P", "B", "#" }) do s = s .. t:rep(b.bag[t] or 0) end
+    for _, t in ipairs({ "L", "M", "O", "P", "B", "#" }) do s = s .. t:rep(b.bag[t] or 0) end
     return s
 end
 
@@ -1087,7 +1184,7 @@ local function core(plain)
     for ring in plain:upper():gmatch("%S+") do
         ring = ring:gsub("^%d+", ""):gsub("L%d", "L")
         for _ = 1, 9 do ring = ring:gsub("M(%b())", function(s) return s:sub(2, -2) end) end
-        if ring ~= "L" and not seen[ring] then seen[ring] = true; out[#out + 1] = ring end
+        if ring ~= "L" and ring ~= "N" and not seen[ring] then seen[ring] = true; out[#out + 1] = ring end
     end
     table.sort(out, function(p, q) if #p ~= #q then return #p > #q end return p < q end)
     -- one that is a part of another one says nothing new
@@ -1100,9 +1197,20 @@ local function core(plain)
     return table.concat(list, " ")
 end
 
--- How much of one board lies in another one, whichever way it is turned, whatever the colors are and whoever puts the pieces there
-local function views(text)
+local function idea(e)                                       -- of a board that has been judged: plain, list
+    local id, list = core(e.plain), type(e.list) == "table" and table.concat(e.list, ",") or e.list
+    return (id ~= "" and id or "mirrors " .. list) .. (list:find("wall", 1, true) and " w" or "")          -- with a wall in the way it is another question
+end
+
+-- How much of one board lies in another one, whichever way it is turned, whatever the colors are and whoever puts the pieces there. squeezed: without the
+-- empty rows and columns, for the same thing with longer ways is the same thing
+local function seenAs(text, squeezed)
     local b, out = Board.read(text), {}
+    local column, row, n = {}, {}, 0
+    for x = 1, b.w do for y = 1, b.h do if b.kind[b:at(x, y)] ~= EMPTY then n = n + 1 break end end; column[x] = n end
+    n = 0
+    for y = 1, b.h do for x = 1, b.w do if b.kind[b:at(x, y)] ~= EMPTY then n = n + 1 break end end; row[y] = n end
+    if not squeezed then for i = 1, 12 do column[i], row[i] = i, i end end
     for t = 0, 1 do for fx = 0, 1 do for fy = 0, 1 do
         local list, total = { at = {} }, 0
         for y = 1, b.h do for x = 1, b.w do
@@ -1114,7 +1222,7 @@ local function views(text)
                     if d % 2 == 1 then return fx == 1 and 4 - d or d end
                     return fy == 1 and 2 - d or d
                 end
-                local X, Y = t == 1 and y or x, t == 1 and x or y
+                local X, Y = t == 1 and row[y] or column[x], t == 1 and column[x] or row[y]
                 X, Y = fx == 1 and 20 - X or X, fy == 1 and 20 - Y or Y
                 local code, inner = 0, k ~= LAMP and k ~= RING
                 if k == MIRROR then code = (fx + fy) % 2 == 1 and 1 - a or a
@@ -1133,7 +1241,8 @@ local function views(text)
     end end end
     return out
 end
-local function alike(p, q)
+local function views(text) return { seenAs(text), seenAs(text, true) } end
+local function overlap(p, q)
     local best, one = 0, q[1]
     for _, view in ipairs(p) do
         local tried = {}
@@ -1150,6 +1259,7 @@ local function alike(p, q)
     end
     return best
 end
+local function alike(p, q) return max(overlap(p[1], q[1]), overlap(p[2], q[2])) end
 
 -- a[6]: only these bags, as in MMO,MOP. Or files of boards to start from: then every other one is something like one of those that are at
 -- least that hard, and so is what comes of them. No more than a few of each idea, or all would end up the same
@@ -1208,13 +1318,77 @@ local function make(a)
     out:write("# seed ", seed, " tries ", tries, " kept ", made, " ", table.concat(list, " "), "\n")
     if file then out:close() end
 end
+
+-- An archive of ideas: for each the few best boards. The idea that has been tried least is next, so what is rare gets as many children as what is
+-- common, and what is new gets them at once. Jumps are longer than in make: an idea that needs three things at a time isn't reached one by one
+local EACH = 4
+local function explore(a)
+    local seed, minutes = tonumber(a[3]), tonumber(a[4])
+    math.randomseed(seed); for _ = 1, 10 do rnd() end
+    local out = assert(io.open(a[5], "wb"))
+    local ideasOf, list, seen, new, made, tries = {}, {}, {}, 0, 0, 0
+    local function add(id, text, v)
+        local e = ideasOf[id]
+        if not e then e = { id = id, n = 0 }; ideasOf[id] = e; list[#list + 1] = e end
+        e[#e + 1] = { text = text, v = v + rnd() * 0.3 }
+        table.sort(e, function(p, q) return p.v > q.v end)
+        e[EACH + 1] = nil
+        return #e == 1
+    end
+    for i = 6, #a do for row in io.lines(a[i]) do
+        local bits, least, tricks, plain, text = row:match("^([%d%.]+)\t[^\t]*\t([%d%.]+)\t.*\t([^\t]*)\t([^\t]+)\t([^\t]+)$")
+        if bits then add(idea({ plain = plain, list = tricks }), text, tonumber(least) + min(8, tonumber(bits)) / 4); seen[canon(text)] = true end
+    end end
+    local before, stop = #list, os.clock() + minutes * 60
+    while os.clock() < stop do
+        tries = tries + 1
+        local e = list[rnd(#list)]
+        for _ = 1, 3 do local o = list[rnd(#list)]; if o.n < e.n then e = o end end
+        e.n = e.n + (e.id:find("[NP#w]") and 0.5 or 1)          -- Lights, Prisms, Blocks and walls twice as often
+        local b = vary(pick(e).text, pick({ 1, 2, 2, 3, 3, 4, 5, 7 }))
+        b = b and #b.rings > 0 and crop(b)
+        local j = b and judge(b, 60000)
+        if j and j.bits >= 0.6 then
+            local text = b:text()
+            local same = canon(text)
+            if not seen[same] then
+                seen[same] = true
+                if not check(text) then
+                    made = made + 1
+                    out:write(line(b, j), "\n"); out:flush()
+                    if add(idea(j), text, j.least + min(8, j.bits) / 4) then new = new + 1 end
+                end
+            end
+        end
+    end
+    out:write(("# explore seed %d minutes %s tries %d kept %d ideas %d, new %d\n"):format(seed, minutes, tries, made, before, new)); out:close()
+end
 local NAMES3 = { "easy", "medium", "hard" }
-local MOST, SAME = 200, 0.6                                  -- how many of each, and from when on two boards are the same one
--- How hard, in bits. What lies between two of them is neither, and stays out
+local ALIKE_EASY = 0.76                                      -- easy ones have few things, so some of them are always the same
+local MOST, SAME = 1000, 0.6                                 -- how many of each, and from when on two boards are the same one
+local CAP, OBVIOUS = 10, 0.25                                -- how many boards an idea may have, and in how many the first move that looks best may be right
+-- How hard, in bits. What lies between two of them is neither, and stays out. The second thing it gives: does what looks best lead the right way? If it never
+-- did, one would learn not to trust one's eyes
+-- A Light of one's own could go anywhere, so the player of ours seldom hits the right square. Somebody who looks at the ring sees it at once
+local FREE = 3
 local function difficulty(e)
-    if e.bits >= 0.8 and e.bits < 3 and e.n <= 4 then return "easy" end
-    if e.bits >= 4 and e.bits < 7.5 and not e.top and e.lure > 0 and e.trap >= 0.4 then return "medium" end
-    if e.bits >= 8.5 and e.bits < 20 and e.lure > 0 and e.trap >= 0.4 and e.least >= 1.8 then return "hard" end
+    if lonely(e.plain) then return end
+    local bits = e.bits - FREE * select(2, e.text:gsub("%?[RGB][%^>v<]", ""))
+    if bits >= 0.8 and bits < 3.2 and e.n <= 4 then
+        -- An easy one also looks easy: few things, and hardly any piece that is there already
+        local things, pieces = 0, 0
+        for token in e.text:gmatch("[^%s|]+") do if token ~= "." and token:sub(1, 1) ~= "?" then
+            things = things + 1
+            if not token:find("^[%*#]") and not token:find("^%u") then pieces = pieces + 1 end
+        end end
+        local b = Board.read(e.text)                         -- a wall is one thing
+        for _, one in ipairs(walls(b)) do things = things - #one + 1 end
+        local thoughts = deep(e.plain)                       -- and is thought out easily: many pieces, or one thing behind the other, but not both
+        return pieces <= 1 and things + e.n <= 9 and (thoughts <= 1 or thoughts == 2 and e.n <= 2) and "easy" or nil, false
+    end
+    local trap = not e.top and e.lure > 0 and e.trap >= 0.4
+    if bits >= 3.8 and bits < 7.8 then return (trap or e.least >= 1.8) and "medium" or nil, not trap end
+    if bits >= 8.2 and bits < 20 and e.least >= 1.8 then return "hard", not trap end
 end
 -- Rings that share neither a Light nor a piece are two puzzles on one board. How many are there?
 local function parts(b)
@@ -1237,72 +1411,186 @@ local function parts(b)
 end
 -- Which ones are the best: what there is to find, how it lies there, and how well it leads astray. Not many things, and nothing beside the point
 local function value(e, d)
-    local rings, things, walls = 0, 0, 0
+    local rings, things = 0, 0
+    local b = Board.read(e.text)
+    local rows = walls(b)
+    for _, one in ipairs(rows) do things = things - #one + 1 end
     for token in e.text:gmatch("[^%s|]+") do if token ~= "." and token:sub(1, 1) ~= "?" then
         things = things + 1
-        if token:sub(1, 1) == "*" then rings = rings + 1 elseif token == "#" then walls = walls + 1 end
+        if token:sub(1, 1) == "*" then rings = rings + 1 end
     end end
     local v = min(e.least, d == "easy" and 1.8 or 3.5) + 0.8 * e.shape + (d == "easy" and 0.6 or 1) * e.trap
-    v = v - 0.4 * (e.ways - 1) - 0.15 * max(0, things - 5) - 0.2 * walls - 0.02 * min(20, e.answers) - 0.7 * (parts(Board.read(e.text)) - 1)
+    v = v - 0.15 * max(0, things - 5) - 0.2 * max(0, #rows - 1) - 0.02 * min(20, e.answers) - 0.7 * (parts(b) - 1)
     if rings == 1 then v = v - 0.5 end
     return v - 0.25 * max(0, e.n - (d == "easy" and 3 or 4))
 end
+-- A mix that isn't quite even wins as well, but it looks like it: white that is greenish, yellow that is lime. Those aren't taken
+local PURE = { W = 0.9992, Y = 0.998, M = 0.998, C = 0.998 }
+local function pure(text)
+    local b = Board.read(text)
+    if not b:won() then return false end
+    for _, r in ipairs(b.rings) do
+        local at = r.c * 4 + r.d
+        if PURE[r.color] and fits(r, b.R[at], b.G[at], b.L[at]) < PURE[r.color] then return false end
+    end
+    return true
+end
+local FLOOR = 0.6                                            -- what isn't worth that much isn't there, however few there are
+
+-- Boards for ideas that are there already: whatever pick could still use of an idea is what is looked for, from the boards of that idea
+local NEED = { easy = 4, medium = 1, hard = 4 }
+local function fill(a)
+    local seed, minutes = tonumber(a[3]), tonumber(a[4])
+    math.randomseed(seed); for _ = 1, 10 do rnd() end
+    local out = assert(io.open(a[5], "wb"))
+    local by, list, seen, tries, made, useful = {}, {}, {}, 0, 0, 0
+    local function add(e, start)
+        local d = difficulty(e)
+        local id = idea(e)
+        local o = by[id]
+        if not o then o = { n = 0, rare = id:find("P", 1, true) or id:find("#", 1, true) or id:find("N", 1, true) or id:find(" w", 1, true), have = { easy = 0, medium = 0, hard = 0 }, looks = {}, all = {} }; by[id] = o; list[#list + 1] = o end
+        if #o.all < 60 then o.all[#o.all + 1] = e elseif rnd() < 0.3 then o.all[rnd(60)] = e end
+        if not d or o.have[d] >= CAP * 1.5 or value(e, d) < FLOOR or not pure(e.text) then return end
+        local mine = views(e.text)
+        for _, other in ipairs(o.looks) do if alike(mine, other) >= (d == "easy" and not e.plain:find("N", 1, true) and ALIKE_EASY or SAME) then return end end
+        o.looks[#o.looks + 1] = mine; o.have[d] = o.have[d] + 1
+        if not start then useful = useful + 1 end
+    end
+    local rows = {}
+    for i = 6, #a do for row in io.lines(a[i]) do if row:sub(1, 1) ~= "#" then rows[#rows + 1] = row end end end
+    for i = #rows, 2, -1 do local k = rnd(i); rows[i], rows[k] = rows[k], rows[i] end
+    for _, row in ipairs(rows) do
+        local f = {}
+        for s in (row .. "\t"):gmatch("([^\t]*)\t") do f[#f + 1] = s end
+        local e = { bits = tonumber(f[1]), least = tonumber(f[3]), ways = tonumber(f[4]), answers = tonumber(f[5]), top = f[6] == "1", trap = tonumber(f[7]), lure = tonumber(f[8]), shape = tonumber(f[10]),
+            list = f[12], plain = f[13], text = f[14], n = #f[11] }
+        local same = canon(e.text)
+        if not seen[same] then seen[same] = true; add(e, true) end
+    end
+    -- Prisms and Blocks are what comes up least by itself
+    local function wants(o)
+        local n = 0
+        for d, w in pairs(NEED) do n = n + w * max(0, CAP * 1.3 - o.have[d]) end
+        return n * (o.rare and 3 or 1) / (3 + o.n)
+    end
+    local stop = os.clock() + minutes * 60
+    while os.clock() < stop do
+        tries = tries + 1
+        local o = list[rnd(#list)]
+        for _ = 1, 5 do local q = list[rnd(#list)]; if wants(q) > wants(o) then o = q end end
+        o.n = o.n + 0.05
+        local from = pick(o.all)
+        if rnd() < 0.7 then local q = pick(o.all); if q.bits > from.bits then from = q end end          -- the harder one of two
+        local b = vary(from.text, pick({ 1, 1, 2, 2, 3, 4 }))
+        b = b and #b.rings > 0 and crop(b)
+        local j = b and judge(b, 60000)
+        if j and j.bits >= 0.6 then
+            local text = b:text()
+            local same = canon(text)
+            if not seen[same] then
+                seen[same] = true
+                if not check(text) then
+                    made = made + 1
+                    out:write(line(b, j), "\n"); out:flush()
+                    j.text = text; add(j)
+                end
+            end
+        end
+    end
+    out:write(("# fill seed %d minutes %s tries %d kept %d of use %d, ideas %d\n"):format(seed, minutes, tries, made, useful, #list)); out:close()
+end
+
+-- For each idea the best boards, and not two that look alike. An idea without any Orb, Prism or Boost is what its Mirrors do
 local function pickBoards(a)
     local pool, seen, read = { easy = {}, medium = {}, hard = {} }, {}, 0
-    local files = {}
-    for i = 3, #a do files[#files + 1] = a[i] end
-    for _, file in ipairs(files) do for row in io.lines(file) do if row:sub(1, 1) ~= "#" then
+    for _, lv in ipairs(Levels.LIST) do pcall(function() seen[canon(lv.map)] = true end) end          -- what is a level already isn't here as well
+    for i = 3, #a do for row in io.lines(a[i]) do if row:sub(1, 1) ~= "#" then
         read = read + 1
         local f = {}
         for s in (row .. "\t"):gmatch("([^\t]*)\t") do f[#f + 1] = s end
         local e = { bits = tonumber(f[1]), worth = tonumber(f[2]), least = tonumber(f[3]), ways = tonumber(f[4]), answers = tonumber(f[5]), top = f[6] == "1", trap = tonumber(f[7]), lure = tonumber(f[8]),
             shape = tonumber(f[10]), bag = f[11], list = f[12], plain = f[13], text = f[14], n = #f[11] }
-        local d = difficulty(e)
-        if d then e.v, e.core = value(e, d), core(e.plain); table.insert(pool[d], e) end
+        local d, plain = difficulty(e)
+        if d and value(e, d) >= FLOOR and pure(e.text) then
+            e.v, e.obvious = value(e, d), plain
+            e.idea = idea(e)
+            pool[d][e.idea] = pool[d][e.idea] or {}; table.insert(pool[d][e.idea], e)
+        end
     end end end
-    local out, uses, all = {}, {}, {}
+    local out, numbers, looks, count = {}, {}, {}, 0
     for _, d in ipairs({ "hard", "medium", "easy" }) do
-        local list = pool[d]
-        table.sort(list, function(p, q) if p.v ~= q.v then return p.v > q.v end return p.text < q.text end)
-        local taken, bags, lists, cores = {}, {}, {}, {}
-        -- The best that isn't too much like those that are there already: the same pieces, the same ideas, and least of all the same way of the light
-        while #taken < MOST do
-            local best, at
-            for i, e in ipairs(list) do if not e.gone then
-                if best and e.v <= best then break end
-                local v = e.v - 0.8 * (uses[e.plain] or 0) - 4 * (bags[e.bag] or 0) / (#taken + 8) - 3 * (lists[e.list] or 0) / (#taken + 8) - (e.core ~= "" and 0.5 * (cores[e.core] or 0) or 0)
-                if (uses[e.plain] or 0) >= 3 or e.core ~= "" and (cores[e.core] or 0) >= (d == "hard" and 4 or 6) then e.gone = true elseif not best or v > best then best, at = v, i end
-            end end
-            if not at then break end
-            local e = list[at]
-            e.gone = true
-            local id = canon(e.text)
-            if not seen[id] then
-                seen[id] = true
-                local mine, new = views(e.text), true
-                for _, o in ipairs(all) do if new and alike(mine, o) >= SAME then new = false end end
-                if new then
-                    all[#all + 1] = mine
-                    taken[#taken + 1] = e
-                    uses[e.plain], bags[e.bag], lists[e.list], cores[e.core] = (uses[e.plain] or 0) + 1, (bags[e.bag] or 0) + 1, (lists[e.list] or 0) + 1, (cores[e.core] or 0) + 1
+        local names, all = {}, {}
+        for name in pairs(pool[d]) do names[#names + 1] = name end
+        table.sort(names)
+        for _, name in ipairs(names) do
+            local list, taken, bags = pool[d][name], 0, {}
+            looks[name] = looks[name] or {}
+            table.sort(list, function(p, q) if p.v ~= q.v then return p.v > q.v end return p.text < q.text end)
+            while taken < CAP do
+                local best, at
+                for i, e in ipairs(list) do if not e.gone then
+                    if best and e.v <= best then break end
+                    local v = e.v - 0.6 * (bags[e.bag] or 0)
+                    if not best or v > best then best, at = v, i end
+                end end
+                if not at then break end
+                local e = list[at]
+                e.gone = true
+                local id = canon(e.text)
+                if not seen[id] then
+                    seen[id] = true
+                    local mine, new = views(e.text), true
+                    for _, o in ipairs(looks[name]) do if new and alike(mine, o) >= (d == "easy" and not e.plain:find("N", 1, true) and ALIKE_EASY or SAME) then new = false end end
+                    if new then
+                        looks[name][#looks[name] + 1] = mine
+                        bags[e.bag] = (bags[e.bag] or 0) + 1
+                        e.rank = best - 0.12 * taken; taken = taken + 1
+                        all[#all + 1] = e
+                    end
                 end
             end
-        end        out[d] = taken
-        local names = {}
-        for bag, n in pairs(bags) do names[#names + 1] = ("%s %d"):format(bag, n) end
-        table.sort(names, function(p, q) return tonumber(p:match("%d+$")) > tonumber(q:match("%d+$")) or p:match("%d+$") == q:match("%d+$") and p < q end)
-        print(("%-6s %5d to choose from, %3d chosen: %s"):format(d, #list, #taken, table.concat(names, ", ")))
+        end
+        -- A good mix of pieces: what is rare may be a little less good
+        for _, e in ipairs(all) do e.rank = e.rank + (e.bag:find("#", 1, true) and 1.6 or 0) + (e.bag:find("P", 1, true) and 0.9 or 0) + (e.bag:find("L", 1, true) and 1.2 or 0) + (e.list:find("wall", 1, true) and 0.7 or 0) end
+        table.sort(all, function(p, q) if p.rank ~= q.rank then return p.rank > q.rank end return p.text < q.text end)
+        local kept, obvious, of, kinds = {}, 0, {}, 0
+        for _, e in ipairs(all) do if #kept < MOST and (d == "easy" or not e.obvious or obvious < MOST * OBVIOUS) then
+            kept[#kept + 1] = e; if e.obvious then obvious = obvious + 1 end
+            if not of[e.idea] then of[e.idea] = true; kinds = kinds + 1 end
+            if not numbers[e.idea] then count = count + 1; numbers[e.idea] = count end
+        end end
+        table.sort(kept, function(p, q)
+            if p.idea ~= q.idea then return numbers[p.idea] < numbers[q.idea] elseif p.bits ~= q.bits then return p.bits < q.bits end return p.text < q.text end)
+        out[d] = kept
+        print(("%-6s %5d good enough, %4d taken, %3d ideas, in %d what looks best is right, the last one is worth %.2f"):format(d, #all, #kept, kinds, obvious, all[#kept] and all[#kept].rank or 0))
+    end
+    -- And of colors: red, green and blue change places where that makes no difference, so that all rings are there about as often
+    local Endless = require "game.endless"
+    for _, d in ipairs(NAMES3) do
+        local used = {}
+        for _, c in ipairs(COLORS) do used[c] = 0 end
+        for _, e in ipairs(out[d]) do
+            local map, best, least = e.text:gsub("|", "\n"), nil, nil
+            for i, view in ipairs(Endless.views(map)) do
+                local new, sum = Endless.view(map, view), i / 1e6
+                for c in new:gmatch("%*(%u)") do sum = sum + used[c] end
+                if not least or sum < least then best, least = new, sum end
+            end
+            for c in best:gmatch("%*(%u)") do used[c] = used[c] + 1 end
+            e.text = best:gsub("\n", "|")
+        end
     end
     local f = assert(io.open("game/endless_data.lua", "wb"))
     f:write("-- Made by tools/lab/endless.lua: luajit tools/lab/main.lua endless pick <files>, see there. Don't change it by hand.\n",
-        "-- Every entry is a map as in level_book.lua, with our answer in it. Its rows end with |, so before Levels.read: map:gsub(\"|\", \"\\n\")\n",
-        "-- The first ones of each are the best.\nreturn {\n")
+        "-- Every entry is the number of its idea and a map as in level_book.lua, with our answer in it. Its rows end with |, so before Levels.read: map:gsub(\"|\", \"\\n\")\n",
+        "-- The boards of an idea are there from the easiest to the hardest. More of them go to the end of a list, behind a \"---\", see endless.lua.\nreturn {\n")
     for _, d in ipairs(NAMES3) do
         f:write(d, " = {\n")
-        for _, e in ipairs(out[d]) do f:write(("%q,\n"):format(e.text)) end
+        for _, e in ipairs(out[d]) do f:write(("%q,\n"):format(numbers[e.idea] .. ":" .. e.text)) end
         f:write("},\n")
     end
     f:write("}\n"); f:close()
+    print(read .. " read, " .. count .. " ideas in all")
 end
 
 local function picture(b)
@@ -1324,23 +1612,37 @@ end
 
 return setmetatable({ Board = Board, Player = Player, judge = judge, ideas = ideas, canon = canon }, { __call = function(_, a)
     if a[2] == "make" then make(a)
+    elseif a[2] == "explore" then explore(a)
+    elseif a[2] == "fill" then fill(a)
     elseif a[2] == "pick" then pickBoards(a)
+    elseif a[2] == "again" then                              -- judges boards once more, after a rule has changed: <out> <file with one map a line>
+        math.randomseed(1)
+        local out, n, kept, why = assert(io.open(a[3], "wb")), 0, 0, {}
+        for text in io.lines(a[4]) do
+            n = n + 1
+            local ok, b, j, no = pcall(function() local b = Board.read((text:gsub("%s+$", ""))); return b, judge(b, 200000) end)
+            no = not ok and "error" or no or check(b:text())
+            if no then why[no] = (why[no] or 0) + 1 else kept = kept + 1; out:write(line(b, j), "\n") end
+        end
+        out:close(); print(n .. " judged, " .. kept .. " kept")
+        for k, v in pairs(why) do print(v, k) end
     elseif a[2] == "show" then
-        local text = assert(require("game.endless_data")[a[3]][tonumber(a[4])], "there is none")
+        local text = assert(require("game.endless_data")[a[3]][tonumber(a[4])], "there is none"):gsub("^%d+:", "")
         report(Board.read(text), a[3] .. " " .. a[4])
     elseif a[2] == "check" then
         local part, of, bad, n, seen = tonumber(a[4] or 1), tonumber(a[5] or 1), 0, 0, {}
         for _, d in ipairs(NAMES3) do
-            for i, text in ipairs(require("game.endless_data")[d]) do
+            for i, entry in ipairs(require("game.endless_data")[d]) do if entry ~= "---" then
+                local text = entry:gsub("^%d+:", "")
                 local id = canon(text)
                 if seen[id] then bad = bad + 1; print(d, i, "the same as " .. seen[id]) end
                 seen[id] = d .. " " .. i
                 if (not a[3] or a[3] == d or a[3] == "all") and i % of == part % of then
                     n = n + 1
-                    local why = check(text)
+                    local why = check(text) or not pure(text) and "a mix that isn't even"
                     if why then bad = bad + 1; print(d, i, why) end
                 end
-            end
+            end end
         end
         print(("%d boards checked, %d wrong"):format(n, bad))
     elseif a[2] == "rate" then                               -- how hard are ours, by the same measure?

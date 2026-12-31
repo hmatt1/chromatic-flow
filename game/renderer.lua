@@ -637,7 +637,9 @@ function Renderer.drawHoles(view)
         end
 
         -- Light that arrives but can't score stops at a small cross. From the wrong side it lies on the outside, see above, and the
-        -- arrow still says where the way in is. Of another color it stands at the gate, next to the color that is wanted
+        -- arrow still says where the way in is. Of another color it stands at the gate, next to the color that is wanted. A ring that
+        -- has all its beats is content, whatever color comes between them: no cross
+        local content = (hole.flashes or hole.order) and view.goals and view.goals:satisfied(hole)
         if state == "wrong_side" or state == "wrong_color" then
             local fx, fy = Style.dir(from)
             if state == "wrong_color" then
@@ -646,7 +648,7 @@ function Renderer.drawHoles(view)
             local at = state == "wrong_side" and 0.16 or 0.10
             local k, x, y = math.max(3, cs * 0.10), cx - fx * (rad + cs * at), cy - fy * (rad + cs * at)
             local wide = math.max(1.5, cs * 0.05)
-            for pass = 1, 2 do                          -- with a dark edge, so the light can be seen right up to it
+            for pass = 1, content and state == "wrong_color" and 0 or 2 do          -- with a dark edge, so the light can be seen right up to it
                 local r = pass == 1 and k * 0.8 + wide * 0.7 or k * 0.8
                 Style.color(pass == 1 and Style.bg or Style.warn)
                 love.graphics.setLineWidth(pass == 1 and wide * 2.6 or wide)

@@ -40,7 +40,7 @@ Windows.
 | `game/finale.lua`, `finale_view.lua` | A solved level plays what the player has built: the score of it, how it looks, and the way on |
 | `game/home.lua`, `dial.lua`, `miniature.lua` | The title, the levels, the settings, how the circle of levels turns, and the small boards |
 | `game/sandbox.lua`, `unveil.lua` | What of the player's own board is earned, and how it comes to the title |
-| `game/endless.lua`, `endless_data.lua` | Puzzles without end: which one comes next, and the boards, made by `tools/lab/endless.lua` |
+| `game/endless.lua`, `endless_data.lua`, `endless_expert.lua` | Puzzles without end: which one comes next, and the boards, made by `tools/lab/endless.lua` and `expert.lua` |
 | `game/modal.lua` | The glass that asks before a reset |
 | `game/sounds.lua`, `synth.lua`, `haptics.lua` | Sounds, made from tones and noise when the game starts, and what is felt |
 | `game/save.lua`, `screen.lua` | Saving, and the part of the screen without a notch |

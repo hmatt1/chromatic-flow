@@ -84,7 +84,7 @@ that only somebody who looks notices, so those come first in every check. A numb
 ## 6. Screens and words
 | | Rule | From | Held by |
 |---|---|---|---|
-| S1 | Players never feel they are reading. Words: the name of the game with "puzzle game" under it, the chapters, "Sandbox", and "Endless" with "Easy", "Medium" and "Hard". Everything else is numbers or is shown. | ★ | test |
+| S1 | Players never feel they are reading. Words: the name of the game with "puzzle game" under it, the chapters, "Sandbox", and "Endless" with "Easy", "Medium", "Hard" and "Expert". Everything else is numbers or is shown. | ★ | test |
 | S2 | White can be tapped. Gray only says something. A dot for a closed chapter can be tapped too: it shows what is missing. | ★ | test |
 | S3 | In the bar and the menus an open ring waits, a closed ring is solved, a dot is closed, and a lock stands where it goes no further. On the board every ring keeps its opening: that is where light goes in. | · | test |
 | S4 | Nothing changes its place. Only the tray moves aside for the way on, and never under a finger. | ★ | test on the title; eye |
@@ -102,10 +102,14 @@ that only somebody who looks notices, so those come first in every check. A numb
 | B2 | As many pieces as one likes, a large board, and it stays as it was left: pieces, light in the glass, where one looked. The first time it is seen from near. | ★ | test |
 
 ### The endless puzzles
+Expert has what takes time: colors to remember and to pass on in the right order, machines that beat. It opens with the chapter Machines. The other three stand still.
+
 | | Rule | From | Held by |
 |---|---|---|---|
 | B3 | It is just for fun: one picks a difficulty and plays, one after the other. No rating, no number, no count, no time. Skipping costs nothing. | ★ | test |
 | B4 | Its boards keep the rules of the levels that can be tested (L, P3, V3, V6, V17), have only pieces the player has met, and in the tray only those they have had in their hand, and change nothing in the chapters. | · | test, `tools/lab/main.lua endless check`; if they are fun: players |
+| B5 | One never has the feeling of having had this one before: an idea has at most ten boards, no two of them alike, even with longer ways. It comes one to three times in a row, a little harder each time, and then not for a long while. In some what looks best is right, or one learns not to trust one's eyes. An update brings new ones at the end and nobody gets one twice. | ★ | test for the order; `tools/lab/main.lua endless pick`; if it is so: players |
+| B6 | An easy one looks easy as well: few things, hardly any piece that is there already. It takes one thought, or two with two pieces at most. Mixes are even: white is white, not cream or pink, and yellow is neither lime nor gold. A wall of Blocks is only there if it is in the way of something: without it there would be another way or an easier one. | ★ | `tools/lab/main.lua endless pick` and `check` |
 
 ## 8. For everybody
 | | Rule | From | Held by |

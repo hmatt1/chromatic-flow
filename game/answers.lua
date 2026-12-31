@@ -35,6 +35,7 @@ for token in PIECES:gmatch("%S+") do
     tokens[#tokens + 1], types[#types + 1] = token, p.type
     numbers[word(p)] = #tokens
 end
+Answers.SQUARES = #SIGNS                               -- a larger map can't have its answers written down
 local number = {}                                      -- of a sign, by its byte
 for i = 1, #SIGNS do number[SIGNS:byte(i)] = i end
 
@@ -166,7 +167,8 @@ end
 -- See Levels.closest
 function Answers.closest(level, grid, last)
     local step = level.steps and Answers.step(level, grid)
-    if step and level.steps[step] then return closestStep(level, grid, step) end    local l, at, mine, extra, block, own = Levels.read(level), {}, 0, {}, nil, nil
+    if step and level.steps[step] then return closestStep(level, grid, step) end
+    local l, at, mine, extra, away, block, own = Levels.read(level), {}, 0, {}, {}, nil, nil
     local beams
     local function light() beams = beams or Solver.compile(grid:toLayout()).beams; return beams end
     for key, cell in pairs(grid.cells) do
@@ -177,7 +179,7 @@ function Answers.closest(level, grid, last)
             -- Beyond the map there is no part of any answer, see Levels.ROOM. But one that light comes to is a way of the player's own
             local out = x < 1 or y < 1 or x > l.w or y > l.h
             if not out then at[(y - 1) * l.w + x] = numbers[word(cell)] end
-            if out and (cell.type == "SOURCE" or reached(light(), x, y)) then own = true else mine, extra[key] = mine + 1, true end
+            if out and (cell.type == "SOURCE" or reached(light(), x, y)) then own, away[key] = true, true else mine, extra[key] = mine + 1, true end
         end
     end
 
@@ -192,7 +194,7 @@ function Answers.closest(level, grid, last)
     -- A piece that takes several taps to set may look like another answer on the way
     if last and last.answer and last.answer ~= best and distance(last.answer, at, mine) <= least + 1 then best = last.answer end
 
-    local near = { answer = best, ours = best.ours or false, pieces = Answers.pieces(level, best), extra = extra, own = own, step = step }
+    local near = { answer = best, ours = best.ours or false, pieces = Answers.pieces(level, best), extra = extra, away = away, own = own, step = step }
     local open = {}
     for _, p in ipairs(near.pieces) do
         local key = p.x .. "," .. p.y
@@ -233,14 +235,15 @@ function Answers.spare(level, grid, near)
     local p = near.next
     if near.there and near.there.type == p.type or (Levels.left(level, grid)[p.type] or 0) > 0 then return nil end
     local best, least
-    for key in pairs(near.extra) do
+    -- away: those of a way of the player's own beyond the map. Whoever wants to be led in spite of it needs them back
+    for _, set in ipairs({ near.extra, near.away }) do for key in pairs(set) do
         local cell, x, y = grid.cells[key], key:match("^(-?%d+),(-?%d+)$")
         if cell.type == p.type then
             x, y = tonumber(x), tonumber(y)
             local far = math.abs(x - p.x) + math.abs(y - p.y) + (Levels.same(p, cell) and 0 or 100) + (y * 100 + x) / 1e5
             if not least or far < least then best, least = { x = x, y = y }, far end
         end
-    end
+    end end
     return best
 end
 

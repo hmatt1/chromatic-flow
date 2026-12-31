@@ -221,7 +221,7 @@ end
 
 -- The endless puzzles: a ring for each difficulty, with its word, and the board that waits in the one that was played last. That one
 -- has the arrow, as on the title. One that has nothing yet for this player is a dot
-local NAME = { endless_easy = "Easy", endless_medium = "Medium", endless_hard = "Hard" }
+local NAME = { endless_easy = "Easy", endless_medium = "Medium", endless_hard = "Hard", endless_expert = "Expert" }
 local board = { x = 0, y = 0, w = 0, h = 0 }         -- where the one in the middle goes
 local function drawMini(view, mini, x, y)
     local k = math.min(1, view.layout.dial.r / 140)

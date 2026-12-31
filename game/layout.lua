@@ -67,10 +67,11 @@ local function menus(L)
     local function page(i) return around(cx + (i - (pages + 1) / 2) * wide, h * 0.86, wide, 56, "chapter_" .. i) end
     for i = 1, pages - 1 do L.chapters[i] = page(i) end
     L.endless = page(pages)
-    -- There, in the place of the circle: the puzzle that waits, and under it three rings with a word each
+    -- There, in the place of the circle: the puzzle that waits, and under it a ring with a word for each difficulty
     L.waits = around(cx, y - r * 0.32, 148, 160, "middle")
     L.doors = {}
-    for i, id in ipairs(Endless.IDS) do L.doors[i] = around(cx + (i - 2) * w * 0.30, y + r * 0.80 + 14, w * 0.30, 92, id) end
+    local apart = w * 0.235
+    for i, id in ipairs(Endless.IDS) do L.doors[i] = around(cx + (i - (#Endless.IDS + 1) / 2) * apart, y + r * 0.80 + 14, apart, 92, id) end
 
     -- A little below the middle, where a thumb is
     local ids = toggles()

@@ -31,15 +31,19 @@ local MET = { wall = "~WALL", tangle = "~WALL", either = "~WALL", keepout = "~OR
     pair = "~ORB PRISM", orange = "SOURCE ORB PRISM", takeout = "ORB PRISM ~WALL", recipe = "ORB PRISM", order = "~ORB PRISM ~WALL", nogreen = "ORB PRISM", yourlight = "SOURCE ~ORB PRISM",
     twocolors = "~ORB BOOSTER", sum = "ORB BOOSTER", g_white = "~BOOSTER", below = "BOOSTER", letblue = "ORB ~BOOSTER", g_three = "ORB BOOSTER", five = "~ORB BOOSTER", yours = "ORB BOOSTER" }
 
--- The pieces the player has met in a level that is solved, as a set. mine in it: those they have had in their own hand
+-- The pieces the player has met in a level that is solved, as a set. mine in it: those they have had in their own hand. And what they have seen a
+-- board do: beats, with a ring that wants that, and remembers, which is what the chapter Memory is about
+local MEMORY = 4
 function Sandbox.known(solved)
     local known, mine = {}, {}
     known.mine = mine
-    for _, level in ipairs(Levels.LIST) do
+    for n, level in ipairs(Levels.LIST) do
         if solved[level.id] or Levels.allOpen then
             local l = Levels.read(level)
             for _, p in pairs(l.fixed) do known[p.type] = true end
             for kind in pairs(l.give) do known[kind], mine[kind] = true, true end
+            if Levels.flashes(level) then known.beats = true end
+            if Levels.chapterOf(n) == MEMORY then known.remembers = true end
         end
     end
     for id, kinds in pairs(MET) do if solved[id] then for seen, kind in kinds:gmatch("(~?)(%S+)") do known[kind] = true; if seen == "" then mine[kind] = true end end end end

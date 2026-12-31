@@ -1344,8 +1344,8 @@ describe("Room around a puzzle", function()
             -- With the answer beside it, it is the only thing left to do. But not where light comes to it now: then it is a way of the player's
             g:place(7, 2, { type = "MIRROR", config = { orient = "NE" } }); near = Levels.closest(level, g)
             assert.is_nil(near.there)
-            if at[1] == -1 then assert.is_true(near.own); assert.is_nil(near.extra[at[1] .. "," .. at[2]]); assert.is_nil(near.from)
-            else assert.equal(at[1], near.from.x); assert.equal(at[2], near.from.y) end
+            if at[1] == -1 then assert.is_true(near.own); assert.is_nil(near.extra[at[1] .. "," .. at[2]]) else assert.is_nil(near.own) end
+            assert.equal(at[1], near.from.x); assert.equal(at[2], near.from.y)          -- whoever wants to be led all the same has to know which one to take
         end
         -- An answer of the player's own that goes around out there wins like any other
         level = { id = "made_up", spare = { MIRROR = 2 }, map = [[
