@@ -64,7 +64,7 @@ that only somebody who looks notices, so those come first in every check. A numb
 | H5 | Controls are at the piece itself, always the same way, never somewhere else. | ★ | test |
 | H6 | A tap does one thing for each piece: Mirror flips, Boost sends its neck across, Orb opens a side, Prism and Light turn, and in the sandbox a Block is steel or glass. A Mirror and a Block do it at once, for there is only one thing to them (on a solved board a Mirror waits for a second tap, so a stray one takes no win away); the others have to be selected first, and one just put down is. Whatever a piece can do besides has its own mark. | ★ | test |
 | H7 | Dragging a piece to the tray takes it off. The tray is a bin only then. | ★ | test |
-| H8 | Nothing is lost by accident. Only a reset asks, for only that takes more than one piece. | ★ | test |
+| H8 | Nothing is lost by accident. Only a reset asks, for only that takes more than one piece. A double tap on what opens something doesn't count for what is there then, and a tap on a board that was left solved only selects. | ★ | test |
 | H9 | What is new in the hand is set as the last one of its kind was, and a piece that has just been put down is selected. | · | test |
 | H10 | What is closed or fixed doesn't give under the finger. It says no, and shows why. | · | eye |
 

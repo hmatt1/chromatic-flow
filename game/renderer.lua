@@ -416,6 +416,7 @@ function Renderer.drawGuides(view)
         if intensity(beam) > 0.012 then
             local c = Style.light(beam.r, beam.g, beam.b)
             local dx, dy = Style.dir(face)
+            local signs, dots = view.prefs and view.prefs.shapes and Style.signs(beam), 0          -- the shapes of its colors in turn
             for n = 1, GUIDE do
                 p = parseKey(p.next)
                 if not grid:isInBounds(p.x, p.y) or grid:getHole(p.x, p.y) then break end
@@ -429,7 +430,11 @@ function Renderer.drawGuides(view)
                 for t = -0.25, 0.25, 0.5 do
                     stopped = stopped or other * math.exp(FADING * t) >= mine * math.exp(-FADING * t)
                     local there = intensity(now) > 0.012 and not (p.met == boards and p.stop < t)
-                    if not stopped and not there then love.graphics.circle("fill", cx + dx * t * cs, cy + dy * t * cs, math.max(1.5, cs * 0.047)) end
+                    dots = dots + 1
+                    if not stopped and not there then
+                        local x, y, r = cx + dx * t * cs, cy + dy * t * cs, math.max(1.5, cs * 0.047)
+                        if signs then Style.symbol(signs[dots % #signs + 1], x, y, math.max(3, r * 1.6), "fill", dx, dy) else love.graphics.circle("fill", x, y, r) end
+                    end
                 end
                 if stopped then break end
             end

@@ -655,6 +655,13 @@ function Style.symbol(ch, x, y, r, mode, dx, dy)
     end
 end
 
+-- The colors there are in some light, as a list of their signs: whatever there is hardly any of doesn't count
+function Style.signs(light)
+    local out, least = {}, math.max(light.r, light.g, light.b) * 0.15
+    for _, ch in ipairs({ "R", "G", "B" }) do if light[ch:lower()] > least then out[#out + 1] = ch end end
+    return out
+end
+
 -- Solid arrowhead with its tip at (x,y), pointing along (dx,dy)
 function Style.arrow(x, y, dx, dy, len, half)
     love.graphics.polygon("fill",

@@ -14,6 +14,10 @@ It lists problems, not solutions. A problem goes when its last column is true, n
 **Order**: A before B before C. First what is broken or makes everything else guesswork, then whether the puzzles are good, then whether they can be read, then how
 it looks and sounds. A new look can't save a puzzle that isn't fun.
 
+**Sweep for bugs before the release** (2026-12-31, build 234): 6200 random players with 9 million actions without graphics (`tools/lab/main.lua monkey`), 8 in the real game (`tools/play.ps1 monkey`), the bulb
+from 39 372 random boards, and four reviewers who read the code. What they found is fixed, but for one thing: in the sandbox a loop with a full Boost can keep itself lit after its Light is
+blocked, until something is changed or the app is opened again (L2, B2). Rare, and nothing is lost.
+
 ## A. First
 | | Problem | What we know | Solved when |
 |---|---|---|---|

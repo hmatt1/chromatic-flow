@@ -133,7 +133,7 @@ local function drawTitle(view)
     Style.color(Style.glyph)
     Style.icon("settings", x, y, 24)
 
-    Style.textC("Chromatic Flow", L.name.x, L.name.y, 48, "book")
+    Style.textC("Chromatic Flow", L.name.x, L.name.y, math.min(48, math.floor((L.sw - 40) / 6.5)), "book")          -- on the smallest phones it would touch both sides
     Style.color(Style.silver)
     Style.textC("puzzle game", L.name.x, L.name.y + 40, 23, "book")
 

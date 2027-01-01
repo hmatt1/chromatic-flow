@@ -816,7 +816,7 @@ function Light.prepare(view)
     end
 end
 
--- ── For whoever measures (tools/light, measure.lua) ──────────────────────────
+-- ── For whoever measures (tools/light) ──────────────────────────
 
 -- How fine the map of the board is, how many lights and colors are in it, and how strong it is now
 function Light.state() local m = maps.board; return m and m.made and { m.counts[4], m.sent, m.counts[3], m.shown } or nil end

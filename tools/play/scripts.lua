@@ -362,6 +362,40 @@ function S.menus(P)
     love.system = real
 end
 
+-- With shapes on no color is the only sign: the dots of a piece in hand, and those of a hint
+function S.shaped(P)
+    P.knowsAll(); P.Save.set("shapes", 1)
+    local s = P.scene()
+    P.open("level:mix"); P.wait(60); local x0, y0 = P.button("tray", 1); local x, y = P.cell(4, 5)
+    P.down(x0, y0); P.wait(2); P.move(x0, y0, x, y + 44); P.shot(30); P.up(x0, y0); P.wait(20)
+    for _, id in ipairs({ "mix", "g_orange", "rainbow" }) do P.open("level:" .. id); P.wait(30); P.press("hint"); P.press("hint"); P.shot(60); P.shot(25) end
+    P.check(s.view.prefs.shapes, "shapes are on")
+end
+
+-- The monkey of spec/monkey.lua in the real game, with all that is drawn: $env:SEED, and $env:STEPS for each of $env:COUNT saves. Prints how much memory
+-- it takes on the way, which mustn't grow
+function S.monkey(P)
+    local Monkey = require "spec.monkey"
+    local s, Screen = P.scene(), require "game.screen"
+    local seed, steps, count = tonumber(os.getenv("SEED") or 1), tonumber(os.getenv("STEPS") or 300), tonumber(os.getenv("COUNT") or 5)
+    local real = Screen.update
+    for k = seed, seed + count - 1 do
+        for name in pairs({ solved = 1, open = 1, known = 1, opened = 1, endless_open = 1, puzzle = 1 }) do P.Save.set(name, nil) end
+        for name, value in pairs(Monkey.save(k)) do P.Save.set(name, value) end
+        s:start(); P.wait(2)
+        local world = { scene = P.scene, update = function(dt)
+            s:update(dt); P.Save.update(dt); P.wait() end,
+            restart = function() P.Save.flush(); P.Save.load(); s:start(); P.wait(2) end,
+            resize = function(w, h) Screen.w, Screen.h = w, h; s:onResize(w, h); P.wait() end }
+        local wrong = Monkey.new(world, k):play(steps)
+        P.check(not wrong, "monkey " .. k .. (wrong and ": " .. wrong or ""))
+        for id = 1, 4 do s:touchcancelled(id) end
+        Screen.update = real; Screen.update(); s:onResize(Screen.w, Screen.h); collectgarbage(); collectgarbage()
+        local g = love.graphics.getStats()
+        print(("memory %.1f MB, textures %.1f MB, %d of them, %d canvases"):format(collectgarbage("count") / 1024, (g.texturememory or 0) / 2 ^ 20, g.textures or g.images or 0, g.canvases or 0))
+    end
+end
+
 -- The endless puzzles: the levels before they are there; the last level is solved and their sign draws itself; and then each difficulty is
 -- picked, one puzzle solved, on to the next, one skipped, and back. $env:STUB = a file with boards, instead of game/endless_data.lua, and its list
 -- expert, if it has one, instead of game/endless_expert.lua

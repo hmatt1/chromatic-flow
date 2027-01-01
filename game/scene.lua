@@ -909,7 +909,7 @@ function CF:_turnTo(chapter)
     local view = self.view
     if chapter < 1 or chapter > (Endless.isOpen(self.solved) and BEHIND or BEHIND - 1) or chapter == view.dial.chapter then return end
     play("button")
-    if view.opened then Save.set(OPENED_KEY, nil) end        -- they are on their way already
+    if view.opened and view.opened.chapter == chapter then Save.set(OPENED_KEY, nil) end        -- they are on their way already. Anybody else is shown it the next time
     view.lock, view.opened, self.spin, self.flip = nil, nil, nil, nil          -- a finger that rests on the circle turned the one before
     view.dial = self:_dial(chapter, chapter > view.dial.chapter and 1 or -1)
 end
@@ -1041,7 +1041,21 @@ function CF:_tooMany(id)
     if self.flip and self.flip.id == id then self.flip = nil end
 end
 
+-- A double tap on a button that opens something else: the second one was meant for that as well, and not for what is there now. Without this it skips a
+-- puzzle nobody has seen, turns to another chapter or flips a Mirror. Only for these: after Back and in the next level a quick tap is meant, and the first one
+-- on any screen counts if it is somewhere else
+local OPENS = { levels = true, resume = true, door = true, other = true, middle = true, skip = true }
+local AGAIN_TIME, AGAIN_DIST = 0.30, 30
+CF.clock = 0                                  -- seconds since the game was opened. brought: the last button that opened something, and when
+function CF:_again(x, y)
+    local b = self.brought
+    local again = b ~= nil and self.clock - b.t < AGAIN_TIME and math.abs(x - b.x) < AGAIN_DIST and math.abs(y - b.y) < AGAIN_DIST
+    if not again then self.brought = nil end          -- a finger that has been somewhere else meanwhile knows what it does
+    return again
+end
+
 function CF:touchpressed(id, x, y)
+    if self:_again(x, y) then return end
     Haptics.prepare()
     self.view.tapped = true
     if self.swipe then self:_noSwipe() end
@@ -1089,7 +1103,7 @@ function CF:touchcancelled(id)
 end
 
 function CF:mousepressed(x, y, button, istouch)
-    if istouch or button ~= 1 then return end
+    if istouch or button ~= 1 or self:_again(x, y) then return end
     self.view.tapped = true
     if self:_tooMany("mouse") then return end
     if not self:_spinDown("mouse", x, y) then self:_flipDown("mouse", x, y) end
@@ -1341,7 +1355,10 @@ function CF:tap(kind, data, x, y)
     elseif kind == "handle" then
         self:_handle(data.id)
     elseif kind == "button" then
+        local screen, level = self.view.screen, self.level
         self:_button(data.id, x, y)
+        local opens = OPENS[data.id] or data.id:find("^endless_") or data.id == "next" and self.view.screen
+        if opens and (self.view.screen ~= screen or self.level ~= level) then self.brought = { x = x, y = y, t = self.clock } end
     elseif kind == "tray" then
         self.view.selected = nil
         self.view.armed = self.view.armed ~= data.type and data.type or nil
@@ -1367,7 +1384,8 @@ function CF:_tapPiece(x, y, side)
     -- There is only one thing to a Mirror, and to a Block of the player's own board: so they needn't be selected first. On a solved
     -- board they do, or a stray tap would take the win away
     local kind = self.grid:get(x, y).type
-    if kind == "MIRROR" and not self.view.won or kind == "WALL" and not self.level then
+    local right = self.view.won or self.view.level and self.view.level.right          -- solved, or just opened as it was left and about to be
+    if kind == "MIRROR" and not right or kind == "WALL" and not self.level then
         if not self.level and self.cam:targetCs() < self.cam.homeCs * 0.9 then          -- too small to have been meant
             local cx, cy = self.cam:cellCentre(x, y)
             return self:_zoom(cx, cy, ZOOM_IN_CS)
@@ -2386,6 +2404,7 @@ function CF:update(dt)
         if self.well > SAFE then Save.set(CRASHED_KEY, ""); self.wrong = nil end
     end
     local step = math.min(dt, MAX_STEP)
+    self.clock = self.clock + dt
     Sounds.update(dt)
     local frozen = view.screen or view.layout.turned
     view.canReset, view.canHint, view.canSkip = self:_canReset(), self:_canHint(), self:_canSkip()

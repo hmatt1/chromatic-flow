@@ -3,7 +3,6 @@
 --   lovec tools/light shots <folder> [scene,scene]    each as <scene>-off.png and <scene>-on.png, three pixels a point; then sheet.py
 --   lovec tools/light film <folder> beat|drag1|drag12|win [on|off]     60 pictures a second, needs ffmpeg; then flicker.py
 --   lovec tools/light bench                           milliseconds of the graphics card and of Lua
---   lovec tools/light measure <folder> [seconds]      the measuring screen of the TestFlight build, and a picture of its page
 -- Scenes: the number of a level, solved and running; title, sandbox, sandbox-far, select, hold, reset, clear, shapes, calm, hint
 
 if love.setDeprecationOutput then love.setDeprecationOutput(false) end
@@ -224,24 +223,7 @@ love.update, love.draw = function() end, function() end
 
 -- ── Start ────────────────────────────────────────────────────────────────────
 
-local load, stay = love.load, false
-local function measure(folder, seconds)
-    local Measure = require "game.measure"
-    Measure.LONG, stay = tonumber(seconds) or Measure.LONG, true
-    if seconds then Measure.EVERY = 2 end
-    Measure.open(function(text)
-        print(text)
-        local draw = love.draw
-        function love.draw()
-            love.graphics.captureScreenshot(function(image)
-                local f = assert(io.open(folder .. "/measure.png", "wb")); f:write(image:encode("png"):getString()); f:close()
-                love.event.quit(0)
-            end)
-            draw()
-            love.draw = draw
-        end
-    end)
-end
+local load = love.load
 function love.load(args)
     for _, file in ipairs({ "save.txt", "save-before.txt" }) do love.filesystem.remove(file) end
     local first = Scene.load
@@ -252,7 +234,7 @@ function love.load(args)
     load({})
     print(("started in %.0f ms, light %s"):format((love.timer.getTime() - from) * 1000, tostring(Light.ready())))
     if args[1] == "shots" then shots(args[2], args[3]) elseif args[1] == "film" then film(args[2], args[3], args[4])
-    elseif args[1] == "measure" then return measure(args[2], args[3]) else bench() end
+    else bench() end
     love.event.quit(0)
 end
 function love.errorhandler(message)

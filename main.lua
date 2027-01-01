@@ -9,8 +9,9 @@ local Shaders = require "game.shaders"
 local scene
 
 function love.load(args)
-    for _, a in ipairs(args or {}) do if a == "--all" then Levels.allOpen = true end end      -- play.bat, for trying things
-    if love.system.getOS() == "iOS" or love.system.getOS() == "Android" then
+    local phone = love.system.getOS() == "iOS" or love.system.getOS() == "Android"
+    for _, a in ipairs(args or {}) do if a == "--all" and not phone then Levels.allOpen = true end end      -- play.bat, for trying things
+    if phone then
         love.window.setMode(0, 0, { resizable = true, usedpiscale = true, borderless = true, stencil = false })
     else                               -- a window as large as a phone, if the screen has room for that
         local w, h = love.graphics.getDimensions()
@@ -22,7 +23,6 @@ function love.load(args)
     Save.load()
     scene = setmetatable({}, { __index = Scene })
     scene:start()
-    require("game.measure").install(scene)          -- MEASURE: for this TestFlight build only, goes with game/measure.lua
 end
 
 function love.update(dt)
@@ -72,8 +72,8 @@ function love.keypressed(key)
     elseif key == "delete" or key == "backspace" then scene:deleteSelected() end
 end
 
--- There is no console on a phone, so a mistake shows on the screen. Everything is saved, and a tap starts the game
--- again. What has gone wrong is counted, so that a board that does it every time can be put aside, see CF:crashed
+-- There is no console on a phone, so a mistake shows on the screen: where it was, in one small line, for whoever sends a picture of it. Everything is
+-- saved, and a tap starts the game again. What has gone wrong is counted, so that a board that does it every time can be put aside, see CF:crashed
 function love.errorhandler(message)
     local text = tostring(message) .. "\n\n" .. debug.traceback("", 2)
     print(text)
@@ -92,8 +92,8 @@ function love.errorhandler(message)
             love.graphics.setLineWidth(2)
             love.graphics.arc("line", "open", x, 130, 42, -math.pi * 0.86, math.pi * 0.86, 64)
             love.graphics.polygon("fill", x - 48, 119, x - 48, 141, x - 26, 130)
-            love.graphics.setColor(1, 1, 1, 0.5)
-            love.graphics.printf(text, 24, 210, love.graphics.getWidth() - 48)
+            love.graphics.setColor(1, 1, 1, 0.35)
+            love.graphics.printf(tostring(message):match("^[^\n]*"), 24, love.graphics.getHeight() - 90, love.graphics.getWidth() - 48, "center")
             love.graphics.present()
         end
         love.timer.sleep(0.05)

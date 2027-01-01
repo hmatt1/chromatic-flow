@@ -172,7 +172,7 @@ describe("Menus: getting about", function()
     it("beside it is one's own board, from a level and from that board itself", function()
         local s = start({ open = "level:sides", solved = first(12), board = "1;3,3,ORB,NE" })
         assert.is_not_nil(next(s.view.other.grid.cells)); tap(s, s.view.layout.other); assert.is_nil(s.level); assert.equal(1, pieces(s))
-        s:_place(5, 5, "MIRROR", { orient = "NW" }); s:_goto("title"); frames(s, 2)
+        s:_place(5, 5, "MIRROR", { orient = "NW" }); s:_goto("title"); frames(s, 20)
         local n = 0; for _ in pairs(s.view.other.grid.cells) do n = n + 1 end; assert.equal(2, n); assert.equal(4, s.view.puzzle.number)
         tap(s, s.view.layout.other); assert.is_nil(s.level); assert.is_nil(s.view.screen); assert.equal(2, pieces(s))
     end)
@@ -504,6 +504,28 @@ describe("Menus: a chapter opens", function()
         assert.is_true(s.view.dial.open); assert.is_nil(s.view.opened); assert.is_nil(settings.opened)
     end)
 
+    it("a double tap on what opens something: the second one doesn't count for what is there then", function()
+        -- On the way from the last level to the levels, the next tap would be on another chapter, and the sign of the endless puzzles never seen
+        local s = solving(50, { open = "level:" .. Levels.LIST[50].id, solved = first(49), endless_open = 0 }); frames(s, 40)
+        local x, y = centre(s.view.layout.next); for _ = 1, 2 do s:touchpressed(1, x, y); s:touchreleased(1, x, y); frames(s, 4) end
+        assert.equal("levels", s.view.screen); assert.equal(5, s.view.dial.chapter); assert.equal(6, s.view.opened.chapter); frames(s, 60); assert.is_nil(settings.opened)
+        -- A short while later the same place is like any other, and another place is at once
+        s = start({ open = "level:first", solved = first(20) }); tap(s, s.view.layout.levels); local c = s.view.layout.chapters; tap(s, c[2]); assert.equal(2, s.view.dial.chapter); tap(s, c[3]); assert.equal(3, s.view.dial.chapter)
+        -- Somebody who looks at another chapter meanwhile is shown the new one the next time
+        s = solving(8); s:_goto("levels"); tap(s, s.view.layout.chapters[3]); assert.equal(2, settings.opened); s:_goto("title"); s:_goto("levels"); assert.equal(2, s.view.opened.chapter)
+        -- A puzzle nobody has seen isn't skipped
+        s = start({ open = "level:first", solved = first(50) }); s:_open("level:endless_easy"); frames(s, 20); local n = s.level.n; x, y = centre(s.view.layout.skip)
+        for _ = 1, 2 do s:touchpressed(1, x, y); s:touchreleased(1, x, y); frames(s, 4) end; assert.equal(n + 1, s.level.n)
+        frames(s, 20); s:touchpressed(1, x, y); s:touchreleased(1, x, y); assert.equal(n + 2, s.level.n)
+    end)
+
+    it("a tap on a Mirror of a board that was left solved takes nothing away, also before its rings are lit again", function()
+        local s = solving(1); s:_goto("title"); s = start(settings); s:_goto(nil); assert.is_nil(s.view.won)
+        local at = Levels.read(s.level).solution[1]; local was = s.grid:get(at.x, at.y).config.orient
+        s:_tapPiece(at.x, at.y); assert.equal(was, s.grid:get(at.x, at.y).config.orient); frames(s, 60); assert.is_not_nil(s.view.won)
+        s:_tapPiece(at.x, at.y); s:_tapPiece(at.x, at.y); assert.not_equal(was, s.grid:get(at.x, at.y).config.orient)          -- once more is meant
+    end)
+
     it("not for what was open already: an older save, a level solved again, the last chapter, and with all of it open", function()
         local s = start({ open = "level:first", solved = first(9) }); tap(s, s.view.layout.levels); assert.is_nil(s.view.opened)
         s = solving(3, { open = "level:sides", solved = first(8) }); assert.is_nil(settings.opened)
@@ -757,7 +779,7 @@ describe("Menus: the sandbox", function()
         tap(s, s.view.layout.home); assert.is_nil(s.view.unveil); tap(s, s.view.layout.back)
         local u = s.view.unveil; assert.is_true(u.whole); assert.equal(4, #u.pieces); assert.equal("unlock", sounds[#sounds]); assert.equal(FOUR, settings.unveiled)
         tap(s, s.view.layout.other); assert.is_nil(s.level); assert.is_nil(s.view.unveil)
-        s:back(); assert.is_nil(s.view.unveil); tap(s, s.view.layout.other); s:back(); s:back(); assert.is_nil(s.view.unveil)
+        s:back(); assert.is_nil(s.view.unveil); frames(s, 20); tap(s, s.view.layout.other); s:back(); s:back(); assert.is_nil(s.view.unveil)
         -- Closed in the middle of it: it was there
         s = onTitle(7); assert.is_not_nil(s.view.unveil); frames(s, 20); s:focus(false)
         s = start(settings); assert.is_nil(s.view.unveil); assert.is_not_nil(s.view.other); assert.equal(0, #sounds)

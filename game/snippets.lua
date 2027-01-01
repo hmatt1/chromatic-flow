@@ -494,9 +494,9 @@ end
 
 -- The same dots a piece in hand has where it would send its light. They come in from the far end and go
 -- up to the ring's arrow, as light would, and get larger on the way: so a picture that stands still says it as well.
--- t: since when they are there. to: which way the light goes in at the end
+-- t: since when they are there. to: which way the light goes in at the end. signs: with shapes on, those of its colors, in turn
 local EVERY, ALONG, IN = 0.5, 2.5, 0.40           -- cells from dot to dot, cells a second, and seconds until all are there
-local function drawDots(cam, way, to, color, t, calm, alpha)
+local function drawDots(cam, way, to, color, t, calm, alpha, signs)
     local cs, long = cam.cs, #way
     if long == 0 then return end
     local front = calm and 0 or long * (1 - math.min(1, t / IN))         -- how far from the ring the first one has got
@@ -513,10 +513,11 @@ local function drawDots(cam, way, to, color, t, calm, alpha)
             local x, y = cam.x + (c.x - 0.5 + dx * along) * cs, cam.y + (c.y - 0.5 + dy * along) * cs
             local r = math.max(1.5, cs * 0.045) + math.max(1, cs * 0.040) * k
             local a = (alpha or 1) * math.min(1, (long - s) / 0.4) * (calm and 1 or math.min(1, (s - 0.10) / 0.3))
+            local sign = signs and signs[(j + math.floor(calm and 0 or t * ALONG / EVERY)) % #signs + 1]          -- a dot keeps its own on the way
             Style.color(Style.bg, 0.85 * a)
-            love.graphics.circle("fill", x, y, r + 1.5, 16)
+            if sign then Style.symbol(sign, x, y, r * 1.25 + 1.5, "fill", dx, dy) else love.graphics.circle("fill", x, y, r + 1.5, 16) end
             Style.color(color, (0.60 + 0.40 * k) * a)
-            love.graphics.circle("fill", x, y, r, 16)
+            if sign then Style.symbol(sign, x, y, r * 1.25, "fill", dx, dy) else love.graphics.circle("fill", x, y, r, 16) end
         end
     end
 end
@@ -528,7 +529,7 @@ function Snippets.ways(level, grid, since)
     for _, ring in ipairs(grid:getHoles()) do
         local way = Snippets.wayTo(level, grid, ring)
         local d, t = SIDE[ring.entryDir], ring.target
-        way.ring, way.to, way.color = ring, { dx = d[1], dy = d[2] }, Style.light(t.r, t.g, t.b)
+        way.ring, way.to, way.color, way.signs = ring, { dx = d[1], dy = d[2] }, Style.light(t.r, t.g, t.b), Style.signs(t)
         for _, c in ipairs(way) do
             local key = c.x .. "," .. c.y .. (c.dx ~= 0 and "h" or "v")
             out.turns, used[key] = out.turns or used[key] ~= nil, true
@@ -541,17 +542,17 @@ end
 -- Only to rings that have no light yet
 local TURN, AFTER = 2.2, 0.35                     -- seconds for one ring, or until the next one comes along
 function Snippets.drawWays(view, ways)
-    local calm, t, waiting = view.prefs and view.prefs.calm, view.time - ways.since, 0
+    local calm, t, waiting, shapes = view.prefs and view.prefs.calm, view.time - ways.since, 0, view.prefs and view.prefs.shapes
     for _, way in ipairs(ways) do if Goals.state(way.ring, view.beams) ~= "lit" then waiting = waiting + 1 end end
     if waiting == 0 then return end
     local now, n = math.floor(t / TURN) % waiting, 0
     for _, way in ipairs(ways) do
         if Goals.state(way.ring, view.beams) ~= "lit" then
             if not ways.turns or waiting == 1 then
-                if calm or t >= n * AFTER then drawDots(view.cam, way, way.to, way.color, t - n * AFTER, calm) end
+                if calm or t >= n * AFTER then drawDots(view.cam, way, way.to, way.color, t - n * AFTER, calm, nil, shapes and way.signs) end
             elseif n == now then
                 local since = t % TURN
-                drawDots(view.cam, way, way.to, way.color, since, calm, calm and 1 or math.min(1, (TURN - since) / 0.15))
+                drawDots(view.cam, way, way.to, way.color, since, calm, calm and 1 or math.min(1, (TURN - since) / 0.15), shapes and way.signs)
             end
             n = n + 1
         end

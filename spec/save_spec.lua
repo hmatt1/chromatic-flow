@@ -173,7 +173,7 @@ describe("The game", function()
     it("can't reach a network, nor open anything outside of itself", function()
         local files = { "main.lua", "conf.lua" }
         for line in assert(io.open("game/scene.lua")):read("*a"):gmatch('require "(game%.[%w_]+)"') do files[#files + 1] = line:gsub("%.", "/") .. ".lua" end
-        for _, name in ipairs({ "energy", "light", "finale_view", "measure", "home", "ui", "widgets", "snippets" }) do files[#files + 1] = "game/" .. name .. ".lua" end
+        for _, name in ipairs({ "energy", "light", "finale_view", "home", "ui", "widgets", "snippets" }) do files[#files + 1] = "game/" .. name .. ".lua" end
         assert(#files > 20)
         for _, file in ipairs(files) do
             local f = io.open(file); if f then

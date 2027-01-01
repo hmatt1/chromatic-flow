@@ -47,6 +47,7 @@ Windows.
 | `spec/` | Tests: `lua spec/run_tests.lua` (or `luajit`), about a minute |
 | `tools/build-love.ps1` | Builds LÖVE 12 |
 | `tools/play.ps1` | Plays the real game by script and puts pictures of it on a sheet |
+| `spec/monkey.lua`, `tools/lab/monkey.lua` | Plays at random and looks whether anything breaks: `tools/lab/main.lua monkey <seed> <how many> <steps>`, or with all that is drawn `tools/play.ps1 monkey` |
 | `tools/ios/`, `.github/workflows/ios.yml` | The iPhone app: LÖVE 12 with the game inside. `gh workflow run ios.yml` tries it in the simulator, with `-f upload=true` it goes to TestFlight |
 | `tools/ios/icon/` | Makes the icon: `python tools/ios/icon/make.py` |
 | `tools/linux/`, `.github/workflows/linux.yml` | The file for Linux, tried out on GitHub before it is released |
