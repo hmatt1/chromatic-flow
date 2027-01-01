@@ -5,7 +5,7 @@ What goes into App Store Connect, field by field. The lengths are checked. The p
 ## Name
 
 ```text
-Chromatic Flow
+Chromatic Flow - Puzzle Game
 ```
 
 ## Subtitle
@@ -86,9 +86,10 @@ The app contains texts for the use of Bluetooth and the camera only because a li
 | Sign-in needed for the review | No |
 | Release | by hand, so that it isn't out in the middle of the night |
 
-## Still to decide, by the owner
+## What is entered
 
-- The price, and with it agreements, bank and tax.
-- Trader in the EU or not (Digital Services Act). A trader's address, phone number and email are shown in the store.
-- The countries. China asks for a license for games.
-- Your name and phone number for the review. Only Apple sees them.
+`tools/ios/appstore.py --write` has entered all of the above on 2026-12-31, with build 235, free, in all 175 regions. Apple made it 4+. Run it again after a
+change here; without `--write` it only says what would change. It never submits anything.
+
+Only on Apple's site: App Privacy (Data Not Collected), trader or not in the EU (Digital Services Act), and the contact for the review. China asks for an
+approval number for games and Vietnam for a license, so it may not be out there.
