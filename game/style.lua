@@ -191,6 +191,7 @@ end
 Style.ICON = {
     settings = "\238\162\184",
     lock    = "\238\162\151",
+    info    = "\238\162\143",
 }
 
 -- base: font size to draw from, scaled to size. Pass it for icons whose size

@@ -4,6 +4,7 @@
 
 local Levels   = require "game.level_book"
 local Endless  = require "game.endless"
+local Pages    = require "game.pages"
 local Haptics = require "game.haptics"
 local TurnArrow = require "game.turn_arrow"
 local Dir     = require("game.objects").Dir
@@ -45,6 +46,9 @@ local function menus(L)
     local w, h, cx = math.min(L.sw, MENU_W), L.sh, L.sw / 2
     local left, right = cx - w / 2, cx + w / 2
     L.back, L.gear = around(left + 32, 28, 48, 48, "back"), around(right - 32, 28, 48, 48, "settings")
+    -- In the settings there is a way on in the same place, to three words that lead out of the game
+    L.info, L.pages = around(right - 32, 28, 48, 48, "about"), {}
+    for i, page in ipairs(Pages.LIST) do L.pages[i] = around(cx, h * 0.50 + (i - (#Pages.LIST + 1) / 2) * 72, 200, 64, page.id) end
 
     -- The title: the name, the puzzle the player was at, and under it the way back to it between two doors
     L.name = { x = cx, y = h * 0.145 }

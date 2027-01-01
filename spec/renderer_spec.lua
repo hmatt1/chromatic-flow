@@ -2670,7 +2670,8 @@ describe("Overlays", function()
         for _, won in ipairs({ false, true }) do view.won = won and { quiet = true, t = 0 } or nil; settle(); assert.equal("", words()); for n = 0, 9 do assert(not hasText(tostring(n))) end end
         view.pressed = "skip"; drawChecked(view); view.pressed = nil
         view.level, view.won, view.canSkip, view.layout = nil, nil, nil, Layout.compute(390, 766, 16, 20)
-        view.screen = "settings"; settle(); assert.equal(0, #log.texts)
+        view.screen = "about"; settle(); assert.equal("Privacy Support Licenses", words()); for _, r in ipairs(view.layout.pages) do view.pressed = r.id; drawChecked(view) end; view.pressed = nil
+        view.screen = "settings"; settle(); assert.equal("", words())
         view.screen = nil; drawChecked(view); view.screen = "settings"; drawChecked(view); view.screen = nil; settle()
         view.layout = Layout.compute(844, 370, 16, 20); drawChecked(view)
         assert.equal(0, #log.texts)                              -- a phone that gets up says it
@@ -3923,7 +3924,7 @@ describe("Layout", function()
             local L = Layout.compute(w, h, 16, 20)
             local screen, groups = { x = 0, y = 0, w = w, h = h }, { L.tray, { L.home, L.reset } }
             groups[#groups + 1] = { L.resume, L.levels, L.other, L.gear, L.door }
-            groups[#groups + 1] = { L.back, unpack(L.toggles) }
+            groups[#groups + 1] = { L.back, L.info, unpack(L.toggles) }; groups[#groups + 1] = { L.back, unpack(L.pages) }
             local dial = { L.back, L.middle }
             for i = 1, 10 do local x, y = Layout.ring(L, 1, i); dial[#dial + 1] = Layout.ringAt(L, 1, x, y); assert.equal("ring_" .. i, dial[#dial].id) end
             local doors = { L.back, L.waits, unpack(L.doors) }

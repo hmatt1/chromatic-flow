@@ -362,6 +362,28 @@ function S.menus(P)
     love.system = real
 end
 
+-- Pictures for the App Store, see tools/store.ps1. Not the last level, nor what comes after it: whoever gets there is to be surprised
+local OWN = "1;11,16,SOURCE,WE;15,16,PRISM,WNES;21,16,WALL,glass;15,13,WALL,glass;15,23,WALL,glass;18,13,SOURCE,WS;18,17,PRISM,NESW;18,23,WALL,glass;21,17,WALL,glass;11,17,WALL,glass;21,20,SOURCE,WW;17,20,PRISM,ESWN;11,20,WALL,glass;17,23,WALL,glass;17,13,WALL,glass;14,23,SOURCE,WN;14,19,PRISM,SWNE;14,13,WALL,glass;11,19,WALL,glass;21,19,WALL,glass"
+function S.store(P)
+    P.knowsAll(); P.Save.set("endless_open", 0); P.Save.set("unveiled", "SOURCE,MIRROR,ORB,PRISM,BOOSTER,WALL")
+    local s = P.scene()
+    local function open(n) solved(P, n - 1); P.open("level:" .. P.Levels.LIST[n].id); s:_goto(nil); P.wait(20) end
+    local function won(n, frames)
+        open(n); steps(P); P.Levels.solve(s.level, s.grid); s:_edited(); lift(P)
+        for _ = 1, 1800 do if P.view().won then break end P.wait() end
+        P.check(P.view().won ~= nil, s.level.id .. " solved"); P.shot(frames or 150)
+    end
+    won(tonumber(os.getenv("FIRST") or 20)); won(26); open(12); P.shot(60); won(14); won(36); won(47, tonumber(os.getenv("AT") or 150))
+    P.Save.set("board", OWN); P.Save.set("camera", nil); solved(P, 40); P.open("mine"); P.shot(tonumber(os.getenv("RUN") or 200))
+    open(26); s:_goto("levels"); P.shot(60)
+end
+
+-- The settings, and what is behind them
+function S.about(P)
+    P.scene():_goto("title"); P.wait(20); P.press("gear"); P.shot(20); P.press("info"); P.shot(20); local x, y = P.button("pages", 2); P.down(x, y); P.shot(3); P.up(x, y - 200); P.wait(10)
+    P.check(P.view().screen == "about", "three words"); P.press("back"); P.press("back"); P.check(P.view().screen == "title", "and back")
+end
+
 -- With shapes on no color is the only sign: the dots of a piece in hand, and those of a hint
 function S.shaped(P)
     P.knowsAll(); P.Save.set("shapes", 1)

@@ -15,6 +15,7 @@ local Mini     = require "game.miniature"
 local Dial     = require "game.dial"
 local Sandbox  = require "game.sandbox"
 local Endless  = require "game.endless"
+local Pages    = require "game.pages"
 local Unveil   = require "game.unveil"
 local Snippets = require "game.snippets"
 local Objects  = require "game.objects"
@@ -756,7 +757,7 @@ function CF:_flush()
     Save.flush()
 end
 
--- To "title", "levels" or "settings", or back to the board with nil. The board keeps everything
+-- To "title", "levels", "settings" or "about" behind them, or back to the board with nil. The board keeps everything
 -- meanwhile: its zoom, what is selected and what the glass holds. What comes up can be touched at once,
 -- whatever still fades. Only fingers that are down already do nothing any more: see CF:_letGo.
 function CF:_goto(screen)
@@ -768,7 +769,7 @@ function CF:_goto(screen)
     self:_endEffects()
     if view.won and view.won.score then view.won.score, view.won.quiet = nil, true end       -- it is over, and its light is home
     if not view.screen then self:_saveBoard(); Save.soon() end           -- not all in this picture
-    if screen == "settings" then self.parent = view.screen end
+    if screen == "settings" and view.screen ~= "about" then self.parent = view.screen end
     view.opened = nil
     if screen == "levels" and view.screen ~= "settings" then
         self.minis = {}
@@ -790,7 +791,8 @@ function CF:_back()
     if view.modal then return self:_answer("cancel") end
     if view.screen == "title" then return end
     play("back")
-    if view.screen == "settings" then self:_goto(self.parent)
+    if view.screen == "about" then self:_goto("settings")
+    elseif view.screen == "settings" then self:_goto(self.parent)
     else self:_goto(not view.screen and self.level and "levels" or "title") end
 end
 
@@ -1157,7 +1159,8 @@ local function screenButtons(L, screen)
     local all = L.buttons[screen]
     if all then return all end
     if screen == "title" then all = { L.resume, L.levels, L.gear, L.door, L.other }
-    elseif screen == "settings" then all = { L.back, unpack(L.toggles) }
+    elseif screen == "settings" then all = { L.back, L.info, unpack(L.toggles) }
+    elseif screen == "about" then all = { L.back, unpack(L.pages) }
     else
         all = { L.back, unpack(screen == "levels" and { L.middle } or { L.waits, unpack(L.doors) }) }
         for _, r in ipairs(L.chapters) do all[#all + 1] = r end
@@ -2242,7 +2245,8 @@ function CF:_button(id, x, y)
     elseif id == "resume" or id == "door" then
         if self.level == self.puzzle then self:_goto(nil) else self:_open("level:" .. self.puzzle.id) end
         play("enter")
-    elseif id == "levels" or id == "settings" then
+    elseif id:find("^page_") then play(Pages.open(id) and "enter" or "reject")
+    elseif id == "levels" or id == "settings" or id == "about" then
         play("enter")
         self:_goto(id)
     elseif id == "other" then

@@ -169,6 +169,18 @@ describe("Menus: getting about", function()
         end
     end)
 
+    it("behind the settings are three words that lead out of the game, and the way back is the way it came", function()
+        local Pages, open, seen = require "game.pages", nil, {}; open, Pages.open = Pages.open, function(id) seen[#seen + 1] = id; return true end
+        for _, from in ipairs({ "title", "levels" }) do
+            local s = start({ open = "level:sides", solved = first(12) }); if from == "levels" then tap(s, s.view.layout.levels); s:_goto("settings") else tap(s, s.view.layout.gear) end
+            tap(s, s.view.layout.info); assert.equal("about", s.view.screen); seen = {}
+            for i, r in ipairs(s.view.layout.pages) do tap(s, r); assert.equal(Pages.LIST[i].id, seen[i]); assert.equal("about", s.view.screen) end; assert.equal(3, #seen)
+            tap(s, s.view.layout.back); assert.equal("settings", s.view.screen); tap(s, s.view.layout.back); assert.equal(from, s.view.screen)
+            s:_goto("settings"); s:_goto("about"); s:back(); s:back(); assert.equal(from, s.view.screen)
+        end
+        Pages.open = open
+    end)
+
     it("beside it is one's own board, from a level and from that board itself", function()
         local s = start({ open = "level:sides", solved = first(12), board = "1;3,3,ORB,NE" })
         assert.is_not_nil(next(s.view.other.grid.cells)); tap(s, s.view.layout.other); assert.is_nil(s.level); assert.equal(1, pieces(s))

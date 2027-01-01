@@ -47,3 +47,8 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## LÖVE and its libraries
+
+The iPhone app has [LÖVE](https://love2d.org/) in it, and what that is made with. All names and licenses are in `assets/licenses.txt`, which is also the page
+"Licenses" the game leads to. OpenAL Soft (LGPL) isn't in the iPhone app: there LÖVE uses Apple's own OpenAL. LÖVE for Windows and Linux comes with it.

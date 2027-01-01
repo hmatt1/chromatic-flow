@@ -84,7 +84,7 @@ that only somebody who looks notices, so those come first in every check. A numb
 ## 6. Screens and words
 | | Rule | From | Held by |
 |---|---|---|---|
-| S1 | Players never feel they are reading. Words: the name of the game with "puzzle game" under it, the chapters, "Sandbox", and "Endless" with "Easy", "Medium", "Hard" and "Expert". Everything else is numbers or is shown. | ★ | test |
+| S1 | Players never feel they are reading. Words: the name of the game with "puzzle game" under it, the chapters, "Sandbox", and "Endless" with "Easy", "Medium", "Hard" and "Expert". Behind the settings, because Apple and the licenses ask for it, "Privacy", "Support" and "Licenses", each a page on the web. Everything else is numbers or is shown. | ★ | test |
 | S2 | White can be tapped. Gray only says something. A dot for a closed chapter can be tapped too: it shows what is missing. | ★ | test |
 | S3 | In the bar and the menus an open ring waits, a closed ring is solved, a dot is closed, and a lock stands where it goes no further. On the board every ring keeps its opening: that is where light goes in. | · | test |
 | S4 | Nothing changes its place. Only the tray moves aside for the way on, and never under a finger. | ★ | test on the title; eye |

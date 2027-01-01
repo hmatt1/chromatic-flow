@@ -170,16 +170,21 @@ describe("Lights of every color", function()
 end)
 
 describe("The game", function()
-    it("can't reach a network, nor open anything outside of itself", function()
+    it("can't reach a network, and opens nothing outside of itself but its three pages, which say nothing about who opens them", function()
         local files = { "main.lua", "conf.lua" }
         for line in assert(io.open("game/scene.lua")):read("*a"):gmatch('require "(game%.[%w_]+)"') do files[#files + 1] = line:gsub("%.", "/") .. ".lua" end
-        for _, name in ipairs({ "energy", "light", "finale_view", "home", "ui", "widgets", "snippets" }) do files[#files + 1] = "game/" .. name .. ".lua" end
+        for _, name in ipairs({ "energy", "light", "finale_view", "home", "ui", "widgets", "snippets", "pages" }) do files[#files + 1] = "game/" .. name .. ".lua" end
         assert(#files > 20)
         for _, file in ipairs(files) do
-            local f = io.open(file); if f then
+            local f = not file:find("pages") and io.open(file); if f then
                 local text = f:read("*a"); f:close()
                 for _, no in ipairs({ "socket", "https?:", '"https"', "openURL", "enet" }) do assert(not text:find(no), file .. " has " .. no) end
             end
         end
+        local Pages, system, opened = require "game.pages", love.system, {}
+        love.system = { openURL = function(url) opened[#opened + 1] = url; return true end }
+        for _, page in ipairs(Pages.LIST) do assert.is_true(Pages.open(page.id)); assert.equal(page.url, opened[#opened]); assert(page.url:find("^https://hmatt1%.github%.io/chromatic%-flow%-support/%l*%.?h?t?m?l?$"), page.url) end
+        assert.is_false(Pages.open("page_other")); assert.equal(3, #opened)
+        love.system = { openURL = function() error("no browser") end }; assert.is_false(Pages.open("page_support")); love.system = system
     end)
 end)

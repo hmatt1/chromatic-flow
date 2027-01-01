@@ -13,8 +13,9 @@ assert(loadfile(repo .. "/main.lua"))()
 local Screen, Save, Scene = require "game.screen", require "game.save", require "game.scene"
 -- $env:PLAY_SCALE = 2: as many pixels for a point as an iPhone SE has. The window is that much larger then
 local SCALE = tonumber(os.getenv("PLAY_SCALE") or 1)
+local TOP, BOTTOM = tonumber(os.getenv("PLAY_TOP") or 0), tonumber(os.getenv("PLAY_BOTTOM") or 0)          -- what an island and the line below take away
 if SCALE ~= 1 then
-    Screen.update = function() Screen.w, Screen.h, Screen.left, Screen.top = love.graphics.getWidth() / SCALE, love.graphics.getHeight() / SCALE, 0, 0 end
+    Screen.update = function() Screen.w, Screen.h, Screen.left, Screen.top = love.graphics.getWidth() / SCALE, love.graphics.getHeight() / SCALE - TOP - BOTTOM, 0, TOP end
     -- What a small board cuts off is measured in points there
     local Mini, scissor = require "game.miniature", love.graphics.setScissor
     require "game.renderer"

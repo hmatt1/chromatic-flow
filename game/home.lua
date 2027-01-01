@@ -9,6 +9,7 @@
 local Layout = require "game.layout"
 local Levels = require "game.level_book"
 local Mini   = require "game.miniature"
+local Pages  = require "game.pages"
 local Pieces = require "game.pieces"
 local Style  = require "game.style"
 local Unveil = require "game.unveil"
@@ -305,6 +306,10 @@ end
 local function drawSettings(view)
     local L = view.layout
     back(L)
+    local ix, iy = middle(L.info)
+    W.touched("about", ix, iy, 20)
+    Style.color(Style.silver)
+    Style.icon("info", ix, iy, 24)
     for _, r in ipairs(L.toggles) do
         local y, name = r.y + r.h / 2, PREF[r.id]
         local on = isOn(view.prefs, name)
@@ -317,7 +322,19 @@ end
 
 -- ─────────────────────────────────────────────────────────────────────────────
 
-local DRAW = { title = drawTitle, levels = drawLevels, settings = drawSettings }
+-- Who made what, what the game knows about somebody, which is nothing, and where to write to: on the web, for it has to be somewhere. Three words
+local function drawAbout(view)
+    local L = view.layout
+    back(L)
+    for i, r in ipairs(L.pages) do
+        local x, y = middle(r)
+        W.touched(r.id, x, y, r.w / 2 - 20, 24)
+        Style.color(Style.glyph)
+        Style.textC(Pages.LIST[i].name, x, y, 28, "book")
+    end
+end
+
+local DRAW = { title = drawTitle, levels = drawLevels, settings = drawSettings, about = drawAbout }
 
 -- k: how much of it to show, see Home.amount
 function Home.draw(view, k)
